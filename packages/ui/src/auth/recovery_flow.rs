@@ -22,7 +22,7 @@ use crate::crypto::{
 use crate::hybrid::{generate_kem_seed, kem_public_key};
 
 pub async fn send_reset_link(email: String) -> Result<(), ServerFnError> {
-    forgot_password(Json(ForgotPassword { email: email.trim().to_string() })).await
+    forgot_password(Json(ForgotPassword { email: email.trim().to_string(), lang: crate::i18n::try_current_lang() })).await
 }
 
 pub async fn start(token: String) -> Result<RecoveryStart, ServerFnError> {
@@ -68,6 +68,7 @@ pub async fn recover_with_key(
         amk_wrap,
         expected_amk_epoch: start.amk_epoch,
         generation: wrap.generation,
+        lang: crate::i18n::try_current_lang(),
     }))
     .await?;
     crate::common::flush_session();
@@ -95,6 +96,7 @@ pub async fn request_reset(token: String, start: &RecoveryStart, name: &str, new
         private_key: wrap_key(&master, WrapUse::PrivateKey, &private).ok_or_else(invalid)?,
         kem_private_key: wrap_kem_seed(&master, &seed).ok_or_else(invalid)?,
         keys: NewPublicKeys { public_key, kem_public_key: kem_public_key(&seed) },
+        lang: crate::i18n::try_current_lang(),
     }))
     .await
 }
@@ -110,7 +112,7 @@ pub async fn cancel_reset_with_password(email: String, password: &str) -> Result
     let mut last = ServerFnError::new(errors::INVALID_CREDENTIALS);
     for form in forms {
         let proof = login_proof(AUTH_VERSION_CURRENT, &form, salt.clone()).await?;
-        match post_cancel_reset(Json(CancelReset { email: email.clone(), proof: Some(proof), recovery_auth: None })).await {
+        match post_cancel_reset(Json(CancelReset { email: email.clone(), proof: Some(proof), recovery_auth: None, lang: crate::i18n::try_current_lang() })).await {
             Ok(()) => return Ok(()),
             Err(e) => last = e,
         }
@@ -137,7 +139,7 @@ pub async fn undo_reset(email: String, password: &str) -> Result<(Account, [u8; 
         }
         let epoch = retired.current_amk_epoch + 1;
         let amk_wrap = wrap_amk(&pw_key, retired.account_id, epoch, &master).ok_or_else(|| ServerFnError::new(errors::INVALID_PAYLOAD))?;
-        let account = post_undo_reset(Json(UndoReset { email: email.clone(), proof, generation: retired.generation, amk_wrap })).await?;
+        let account = post_undo_reset(Json(UndoReset { email: email.clone(), proof, generation: retired.generation, amk_wrap, lang: crate::i18n::try_current_lang() })).await?;
         crate::common::flush_session();
         return Ok((account, master));
     }

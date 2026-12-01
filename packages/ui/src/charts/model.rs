@@ -50,6 +50,27 @@ fn is_expense(e: &DecryptedExpense) -> bool {
     e.expense_type == ExpenseType::Expense
 }
 
+/// The projects that count a gain against whoever received it (SPEC 15.9.6). There a gain is money
+/// that came back, so every spending figure takes it off; elsewhere it counts nowhere, as before.
+pub type GainRule = HashSet<Uuid>;
+
+fn sign(e: &DecryptedExpense, rule: &GainRule) -> Option<f64> {
+    match e.expense_type {
+        ExpenseType::Expense => Some(1.0),
+        ExpenseType::Gain if rule.contains(&e.project_id) => Some(-1.0),
+        _ => None,
+    }
+}
+
+fn counted(e: &DecryptedExpense, rule: &GainRule) -> bool {
+    sign(e, rule).is_some()
+}
+
+/// What an entry adds to a spending figure.
+pub fn spent(e: &DecryptedExpense, rule: &GainRule) -> f64 {
+    sign(e, rule).map_or(0.0, |s| s * e.amount)
+}
+
 fn parse_date(date: &str) -> Option<Date> {
     Date::parse_ymd(date)
 }
@@ -58,8 +79,8 @@ fn sort_desc<K>(data: &mut [(K, f64)]) {
     data.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
 }
 
-pub fn total_spend(expenses: &[DecryptedExpense]) -> f64 {
-    expenses.iter().filter(|e| is_expense(e)).map(|e| e.amount).sum()
+pub fn total_spend(expenses: &[DecryptedExpense], rule: &GainRule) -> f64 {
+    expenses.iter().map(|e| spent(e, rule)).sum()
 }
 
 pub fn expense_count(expenses: &[DecryptedExpense]) -> usize {
@@ -108,10 +129,10 @@ pub fn sum_by_expense(payments: &[DecryptedPayment], user_id: i32, is_debt: bool
 
 /// Each expense restated as my share of it, so every aggregate works unchanged on it. Expenses I
 /// owe nothing on are dropped rather than zeroed: a zero would still count and still list.
-pub fn with_my_share(expenses: &[DecryptedExpense], share: &HashMap<i32, f64>) -> Vec<DecryptedExpense> {
+pub fn with_my_share(expenses: &[DecryptedExpense], share: &HashMap<i32, f64>, rule: &GainRule) -> Vec<DecryptedExpense> {
     expenses
         .iter()
-        .filter(|e| is_expense(e))
+        .filter(|e| counted(e, rule))
         .filter_map(|e| match share.get(&e.id) {
             Some(amount) if *amount > 0.0 => Some(DecryptedExpense { amount: *amount, ..e.clone() }),
             _ => None,
@@ -119,8 +140,8 @@ pub fn with_my_share(expenses: &[DecryptedExpense], share: &HashMap<i32, f64>) -
         .collect()
 }
 
-pub fn sum_over(expenses: &[DecryptedExpense], by_expense: &HashMap<i32, f64>) -> f64 {
-    expenses.iter().filter(|e| is_expense(e)).filter_map(|e| by_expense.get(&e.id)).sum()
+pub fn sum_over(expenses: &[DecryptedExpense], by_expense: &HashMap<i32, f64>, rule: &GainRule) -> f64 {
+    expenses.iter().filter_map(|e| Some(sign(e, rule)? * by_expense.get(&e.id)?)).sum()
 }
 
 /// Each project's own categories, by project. Across projects every category rolls up into its
@@ -156,10 +177,10 @@ fn by_value(a: &(ShownCategory, f64), b: &(ShownCategory, f64)) -> std::cmp::Ord
     b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal).then_with(|| a.0.cmp(&b.0))
 }
 
-pub fn aggregate_by_category(expenses: &[DecryptedExpense], lens: &ChartCategories) -> Vec<(ShownCategory, f64)> {
+pub fn aggregate_by_category(expenses: &[DecryptedExpense], lens: &ChartCategories, rule: &GainRule) -> Vec<(ShownCategory, f64)> {
     let mut map: HashMap<ShownCategory, f64> = HashMap::new();
-    for e in expenses.iter().filter(|e| is_expense(e)) {
-        *map.entry(lens.of(e)).or_default() += e.amount;
+    for e in expenses.iter().filter(|e| counted(e, rule)) {
+        *map.entry(lens.of(e)).or_default() += spent(e, rule);
     }
     let mut result: Vec<(ShownCategory, f64)> = map.into_iter().collect();
     result.sort_by(by_value);
@@ -167,12 +188,15 @@ pub fn aggregate_by_category(expenses: &[DecryptedExpense], lens: &ChartCategori
 }
 
 /// The five largest categories, then everything else as one `other` slice, last. A custom
-/// category follows its parent when both are shown.
-pub fn fold_categories(data: &[(ShownCategory, f64)], other: &ShownCategory) -> Vec<(ShownCategory, f64)> {
+/// category follows its parent when both are shown. Rolled up, every parent fits and none is
+/// folded: the tail would otherwise be drawn as the "Autres" category it is not.
+pub fn fold_categories(data: &[(ShownCategory, f64)], lens: &ChartCategories) -> Vec<(ShownCategory, f64)> {
+    let other = &lens.other();
+    let top = if lens.roll_up { usize::MAX } else { TOP_CATEGORIES };
     let mut sorted = data.to_vec();
     sorted.sort_by(by_value);
     let kept: Vec<(ShownCategory, f64)> =
-        sorted.iter().take(TOP_CATEGORIES).filter(|(k, _)| k != other).cloned().collect();
+        sorted.iter().take(top).filter(|(k, _)| k != other).cloned().collect();
     let rest: f64 = sorted.iter().filter(|(k, _)| !kept.iter().any(|(c, _)| c == k)).map(|(_, v)| v).sum();
     let mut out: Vec<(ShownCategory, f64)> = Vec::new();
     for (category, value) in kept.iter().filter(|(c, _)| !is_child(c, &kept)) {
@@ -181,7 +205,7 @@ pub fn fold_categories(data: &[(ShownCategory, f64)], other: &ShownCategory) -> 
             out.extend(kept.iter().filter(|(c, _)| is_child(c, &kept) && c.parent == category.id).cloned());
         }
     }
-    if rest > 0.0 {
+    if rest.abs() >= 0.005 {
         out.push((other.clone(), rest));
     }
     out
@@ -208,12 +232,12 @@ pub struct CategoryShare {
     pub group: f64,
 }
 
-pub fn category_shares(group: &[DecryptedExpense], my_share: &HashMap<i32, f64>, lens: &ChartCategories) -> Vec<CategoryShare> {
-    let shown = fold_categories(&aggregate_by_category(group, lens), &lens.other());
+pub fn category_shares(group: &[DecryptedExpense], my_share: &HashMap<i32, f64>, lens: &ChartCategories, rule: &GainRule) -> Vec<CategoryShare> {
+    let shown = fold_categories(&aggregate_by_category(group, lens, rule), lens);
     let mut mine: HashMap<ShownCategory, f64> = HashMap::new();
-    for e in group.iter().filter(|e| is_expense(e)) {
-        if let Some(share) = my_share.get(&e.id) {
-            *mine.entry(folded_category(e, &shown, lens)).or_default() += share;
+    for e in group {
+        if let (Some(sign), Some(share)) = (sign(e, rule), my_share.get(&e.id)) {
+            *mine.entry(folded_category(e, &shown, lens)).or_default() += sign * share;
         }
     }
     shown
@@ -231,9 +255,10 @@ pub fn expenses_in_category(
     category: &ShownCategory,
     shown: &[(ShownCategory, f64)],
     lens: &ChartCategories,
+    rule: &GainRule,
 ) -> Vec<DecryptedExpense> {
     let mut out: Vec<DecryptedExpense> =
-        expenses.iter().filter(|e| is_expense(e) && folded_category(e, shown, lens) == *category).cloned().collect();
+        expenses.iter().filter(|e| counted(e, rule) && folded_category(e, shown, lens) == *category).cloned().collect();
     out.sort_by(|a, b| b.date.cmp(&a.date).then(b.id.cmp(&a.id)));
     out
 }
@@ -246,20 +271,21 @@ pub struct PersonShare {
 }
 
 /// From the payment rows, not `author_id`: the author is whoever typed the expense in.
-pub fn paid_vs_share(expenses: &[DecryptedExpense], payments: &[DecryptedPayment]) -> Vec<PersonShare> {
-    let ids: HashSet<i32> = expenses.iter().filter(|e| is_expense(e)).map(|e| e.id).collect();
+pub fn paid_vs_share(expenses: &[DecryptedExpense], payments: &[DecryptedPayment], rule: &GainRule) -> Vec<PersonShare> {
+    let signs: HashMap<i32, f64> = expenses.iter().filter_map(|e| Some((e.id, sign(e, rule)?))).collect();
     let mut by_user: HashMap<i32, (f64, f64)> = HashMap::new();
-    for p in payments.iter().filter(|p| ids.contains(&p.expense_id)) {
+    for p in payments {
+        let Some(sign) = signs.get(&p.expense_id) else { continue };
         let entry = by_user.entry(p.user_id).or_default();
         if p.is_debt {
-            entry.1 += p.amount;
+            entry.1 += sign * p.amount;
         } else {
-            entry.0 += p.amount;
+            entry.0 += sign * p.amount;
         }
     }
     let mut rows: Vec<PersonShare> = by_user
         .into_iter()
-        .filter(|(_, (paid, share))| *paid > 0.0 || *share > 0.0)
+        .filter(|(_, (paid, share))| *paid != 0.0 || *share != 0.0)
         .map(|(user_id, (paid, share))| PersonShare { user_id, paid, share })
         .collect();
     rows.sort_by(|a, b| {
@@ -329,12 +355,12 @@ pub fn bucket_starts(from: Date, to: Date, bucket: Bucket) -> Vec<Date> {
     out
 }
 
-pub fn sum_by_bucket(expenses: &[DecryptedExpense], starts: &[Date], bucket: Bucket) -> Vec<f64> {
+pub fn sum_by_bucket(expenses: &[DecryptedExpense], starts: &[Date], bucket: Bucket, rule: &GainRule) -> Vec<f64> {
     let index: HashMap<Date, usize> = starts.iter().enumerate().map(|(i, d)| (*d, i)).collect();
     let mut out = vec![0.0; starts.len()];
-    for e in expenses.iter().filter(|e| is_expense(e)) {
+    for e in expenses.iter().filter(|e| counted(e, rule)) {
         if let Some(i) = parse_date(&e.date).and_then(|d| index.get(&bucket_start(d, bucket))) {
-            out[*i] += e.amount;
+            out[*i] += spent(e, rule);
         }
     }
     out
@@ -366,13 +392,19 @@ pub fn balance_by_bucket(
     user_id: i32,
     starts: &[Date],
     bucket: Bucket,
+    rule: &GainRule,
 ) -> Vec<f64> {
-    let dates: HashMap<i32, Date> =
-        expenses.iter().filter_map(|e| parse_date(&e.date).map(|d| (e.id, bucket_start(d, bucket)))).collect();
+    let dates: HashMap<i32, (Date, bool)> = expenses
+        .iter()
+        .filter_map(|e| {
+            let reversed = e.expense_type == ExpenseType::Gain && rule.contains(&e.project_id);
+            parse_date(&e.date).map(|d| (e.id, (bucket_start(d, bucket), reversed)))
+        })
+        .collect();
     let deltas: Vec<(Date, f64)> = payments
         .iter()
         .filter(|p| p.user_id == user_id)
-        .filter_map(|p| dates.get(&p.expense_id).map(|d| (*d, if p.is_debt { -p.amount } else { p.amount })))
+        .filter_map(|p| dates.get(&p.expense_id).map(|(d, reversed)| (*d, crate::expenses::helpers::gain_rule::balance_delta(p, *reversed))))
         .collect();
     starts.iter().map(|start| deltas.iter().filter(|(d, _)| d <= start).map(|(_, v)| v).sum()).collect()
 }
@@ -384,14 +416,14 @@ pub struct CurrencyTotals {
 }
 
 /// Grouped per currency and never summed across: each project's amounts are in its own currency.
-pub fn totals_by_project(expenses: &[DecryptedExpense], projects: &[ProjectInfo]) -> Vec<CurrencyTotals> {
+pub fn totals_by_project(expenses: &[DecryptedExpense], projects: &[ProjectInfo], rule: &GainRule) -> Vec<CurrencyTotals> {
     let mut by_project: HashMap<Uuid, f64> = HashMap::new();
-    for e in expenses.iter().filter(|e| is_expense(e)) {
-        *by_project.entry(e.project_id).or_default() += e.amount;
+    for e in expenses.iter().filter(|e| counted(e, rule)) {
+        *by_project.entry(e.project_id).or_default() += spent(e, rule);
     }
     let mut groups: Vec<CurrencyTotals> = vec![];
     for p in projects {
-        let Some(total) = by_project.get(&p.id).copied().filter(|t| *t > 0.0) else {
+        let Some(total) = by_project.get(&p.id).copied() else {
             continue;
         };
         match groups.iter_mut().find(|g| g.currency == p.currency) {
@@ -488,7 +520,7 @@ mod tests {
     fn paid_vs_share_credits_the_payer_not_the_author() {
         let e = expense(1, 100.0, "2025-01-01", "Nourriture");
         let payments = [payment(1, 2, false, 100.0), payment(1, 1, true, 50.0), payment(1, 2, true, 50.0)];
-        let rows = paid_vs_share(&[e], &payments);
+        let rows = paid_vs_share(&[e], &payments, &GainRule::new());
         assert_eq!(rows[0], PersonShare { user_id: 2, paid: 100.0, share: 50.0 });
         assert_eq!(rows[1], PersonShare { user_id: 1, paid: 0.0, share: 50.0 });
     }
@@ -498,7 +530,7 @@ mod tests {
         let mut transfer = expense(2, 30.0, "2025-01-01", "Autres");
         transfer.expense_type = ExpenseType::Transfer;
         let payments = [payment(2, 1, false, 30.0), payment(2, 2, true, 30.0), payment(99, 1, false, 5.0)];
-        assert!(paid_vs_share(&[transfer], &payments).is_empty());
+        assert!(paid_vs_share(&[transfer], &payments, &GainRule::new()).is_empty());
     }
 
     #[test]
@@ -517,7 +549,7 @@ mod tests {
             ProjectInfo { id: Uuid::from_u128(1), name: "Flat".into(), currency: "EUR".into(), my_user_id: None },
             ProjectInfo { id: Uuid::from_u128(2), name: "NYC".into(), currency: "USD".into(), my_user_id: None },
         ];
-        let groups = totals_by_project(&[eur, usd], &projects);
+        let groups = totals_by_project(&[eur, usd], &projects, &GainRule::new());
         assert_eq!(groups.len(), 2);
         assert!(groups.iter().all(|g| g.rows.len() == 1 && g.rows[0].1 == 100.0));
     }
@@ -529,7 +561,7 @@ mod tests {
         let bucket = auto_bucket(from, to);
         assert_eq!(bucket, Bucket::Day);
         let starts = bucket_starts(from, to, bucket);
-        assert_eq!(sum_by_bucket(&trip, &starts, bucket), vec![10.0; 10]);
+        assert_eq!(sum_by_bucket(&trip, &starts, bucket, &GainRule::new()), vec![10.0; 10]);
     }
 
     #[test]
@@ -550,7 +582,7 @@ mod tests {
     #[test]
     fn empty_buckets_are_kept_as_zero() {
         let starts = bucket_starts(day("2026-01-01"), day("2026-03-31"), Bucket::Month);
-        let spend = sum_by_bucket(&[expense(1, 5.0, "2026-03-02", "Nourriture")], &starts, Bucket::Month);
+        let spend = sum_by_bucket(&[expense(1, 5.0, "2026-03-02", "Nourriture")], &starts, Bucket::Month, &GainRule::new());
         assert_eq!(spend, vec![0.0, 0.0, 5.0]);
     }
 
@@ -578,9 +610,69 @@ mod tests {
             payment(3, 1, true, 50.0),
         ];
         let starts = bucket_starts(day("2026-09-12"), day("2026-09-21"), Bucket::Day);
-        let balance = balance_by_bucket(&expenses, &payments, 1, &starts, Bucket::Day);
+        let balance = balance_by_bucket(&expenses, &payments, 1, &starts, Bucket::Day, &GainRule::new());
         assert_eq!(balance.first(), Some(&30.0));
         assert_eq!(balance.last(), Some(&-20.0));
+    }
+
+    fn gain(id: i32, amount: f64, date: &str, category: &str) -> DecryptedExpense {
+        DecryptedExpense { expense_type: ExpenseType::Gain, ..expense(id, amount, date, category) }
+    }
+
+    fn under_rule() -> GainRule {
+        GainRule::from([Uuid::nil()])
+    }
+
+    #[test]
+    fn under_the_rule_a_gain_lowers_every_spending_figure_and_without_it_counts_nowhere() {
+        let entries = [expense(1, 100.0, "2026-11-02", "Nourriture"), gain(2, 30.0, "2026-11-03", "Nourriture")];
+        let payments = [payment(1, 1, false, 100.0), payment(1, 1, true, 50.0), payment(1, 2, true, 50.0), payment(2, 2, false, 30.0), payment(2, 1, true, 15.0), payment(2, 2, true, 15.0)];
+        let mine = HashMap::from([(1, 50.0), (2, 15.0)]);
+        let starts = bucket_starts(day("2026-11-01"), day("2026-11-30"), Bucket::Month);
+        let project = [ProjectInfo { id: Uuid::nil(), name: "Trip".into(), currency: "EUR".into(), my_user_id: Some(1) }];
+        for (rule, total) in [(GainRule::new(), 100.0), (under_rule(), 70.0)] {
+            assert_eq!(total_spend(&entries, &rule), total);
+            assert_eq!(aggregate_by_category(&entries, &ChartCategories::default(), &rule)[0].1, total);
+            assert_eq!(sum_by_bucket(&entries, &starts, Bucket::Month, &rule), vec![total]);
+            assert_eq!(totals_by_project(&entries, &project, &rule)[0].rows[0].1, total);
+        }
+        assert_eq!(total_spend(&with_my_share(&entries, &mine, &under_rule()), &under_rule()), 35.0);
+        assert_eq!(sum_over(&entries, &HashMap::from([(1, 100.0), (2, 30.0)]), &under_rule()), 70.0);
+        let people = paid_vs_share(&entries, &payments, &under_rule());
+        let of = |user: i32| people.iter().find(|p| p.user_id == user).map(|p| (p.paid, p.share)).unwrap();
+        assert_eq!((of(1), of(2)), ((100.0, 35.0), (-30.0, 35.0)));
+    }
+
+    #[test]
+    fn a_refund_bigger_than_its_category_goes_negative_and_the_list_still_adds_up_to_the_total() {
+        let entries = [expense(1, 50.0, "2026-11-02", "Nourriture"), expense(2, 100.0, "2026-11-02", "Transport"), gain(3, 80.0, "2026-11-03", "Nourriture")];
+        let lens = ChartCategories::default();
+        let slices = fold_categories(&aggregate_by_category(&entries, &lens, &under_rule()), &lens);
+        assert_eq!(slices.iter().map(|(c, v)| (c.id.as_str(), *v)).collect::<Vec<_>>(), vec![("Transport", 100.0), ("Nourriture", -30.0)]);
+        assert_eq!(slices.iter().map(|(_, v)| v).sum::<f64>(), total_spend(&entries, &under_rule()));
+        let refund = expenses_in_category(&entries, &slices[1].0, &slices, &lens, &under_rule());
+        assert_eq!(refund.iter().map(|e| spent(e, &under_rule())).collect::<Vec<_>>(), vec![-80.0, 50.0]);
+    }
+
+    #[test]
+    fn a_project_whose_refunds_outweigh_its_spending_is_listed_not_dropped() {
+        let entries = [expense(1, 10.0, "2026-11-02", "Nourriture"), gain(2, 25.0, "2026-11-03", "Nourriture")];
+        let project = [ProjectInfo { id: Uuid::nil(), name: "Trip".into(), currency: "EUR".into(), my_user_id: Some(1) }];
+        assert_eq!(totals_by_project(&entries, &project, &under_rule())[0].rows, vec![("Trip".to_string(), -15.0)]);
+    }
+
+    #[test]
+    fn under_the_rule_the_balance_chart_ends_where_the_balance_tab_does() {
+        let entries = [expense(1, 60.0, "2026-11-02", "Nourriture"), gain(2, 10.0, "2026-11-03", "Autres")];
+        let payments = [payment(1, 2, false, 60.0), payment(1, 1, true, 30.0), payment(1, 2, true, 30.0), payment(2, 1, false, 10.0), payment(2, 1, true, 5.0), payment(2, 2, true, 5.0)];
+        let starts = bucket_starts(day("2026-11-01"), day("2026-11-05"), Bucket::Day);
+        for (rule, reversed) in [(GainRule::new(), HashSet::new()), (under_rule(), HashSet::from([2]))] {
+            let tab = crate::expenses::helpers::project_data::summary_from_payments(&payments, &reversed);
+            for user in [1, 2] {
+                assert_eq!(balance_by_bucket(&entries, &payments, user, &starts, Bucket::Day, &rule).last(), Some(&tab.summary[&user]));
+            }
+        }
+        assert_eq!(balance_by_bucket(&entries, &payments, 1, &starts, Bucket::Day, &under_rule()).last(), Some(&-35.0));
     }
 
     #[test]
@@ -597,7 +689,7 @@ mod tests {
         .into_iter()
         .map(|(c, v)| (ShownCategory::builtin(crate::categories::custom::builtin_id(c).unwrap()), v))
         .collect();
-        let folded = fold_categories(&data, &ShownCategory::builtin(OTHER));
+        let folded = fold_categories(&data, &ChartCategories::default());
         let names: Vec<_> = folded.iter().map(|(k, _)| k.id.as_str()).collect();
         assert_eq!(names, ["Nourriture", "Transport", "Hébergement", "Loisirs", "Autres"]);
         assert_eq!(folded.last().unwrap().1, 65.0);
@@ -608,7 +700,7 @@ mod tests {
     fn category_shares_split_mine_from_the_group() {
         let group = [expense(1, 100.0, "2026-01-01", "Nourriture"), expense(2, 60.0, "2026-01-01", "Transport")];
         let share = HashMap::from([(1, 25.0)]);
-        let rows = category_shares(&group, &share, &ChartCategories::default());
+        let rows = category_shares(&group, &share, &ChartCategories::default(), &GainRule::new());
         assert_eq!(rows[0], CategoryShare { category: ShownCategory::builtin("Nourriture"), mine: 25.0, group: 100.0 });
         assert_eq!(rows[1], CategoryShare { category: ShownCategory::builtin("Transport"), mine: 0.0, group: 60.0 });
     }
@@ -626,13 +718,13 @@ mod tests {
             expense(3, 96.0, "2026-01-01", "c-0000000a"),
         ];
         let one = lens(list.clone(), false);
-        let slices = fold_categories(&aggregate_by_category(&expenses, &one), &one.other());
+        let slices = fold_categories(&aggregate_by_category(&expenses, &one, &GainRule::new()), &one);
         let ids: Vec<&str> = slices.iter().map(|(c, _)| c.id.as_str()).collect();
         assert_eq!(ids, ["Nourriture", "c-0000000a", "Transport"]);
         assert!(is_child(&slices[1].0, &slices));
         assert_eq!(slices[1].0.parent, "Nourriture");
         let all = lens(list, true);
-        let rolled = aggregate_by_category(&expenses, &all);
+        let rolled = aggregate_by_category(&expenses, &all, &GainRule::new());
         assert_eq!(rolled[0], (ShownCategory::builtin("Nourriture"), 396.0));
         assert_eq!(rolled.len(), 2);
     }
@@ -645,7 +737,7 @@ mod tests {
             .enumerate()
             .map(|(i, c)| expense(i as i32, 100.0 - i as f64, "2026-01-01", c))
             .collect();
-        let slices = fold_categories(&aggregate_by_category(&expenses, &one), &one.other());
+        let slices = fold_categories(&aggregate_by_category(&expenses, &one, &GainRule::new()), &one);
         let last = slices.last().unwrap();
         assert_eq!((last.0.name.as_deref(), last.1), (Some("Divers"), 95.0 + 94.0));
         assert_eq!(slices.iter().filter(|(c, _)| c.id == "Autres").count(), 1);
@@ -654,7 +746,7 @@ mod tests {
     #[test]
     fn my_share_replaces_the_amount_and_drops_zero() {
         let expenses = [expense(7, 200.0, "2025-01-01", "Nourriture"), expense(8, 50.0, "2025-01-01", "Nourriture")];
-        let out = with_my_share(&expenses, &HashMap::from([(7, 100.0), (8, 0.0)]));
+        let out = with_my_share(&expenses, &HashMap::from([(7, 100.0), (8, 0.0)]), &GainRule::new());
         assert_eq!(out.len(), 1);
         assert_eq!((out[0].id, out[0].amount), (7, 100.0));
     }
@@ -667,8 +759,8 @@ mod tests {
             .map(|(i, c)| expense(i as i32, 100.0 - i as f64, "2026-01-01", c))
             .collect();
         let lens = ChartCategories::default();
-        let shown = fold_categories(&aggregate_by_category(&expenses, &lens), &lens.other());
-        let other = expenses_in_category(&expenses, &lens.other(), &shown, &lens);
+        let shown = fold_categories(&aggregate_by_category(&expenses, &lens, &GainRule::new()), &lens);
+        let other = expenses_in_category(&expenses, &lens.other(), &shown, &lens, &GainRule::new());
         assert_eq!(other.len(), 1);
         assert_eq!(other[0].category.as_deref(), Some("Services"));
     }

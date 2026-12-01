@@ -1,18 +1,18 @@
 use api::account_projects::account_projects_controller::upsert_account_project;
-use api::expenses::expenses_controller::batch_add_expenses;
 use api::tricount::tricount_controller::fetch_tricount_registry;
 use api::tricount::tricount_models::TricountImportRequest;
 use dioxus::fullstack::Json;
 use dioxus::prelude::*;
 use crate::tid;
+use shared::time::DateTime;
 use shared::{
     round_currency, sums_to_total, Account as AccountData, CreatableExpense, CreatableProject,
     CreatableUser, EncryptedPair, ExpensePayload, ExpenseType, ProjectPayload,
-    UpsertAccountProject, User,
+    UpsertAccountProject,
 };
 
 use crate::entity_ids::{add_participants, new_expense, new_participant};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use uuid::Uuid;
 
 use crate::common::creator_proof::new_creator_proof;
@@ -22,6 +22,7 @@ use crate::crypto::{
     wrap_key, WrapUse,
 };
 use crate::expenses::helpers::expense_modal_helpers::with_shares;
+use crate::projects::import_write::{expense_batches, ids_by_payload, send_expense_batches};
 use crate::route::Route;
 
 #[derive(Props, Clone, PartialEq)]
@@ -99,10 +100,15 @@ pub fn ImportTricountModal(props: ImportTricountModalProps) -> Element {
             let planned = match plan_entries(
                 registry.all_registry_entry.iter().filter_map(|w| w.entry.as_ref()),
                 &known,
+                crate::common::local_time::to_local,
             ) {
                 Ok(p) => p,
-                Err(count) => {
-                    error_msg.set(Some(tid!("import-tricount-unimportable", count: count as i64)));
+                Err(refused) => {
+                    error_msg.set(Some(if refused.income > 0 {
+                        tid!("import-tricount-income", count: refused.income as i64)
+                    } else {
+                        tid!("import-tricount-unimportable", count: refused.other as i64)
+                    }));
                     loading.set(false);
                     return;
                 }
@@ -170,7 +176,7 @@ pub fn ImportTricountModal(props: ImportTricountModalProps) -> Element {
                 }
             };
 
-            let uuid_to_id = ids_by_member(&sent, &created_users);
+            let uuid_to_id = ids_by_payload(&sent, &created_users);
 
             let mut expenses_batch: Vec<CreatableExpense> = Vec::new();
             for entry in &planned {
@@ -185,17 +191,18 @@ pub fn ImportTricountModal(props: ImportTricountModalProps) -> Element {
                     return;
                 };
 
-                let Ok(expense) = imported_expense(&enc_key, project.id, entry, payer_id, &debtor_ids) else { continue };
+                let Ok(expense) = imported_expense(&enc_key, project.id, entry, payer_id, &debtor_ids) else {
+                    error_msg.set(Some(tid!("import-tricount-encryption-failed")));
+                    loading.set(false);
+                    return;
+                };
                 expenses_batch.push(expense);
             }
 
-            if !expenses_batch.is_empty() {
-                crate::common::project_token::scope_key(Some(&enc_key));
-                if let Err(e) = batch_add_expenses(Json(expenses_batch)).await {
-                    error_msg.set(Some(error_message(&e)));
-                    loading.set(false);
-                    return;
-                }
+            if let Err(e) = send_expense_batches(&enc_key, expense_batches(expenses_batch), |_| {}).await {
+                error_msg.set(Some(error_message(&e)));
+                loading.set(false);
+                return;
             }
 
             // user_id is None - the user identifies themselves later via UserSelectionModal, which
@@ -260,7 +267,7 @@ pub fn ImportTricountModal(props: ImportTricountModalProps) -> Element {
                                     onclick: move |_| {
                                         match &clipboard_ctx {
                                             Some(reader) => {
-                                                if let Some(text) = reader() {
+                                                if let crate::common::ClipboardRead::Text(text) = reader() {
                                                     let text = text.trim().to_string();
                                                     if !text.is_empty() {
                                                         tricount_key.set(text);
@@ -317,11 +324,19 @@ pub fn ImportTricountModal(props: ImportTricountModalProps) -> Element {
 #[derive(Debug, PartialEq)]
 struct PlannedEntry<'a> {
     name: &'a str,
-    date: &'a str,
+    date: String,
     total: f64,
     transfer: bool,
     payer: &'a str,
     debtors: Vec<(&'a str, f64)>,
+}
+
+/// How many entries cannot be imported faithfully. Incomes are counted apart: a Counted gain
+/// credits whoever received the money, where Tricount has them owe it (issue #3).
+#[derive(Debug, PartialEq)]
+struct Refused {
+    income: usize,
+    other: usize,
 }
 
 /// The entries to import, or how many cannot be imported faithfully. Checked before the project
@@ -334,26 +349,36 @@ struct PlannedEntry<'a> {
 fn plan_entries<'a>(
     entries: impl Iterator<Item = &'a serde_json::Value>,
     members: &HashSet<&str>,
-) -> Result<Vec<PlannedEntry<'a>>, usize> {
+    to_local: impl Fn(DateTime) -> DateTime,
+) -> Result<Vec<PlannedEntry<'a>>, Refused> {
     let member = |membership: &'a serde_json::Value| {
         membership["RegistryMembershipNonUser"]["uuid"].as_str().filter(|u| members.contains(u))
     };
     let mut planned = Vec::new();
-    let mut unimportable = 0;
+    let mut refused = Refused { income: 0, other: 0 };
     for entry in entries {
         let Some(name) = entry["description"].as_str().filter(|s| !s.is_empty()) else { continue };
         let Some(total) = entry["amount"]["value"].as_str().and_then(|s| s.parse::<f64>().ok())
         else {
             continue;
         };
+        let transfer = match entry["type_transaction"].as_str() {
+            Some("BALANCE") => true,
+            Some("NORMAL") | None => false,
+            Some("INCOME") => {
+                refused.income += 1;
+                continue;
+            }
+            Some(_) => {
+                refused.other += 1;
+                continue;
+            }
+        };
         let total = round_currency(total.abs());
-        // `s.get(..10)`, not `&s[..10]`: this is a field of a third-party API response, and
-        // byte-slicing panics when index 10 is not a UTF-8 char boundary. `len() >= 10` does not
-        // rule that out - it counts bytes.
-        let date = entry["created"].as_str().and_then(|s| s.get(..10)).unwrap_or("2000-01-01");
+        let date = entry_date(entry, &to_local);
 
         let Some(payer) = member(&entry["membership_owned"]) else {
-            unimportable += 1;
+            refused.other += 1;
             continue;
         };
         let mut debtors = Vec::new();
@@ -372,17 +397,34 @@ fn plan_entries<'a>(
         // Tricount's allocations can round off against its own total, and imports bypass the form -
         // nothing else would catch it before the expense lands permanently flagged inconsistent.
         if !mapped || !balance_allocations(total, &mut debtors) {
-            unimportable += 1;
+            refused.other += 1;
             continue;
         }
-        let transfer = entry["type_transaction"].as_str() == Some("BALANCE");
         planned.push(PlannedEntry { name, date, total, transfer, payer, debtors });
     }
-    if unimportable > 0 {
-        Err(unimportable)
+    if refused.income + refused.other > 0 {
+        Err(refused)
     } else {
         Ok(planned)
     }
+}
+
+/// The day the user gave the entry (`date`; `created` is when it was saved). Tricount writes both
+/// in UTC with the time of day kept, so an entry dated just after midnight in France reads as the
+/// day before until it is moved into the importing device's zone. Only that exact format is read:
+/// a day kept from any other would skip the move into the zone.
+fn entry_date(entry: &serde_json::Value, to_local: impl Fn(DateTime) -> DateTime) -> String {
+    ["date", "created"]
+        .into_iter()
+        .filter_map(|field| entry[field].as_str())
+        .find_map(|s| tricount_day(s, &to_local))
+        .unwrap_or_else(|| "2000-01-01".to_string())
+}
+
+fn tricount_day(s: &str, to_local: impl Fn(DateTime) -> DateTime) -> Option<String> {
+    let utc = serde_json::from_value::<DateTime>(serde_json::Value::String(s.replacen(' ', "T", 1))).ok()?;
+    let day = to_local(utc).date();
+    (utc != DateTime::MAX && day.year() >= 1).then(|| day.ymd())
 }
 
 /// No conversion: the imported project adopts the Tricount registry's own currency, so every amount
@@ -399,7 +441,7 @@ fn imported_expense(
         name: entry.name.to_string(),
         amount: entry.total,
         expense_type: expense_type.as_str().to_string(),
-        date: entry.date.to_string(),
+        date: entry.date.clone(),
         description: None,
         category: None,
         source_currency: None,
@@ -438,26 +480,23 @@ fn balance_allocations<T>(total: f64, allocations: &mut [(T, f64)]) -> bool {
     true
 }
 
-/// Each row `add_user` returns carries the ciphertext it was sent, under a random IV, so the
-/// pairing holds whatever order the rows come back in and however many members share an alias.
-fn ids_by_member(sent: &[(String, EncryptedPair)], created: &[User]) -> HashMap<String, i32> {
-    sent.iter()
-        .filter_map(|(uuid, payload)| created.iter().find(|u| &u.payload == payload).map(|u| (uuid.clone(), u.id)))
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{balance_allocations, ids_by_member, imported_expense, plan_entries, PlannedEntry};
+    use super::{balance_allocations, entry_date, imported_expense, plan_entries, PlannedEntry, Refused};
     use serde_json::{json, Value};
+    use shared::time::DateTime;
     use shared::{sums_to_total, EncryptedPair, User};
     use std::collections::HashSet;
+
+    fn utc(at: DateTime) -> DateTime {
+        at
+    }
 
     #[test]
     fn every_imported_expense_seals_the_id_it_sends_in_clear() {
         use crate::common::test_fixtures::TEST_KEY;
         use shared::entity::{read, Slot};
-        let entry = PlannedEntry { name: "Dinner", date: "2026-09-01", total: 30.0, transfer: false, payer: "a", debtors: vec![] };
+        let entry = PlannedEntry { name: "Dinner", date: "2026-09-01".to_string(), total: 30.0, transfer: false, payer: "a", debtors: vec![] };
         let created = imported_expense(&TEST_KEY, uuid::Uuid::nil(), &entry, 1, &[(1, 15.0), (2, 15.0)]).unwrap();
         let eid = created.client_op_id.expect("an id in clear");
         assert_eq!(read(&crate::crypto::decrypt(&TEST_KEY, &created.payload).unwrap(), Slot::Expense), Ok(Some(eid)));
@@ -476,7 +515,7 @@ mod tests {
             User { id: 20, payload: pair("iv-2"), ..Default::default() },
             User { id: 10, payload: pair("iv-1"), ..Default::default() },
         ];
-        let ids = ids_by_member(&sent, &created);
+        let ids = crate::projects::import_write::ids_by_payload(&sent, &created);
         assert_eq!(ids.get("alice-1"), Some(&10));
         assert_eq!(ids.get("alice-2"), Some(&20));
     }
@@ -485,7 +524,7 @@ mod tests {
     fn a_member_without_its_row_gets_no_id() {
         let sent = vec![("a".to_string(), pair("iv-1")), ("b".to_string(), pair("iv-2"))];
         let created = vec![User { id: 10, payload: pair("iv-3"), ..Default::default() }];
-        assert!(ids_by_member(&sent, &created).is_empty());
+        assert!(crate::projects::import_write::ids_by_payload(&sent, &created).is_empty());
     }
 
     fn non_user(uuid: &str) -> Value {
@@ -512,12 +551,12 @@ mod tests {
     #[test]
     fn a_plain_split_is_planned() {
         let entries = [entry(non_user("a"), &[(non_user("a"), "-15.00"), (non_user("b"), "-15.00")])];
-        let planned = plan_entries(entries.iter(), &members()).unwrap();
+        let planned = plan_entries(entries.iter(), &members(), utc).unwrap();
         assert_eq!(
             planned,
             vec![PlannedEntry {
                 name: "Dinner",
-                date: "2026-09-01",
+                date: "2026-09-01".to_string(),
                 total: 30.0,
                 transfer: false,
                 payer: "a",
@@ -531,25 +570,122 @@ mod tests {
     fn a_debtor_who_is_not_a_plain_member_refuses_the_import() {
         let account_member = json!({ "RegistryMembershipUser": { "uuid": "c" } });
         let entries = [entry(non_user("a"), &[(non_user("a"), "-15.00"), (account_member, "-15.00")])];
-        assert_eq!(plan_entries(entries.iter(), &members()), Err(1));
+        assert_eq!(plan_entries(entries.iter(), &members(), utc), Err(Refused { income: 0, other: 1 }));
     }
 
     #[test]
     fn an_unknown_payer_refuses_the_import() {
         let entries = [entry(non_user("z"), &[(non_user("a"), "-30.00")])];
-        assert_eq!(plan_entries(entries.iter(), &members()), Err(1));
+        assert_eq!(plan_entries(entries.iter(), &members(), utc), Err(Refused { income: 0, other: 1 }));
     }
 
     #[test]
     fn allocations_far_from_the_total_refuse_the_import() {
         let entries = [entry(non_user("a"), &[(non_user("a"), "-10.00"), (non_user("b"), "-10.00")])];
-        assert_eq!(plan_entries(entries.iter(), &members()), Err(1));
+        assert_eq!(plan_entries(entries.iter(), &members(), utc), Err(Refused { income: 0, other: 1 }));
     }
 
     #[test]
     fn entries_that_are_not_expenses_are_skipped_not_counted() {
         let entries = [json!({ "amount": { "value": "-5.00" } }), json!({ "description": "x" })];
-        assert_eq!(plan_entries(entries.iter(), &members()), Ok(vec![]));
+        assert_eq!(plan_entries(entries.iter(), &members(), utc), Ok(vec![]));
+    }
+
+    #[test]
+    fn the_date_the_user_entered_is_imported_not_the_creation_date() {
+        let mut backdated = entry(non_user("a"), &[(non_user("a"), "-15.00"), (non_user("b"), "-15.00")]);
+        backdated["created"] = json!("2026-11-26 08:45:58.670739");
+        backdated["date"] = json!("2026-11-21 08:45:00.000000");
+        let entries = [backdated];
+        let planned = plan_entries(entries.iter(), &members(), utc).unwrap();
+        assert_eq!(planned[0].date, "2026-11-21");
+    }
+
+    #[test]
+    fn an_income_refuses_the_import() {
+        let income = json!({
+            "description": "Refund",
+            "type_transaction": "INCOME",
+            "created": "2026-11-26 08:47:17.725938",
+            "date": "2026-11-26 08:46:48.005000",
+            "amount": { "value": "10.00" },
+            "membership_owned": non_user("a"),
+            "allocations": [
+                { "membership": non_user("a"), "amount": { "value": "5.00" } },
+                { "membership": non_user("b"), "amount": { "value": "5.00" } },
+            ],
+        });
+        let entries = [income];
+        assert_eq!(plan_entries(entries.iter(), &members(), utc), Err(Refused { income: 1, other: 0 }));
+    }
+
+    #[test]
+    fn an_entry_type_this_build_does_not_know_refuses_the_import() {
+        let mut unknown = entry(non_user("a"), &[(non_user("a"), "-30.00")]);
+        unknown["type_transaction"] = json!("SOMETHING_NEW");
+        let entries = [unknown];
+        assert_eq!(plan_entries(entries.iter(), &members(), utc), Err(Refused { income: 0, other: 1 }));
+    }
+
+    #[test]
+    fn a_balance_is_planned_as_a_transfer() {
+        let mut balance = entry(non_user("a"), &[(non_user("b"), "-30.00"), (non_user("a"), "0.00")]);
+        balance["type_transaction"] = json!("BALANCE");
+        let entries = [balance];
+        let planned = plan_entries(entries.iter(), &members(), utc).unwrap();
+        assert!(planned[0].transfer);
+        assert_eq!(planned[0].debtors, vec![("b", 30.0)]);
+    }
+
+    fn day(date: Option<&str>, created: Option<&str>, to_local: impl Fn(DateTime) -> DateTime) -> String {
+        entry_date(&json!({ "date": date, "created": created }), to_local)
+    }
+
+    fn one_hour_east(utc: DateTime) -> DateTime {
+        utc.checked_add_hours(1).unwrap()
+    }
+
+    #[test]
+    fn a_utc_date_just_before_midnight_lands_on_the_local_day() {
+        assert_eq!(day(Some("2026-11-20 23:30:00.000000"), None, one_hour_east), "2026-11-21");
+        assert_eq!(day(Some("2026-11-20 23:30:00.000000"), None, utc), "2026-11-20");
+    }
+
+    #[test]
+    fn a_missing_or_unreadable_date_falls_back_to_the_creation_then_a_fixed_day() {
+        assert_eq!(day(None, Some("2026-11-26 08:45:58.670739"), utc), "2026-11-26");
+        assert_eq!(day(Some("not a date"), Some("2026-11-26 08:45:58.670739"), utc), "2026-11-26");
+        for other_format in ["2026-11-20", "2026-11-20T23:30:00Z", "2026-11-20 23:30:00+00:00", "2026-11-20 23:30", " 2026-11-21 08:00:00"] {
+            assert_eq!(day(Some(other_format), Some("2026-11-26 08:45:58.670739"), one_hour_east), "2026-11-26", "{other_format}");
+        }
+        for out_of_range in ["-0001-01-01 00:00:00", "+10000-01-01 00:00:00"] {
+            assert_eq!(day(Some(out_of_range), Some("2026-11-26 08:45:58"), utc), "2026-11-26", "{out_of_range}");
+        }
+        assert_eq!(day(Some("2026-02-30 10:00:00"), Some("2026-11-26 08:45:58"), utc), "2026-11-26");
+        assert_eq!(day(Some("aéééééééé"), None, utc), "2000-01-01");
+        assert_eq!(day(None, None, utc), "2000-01-01");
+    }
+
+    /// The registry behind issues #2 and #3, fetched from the reporter's public link on 2026-11-26.
+    #[test]
+    fn the_reporters_tricount_is_refused_for_its_incomes_and_keeps_its_dates_without_them() {
+        let fixture: Value = serde_json::from_str(include_str!("../../../tests/fixtures/tricount-income-and-dates.json")).unwrap();
+        let members: HashSet<&str> = fixture["members"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+        let entries = fixture["entries"].as_array().unwrap();
+        assert_eq!(plan_entries(entries.iter(), &members, utc), Err(Refused { income: 3, other: 0 }));
+
+        let expenses: Vec<&Value> = entries.iter().filter(|e| e["type_transaction"] == "NORMAL").collect();
+        let planned = plan_entries(expenses.into_iter(), &members, utc).unwrap();
+        let dates: Vec<(&str, &str)> = planned.iter().map(|p| (p.name, p.date.as_str())).collect();
+        assert_eq!(
+            dates,
+            [
+                ("Expense P2 for P1&P2", "2026-11-21"),
+                ("Expense P1 for P2", "2026-11-22"),
+                ("Expense P2 for P1&P2", "2026-11-26"),
+                ("Expenses P1 for P1&P2", "2026-11-24"),
+            ]
+        );
     }
 
     #[test]

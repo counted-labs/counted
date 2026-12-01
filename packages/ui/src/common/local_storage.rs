@@ -5,7 +5,6 @@ use uuid::Uuid;
 
 use super::persist::{read_json, write_json};
 use crate::crypto::key_from_fragment;
-use crate::decrypted::decrypt_project;
 
 pub const LS_KEY: &str = "counted_local_storage";
 
@@ -208,6 +207,13 @@ pub struct LocalStorageProject {
     /// it - see `membership::adoption`. Kept when the caches are dropped; reset with the key.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub key_opened: bool,
+    /// This device has opened the project's gain rule (SPEC 15.9.6) and keeps it, whatever a later
+    /// row says - see `expenses::helpers::gain_rule`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub gains_debit_receiver: bool,
+    /// The notice explaining that this project's balances changed with the gain rule was dismissed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub gain_rule_notice_seen: bool,
     /// The signed-in account administers this project, as its `account_projects` row last said.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub admin: bool,
@@ -235,6 +241,19 @@ pub struct LocalStorageProject {
     /// never in a link or a synced payload. Dropped once the server settles it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub creator_secret: Option<String>,
+    /// A JSON import this device started and has not finished (docs/plans/json-import.md §3.5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub import_resume: Option<ImportResume>,
+}
+
+/// Every id an import sends is drawn from `seed` (base64), so a resume sends the same ones and
+/// the server keeps each row once. `digest` is the SHA-256 of the source, which a resume reads again.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ImportResume {
+    pub seed: String,
+    pub digest: String,
+    #[serde(default)]
+    pub clipboard: bool,
 }
 
 /// How many expenses are cached per project. **Web is the only target with a ceiling.**
@@ -401,6 +420,12 @@ pub fn mark_converted(state: &mut LocalStorageState, project_id: Uuid) {
     }
 }
 
+pub fn mark_gain_rule_notice_seen(state: &mut LocalStorageState, project_id: Uuid) {
+    if let Some(entry) = state.projects.iter_mut().find(|p| p.project_id == project_id) {
+        entry.gain_rule_notice_seen = true;
+    }
+}
+
 fn is_zero(n: &usize) -> bool {
     *n == 0
 }
@@ -420,9 +445,10 @@ pub fn upsert_project_key(state: &mut LocalStorageState, project_id: Uuid, key: 
 pub fn mark_key_opened(state: &mut LocalStorageState, project_id: Uuid, project: &ProjectDto) {
     let Some(entry) = state.projects.iter_mut().find(|p| p.project_id == project_id) else { return };
     let Some(key) = key_of(entry) else { return };
-    if decrypt_project(&key, project).is_ok() {
+    if let Ok(payload) = crate::crypto::decrypt_json::<shared::ProjectPayload>(&key, &project.payload) {
         entry.key_opened = true;
         entry.chain_seen = entry.chain_seen.max(crate::rotation::chain_len(&key, project));
+        entry.gains_debit_receiver |= payload.gains_debit_receiver();
     }
 }
 
@@ -492,6 +518,10 @@ pub fn set_project_cache(
     let (expenses, payments, complete) = most_recent(expenses, payments, MAX_CACHED_EXPENSES);
 
     if let Some(e) = state.projects.iter_mut().find(|p| p.project_id == project_id) {
+        if let Some(key) = key_of(e) {
+            e.gains_debit_receiver |= crate::crypto::decrypt_json::<shared::ProjectPayload>(&key, &project.payload)
+                .is_ok_and(|p| p.gains_debit_receiver());
+        }
         e.cached_project = Some(project);
         e.cached_users = Some(users);
         e.cached_expenses = Some(expenses);
@@ -565,7 +595,7 @@ mod tests {
         let id = Uuid::new_v4();
         let previous = vec![(0, "k0".to_string()), (1, "k1".to_string())];
         let fresh = || LocalStorageState {
-            projects: vec![LocalStorageProject { project_id: id, encryption_key: Some("k2".into()), previous_keys: previous.clone(), ..Default::default() }],
+            projects: vec![LocalStorageProject { project_id: id, encryption_key: Some("k2".into()), previous_keys: previous.clone(), gains_debit_receiver: true, ..Default::default() }],
             ..Default::default()
         };
         let row = ProjectDto { id, ..crate::common::test_fixtures::make_project(&[7; 32], id, "Trip", "EUR") };
@@ -589,6 +619,7 @@ mod tests {
             let mut state = fresh();
             writer(&mut state);
             assert_eq!(state.projects[0].previous_keys, previous, "{name}");
+            assert!(state.projects[0].gains_debit_receiver, "{name} dropped the gain rule pin");
         }
     }
 
@@ -611,6 +642,7 @@ mod tests {
             key_epoch: 0,
             has_creator_proof: false,
             read_only: false,
+            rev: None,
         };
         let mut state = LocalStorageState::default();
         upsert_project_key(&mut state, id, key_to_fragment(&good));
@@ -659,6 +691,7 @@ mod tests {
                 key_epoch: 0,
                 has_creator_proof: false,
                 read_only: false,
+                rev: None,
             }
         }
 
@@ -672,6 +705,8 @@ mod tests {
                 project_id: Uuid::nil(),
                 created_at: DateTime::EPOCH,
                 payload: EncryptedPair { ct: "ct".into(), iv: "iv".into() },
+                eid: None,
+                rev: None,
             }
         }
 
@@ -890,7 +925,7 @@ mod tests {
             // Points COUNTED_DATA_DIR at a nested path that does not exist yet, so it cannot
             // use with_data_dir (which creates the dir up front).
             let _guard = env_lock();
-            let base = std::env::temp_dir().join("counted_missing_dir_test");
+            let base = std::env::temp_dir().join(format!("counted_missing_dir_test_{}", std::process::id()));
             std::fs::remove_dir_all(&base).ok();
             let nested = base.join("a").join("b");
             std::env::set_var("COUNTED_DATA_DIR", nested.to_str().unwrap());

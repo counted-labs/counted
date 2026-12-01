@@ -45,6 +45,7 @@ pub(crate) fn make_project(key: &[u8; 32], id: Uuid, name: &str, currency: &str)
         key_epoch: 0,
         has_creator_proof: false,
         read_only: false,
+        rev: None,
     }
 }
 
@@ -81,6 +82,8 @@ pub(crate) fn make_expense(
             },
         )
         .unwrap(),
+        eid: None,
+        rev: None,
     }
 }
 
@@ -116,6 +119,8 @@ pub(crate) fn make_expense_with_category(
             },
         )
         .unwrap(),
+        eid: None,
+        rev: None,
     }
 }
 
@@ -145,7 +150,7 @@ pub(crate) fn make_payment(
 #[cfg(all(test, not(target_arch = "wasm32")))]
 pub(crate) fn with_data_dir<T>(suffix: &str, f: impl FnOnce(&std::path::Path) -> T) -> T {
     let _guard = super::env_lock();
-    let dir = std::env::temp_dir().join(format!("counted_test_{suffix}"));
+    let dir = std::env::temp_dir().join(format!("counted_test_{suffix}_{}", std::process::id()));
     std::fs::remove_dir_all(&dir).ok();
     std::fs::create_dir_all(&dir).unwrap();
     std::env::set_var("COUNTED_DATA_DIR", dir.to_str().unwrap());

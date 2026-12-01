@@ -3,10 +3,12 @@
 //! here is what stops the two paths drifting apart.
 
 use dioxus::prelude::*;
-use shared::{DeleteExpenseRequest, ExpenseType, HistoryAction, HistoryEntity, HistoryPayload, ProjectStatus};
+use shared::{DeleteExpenseRequest, Expense, ExpenseType, HistoryAction, HistoryEntity, HistoryPayload, ProjectStatus};
 use uuid::Uuid;
 
-use crate::common::{enqueue, OpKind, Queue, QueuedOp};
+use crate::common::offline_queue::BUILD;
+use crate::common::queue_intent::removal_of;
+use crate::common::{enqueue, Queue, QueuedOp};
 use crate::entity_ids::sealed_history;
 
 /// An archived project is frozen: nothing may be removed from it. Neither may the read-only demo.
@@ -47,22 +49,24 @@ pub(crate) fn delete_expense_request(
         },
     )
     .ok();
-    DeleteExpenseRequest { id: expense_id, project_id, history }
+    DeleteExpenseRequest { id: expense_id, project_id, history, eid: None, expected_rev: None }
 }
 
-/// Queues the deletion, online or not, then runs `on_done` at once: the row leaves the list now and
-/// the queue sends the request. A refused delete surfaces as the queue's toast, the op kept; one the
-/// queue could not store runs nothing, the user told by the queue.
+/// Queues the deletion of `served`, the row as the page lists it, online or not, then runs
+/// `on_done` at once: the row leaves the list now and the queue sends the request. A refused delete
+/// surfaces as the queue's toast, the op kept; one the queue could not store runs nothing, the user
+/// told by the queue.
 ///
 /// `pending_ops` is passed in rather than read here: this runs from an event handler, and
 /// `use_context` is a hook.
 pub(crate) fn run_delete_expense(
     req: DeleteExpenseRequest,
+    served: Option<Expense>,
     label: String,
     pending_ops: Signal<Queue>,
     on_done: impl FnOnce() + 'static,
 ) {
-    if enqueue(pending_ops, QueuedOp::new(Uuid::new_v4(), &label, OpKind::DeleteExpense(req))) {
+    if enqueue(pending_ops, QueuedOp::new(Uuid::new_v4(), &label, removal_of(BUILD, req, served.as_ref()))) {
         on_done();
     }
 }

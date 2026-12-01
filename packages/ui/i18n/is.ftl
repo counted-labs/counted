@@ -46,10 +46,60 @@ queue-not-saved = Ekki tókst að vista þessa breytingu í þessu tæki. Engu v
 unsent-title = Ósendar breytingar
 unsent-row-hint = Ekki er hægt að senda þessar breytingar úr þessu tæki eins og er. Þær verða hér þar til hægt er að senda þær eða þar til þú hendir þeim.
 unsent-body = Ýttu á breytingu til að henda henni.
+unsent-body-choice = Ýttu á breytingu til að skoða hana eða henda henni.
 unsent-unnamed = Nafnlaus breyting
 unsent-discard-title = Henda þessari breytingu?
 unsent-discard-message = Henni verður eytt úr þessu tæki og hún verður aldrei send.
 unsent-discard-failed = Ekki tókst að henda þessari breytingu: geymslan í þessu tæki er full.
+choice-toast = Ekki tókst að senda breytinguna þína á „{ $name }“: hún bíður eftir vali þínu.
+choice-toast-unnamed = Ekki tókst að senda breytingu: hún bíður eftir vali þínu.
+choice-badge = Bíður eftir vali
+choice-unsent-waiting = Bíður eftir vali þínu
+choice-unsent-discard-only = Aðeins hægt að henda
+choice-kind-edit = Breyting á útgjöldum
+choice-kind-delete = Eyðing útgjalda
+choice-kind-add = Ný útgjöld
+choice-kind-project = Breyting á verkefni
+choice-conflict-title = Hverju viltu halda?
+choice-conflict-body = Því sama var breytt í verkefninu áður en hægt var að senda breytinguna þína. Veldu fyrir hvern hluta hverju þú heldur. Þangað til verður breytingin þín áfram í þessu tæki.
+choice-part-money = Upphæð og skipting
+choice-part-project = Nafn og lýsing
+choice-part-newer = Ekki er hægt að sýna þennan hluta hér. Uppfærðu forritið til að velja.
+choice-theirs = Núna í verkefninu
+choice-theirs-by = Breytt af { $name }
+choice-mine = Breytingin þín
+choice-keep-mine = Halda minni
+choice-keep-theirs = Halda því sem er í verkefninu
+choice-keep-theirs-hint = Breytingunni þinni á þessum hluta verður hent.
+choice-pick-each = Veldu fyrir hvern hluta hverju þú heldur.
+choice-apply = Nota val mitt
+choice-discard-mine = Henda breytingunni minni
+choice-changed-again = Þessum útgjöldum var breytt aftur í verkefninu eftir að þú valdir. Veldu aftur.
+choice-gone-title = Þessum útgjöldum var eytt
+choice-gone-body = Þeim var eytt áður en hægt var að senda breytinguna þína, og þau koma ekki aftur. Ef þú þarft enn á þeim að halda skaltu afrita það sem þú slóst inn eða bæta við nýjum útgjöldum.
+choice-gone-new-title = Ekki tókst að bæta þessum útgjöldum við
+choice-gone-new-body = Verkefninu var eytt eða þú ert ekki lengur hluti af því. Ef þú þarft enn á útgjöldunum að halda skaltu afrita það sem þú slóst inn.
+choice-gone-project-title = Þessu verkefni var eytt
+choice-gone-project-body = Því var eytt áður en hægt var að senda breytinguna þína, og það kemur ekki aftur. Hér er verkefnið eins og þetta tæki sá það, með breytingunni þinni.
+choice-entered = Það sem þú slóst inn
+choice-copy-all = Afrita allt
+choice-copy-value = Afrita þetta gildi
+choice-discard = Henda þessari breytingu
+choice-remove-title = Þessum útgjöldum var breytt
+choice-remove-body = Þeim var breytt í verkefninu áður en hægt var að senda eyðinguna þína. Hér eru útgjöldin eins og þau eru núna.
+choice-remove-keep = Halda útgjöldunum
+choice-remove-anyway = Eyða samt
+choice-remove-confirm-title = Eyða þessum útgjöldum?
+choice-remove-confirm-body = Þessi eyðing bíður eftir staðfestingu þinni. Hér eru útgjöldin eins og þau eru núna.
+choice-move-body = Þeim var breytt í verkefninu áður en hægt var að senda tilfærsluna þína. Ekkert var fært. Hér eru útgjöldin eins og þau eru núna. Ef þú færir þau samt tapast sú breyting.
+choice-move-cancel = Hætta við að færa
+choice-move-anyway = Færa samt
+choice-moved-body = Þau voru afrituð í „{ $project }“ og síðan breytt hér áður en hægt var að fjarlægja þau úr þessu verkefni. Sem stendur eru þau í báðum verkefnunum. Hér eru útgjöldin í þessu verkefni eins og þau eru núna. Ef þú færir þau samt tapast sú breyting.
+choice-part-status = Staða
+choice-on-device = Í þessu tæki
+choice-unreadable-expense = Ekki er hægt að athuga þessi útgjöld núna. Reyndu aftur þegar þú ert á netinu.
+choice-unreadable-project = Ekki er hægt að athuga þetta verkefni núna. Reyndu aftur þegar þú ert á netinu.
+choice-nothing-left = Það var ekkert eftir til að henda: þessi breyting hafði þegar verið send eða hent.
 
 ### Errors
 
@@ -191,6 +241,9 @@ verify-email-request-waiting = Netfang staðfest. Beiðni um deilingu bíður þ
 verify-email-back-to-login = Aftur í innskráningu
 verify-email-intro = Sláðu inn lykilorðið þitt til að staðfesta að þetta netfang sé þitt.
 verify-email-submit = Staðfesta netfangið mitt
+verify-email-link-damaged = Þessi tengill virðist ófullkominn. Opnaðu hann aftur úr póstinum eða afritaðu hann allan í vafrann.
+verify-email-link-dead = Þessi tengill virkar ekki lengur. Hann gæti hafa runnið út (tenglar gilda í 24 klukkustundir) eða nýrri skráning komið í staðinn. Opnaðu nýjasta póstinn eða fáðu nýjan tengil hér fyrir neðan.
+verify-email-new-link = Fá nýjan tengil
 
 ### Project status
 
@@ -367,6 +420,153 @@ import-tricount-link-label = Tricount-tengill eða -lykill
 import-tricount-key-required = Sláðu inn Tricount-tengil eða -lykil.
 import-tricount-encryption-failed = Dulkóðun mistókst.
 import-tricount-unimportable = Ekkert var flutt inn: þessi Tricount er með meðlimi með Tricount-aðgang eða upphæðir sem ganga ekki upp (færslur sem um ræðir: { $count }).
+import-tricount-income = Ekkert var flutt inn: þessi Tricount er með tekjur sem Counted getur ekki enn flutt inn (færslur sem um ræðir: { $count }).
+projects-import = Flytja inn verkefni
+import-from-tricount = Úr Tricount
+import-from-file = Úr .json-skrá
+import-paste = Líma af klippiborði
+import-privacy = Lesið í þessu tæki. Hver útgjaldaliður er dulkóðaður áður en hann er sendur: þjónninn getur ekki lesið hann.
+import-no-file = Engin skrá enn?
+import-copy-prompt = Afrita fyrirmæli fyrir gervigreind
+import-guide = Leiðbeiningar um sniðið (á ensku)
+import-assistant-hint = Límdu fyrirmælin inn í samtalið og svo útgjöldin þín. Gervigreindin les allt: notaðu upphafsstafi í stað nafna ef þú vilt.
+import-prompt-copied = Fyrirmæli afrituð
+import-check-title = Yfirfara innflutninginn
+import-new-project = { $currency } · nýtt verkefni
+import-export-copy = { $currency } · afrit af útflutningi úr Counted
+import-participants = { $count ->
+    [one] { $count } þátttakandi
+   *[other] { $count } þátttakendur
+}
+import-balances = Staða eftir innflutning · { $count ->
+    [one] { $count } þátttakandi
+   *[other] { $count } þátttakendur
+}
+import-see-all = Sjá hina { $count }
+import-count-expense = { $count ->
+    [one] { $count } útgjaldaliður
+   *[other] { $count } útgjaldaliðir
+}
+import-count-transfer = { $count ->
+    [one] { $count } millifærsla
+   *[other] { $count } millifærslur
+}
+import-count-gain = { $count ->
+    [one] { $count } innkoma
+   *[other] { $count } innkomur
+}
+import-no-entries = Engin útgjöld
+import-period = { $from } til { $to }
+import-converted = Umreiknað úr { $currencies }
+import-inferred-categories = { $count ->
+    [one] { $count } útgjaldaliður fær flokk út frá heiti sínu.
+   *[other] { $count } útgjaldaliðir fá flokk út frá heiti sínu.
+}
+import-cents-adjusted = { $count ->
+    [one] { $count } skipting var leiðrétt um einn eyri.
+   *[other] { $count } skiptingar voru leiðréttar um einn eyri.
+}
+import-legacy-negatives = { $count ->
+    [one] { $count } færsla heldur neikvæðri upphæð, eins og eldri útgáfa af Counted skráði hana.
+   *[other] { $count } færslur halda neikvæðri upphæð, eins og eldri útgáfa af Counted skráði þær.
+}
+import-export-lost = Ekki flutt yfir: endurtekin útgjöld (þau sem þegar hafa verið stofnuð haldast), sérsniðnir eða endurnefndir flokkar, tjáknið og fjárhagsáætlanir, hver gerði tilkall til hvaða þátttakanda, hver bætti hverjum útgjaldalið við. Þjónninn getur ekki lesið afritið, aðeins giskað á að það endurtaki fyrirliggjandi verkefni.
+import-removed-unknown = Þessi útflutningur kemur úr eldri útgáfu: fjarlægðir þátttakendur koma aftur sem þátttakendur.
+import-compare = Berðu saman við þitt eigið bókhald. Counted athugar að hver útgjaldaliður gangi upp en getur ekki vitað hvort upphæð hafi verið mislesin.
+import-clear-clipboard = Hreinsa klippiborðið eftir innflutning
+import-clear-clipboard-hint = Aðeins afritaða atriðið er hreinsað, ekki ferill lyklaborðsins.
+import-clipboard-not-cleared = Ekki tókst að hreinsa klippiborðið.
+import-confirm = Flytja inn verkefnið
+import-confirm-empty = Stofna verkefnið
+import-sending-title = Flytur inn
+import-sent-count = Sendar færslur: { $sent } / { $total }
+import-sending-hint = Útgjöldin eru dulkóðuð í þessu tæki áður en þau eru send. Hafðu Counted opið þar til þessu lýkur.
+import-failed-title = Innflutningurinn mistókst
+import-failed-count = { $count ->
+    [one] { $count } vandamál.
+   *[other] { $count } vandamál.
+} Ekkert var stofnað. Lagaðu það og reyndu svo aftur.
+import-entry = Færsla { $number }
+import-entry-named = Færsla { $number } „{ $name }“
+import-field-line = { $field }: { $message }
+import-more-problems = og { $count } í viðbót
+import-copy-problems = Afrita vandamálin
+import-copy-problems-hint = Ef gervigreind skrifaði skrána skaltu líma þau inn í sama samtal: hún veit hvernig á að laga hana. Annars skaltu senda þau þeim sem lét þig fá skrána.
+import-problems-copied = Vandamál afrituð
+import-pick-again = Velja aðra skrá
+import-paste-again = Líma aftur
+import-pick-file = Velja skrá
+import-field-project = Verkefni
+import-field-participants = Þátttakendur
+import-field-name = Nafn
+import-field-date = Dagsetning
+import-field-amount = Upphæð
+import-field-paid-by = Greitt af
+import-field-split = Fyrir hvern
+import-field-type = Tegund
+import-field-currency = Gjaldmiðill
+import-field-rate = Gengi
+import-field-category = Flokkur
+import-field-description = Athugasemd
+import-problem-unknown-field = óþekktur reitur „{ $key }“
+import-problem-unknown-field-unnamed = reitarheiti er ekki hluti af sniðinu
+import-problem-missing-field = reitinn „{ $key }“ vantar
+import-problem-null-field = „{ $key }“ er null
+import-problem-duplicate-key = „{ $key }“ kemur tvisvar fyrir í sama hlut
+import-problem-wrong-shape = þetta gildi er af rangri tegund
+import-problem-shape-paid-by = verður að vera nafn eða hlutur með nöfnum og upphæðum
+import-problem-shape-split = verður að vera listi af nöfnum, {"{"}"amounts": ...{"}"} eða {"{"}"parts": ...{"}"}
+import-problem-not-a-participant = „{ $name }“ er ekki þátttakandi
+import-problem-appears-twice = „{ $name }“ kemur tvisvar fyrir
+import-problem-twins = „{ $first }“ og „{ $second }“ gætu ruglast saman
+import-problem-hidden = inniheldur ósýnilegt tákn ({ $char })
+import-problem-too-many-marks = of mörg áherslumerki á einum staf
+import-problem-empty = er tómt
+import-problem-too-long = lengra en { $max } stafir
+import-problem-not-positive = verður að vera jákvæð tala
+import-problem-amount-out-of-range = upphæðin er utan leyfilegra marka
+import-problem-too-many-decimals = fleiri en tveir aukastafir
+import-problem-bad-date = „{ $value }“ verður að vera skrifað ÁÁÁÁ-MM-DD
+import-problem-date-out-of-range = { $value } er utan leyfilegra marka
+import-problem-sum-mismatch = samtalan ({ $total }) passar ekki við upphæðina ({ $expected })
+import-problem-bad-parts = hlutar verða að vera jákvæðar tölur
+import-problem-transfer-needs-split = millifærsla þarf „split“
+import-problem-sends-and-receives = „{ $name }“ bæði sendir og tekur við þessari millifærslu
+import-problem-currency-needs-rate = „currency“ þarf „rate“
+import-problem-same-currency = „{ $code }“ er gjaldmiðill verkefnisins
+import-problem-unknown-currency = óþekktur gjaldmiðill „{ $code }“
+import-problem-bad-rate = gengið verður að vera jákvæð tala
+import-problem-converted-out-of-range = umreiknaða upphæðin er utan leyfilegra marka
+import-problem-conversion-mismatch = upphæðin passar ekki við upprunalegu upphæðina sinnum gengið
+import-problem-unknown-category = óþekktur flokkur „{ $id }“
+import-problem-unknown-type = óþekkt tegund „{ $value }“
+import-problem-too-many-entries = of margar færslur: { $count }, að hámarki 5000
+import-problem-too-many-people = { $count } manns, að hámarki 100
+import-problem-no-people = engir þátttakendur
+import-problem-file-total = færslurnar eru samtals meira en 10.000.000.000.000
+import-problem-row-unreadable = ekki var hægt að lesa hana í útflutningnum: flyttu verkefnið aftur út úr tæki þar sem það opnast
+import-refused-too-large = Skráin eða afritaði textinn er stærri en 5 MB. Skiptu henni í tvö verkefni.
+import-refused-not-text = Þetta er ekki texti. Vistaðu það aftur sem .json-skrá.
+import-refused-no-code = Klippiborðið inniheldur engan innflutningskóða. Afritaðu allt svar gervigreindarinnar og ýttu svo á „Líma aftur“.
+import-refused-prompt = Klippiborðið inniheldur fyrirmælin, ekki svar gervigreindarinnar. Límdu fyrirmælin inn í samtalið við gervigreindina, bættu við útgjöldunum þínum, afritaðu svo allt svarið og ýttu á „Líma aftur“.
+import-refused-problem-list = Klippiborðið inniheldur listann yfir vandamál. Límdu hann inn í samtalið við gervigreindina og afritaðu svo leiðrétta svarið.
+import-refused-tricount = Klippiborðið inniheldur Tricount-tengil. Notaðu frekar „Úr Tricount“.
+import-refused-cut-off = Svarið virðist skorið af. Biddu gervigreindina um .json-skrá í stað texta.
+import-refused-malformed = Textinn er gallaður í línu { $line }, dálki { $column }. Oft vantar kommu eða gæsalappir. Biddu gervigreindina aftur um skrána.
+import-refused-too-complex = Textinn er of djúpt hreiðraður eða of langur í línu { $line }, dálki { $column }.
+import-refused-not-counted = Þetta er ekki innflutningsskrá frá Counted.
+import-refused-newer-version = Þessi skrá kemur úr nýrri útgáfu: uppfærðu Counted.
+import-refused-unreadable = Ekki tókst að lesa skrána. Vistaðu hana aftur sem .json-skrá.
+import-clipboard-empty = Klippiborðið inniheldur engan texta. Afritaðu svarið aftur. Lykilorð sem er afritað úr lykilorðastjóra er aldrei lesið.
+import-clipboard-denied = Counted gat ekki lesið klippiborðið. Leyfðu límingu þegar beðið er um það, eða veldu skrá.
+import-clipboard-denied-ios = Counted gat ekki lesið klippiborðið. Leyfðu það í Stillingar > Counted > Líma úr öðrum forritum, eða veldu skrá.
+import-clipboard-blocked-web = Counted gat ekki lesið klippiborðið. Leyfðu klippiborðið í stillingum þessa vefsvæðis, eða veldu skrá.
+import-unfinished = Innflutningi er ekki lokið. Staðan verður ófullkomin þar til honum lýkur.
+import-resume = Halda áfram
+import-resume-wrong-file = Þetta er ekki skráin sem innflutningurinn byrjaði á. Veldu sömu skrá aftur eða afritaðu sama texta.
+import-elsewhere = Innflutningur stendur yfir í öðru tæki. Staðan verður ófullkomin þar til honum lýkur. Opnaðu verkefnið aftur síðar.
+import-finish-anyway = Ljúka samt
+import-finish-anyway-warning = Einhverjar færslur gæti vantað. Verkefnið sýnir stöðuna fyrir það sem var flutt inn.
 
 ### Expenses
 
@@ -667,6 +867,9 @@ not-found-hint = Þessi síða er ekki til eða hefur verið færð.
 payers-title-paid-by = Greitt af
 payers-title-sender = Sendandi
 payers-title-contributors = Þátttakendur
+payers-title-received-by = Móttekið af
+gain-rule-notice = Héðan í frá skuldar sá sem fær innkomu hinum þeirra hlut. Staðan í þessum hópi hefur breyst og uppgerður hópur getur aftur sýnt skuldir: gerðu þær upp með millifærslu.
+gain-rule-notice-dismiss = Skil
 debtors-title-debtors = Skuldar
 debtors-title-recipients = Viðtakendur
 debtors-title-beneficiaries = Njótendur
@@ -728,6 +931,8 @@ help-minimal-transfers-a = Reikniritið parar fyrst saman stöður sem jafnast n
 help-import-tricount-q = Hvernig flyt ég inn verkefni úr Tricount?
 help-import-tricount-a = Á heimaskjánum ýtirðu á „+“-hnappinn neðst og svo
 help-import-tricount-b = Límdu deilitengil Tricount-verkefnisins sem þú vilt flytja inn.
+help-import-json-q = Hvernig flyt ég inn útgjöld úr öðru forriti eða töflureikni?
+help-import-json-a = Counted les JSON-skrá á innflutningssniði sínu og gervigreind getur skrifað hana út frá nánast hverju sem er. Ýttu á „+“, svo á „Flytja inn verkefni“ og „Afrita fyrirmæli fyrir gervigreind“, eða veldu skrá sem þú átt þegar.
 help-encryption-q = Eru gögnin mín dulkóðuð?
 help-encryption-a = Já. Counted sameinar tvær tryggingar:
 help-encryption-e2ee-term = Enda-í-enda dulkóðun
@@ -1094,6 +1299,10 @@ member-hide = Fela í listunum
 error-user-not-admin = Þessi meðlimur er ekki stjórnandi.
 error-creator-proof-invalid = Þetta tæki stofnaði ekki þetta verkefni.
 error-project-has-admin = Þetta verkefni hefur nú þegar stjórnanda.
+error-stale-rev = Þessu var breytt á öðru tæki á meðan. Reyndu aftur.
+error-rev-required = Nýrri útgáfu forritsins þarf til að vista þessa breytingu. Uppfærðu forritið.
+participants-reloaded = Einhver breytti þátttakendunum á meðan. Þeir voru endurhlaðnir: athugaðu þá og vistaðu aftur.
+participants-reload-unreadable = Ekki er hægt að lesa suma þátttakendur í þessu tæki, svo breytingarnar á þátttakendum voru ekki vistaðar. Opnaðu verkefnið aftur.
 error-not-project-admin = Aðeins stjórnendur verkefnisins geta gert þetta.
 error-user-not-claimed = Þessi þátttakandi er ekki með aðgang og getur því ekki verið stjórnandi.
 error-project-key-rotated = Lykli verkefnisins var breytt. Biddu meðlim um nýja tengilinn.

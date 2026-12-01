@@ -43,7 +43,7 @@ impl ExpenseQuery {
                 Some(
                     data.payments
                         .iter()
-                        .filter(|p| p.user_id == uid && p.is_debt == want_debt)
+                        .filter(|p| p.user_id == uid && (p.is_debt != data.reversed_gains.contains(&p.expense_id)) == want_debt)
                         .map(|p| p.expense_id)
                         .collect(),
                 )
@@ -144,7 +144,7 @@ mod tests {
                 users: vec![make_user(&k, 7, "Alice"), make_user(&k, 8, "Bob")],
                 expenses,
                 payments,
-                version: None,
+                version: None, gain_rule_pinned: false,
             }),
             None,
         )
@@ -250,6 +250,40 @@ mod tests {
         let owed = ExpenseQuery { scope: ExpenseFilter::MyDebts, ..Default::default() };
         assert_eq!(ids(&owed, Some(7)), vec![2, 3]);
         assert_eq!(ids(&owed, None), vec![1, 2, 3, 4], "no viewer, nothing to scope to");
+    }
+
+    #[test]
+    fn under_the_gain_rule_a_gain_i_received_is_one_i_owe_on_and_one_i_share_in_is_mine() {
+        let k = test_key();
+        let gift = || {
+            (
+                vec![make_expense(&k, 5, "Cadeau reçu", 10.0, ExpenseType::Gain, "2025-03-05")],
+                vec![make_payment(&k, 1, 5, 7, false, 10.0), make_payment(&k, 2, 5, 8, true, 10.0)],
+            )
+        };
+        let mine = ExpenseQuery { scope: ExpenseFilter::MyPayments, ..Default::default() };
+        let owed = ExpenseQuery { scope: ExpenseFilter::MyDebts, ..Default::default() };
+        let scoped = |d: &ProjectData, q: &ExpenseQuery, viewer: i32| q.select(d, Some(viewer), english).len();
+
+        let (expenses, payments) = gift();
+        let before = data(expenses, payments);
+        assert_eq!((scoped(&before, &mine, 7), scoped(&before, &owed, 8)), (1, 1));
+
+        let mut payload =
+            shared::ProjectPayload { name: "p".into(), currency: "EUR".into(), description: None, status: None, extra: Default::default() };
+        payload.extra.insert(shared::GAINS_DEBIT_RECEIVER.into(), true.into());
+        let project = shared::ProjectDto {
+            payload: crate::crypto::encrypt_json(&k, &payload).unwrap(),
+            ..crate::common::test_fixtures::make_project(&k, uuid::Uuid::nil(), "p", "EUR")
+        };
+        let (expenses, payments) = gift();
+        let ruled = build(
+            Some(k),
+            Some(&LiveData { project_id: uuid::Uuid::new_v4(), project: Some(project), users: vec![], expenses, payments, version: None, gain_rule_pinned: false }),
+            None,
+        );
+        assert_eq!((scoped(&ruled, &owed, 7), scoped(&ruled, &mine, 7)), (1, 0));
+        assert_eq!((scoped(&ruled, &mine, 8), scoped(&ruled, &owed, 8)), (1, 0));
     }
 
     #[test]

@@ -207,7 +207,7 @@ pub fn ProjectActionsSheet(props: ProjectActionsSheetProps) -> Element {
     }
 }
 
-const ROW_CLASS: &str = "flex w-full items-center gap-3 min-h-13 px-4 text-left font-medium row-press";
+pub(crate) const ROW_CLASS: &str = "flex w-full items-center gap-3 min-h-13 px-4 text-left font-medium row-press";
 
 #[component]
 fn Tile(id: String, label: String, onclick: EventHandler<()>, children: Element) -> Element {

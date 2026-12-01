@@ -27,8 +27,9 @@ use crate::recurring::view::next_date;
 use crate::route::Route;
 
 /// Translation keys, not labels - the render site translates.
-fn payers_title(t: &ExpenseType) -> &'static str {
+fn payers_title(t: &ExpenseType, gain_rule: bool) -> &'static str {
     match t {
+        ExpenseType::Gain if gain_rule => "payers-title-received-by",
         ExpenseType::Gain => "payers-title-contributors",
         ExpenseType::Transfer => "payers-title-sender",
         _ => "payers-title-paid-by",
@@ -325,7 +326,7 @@ pub fn PaymentPage(project_id: Uuid, expense_id: i32) -> Element {
                                     div { class: "card bg-base-100 shadow-soft",
                                         div { class: "card-body p-4 gap-0",
                                             h2 { class: "font-semibold text-xs tracking-wide text-base-content/70 uppercase mb-1",
-                                                {tid!(payers_title(&expense_type))}
+                                                {tid!(payers_title(&expense_type, d.has_reversed_gains()))}
                                             }
                                             for dp in payers {
                                                 ParticipantRow {
@@ -407,11 +408,13 @@ pub fn PaymentPage(project_id: Uuid, expense_id: i32) -> Element {
                                                 let Some(target) = targets.iter().find(|t| t.project_id == to) else { return };
                                                 // The ciphertext, not the decrypted row: it carries
                                                 // the fields this build does not know.
-                                                let payload = store.live.read().as_ref()
+                                                let served = store.live.read().as_ref()
                                                     .filter(|l| l.project_id == project_id)
-                                                    .and_then(|l| l.expenses.iter().find(|e| e.id == expense_id).cloned())
-                                                    .and_then(|e| crate::entity_ids::decrypt_row::<shared::ExpensePayload>(&k, &e.payload).ok());
-                                                let Some(payload) = payload else { return };
+                                                    .and_then(|l| l.expenses.iter().find(|e| e.id == expense_id).cloned());
+                                                let Some((served, payload)) = served.and_then(|e| {
+                                                    let payload = crate::entity_ids::decrypt_row::<shared::ExpensePayload>(&k, &e.payload).ok()?;
+                                                    Some((e, payload))
+                                                }) else { return };
                                                 let (amount, typed_currency) = typed_amount(&payload, &currency);
                                                 let mut pending_move = store.pending_move;
                                                 pending_move.set(Some(MoveDraft {
@@ -424,6 +427,7 @@ pub fn PaymentPage(project_id: Uuid, expense_id: i32) -> Element {
                                                     to_name: target.name.clone(),
                                                     to_personal: target.personal,
                                                     payload,
+                                                    served,
                                                     amount,
                                                     currency: typed_currency,
                                                     category_parent,
@@ -454,8 +458,12 @@ pub fn PaymentPage(project_id: Uuid, expense_id: i32) -> Element {
                                                 tid!("history-expense-deleted", name: name.clone()),
                                                 stored_user_id.unwrap_or(0),
                                             );
+                                            let served = store.live.read().as_ref()
+                                                .filter(|l| l.project_id == project_id)
+                                                .and_then(|l| l.expenses.iter().find(|e| e.id == expense_id).cloned());
                                             run_delete_expense(
                                                 req,
+                                                served,
                                                 name,
                                                 pending_ops,
                                                 move || {
@@ -493,6 +501,21 @@ pub fn PaymentPage(project_id: Uuid, expense_id: i32) -> Element {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_gains_payer_side_is_titled_by_the_rule_and_every_title_is_a_known_key() {
+        assert_eq!(payers_title(&ExpenseType::Gain, true), "payers-title-received-by");
+        assert_eq!(payers_title(&ExpenseType::Gain, false), "payers-title-contributors");
+        let known = crate::i18n::locale_ids(crate::i18n::FALLBACK);
+        for t in [ExpenseType::Expense, ExpenseType::Transfer, ExpenseType::Gain] {
+            for rule in [false, true] {
+                assert!(known.contains(payers_title(&t, rule)), "{t:?} {rule}");
+            }
+            for count in [1, 2] {
+                assert!(known.contains(debtors_title(&t, count)), "{t:?} {count}");
+            }
+        }
+    }
 
     #[test]
     fn share_percent_rounds_to_the_nearest_point() {

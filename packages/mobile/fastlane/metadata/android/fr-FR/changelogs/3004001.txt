@@ -1,0 +1,5 @@
+• Importer un projet depuis un fichier .json, lu et chiffré sur votre appareil
+• Hors ligne : si quelqu’un a modifié la même dépense entre-temps, vous choisissez ce que vous gardez, rien n’est écrasé
+• Graphiques : chaque catégorie garde sa part
+• Inscription : un lien de vérification expiré ou incomplet est signalé, avec un nouveau lien en un geste
+• Petites corrections et améliorations

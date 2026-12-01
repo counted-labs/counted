@@ -14,15 +14,21 @@ use crate::i18n::{set_language, use_init_locale};
 pub struct Flash {
     pub msg: String,
     pub success: bool,
+    /// Neither a success nor a failure: no icon, no haptic, read politely.
+    pub neutral: bool,
 }
 
 impl Flash {
     pub fn ok(msg: impl Into<String>) -> Self {
-        Self { msg: msg.into(), success: true }
+        Self { msg: msg.into(), success: true, neutral: false }
     }
 
     pub fn err(msg: impl Into<String>) -> Self {
-        Self { msg: msg.into(), success: false }
+        Self { msg: msg.into(), success: false, neutral: false }
+    }
+
+    pub fn neutral(msg: impl Into<String>) -> Self {
+        Self { msg: msg.into(), success: false, neutral: true }
     }
 }
 

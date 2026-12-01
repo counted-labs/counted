@@ -46,10 +46,60 @@ queue-not-saved = Tätä muutosta ei voitu tallentaa tälle laitteelle. Mitään
 unsent-title = Lähettämättömät muutokset
 unsent-row-hint = Näitä muutoksia ei voi lähettää tältä laitteelta juuri nyt. Ne pysyvät täällä, kunnes ne voidaan lähettää tai kunnes hylkäät ne.
 unsent-body = Napauta muutosta hylätäksesi sen.
+unsent-body-choice = Napauta muutosta nähdäksesi tai hylätäksesi sen.
 unsent-unnamed = Nimetön muutos
 unsent-discard-title = Hylätäänkö tämä muutos?
 unsent-discard-message = Se poistetaan tältä laitteelta eikä sitä lähetetä koskaan.
 unsent-discard-failed = Muutosta ei voitu hylätä: tämän laitteen tallennustila on täynnä.
+choice-toast = Muutostasi kohteeseen ”{ $name }” ei voitu lähettää: se odottaa valintaasi.
+choice-toast-unnamed = Muutosta ei voitu lähettää: se odottaa valintaasi.
+choice-badge = Valintasi tarvitaan
+choice-unsent-waiting = Odottaa valintaasi
+choice-unsent-discard-only = Voidaan vain hylätä
+choice-kind-edit = Kulun muutos
+choice-kind-delete = Kulun poisto
+choice-kind-add = Uusi kulu
+choice-kind-project = Projektin muutos
+choice-conflict-title = Mitä haluat säilyttää?
+choice-conflict-body = Samaa kohtaa muutettiin projektissa ennen kuin muutoksesi ehdittiin lähettää. Valitse jokaisesta osasta, mitä säilytät. Siihen asti muutoksesi pysyy tällä laitteella.
+choice-part-money = Summa ja jako
+choice-part-project = Nimi ja kuvaus
+choice-part-newer = Tätä osaa ei voi näyttää täällä. Päivitä sovellus, jotta voit valita.
+choice-theirs = Nyt projektissa
+choice-theirs-by = Muuttanut: { $name }
+choice-mine = Sinun muutoksesi
+choice-keep-mine = Säilytä omani
+choice-keep-theirs = Säilytä projektissa oleva
+choice-keep-theirs-hint = Tähän osaan tekemäsi muutos hylätään.
+choice-pick-each = Valitse jokaisesta osasta, mitä säilytät.
+choice-apply = Käytä valintojani
+choice-discard-mine = Hylkää muutokseni
+choice-changed-again = Tätä kulua muutettiin projektissa uudelleen valintasi jälkeen. Valitse uudelleen.
+choice-gone-title = Tämä kulu on poistettu
+choice-gone-body = Se poistettiin ennen kuin muutoksesi ehdittiin lähettää, ja se pysyy poistettuna. Jos tarvitset sitä vielä, kopioi syöttämäsi tiedot tai lisää uusi kulu.
+choice-gone-new-title = Tätä kulua ei voitu lisätä
+choice-gone-new-body = Projekti on poistettu, tai et ole enää mukana siinä. Jos tarvitset kulua vielä, kopioi syöttämäsi tiedot.
+choice-gone-project-title = Tämä projekti on poistettu
+choice-gone-project-body = Se poistettiin ennen kuin muutoksesi ehdittiin lähettää, ja se pysyy poistettuna. Tässä on projekti sellaisena kuin tämä laite sen näki, muutoksesi kanssa.
+choice-entered = Syöttämäsi tiedot
+choice-copy-all = Kopioi kaikki
+choice-copy-value = Kopioi tämä arvo
+choice-discard = Hylkää tämä muutos
+choice-remove-title = Tätä kulua on muutettu
+choice-remove-body = Sitä muutettiin projektissa ennen kuin poistosi ehdittiin lähettää. Tässä on kulu sellaisena kuin se on nyt.
+choice-remove-keep = Säilytä kulu
+choice-remove-anyway = Poista silti
+choice-remove-confirm-title = Poistetaanko tämä kulu?
+choice-remove-confirm-body = Tämä poisto odottaa vahvistustasi. Tässä on kulu sellaisena kuin se on nyt.
+choice-move-body = Sitä muutettiin projektissa ennen kuin siirtosi ehdittiin lähettää. Mitään ei siirretty. Tässä on kulu sellaisena kuin se on nyt. Jos siirrät sen silti, tuo muutos menetetään.
+choice-move-cancel = Peru siirto
+choice-move-anyway = Siirrä silti
+choice-moved-body = Se kopioitiin projektiin ”{ $project }”, ja sitä muutettiin täällä ennen kuin se ehdittiin poistaa tästä projektista. Nyt se on molemmissa projekteissa. Tässä on tämän projektin kulu sellaisena kuin se on nyt. Jos siirrät sen silti, tuo muutos menetetään.
+choice-part-status = Tila
+choice-on-device = Tällä laitteella
+choice-unreadable-expense = Tätä kulua ei voi tarkistaa juuri nyt. Yritä uudelleen, kun olet verkossa.
+choice-unreadable-project = Tätä projektia ei voi tarkistaa juuri nyt. Yritä uudelleen, kun olet verkossa.
+choice-nothing-left = Hylättävää ei ollut enää: muutos oli jo lähetetty tai hylätty.
 
 ### Errors
 
@@ -191,6 +241,9 @@ verify-email-request-waiting = Sähköposti vahvistettu. Jakopyyntö odottaa sin
 verify-email-back-to-login = Takaisin kirjautumiseen
 verify-email-intro = Anna salasanasi vahvistaaksesi, että tämä osoite on sinun.
 verify-email-submit = Vahvista osoitteeni
+verify-email-link-damaged = Tämä linkki näyttää vajaalta. Avaa se uudelleen sähköpostista tai kopioi se kokonaan selaimeesi.
+verify-email-link-dead = Tämä linkki ei enää toimi. Se on ehkä vanhentunut (linkit ovat voimassa 24 tuntia) tai korvattu uudemmalla rekisteröitymisellä. Avaa uusin sähköposti tai pyydä uusi linkki alta.
+verify-email-new-link = Hae uusi linkki
 
 ### Project status
 
@@ -367,6 +420,153 @@ import-tricount-link-label = Tricount-linkki tai -avain
 import-tricount-key-required = Anna Tricount-linkki tai -avain.
 import-tricount-encryption-failed = Salaus epäonnistui.
 import-tricount-unimportable = Mitään ei tuotu: tässä Tricountissa on jäseniä, joilla on Tricount-tili, tai summia, jotka eivät täsmää (koskee merkintöjä: { $count }).
+import-tricount-income = Mitään ei tuotu: tässä Tricountissa on tuloja, joita Counted ei vielä osaa tuoda (koskee merkintöjä: { $count }).
+projects-import = Tuo projekti
+import-from-tricount = Tricountista
+import-from-file = .json-tiedostosta
+import-paste = Liitä leikepöydältä
+import-privacy = Luetaan tällä laitteella. Jokainen kulu salataan ennen lähettämistä: palvelin ei voi lukea sitä.
+import-no-file = Eikö sinulla ole vielä tiedostoa?
+import-copy-prompt = Kopioi kehote tekoälyavustajalle
+import-guide = Muoto-opas (englanniksi)
+import-assistant-hint = Liitä kehote keskusteluun ja sen jälkeen kulusi. Avustaja lukee kaiken: korvaa nimet nimikirjaimilla, jos haluat.
+import-prompt-copied = Kehote kopioitu
+import-check-title = Tarkista tuonti
+import-new-project = { $currency } · uusi projekti
+import-export-copy = { $currency } · kopio Counted-viennistä
+import-participants = { $count ->
+    [one] 1 osallistuja
+   *[other] { $count } osallistujaa
+}
+import-balances = Saldot tuonnin jälkeen · { $count ->
+    [one] 1 osallistuja
+   *[other] { $count } osallistujaa
+}
+import-see-all = Näytä muut { $count }
+import-count-expense = { $count ->
+    [one] 1 kulu
+   *[other] { $count } kulua
+}
+import-count-transfer = { $count ->
+    [one] 1 siirto
+   *[other] { $count } siirtoa
+}
+import-count-gain = { $count ->
+    [one] 1 tulo
+   *[other] { $count } tuloa
+}
+import-no-entries = Ei kuluja
+import-period = { $from } - { $to }
+import-converted = Muunnettu valuutoista { $currencies }
+import-inferred-categories = { $count ->
+    [one] 1 kulu saa luokan nimensä perusteella.
+   *[other] { $count } kulua saa luokan nimensä perusteella.
+}
+import-cents-adjusted = { $count ->
+    [one] 1 jako korjattiin sentillä.
+   *[other] { $count } jakoa korjattiin sentillä.
+}
+import-legacy-negatives = { $count ->
+    [one] 1 merkintä säilyttää negatiivisen summan, kuten Countedin vanhempi versio sen kirjoitti.
+   *[other] { $count } merkintää säilyttää negatiivisen summan, kuten Countedin vanhempi versio ne kirjoitti.
+}
+import-export-lost = Ei siirry: toistuvat kulut (jo luodut säilyvät), omat tai uudelleen nimetyt luokat, emoji ja budjetit, kuka lunasti minkäkin osallistujan, kuka lisäsi minkäkin kulun. Palvelin ei voi lukea kopiota, vain arvata, että se toistaa olemassa olevan projektin.
+import-removed-unknown = Tämä vienti on vanhemmasta versiosta: poistetut osallistujat palaavat osallistujiksi.
+import-compare = Vertaa omaan kirjanpitoosi. Counted tarkistaa, että jokainen kulu täsmää, mutta ei voi tietää, onko jokin summa luettu väärin.
+import-clear-clipboard = Tyhjennä leikepöytä tuonnin jälkeen
+import-clear-clipboard-hint = Vain kopioitu kohde tyhjennetään, ei näppäimistön historiaa.
+import-clipboard-not-cleared = Leikepöytää ei voitu tyhjentää.
+import-confirm = Tuo projekti
+import-confirm-empty = Luo projekti
+import-sending-title = Tuodaan
+import-sent-count = Lähetetyt merkinnät: { $sent } / { $total }
+import-sending-hint = Kulut salataan tällä laitteella ennen lähettämistä. Pidä Counted auki loppuun asti.
+import-failed-title = Tuonti epäonnistui
+import-failed-count = { $count ->
+    [one] 1 ongelma.
+   *[other] { $count } ongelmaa.
+} Mitään ei luotu. Korjaa ja yritä uudelleen.
+import-entry = Merkintä { $number }
+import-entry-named = Merkintä { $number } ”{ $name }”
+import-field-line = { $field }: { $message }
+import-more-problems = ja { $count } muuta
+import-copy-problems = Kopioi ongelmat
+import-copy-problems-hint = Jos tekoälyavustaja kirjoitti tiedoston, liitä ne samaan keskusteluun: se osaa korjata sen. Muuten lähetä ne sille, joka antoi sinulle tiedoston.
+import-problems-copied = Ongelmat kopioitu
+import-pick-again = Valitse toinen tiedosto
+import-paste-again = Liitä uudelleen
+import-pick-file = Valitse tiedosto
+import-field-project = Projekti
+import-field-participants = Osallistujat
+import-field-name = Nimi
+import-field-date = Päivämäärä
+import-field-amount = Summa
+import-field-paid-by = Maksaja
+import-field-split = Kenelle
+import-field-type = Tyyppi
+import-field-currency = Valuutta
+import-field-rate = Kurssi
+import-field-category = Luokka
+import-field-description = Muistiinpano
+import-problem-unknown-field = tuntematon kenttä ”{ $key }”
+import-problem-unknown-field-unnamed = kentän nimi ei kuulu muotoon
+import-problem-missing-field = kenttä ”{ $key }” puuttuu
+import-problem-null-field = ”{ $key }” on null
+import-problem-duplicate-key = ”{ $key }” on kirjoitettu kahdesti samaan objektiin
+import-problem-wrong-shape = tämän arvon tyyppi on väärä
+import-problem-shape-paid-by = pitää olla nimi tai objekti, jossa on nimiä ja summia
+import-problem-shape-split = pitää olla luettelo nimiä, {"{"}"amounts": ...{"}"} tai {"{"}"parts": ...{"}"}
+import-problem-not-a-participant = ”{ $name }” ei ole osallistuja
+import-problem-appears-twice = ”{ $name }” esiintyy kahdesti
+import-problem-twins = ”{ $first }” ja ”{ $second }” voi sekoittaa toisiinsa
+import-problem-hidden = sisältää näkymättömän merkin ({ $char })
+import-problem-too-many-marks = liikaa tarkkeita yhdessä kirjaimessa
+import-problem-empty = on tyhjä
+import-problem-too-long = yli { $max } merkkiä
+import-problem-not-positive = pitää olla positiivinen luku
+import-problem-amount-out-of-range = summa on sallitun alueen ulkopuolella
+import-problem-too-many-decimals = yli kaksi desimaalia
+import-problem-bad-date = ”{ $value }” pitää kirjoittaa muodossa VVVV-KK-PP
+import-problem-date-out-of-range = { $value } on sallitun alueen ulkopuolella
+import-problem-sum-mismatch = yhteissumma ({ $total }) ei vastaa summaa ({ $expected })
+import-problem-bad-parts = osuuksien pitää olla positiivisia lukuja
+import-problem-transfer-needs-split = siirto tarvitsee kentän ”split”
+import-problem-sends-and-receives = ”{ $name }” sekä lähettää että vastaanottaa tämän siirron
+import-problem-currency-needs-rate = ”currency” tarvitsee kentän ”rate”
+import-problem-same-currency = ”{ $code }” on projektin valuutta
+import-problem-unknown-currency = tuntematon valuutta ”{ $code }”
+import-problem-bad-rate = kurssin pitää olla positiivinen luku
+import-problem-converted-out-of-range = muunnettu summa on sallitun alueen ulkopuolella
+import-problem-conversion-mismatch = summa ei vastaa alkuperäistä summaa kerrottuna kurssilla
+import-problem-unknown-category = tuntematon luokka ”{ $id }”
+import-problem-unknown-type = tuntematon tyyppi ”{ $value }”
+import-problem-too-many-entries = liikaa merkintöjä: { $count }, enintään 5000
+import-problem-too-many-people = { $count } henkilöä, enintään 100
+import-problem-no-people = ei osallistujia
+import-problem-file-total = merkintöjen yhteissumma ylittää 10 000 000 000 000
+import-problem-row-unreadable = ei voitu lukea viennistä: vie projekti uudelleen laitteelta, jolla se aukeaa
+import-refused-too-large = Tiedosto tai kopioitu teksti on yli 5 Mt. Jaa se kahdeksi projektiksi.
+import-refused-not-text = Tämä ei ole tekstiä. Tallenna se uudelleen .json-tiedostona.
+import-refused-no-code = Leikepöydällä ei ole tuontikoodia. Kopioi avustajan koko vastaus ja napauta sitten ”Liitä uudelleen”.
+import-refused-prompt = Leikepöydällä on kehote, ei avustajan vastausta. Liitä kehote keskusteluun avustajasi kanssa, lisää kulusi, kopioi sitten sen koko vastaus ja napauta ”Liitä uudelleen”.
+import-refused-problem-list = Leikepöydällä on ongelmaluettelo. Liitä se keskusteluun avustajan kanssa ja kopioi sitten sen korjattu vastaus.
+import-refused-tricount = Leikepöydällä on Tricount-linkki. Käytä sen sijaan kohtaa ”Tricountista”.
+import-refused-cut-off = Vastaus näyttää katkenneen. Pyydä avustajalta .json-tiedosto tekstin sijaan.
+import-refused-malformed = Teksti on virheellinen rivillä { $line }, sarakkeessa { $column }. Usein puuttuu pilkku tai lainausmerkki. Pyydä avustajalta tiedosto uudelleen.
+import-refused-too-complex = Teksti on liian syvälle sisäkkäistetty tai liian pitkä rivillä { $line }, sarakkeessa { $column }.
+import-refused-not-counted = Tämä ei ole Countedin tuontitiedosto.
+import-refused-newer-version = Tämä tiedosto on uudemmasta versiosta: päivitä Counted.
+import-refused-unreadable = Tiedostoa ei voitu lukea. Tallenna se uudelleen .json-tiedostona.
+import-clipboard-empty = Leikepöydällä ei ole tekstiä. Kopioi vastaus uudelleen. Salasanojen hallinnasta kopioitua salasanaa ei koskaan lueta.
+import-clipboard-denied = Counted ei voinut lukea leikepöytää. Salli liittäminen, kun sitä kysytään, tai valitse tiedosto.
+import-clipboard-denied-ios = Counted ei voinut lukea leikepöytää. Salli se kohdassa Asetukset > Counted > Sijoita muista apeista tai valitse tiedosto.
+import-clipboard-blocked-web = Counted ei voinut lukea leikepöytää. Salli leikepöytä tämän sivuston asetuksissa tai valitse tiedosto.
+import-unfinished = Tuonti on kesken. Saldot ovat vajaat, kunnes se päättyy.
+import-resume = Jatka
+import-resume-wrong-file = Tämä ei ole tiedosto, josta tuonti alkoi. Valitse sama tiedosto uudelleen tai kopioi sama teksti.
+import-elsewhere = Tuonti on käynnissä toisella laitteella. Saldot ovat vajaat, kunnes se päättyy. Avaa projekti myöhemmin uudelleen.
+import-finish-anyway = Päätä silti
+import-finish-anyway-warning = Joitakin merkintöjä voi puuttua. Projekti näyttää tuodun osan saldot.
 
 ### Expenses
 
@@ -667,6 +867,9 @@ not-found-hint = Sivua ei ole olemassa, tai se on siirretty.
 payers-title-paid-by = Maksaja
 payers-title-sender = Lähettäjä
 payers-title-contributors = Osallistujat
+payers-title-received-by = Vastaanottaja
+gain-rule-notice = Tästä lähtien tulon saaja on muille velkaa heidän osuutensa. Tämän ryhmän saldot ovat muuttuneet, ja tasattu ryhmä voi taas näyttää velkoja: tasaa ne siirrolla.
+gain-rule-notice-dismiss = Selvä
 debtors-title-debtors = Velalliset
 debtors-title-recipients = Vastaanottajat
 debtors-title-beneficiaries = Edunsaajat
@@ -728,6 +931,8 @@ help-minimal-transfers-a = Algoritmi yhdistää ensin saldot, jotka kumoavat toi
 help-import-tricount-q = Miten tuon projektin Tricountista?
 help-import-tricount-a = Napauta aloitusnäytön alareunan ”+”-painiketta ja sitten
 help-import-tricount-b = Liitä tuotavan Tricountin jakolinkki.
+help-import-json-q = Miten tuon kuluja toisesta sovelluksesta tai laskentataulukosta?
+help-import-json-a = Counted lukee tuontimuotoonsa tehdyn JSON-tiedoston, ja tekoälyavustaja osaa kirjoittaa sellaisen melkein mistä tahansa. Napauta ”+”, sitten ”Tuo projekti” ja ”Kopioi kehote tekoälyavustajalle”, tai valitse tiedosto, joka sinulla jo on.
 help-encryption-q = Onko tietoni salattu?
 help-encryption-a = Kyllä. Counted yhdistää kaksi takuuta:
 help-encryption-e2ee-term = Päästä päähän -salaus
@@ -1094,6 +1299,10 @@ member-hide = Piilota listoista
 error-user-not-admin = Tämä jäsen ei ole ylläpitäjä.
 error-creator-proof-invalid = Tämä laite ei luonut tätä projektia.
 error-project-has-admin = Projektilla on jo ylläpitäjä.
+error-stale-rev = Tätä muutettiin sillä välin toisella laitteella. Yritä uudelleen.
+error-rev-required = Tämän muutoksen tallentamiseen tarvitaan sovelluksen uudempi versio. Päivitä sovellus.
+participants-reloaded = Joku muutti osallistujia sillä välin. Ne on ladattu uudelleen: tarkista ne ja tallenna uudelleen.
+participants-reload-unreadable = Joitakin osallistujia ei voi lukea tällä laitteella, joten osallistujien muutoksia ei tallennettu. Avaa projekti uudelleen.
 error-not-project-admin = Vain projektin ylläpitäjät voivat tehdä tämän.
 error-user-not-claimed = Tällä osallistujalla ei ole tiliä, joten hän ei voi olla ylläpitäjä.
 error-project-key-rotated = Projektin avain vaihtui. Pyydä uusi linkki joltakulta jäseneltä.

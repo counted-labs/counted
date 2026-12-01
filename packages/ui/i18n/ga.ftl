@@ -49,10 +49,60 @@ queue-not-saved = Níorbh fhéidir an t-athrú seo a shábháil ar an ngléas se
 unsent-title = Athruithe nár seoladh
 unsent-row-hint = Ní féidir na hathruithe seo a sheoladh ón ngléas seo faoi láthair. Fanann siad anseo go dtí gur féidir iad a sheoladh, nó go gcaitheann tú uait iad.
 unsent-body = Tapáil athrú chun é a chaitheamh uait.
+unsent-body-choice = Tapáil athrú chun é a fheiceáil nó a chaitheamh uait.
 unsent-unnamed = Athrú gan ainm
 unsent-discard-title = An t-athrú seo a chaitheamh uait?
 unsent-discard-message = Scriosfar é ón ngléas seo agus ní sheolfar choíche é.
 unsent-discard-failed = Níorbh fhéidir an t-athrú seo a chaitheamh uait: tá stóráil an ghléis seo lán.
+choice-toast = Níorbh fhéidir d'athrú ar “{ $name }” a sheoladh: tá sé ag fanacht le do rogha.
+choice-toast-unnamed = Níorbh fhéidir athrú a sheoladh: tá sé ag fanacht le do rogha.
+choice-badge = Rogha le déanamh
+choice-unsent-waiting = Ag fanacht le do rogha
+choice-unsent-discard-only = Ní féidir ach é a chaitheamh uait
+choice-kind-edit = Athrú ar chostas
+choice-kind-delete = Scriosadh costais
+choice-kind-add = Costas nua
+choice-kind-project = Athrú ar an tionscadal
+choice-conflict-title = Cad ba mhaith leat a choinneáil?
+choice-conflict-body = Athraíodh an rud céanna sa tionscadal sular seoladh d'athrú. I ngach cuid, roghnaigh cad a choinneoidh tú. Go dtí sin, fanann d'athrú ar an ngléas seo.
+choice-part-money = Suim agus roinnt
+choice-part-project = Ainm agus cur síos
+choice-part-newer = Ní féidir an chuid seo a thaispeáint anseo. Nuashonraigh an aip chun rogha a dhéanamh.
+choice-theirs = Sa tionscadal anois
+choice-theirs-by = Athraithe ag { $name }
+choice-mine = D'athrú
+choice-keep-mine = Coinnigh mo cheann féin
+choice-keep-theirs = Coinnigh an rud atá sa tionscadal
+choice-keep-theirs-hint = Caithfear uait d'athrú ar an gcuid seo.
+choice-pick-each = I ngach cuid, roghnaigh cad a choinneoidh tú.
+choice-apply = Cuir mo roghanna i bhfeidhm
+choice-discard-mine = Caith uait m'athrú
+choice-changed-again = Athraíodh an costas seo arís sa tionscadal ó rinne tú do rogha. Roghnaigh arís.
+choice-gone-title = Scriosadh an costas seo
+choice-gone-body = Scriosadh é sular seoladh d'athrú, agus fanfaidh sé scriosta. Má tá sé uait fós, cóipeáil an méid a chuir tú isteach nó cuir costas nua leis.
+choice-gone-new-title = Níorbh fhéidir an costas seo a chur leis
+choice-gone-new-body = Scriosadh an tionscadal, nó níl tú páirteach ann a thuilleadh. Má tá an costas uait fós, cóipeáil an méid a chuir tú isteach.
+choice-gone-project-title = Scriosadh an tionscadal seo
+choice-gone-project-body = Scriosadh é sular seoladh d'athrú, agus fanfaidh sé scriosta. Seo an tionscadal mar a chonaic an gléas seo é, le d'athrú.
+choice-entered = An méid a chuir tú isteach
+choice-copy-all = Cóipeáil gach rud
+choice-copy-value = Cóipeáil an luach seo
+choice-discard = Caith uait an t-athrú seo
+choice-remove-title = Athraíodh an costas seo
+choice-remove-body = Athraíodh sa tionscadal é sular seoladh do scriosadh. Seo an costas mar atá sé anois.
+choice-remove-keep = Coinnigh an costas
+choice-remove-anyway = Scrios mar sin féin
+choice-remove-confirm-title = Scrios an costas seo?
+choice-remove-confirm-body = Tá an scriosadh seo ag fanacht le do dheimhniú. Seo an costas mar atá sé anois.
+choice-move-body = Athraíodh sa tionscadal é sular seoladh do bhogadh. Níor bogadh aon rud. Seo an costas mar atá sé anois. Má bhogann tú é mar sin féin, caillfear an t-athrú sin.
+choice-move-cancel = Cealaigh an bogadh
+choice-move-anyway = Bog mar sin féin
+choice-moved-body = Cóipeáladh go “{ $project }” é, agus athraíodh anseo ansin é sular baineadh den tionscadal seo é. Faoi láthair tá sé sa dá thionscadal. Seo an ceann atá sa tionscadal seo mar atá sé anois. Má bhogann tú é mar sin féin, caillfear an t-athrú sin.
+choice-part-status = Stádas
+choice-on-device = Ar an ngléas seo
+choice-unreadable-expense = Ní féidir an costas seo a sheiceáil faoi láthair. Bain triail eile as nuair a bheidh tú ar líne.
+choice-unreadable-project = Ní féidir an tionscadal seo a sheiceáil faoi láthair. Bain triail eile as nuair a bheidh tú ar líne.
+choice-nothing-left = Ní raibh aon rud fágtha le caitheamh uait: seoladh nó caitheadh uait an t-athrú seo cheana.
 
 ### Errors
 
@@ -194,6 +244,9 @@ verify-email-request-waiting = Ríomhphost deimhnithe. Tá iarraidh chun roinnt 
 verify-email-back-to-login = Ar ais go logáil isteach
 verify-email-intro = Cuir isteach do phasfhocal le deimhniú gur leatsa an seoladh seo.
 verify-email-submit = Fíoraigh mo sheoladh
+verify-email-link-damaged = Is cosúil nach bhfuil an nasc seo iomlán. Oscail arís é ón ríomhphost, nó cóipeáil ina iomláine é isteach i do bhrabhsálaí.
+verify-email-link-dead = Ní oibríonn an nasc seo a thuilleadh. B'fhéidir go bhfuil sé imithe in éag (maireann naisc 24 uair an chloig) nó gur tháinig clárú níos déanaí ina áit. Oscail an ríomhphost is déanaí, nó faigh nasc nua thíos.
+verify-email-new-link = Faigh nasc nua
 
 ### Project status
 
@@ -373,6 +426,180 @@ import-tricount-link-label = Nasc nó eochair Tricount
 import-tricount-key-required = Cuir isteach nasc nó eochair Tricount.
 import-tricount-encryption-failed = Theip ar an gcriptiú.
 import-tricount-unimportable = Níor iompórtáladh aon rud: tá baill le cuntas Tricount sa Tricount seo, nó méideanna nach dtagann le chéile (iontrálacha i gceist: { $count }).
+import-tricount-income = Níor iompórtáladh aon rud: tá ioncam sa Tricount seo nach féidir le Counted a iompórtáil fós (iontrálacha i gceist: { $count }).
+projects-import = Iompórtáil tionscadal
+import-from-tricount = Ó Tricount
+import-from-file = Ó chomhad .json
+import-paste = Greamaigh ón ngearrthaisce
+import-privacy = Léite ar an ngléas seo. Criptítear gach costas sula seoltar é: ní féidir leis an bhfreastalaí é a léamh.
+import-no-file = Níl comhad agat fós?
+import-copy-prompt = Cóipeáil an leid do chúntóir IS
+import-guide = Treoir don fhormáid (i mBéarla)
+import-assistant-hint = Greamaigh an leid sa chomhrá, ansin do chostais. Léifidh an cúntóir gach rud: cuir inisealacha in áit na n-ainmneacha más fearr leat.
+import-prompt-copied = Leid cóipeáilte
+import-check-title = Seiceáil an iompórtáil
+import-new-project = { $currency } · tionscadal nua
+import-export-copy = { $currency } · cóip d'easpórtáil Counted
+import-participants = { $count ->
+    [one] { $count } rannpháirtí
+    [two] { $count } rannpháirtí
+    [few] { $count } rannpháirtí
+    [many] { $count } rannpháirtí
+   *[other] { $count } rannpháirtí
+}
+import-balances = Iarmhéideanna tar éis an iompórtála · { $count ->
+    [one] { $count } rannpháirtí
+    [two] { $count } rannpháirtí
+    [few] { $count } rannpháirtí
+    [many] { $count } rannpháirtí
+   *[other] { $count } rannpháirtí
+}
+import-see-all = Féach ar na { $count } eile
+import-count-expense = { $count ->
+    [one] { $count } chostas
+    [two] { $count } chostas
+    [few] { $count } chostas
+    [many] { $count } gcostas
+   *[other] { $count } costas
+}
+import-count-transfer = { $count ->
+    [one] { $count } aistriú
+    [two] { $count } aistriú
+    [few] { $count } aistriú
+    [many] { $count } n-aistriú
+   *[other] { $count } aistriú
+}
+import-count-gain = { $count ->
+    [one] { $count } ioncam
+    [two] { $count } ioncam
+    [few] { $count } ioncam
+    [many] { $count } n-ioncam
+   *[other] { $count } ioncam
+}
+import-no-entries = Gan costais
+import-period = { $from } go { $to }
+import-converted = Tiontaithe ó { $currencies }
+import-inferred-categories = { $count ->
+    [one] Gheobhaidh { $count } chostas catagóir óna ainm.
+    [two] Gheobhaidh { $count } chostas catagóir óna n-ainm.
+    [few] Gheobhaidh { $count } chostas catagóir óna n-ainm.
+    [many] Gheobhaidh { $count } gcostas catagóir óna n-ainm.
+   *[other] Gheobhaidh { $count } costas catagóir óna n-ainm.
+}
+import-cents-adjusted = { $count ->
+    [one] Coigeartaíodh { $count } dáileadh faoi cheint amháin.
+    [two] Coigeartaíodh { $count } dháileadh faoi cheint amháin.
+    [few] Coigeartaíodh { $count } dháileadh faoi cheint amháin.
+    [many] Coigeartaíodh { $count } ndáileadh faoi cheint amháin.
+   *[other] Coigeartaíodh { $count } dáileadh faoi cheint amháin.
+}
+import-legacy-negatives = { $count ->
+    [one] Coinníonn { $count } iontráil méid diúltach, mar a scríobh leagan níos sine de Counted í.
+    [two] Coinníonn { $count } iontráil méideanna diúltacha, mar a scríobh leagan níos sine de Counted iad.
+    [few] Coinníonn { $count } iontráil méideanna diúltacha, mar a scríobh leagan níos sine de Counted iad.
+    [many] Coinníonn { $count } n-iontráil méideanna diúltacha, mar a scríobh leagan níos sine de Counted iad.
+   *[other] Coinníonn { $count } iontráil méideanna diúltacha, mar a scríobh leagan níos sine de Counted iad.
+}
+import-export-lost = Ní thugtar anall: costais athfhillteacha (coinnítear na cinn a cruthaíodh cheana), catagóirí saincheaptha nó athainmnithe, an emoji agus na buiséid, cé a d'éiligh cén rannpháirtí, cé a chuir gach costas leis. Ní féidir leis an bhfreastalaí an chóip a léamh, ach buille faoi thuairim a thabhairt go n-athdhéanann sí tionscadal atá ann cheana.
+import-removed-unknown = Is ó leagan níos sine an easpórtáil seo: tagann rannpháirtithe a baineadh amach ar ais mar rannpháirtithe.
+import-compare = Cuir i gcomparáid le do chuntais féin é. Seiceálann Counted go dtagann gach costas le chéile, ach ní féidir leis a fhios a bheith aige ar léadh suim go mícheart.
+import-clear-clipboard = Glan an ghearrthaisce tar éis an iompórtála
+import-clear-clipboard-hint = Ní ghlantar ach an mhír a cóipeáladh, ní stair an mhéarchláir.
+import-clipboard-not-cleared = Níorbh fhéidir an ghearrthaisce a ghlanadh.
+import-confirm = Iompórtáil an tionscadal
+import-confirm-empty = Cruthaigh an tionscadal
+import-sending-title = Á iompórtáil
+import-sent-count = Iontrálacha seolta: { $sent } / { $total }
+import-sending-hint = Criptítear na costais ar an ngléas seo sula seoltar iad. Coinnigh Counted oscailte go dtí an deireadh.
+import-failed-title = Theip ar an iompórtáil
+import-failed-count = { $count ->
+    [one] { $count } fhadhb.
+    [two] { $count } fhadhb.
+    [few] { $count } fhadhb.
+    [many] { $count } bhfadhb.
+   *[other] { $count } fadhb.
+} Níor cruthaíodh aon rud. Ceartaigh é, ansin bain triail eile as.
+import-entry = Iontráil { $number }
+import-entry-named = Iontráil { $number } “{ $name }”
+import-field-line = { $field }: { $message }
+import-more-problems = agus { $count } eile
+import-copy-problems = Cóipeáil na fadhbanna
+import-copy-problems-hint = Má scríobh cúntóir IS an comhad, greamaigh iad sa chomhrá céanna: beidh a fhios aige conas é a cheartú. Mura ndearna, seol iad chuig an duine a thug an comhad duit.
+import-problems-copied = Fadhbanna cóipeáilte
+import-pick-again = Roghnaigh comhad eile
+import-paste-again = Greamaigh arís
+import-pick-file = Roghnaigh comhad
+import-field-project = Tionscadal
+import-field-participants = Rannpháirtithe
+import-field-name = Ainm
+import-field-date = Dáta
+import-field-amount = Suim
+import-field-paid-by = Íoctha ag
+import-field-split = Cé dó
+import-field-type = Cineál
+import-field-currency = Airgeadra
+import-field-rate = Ráta
+import-field-category = Catagóir
+import-field-description = Nóta
+import-problem-unknown-field = réimse anaithnid “{ $key }”
+import-problem-unknown-field-unnamed = níl ainm réimse amháin mar chuid den fhormáid
+import-problem-missing-field = réimse “{ $key }” ar iarraidh
+import-problem-null-field = is null é “{ $key }”
+import-problem-duplicate-key = tá “{ $key }” scríofa faoi dhó san oibiacht chéanna
+import-problem-wrong-shape = tá an cineál mícheart ag an luach seo
+import-problem-shape-paid-by = caithfidh sé a bheith ina ainm nó ina oibiacht d'ainmneacha agus de shuimeanna
+import-problem-shape-split = caithfidh sé a bheith ina liosta ainmneacha, {"{"}"amounts": ...{"}"} nó {"{"}"parts": ...{"}"}
+import-problem-not-a-participant = ní rannpháirtí é “{ $name }”
+import-problem-appears-twice = tá “{ $name }” ann faoi dhó
+import-problem-twins = d'fhéadfaí “{ $first }” agus “{ $second }” a mheascadh le chéile
+import-problem-hidden = tá carachtar dofheicthe ann ({ $char })
+import-problem-too-many-marks = an iomarca síntí ar litir amháin
+import-problem-empty = tá sé folamh
+import-problem-too-long = níos faide ná { $max } carachtar
+import-problem-not-positive = caithfidh sé a bheith ina uimhir dheimhneach
+import-problem-amount-out-of-range = tá an tsuim lasmuigh den raon
+import-problem-too-many-decimals = níos mó ná dhá dheachúil
+import-problem-bad-date = caithfear “{ $value }” a scríobh mar BBBB-MM-LL
+import-problem-date-out-of-range = tá { $value } lasmuigh den raon
+import-problem-sum-mismatch = ní hionann an t-iomlán ({ $total }) agus an tsuim ({ $expected })
+import-problem-bad-parts = caithfidh na scaireanna a bheith ina n-uimhreacha deimhneacha
+import-problem-transfer-needs-split = teastaíonn “split” ó aistriú
+import-problem-sends-and-receives = seolann agus faigheann “{ $name }” an t-aistriú seo araon
+import-problem-currency-needs-rate = teastaíonn “rate” ó “currency”
+import-problem-same-currency = is é “{ $code }” airgeadra an tionscadail
+import-problem-unknown-currency = airgeadra anaithnid “{ $code }”
+import-problem-bad-rate = caithfidh an ráta a bheith ina uimhir dheimhneach
+import-problem-converted-out-of-range = tá an tsuim tiontaithe lasmuigh den raon
+import-problem-conversion-mismatch = ní hionann an tsuim agus an tsuim bhunaidh méadaithe faoin ráta
+import-problem-unknown-category = catagóir anaithnid “{ $id }”
+import-problem-unknown-type = cineál anaithnid “{ $value }”
+import-problem-too-many-entries = an iomarca iontrálacha: { $count }, 5000 ar a mhéad
+import-problem-too-many-people = daoine: { $count }, 100 ar a mhéad
+import-problem-no-people = gan rannpháirtithe
+import-problem-file-total = is mó ná 10,000,000,000,000 iomlán na n-iontrálacha
+import-problem-row-unreadable = níorbh fhéidir é a léamh san easpórtáil: easpórtáil an tionscadal arís ó ghléas ina n-osclaíonn sé
+import-refused-too-large = Tá an comhad nó an téacs cóipeáilte níos mó ná 5 MB. Roinn ina dhá thionscadal é.
+import-refused-not-text = Ní téacs é seo. Sábháil arís é mar chomhad .json.
+import-refused-no-code = Níl cód iompórtála sa ghearrthaisce. Cóipeáil freagra iomlán an chúntóra, ansin tapáil “Greamaigh arís”.
+import-refused-prompt = Tá an leid sa ghearrthaisce, ní freagra an chúntóra. Greamaigh an leid sa chomhrá le do chúntóir, cuir do chostais leis, ansin cóipeáil a fhreagra iomlán agus tapáil “Greamaigh arís”.
+import-refused-problem-list = Tá liosta na bhfadhbanna sa ghearrthaisce. Greamaigh é sa chomhrá leis an gcúntóir, ansin cóipeáil a fhreagra ceartaithe.
+import-refused-tricount = Tá nasc Tricount sa ghearrthaisce. Úsáid “Ó Tricount” ina ionad.
+import-refused-cut-off = Is cosúil go bhfuil an freagra gearrtha. Iarr comhad .json ar an gcúntóir in ionad téacs.
+import-refused-malformed = Tá an téacs míchumtha ag líne { $line }, colún { $column }. Is minic a bhíonn camóg nó comhartha athfhriotail ar iarraidh. Iarr an comhad arís ar an gcúntóir.
+import-refused-too-complex = Tá an téacs neadaithe ródhomhain nó rófhada ag líne { $line }, colún { $column }.
+import-refused-not-counted = Ní comhad iompórtála Counted é seo.
+import-refused-newer-version = Is ó leagan níos nuaí an comhad seo: nuashonraigh Counted.
+import-refused-unreadable = Níorbh fhéidir an comhad a léamh. Sábháil arís é mar chomhad .json.
+import-clipboard-empty = Níl aon téacs sa ghearrthaisce. Cóipeáil an freagra arís. Ní léitear riamh pasfhocal a cóipeáladh ó bhainisteoir pasfhocal.
+import-clipboard-denied = Níorbh fhéidir le Counted an ghearrthaisce a léamh. Ceadaigh greamú nuair a iarrtar ort, nó roghnaigh comhad.
+import-clipboard-denied-ios = Níorbh fhéidir le Counted an ghearrthaisce a léamh. Ceadaigh é in Settings > Counted > Paste from Other Apps, nó roghnaigh comhad.
+import-clipboard-blocked-web = Níorbh fhéidir le Counted an ghearrthaisce a léamh. Ceadaigh an ghearrthaisce i socruithe an tsuímh seo, nó roghnaigh comhad.
+import-unfinished = Iompórtáil gan chríochnú. Beidh na hiarmhéideanna neamhiomlán go dtí go gcríochnóidh sé.
+import-resume = Lean ar aghaidh
+import-resume-wrong-file = Ní hé seo an comhad lenar thosaigh an iompórtáil seo. Roghnaigh an comhad céanna arís, nó cóipeáil an téacs céanna.
+import-elsewhere = Iompórtáil ar siúl ar ghléas eile. Beidh na hiarmhéideanna neamhiomlán go dtí go gcríochnóidh sé. Oscail an tionscadal arís ar ball.
+import-finish-anyway = Críochnaigh mar sin féin
+import-finish-anyway-warning = D'fhéadfadh iontrálacha a bheith ar iarraidh. Taispeánfaidh an tionscadal iarmhéideanna an méid a iompórtáladh.
 
 ### Expenses
 
@@ -685,6 +912,9 @@ not-found-hint = Níl an leathanach seo ann, nó bogadh é.
 payers-title-paid-by = Íoctha ag
 payers-title-sender = Seoltóir
 payers-title-contributors = Ranníocóirí
+payers-title-received-by = Faighte ag
+gain-rule-notice = As seo amach, tá a gcuid féin dlite ag an té a fhaigheann ioncam do na daoine eile. Tá na hiarmhéideanna sa ghrúpa seo athraithe, agus féadfaidh fiacha a bheith le feiceáil arís i ngrúpa socraithe: socraigh iad le haistriú.
+gain-rule-notice-dismiss = Tuigim
 debtors-title-debtors = Fiacha ar
 debtors-title-recipients = Faighteoirí
 debtors-title-beneficiaries = Tairbhithe
@@ -749,6 +979,8 @@ help-minimal-transfers-a = Péireálann an t-algartam ar dtús iarmhéideanna a 
 help-import-tricount-q = Conas a iompórtálaim tionscadal ó Tricount?
 help-import-tricount-a = Ón scáileán baile, tapáil an cnaipe “+” ag an mbun, ansin
 help-import-tricount-b = Greamaigh nasc comhroinnte an Tricount is mian leat a iompórtáil.
+help-import-json-q = Conas a iompórtálaim costais ó aip eile nó ó scarbhileog?
+help-import-json-a = Léann Counted comhad JSON ina fhormáid iompórtála, agus is féidir le cúntóir IS ceann a scríobh ó bheagnach rud ar bith. Tapáil “+”, ansin “Iompórtáil tionscadal” agus “Cóipeáil an leid do chúntóir IS”, nó roghnaigh comhad atá agat cheana.
 help-encryption-q = An bhfuil mo shonraí criptithe?
 help-encryption-a = Tá. Cuireann Counted dhá ráthaíocht le chéile:
 help-encryption-e2ee-term = Criptiú ceann go ceann
@@ -1121,6 +1353,10 @@ member-hide = Folaigh sna liostaí
 error-user-not-admin = Ní riarthóir é an ball seo.
 error-creator-proof-invalid = Níor chruthaigh an gléas seo an tionscadal seo.
 error-project-has-admin = Tá riarthóir ag an tionscadal seo cheana.
+error-stale-rev = Athraíodh é seo ar ghléas eile idir an dá linn. Bain triail eile as.
+error-rev-required = Tá leagan níos nuaí den aip ag teastáil chun an t-athrú seo a shábháil. Nuashonraigh an aip.
+participants-reloaded = D’athraigh duine éigin na rannpháirtithe idir an dá linn. Athlódáladh iad: seiceáil iad agus sábháil arís.
+participants-reload-unreadable = Ní féidir roinnt rannpháirtithe a léamh ar an ngléas seo, mar sin níor sábháladh na hathruithe ar na rannpháirtithe. Oscail an tionscadal arís.
 error-not-project-admin = Ní féidir ach le riarthóirí an tionscadail é seo a dhéanamh.
 error-user-not-claimed = Níl cuntas ag an rannpháirtí seo, agus ní féidir ach le cuntas a bheith ina riarthóir.
 error-project-key-rotated = Athraíodh eochair an tionscadail. Iarr an nasc nua ar bhall.

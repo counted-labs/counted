@@ -80,7 +80,7 @@ pub fn erased(state: &LocalStorageState) -> LocalStorageState {
 /// What the queue in storage holds that an erase would lose, counted when the sheet opens and again
 /// when the erase is confirmed, since another tab can queue in between. `None` when it is empty.
 pub fn queue_check(queue: &[crate::common::Entry], state: &LocalStorageState, refused: &std::collections::BTreeMap<Uuid, String>) -> Option<EraseCheck> {
-    let unsent = crate::common::unsent(queue, state, refused).len();
+    let unsent = crate::common::unsent_count(queue, state, refused);
     match (unsent, queue.len()) {
         (0, 0) => None,
         (0, pending) => Some(EraseCheck::Pending(pending)),
@@ -189,7 +189,7 @@ mod tests {
                 sealed_label: None,
                 after: None,
                 queued_at: None,
-                op: crate::common::OpKind::DeleteExpense(shared::DeleteExpenseRequest { id: 3, project_id, history: None }),
+                op: crate::common::OpKind::DeleteExpense(shared::DeleteExpenseRequest { id: 3, project_id, history: None, eid: None, expected_rev: None }),
             })
         };
         let none = std::collections::BTreeMap::new();

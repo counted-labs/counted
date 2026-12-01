@@ -23,6 +23,19 @@ ignore = [
   # long-lived key. Re-check this if the Tricount client ever decrypts with the private key, or if
   # the key stops being per-request.
   "RUSTSEC-2023-0071",
+
+  # RUSTSEC-2026-0620 - wrong scalar multiplication in the AVX-512 backend of `curve25519-dalek`.
+  # Fixed in 5.1.0, which no stable `crypto_box` builds on: 0.9.1 needs 4.x, and only
+  # 0.10.0-pre.0 moves to 5.x (2026-12-01).
+  #
+  # Not compiled here. In 4.1.3 that backend exists only under `cfg(nightly)`, which its build.rs
+  # sets for a nightly rustc alone (src/backend/mod.rs, src/backend/vector/mod.rs), and every
+  # shipped build uses the stable compiler rust-toolchain.toml pins; the advisory lists "compile
+  # on stable" as the workaround for 4.0.0 to 4.1.3. Only `make fuzz` runs a nightly, on harness
+  # binaries that are never shipped. Remove this entry with the upgrade once `crypto_box` has a
+  # stable release on 5.1.0 or later, and re-check it if a shipped build ever moves to nightly.
+  # Owner's decision, 2026-12-01.
+  "RUSTSEC-2026-0620",
 ]
 
 # Gated in CI since 2026-09-11 (the `audit` job). The workspace crates are `publish = false`, which

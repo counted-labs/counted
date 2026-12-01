@@ -154,7 +154,7 @@ fn to_json(
     let users_json: Vec<serde_json::Value> = users
         .iter()
         .map(|u| match decrypt_user(key, u) {
-            Ok(du) => serde_json::json!({ "id": du.id, "name": du.name }),
+            Ok(du) => serde_json::json!({ "id": du.id, "name": du.name, "removed": du.removed }),
             Err(_) => serde_json::json!({ "id": u.id }),
         })
         .collect();
@@ -218,7 +218,7 @@ pub(crate) fn csv_field(s: &str) -> String {
         s.to_string()
     };
 
-    if guarded.contains([',', '"', '\n', '\r']) {
+    if guarded.contains([',', ';', '"', '\n', '\r']) {
         format!("\"{}\"", guarded.replace('"', "\"\""))
     } else {
         guarded
@@ -324,6 +324,12 @@ mod tests {
     #[test]
     fn csv_field_guards_then_quotes() {
         assert_eq!(csv_field("=a,b"), "\"'=a,b\"");
+    }
+
+    #[test]
+    fn csv_field_quotes_a_semicolon_so_a_semicolon_locale_keeps_one_cell() {
+        assert_eq!(csv_field("x;=HYPERLINK(\"http://e.x\")"), "\"x;=HYPERLINK(\"\"http://e.x\"\")\"");
+        assert_eq!(csv_field("a;b"), "\"a;b\"");
     }
 
     #[test]
@@ -534,6 +540,23 @@ mod tests {
         let v: serde_json::Value = serde_json::from_str(&json).unwrap();
         assert_eq!(v["users"].as_array().unwrap().len(), 2);
         assert_eq!(v["expenses"][0]["name"], "Dinner");
+    }
+
+    #[test]
+    fn a_removed_participant_comes_back_removed_from_a_reimport() {
+        let k = test_key();
+        let p = make_project(&k, "Trip", "EUR");
+        let gone = User {
+            id: 2,
+            payload: crate::crypto::encrypt_json(&k, &shared::UserPayload { name: "Bob".into(), removed: true, extra: Default::default() }).unwrap(),
+            ..Default::default()
+        };
+        let json = to_json(&k, &p, &[make_user(&k, 1, "Alice"), gone], &[], &[]);
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!((v["users"][0]["removed"].clone(), v["users"][1]["removed"].clone()), (false.into(), true.into()));
+        let plan = crate::projects::import_json::plan(json.as_bytes()).unwrap();
+        assert_eq!(plan.removed, vec![false, true]);
+        assert!(!plan.removed_unknown);
     }
     mod hostile_payloads {
         use crate::common::hostile;

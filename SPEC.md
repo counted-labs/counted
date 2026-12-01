@@ -1110,6 +1110,10 @@ them.
 - **Invitations carry no key epoch** (9.1): a server can serve an old invitation again after the
   project rotated, and a device holding no key for that project adopts the old key, as with a
   classical invitation or an old share link.
+- **The gain rule is not yet the same on every device** (15.9.6): until `MIN_APP_VERSION` reaches the
+  build that writes `gainsDebitReceiver`, an older build a server admits, a 3.4.1 device that has
+  never seen the key, or a member who writes it early can leave two members' devices counting a gain
+  with opposite signs, so that one settles the wrong way.
 - **A friend's ML-KEM key is not covered by codes** (9.2): one substituted before first sight
   leaves that friend's hybrid invitations at X25519 strength.
 - **Web code delivery** (section 2): a server can serve altered JavaScript to one visitor without
@@ -1318,13 +1322,21 @@ hold on one device. They are fixed here, ahead of the rewrite of 15.1 to 15.8. W
 with this subsection, this subsection holds until they are rewritten. A later version may add to
 what is frozen here and may not change it; the parts marked provisional are the exception. None of
 it is built. 15.9.1 and 15.9.2 are written from 3.4.0, 15.9.3 and 15.9.4 from 3.4.1; 3.4.0 follows
-the rules of 15.9.5 and 3.4.1 writes its new types.
+the rules of 15.9.5 and 3.4.1 writes its new types. 15.9.6 is read from 3.4.1 and written from the
+build after it.
 
 #### 15.9.1 Entity ids
 
 An entity id is 16 bytes. The client draws it at random before the row's first encryption, in the
 UUID v4 layout, or derives it: an occurrence of a recurring rule takes the id of section 10, a
-version 8 value, so that two devices materialising one occurrence write one id. A reader treats the
+version 8 value, so that two devices materialising one occurrence write one id. From 3.4.1 the
+history entry of an edit or a remove replayed from the write queue (15.9.5) takes 16 bytes of
+HKDF-SHA256 with the 16 bytes of the queue entry's id as input keying material, no salt, and as
+info `counted.write_fresh.history.v2` then its generation as 8 bytes big-endian, in the version 4
+layout: every attempt of one replay names one entry, before and after a switch of project key, the
+server leaves the repeats out, and the queue entry's id is never sent. The history entry of a
+creation replayed from the queue takes an id drawn at random at each send, since a creation's id is
+sent as its row's. A reader treats the
 16 bytes as opaque and never tests the version or variant bits. The all-zero value is not an entity
 id, and the server refuses a creation that names it.
 
@@ -1332,16 +1344,20 @@ In JSON an entity id is exactly the 36-character hyphenated form in lower case. 
 other form.
 
 An entity id never changes for the life of its row. A client draws a new id for every new row:
-adding a deleted row back draws a new one. A derived id names one occurrence for good. Under v1 a
-creation replayed after its row was deleted, or an occurrence materialised again after its
-deletion, cannot be told from a new row and is stored again; v2 refuses both at the tombstone.
+adding a deleted row back draws a new one. A derived id names one occurrence for good. Under v1 the
+server keeps the id of every expense deleted while its project lives, from the release that keeps
+them on, and stores nothing under it in that project again: a creation replayed after its row was
+deleted is answered 404 `EXPENSE_NOT_FOUND`, and an occurrence materialised again after its
+deletion, or a row of a batch under such an id, is left out as a taken id is. The kept ids go with
+their project. An expense deleted before that release is not covered and can still be stored
+again. v2 refuses both at the tombstone.
 
 From 3.4.0 the client sends the id in clear with the creation, and the server stores it:
 
 | Slot | Stored as | The server keeps it unique among |
 | --- | --- | --- |
 | `participant` | `users.entity_uuid` | the stored rows of the table |
-| `expense` | `expenses.client_op_id`, which exists and is now set on every creation path | the stored rows of its project |
+| `expense` | `expenses.client_op_id`, which exists and is now set on every creation path | the stored rows of its project, and the expenses it deleted since the server keeps their ids |
 | `rule` | `recurring_expenses.id`, the row's own id, now drawn by the client | the stored rows of the table |
 | `history` | `project_history.entity_uuid`, the entry's own id, never the id of the row it is about | the stored rows of its project |
 | `project` | `projects.id`, now drawn by the client (15.8) | every project stored since it keeps the ids of deleted ones |
@@ -1489,9 +1505,10 @@ The participant-links conversion is not refused: it keeps its own compare-and-sw
 `rev` counts the accepted writes of one row's payload, and only such a write moves it: an edit, the
 participant-links conversion for each row it rewrites, and the commit of a key change for the two
 rows it rewrites, the project row and a removed participant's row (8.5). The server does not know
-which participant row a key change rewrote unless the commit names it, which a client from 3.4.1
-does; a commit from an older client moves the project row's `rev` only. No trigger moves it, a
-write of clear columns alone does not, and the byte-for-byte reseal of the other rows does not.
+which participant row a key change rewrote unless the commit names it, and under v1 no client
+names it: a v1 key change moves the project row's `rev` only and the removed participant's row
+keeps its `rev`, so the server does not learn which participant was removed. No trigger moves it,
+a write of clear columns alone does not, and the byte-for-byte reseal of the other rows does not.
 
 Under v1 nothing in the ciphertext carries `rev`: it orders honest writers, and a device takes no
 security decision on it. A replay compares payloads, never `rev` alone. v2 binds it, and its
@@ -1536,6 +1553,11 @@ and `<seq>` an integer, both in decimal, and `<p>` a project id.
 | `counted_q.p.<p>.<seq>` | `{}`: the project left the device |
 | `counted_q.z.<seq>` | `{}`: the device's data was erased |
 
+No build writes an `s` key, since no build adds a deleted row back (15.9.5). A build from 3.4.0
+reads one as Q3 says. A writer that is no build and can write under the prefix can end or replace
+a queued change, with an `s` key or any other: no build can tell its keys from a build's, and
+nothing in this format defends against it.
+
 An entry is an object:
 
 | Key | Value |
@@ -1549,6 +1571,7 @@ An entry is an object:
 | `sealed_label` | A pair, or null, or absent in entries older builds wrote: a JSON string under the project key, the name the app shows for the entry. Never sent |
 | `label` | The same name in clear, in entries old builds wrote; the empty string since |
 | `state` | Absent: ready. `"needs_choice"`: parked, see below. Only on entries whose type was introduced from 3.4.1, since an older build ignores the key and would replay the entry |
+| `ends` | Written from 3.4.1 on a `write` or a `remove` its user chose on, or parked again: an array of the names `l.<id>.<g>`, `x.<id>.<g>` and `s.<id>.<g>` of the entry's own keys in the read its user decided on. 3.4.0 does not know the key and holds the entry as it holds every `write` and `remove` (Q1, Q7) |
 
 Every number in an entry or a marker is an integer within 64 signed bits.
 
@@ -1588,8 +1611,10 @@ Every build from 3.4.0 follows these rules:
   entry kept this way that the older build has landed since is sent again, as that build can send an
   entry twice itself. Such an entry is lost only when the older tab closes before it writes or
   replays again, and either no tab received that event, the tab that emptied the key having gone at
-  that moment with no other open, or every tab that kept the entry closed or loaded again before a
-  move of its own could write it, storage refusing its writes until then. An older build can also
+  that moment with no other open, or every tab that kept the entry closed, was killed or loaded
+  again before a move of its own wrote it, storage refusing its writes until then or the tab going
+  before that write. When the entry so lost is one of the two of a move, the move stays half done:
+  its expense in both projects when the delete is the one lost. An older build can also
   replay an entry a second time, as two tabs of one build can today. After a rollback to such a
   build, the entries under the prefix wait unseen, and replay on the return to 3.4.x.
 - Q1. Entries are read one by one. An entry the build cannot read is *held*: one whose `op.type` or
@@ -1610,12 +1635,14 @@ Every build from 3.4.0 follows these rules:
   different texts of that key. An entry written by a tab that has not yet read a `p` or `z` key
   takes a `seq` at or below that key's when both are written in the same millisecond, or when the
   clock stepped back between them, and is then ended by that key; for an entry of the old key, that
-  tab is the one that writes its smallest stamp. An entry is in storage before the handler that made
-  it returns. Every `seq`, in an entry, a marker, or the name of a `p`, `t` or `z` key, is the
+  tab is the one that writes its smallest stamp. A tab that has not yet read a `p` or `z` key still
+  replays the entries that key ended, so one of them can land after a later entry of its row. An
+  entry is in storage before the handler that made it returns. Every `seq`, in an entry, a marker,
+  or the name of a `p`, `t` or `z` key, is the
   milliseconds since the epoch when it is written, or one more than the greatest `seq` the build has
   read or written, whichever is greater. Only the creation that adds a deleted row back takes
-  another: the parked entry's `seq`. The queue is the live entries, in the order of `seq`, then
-  `id`.
+  another: the parked entry's `seq`; no build writes such a creation. The queue is the live
+  entries, in the order of `seq`, then `id`.
 - Q2a. A key of entry `<id>`, at generation g, is live when three things hold: no `l`, `x` or `s`
   key of `<id>` has a generation of g or more; its `seq` is above that of every `z` key; and its
   `seq` is above that of every `p` key of its project. The project of an entry is `op.projectId` for
@@ -1667,8 +1694,12 @@ Every build from 3.4.0 follows these rules:
   A 404 is an answer of status 404 with the code `EXPENSE_NOT_FOUND` or `PROJECT_NOT_FOUND`. For the
   types up to 3.4.0, a 404 is a landing for a `delete_expense`. For the other types, a 404, or the
   legacy overwrite of an `update_project`, makes a build before 3.4.1 drop the entry with a notice,
-  as shipped builds do, and makes a build from 3.4.1 park it. A device that forgets a project writes
-  its `p` key, then the `x` key of each entry of that project it sees.
+  as shipped builds do, and makes a build from 3.4.1 park it. One 404 is not parked: a 404
+  `EXPENSE_NOT_FOUND` to a creation, which the server answers only for an id stored in that project
+  and deleted since (15.9.1), makes a build from 3.4.1 end the entry as landed, its `l` key naming
+  no row, with no notice; an entry that names it in `after` is then replayed on its own row. A
+  device that forgets a project writes its `p` key, then the `x` key of each entry of that project
+  it sees.
 
   An erase writes the device state without the project keys first, then a `z` key, then removes
   every key under the prefix but the `o` keys and that `z` key, and the old key. It reads the `p`
@@ -1703,20 +1734,24 @@ Every build from 3.4.0 follows these rules:
 - Q9. A build lists as unsent the entries it will not send as things stand, each one its user may
   discard (Q3). It lists exactly these: held ones; those no key held here opens; those waiting on an
   id with no `e`, `v`, `l`, `x`, `s` or `i` key; those refused for good; and every entry of a cycle.
+  A build from 3.4.1 also lists every entry parked for its user (`"state": "needs_choice"`).
   An entry stopped only by a listed entry is not listed.
 
 The types up to 3.4.0 are `add_expense`, `edit_expense`, `delete_expense`, `update_project` and
 `edit_project`. The first four hold a finished request, with the field names of the wire; an
 `edit_project` holds the fields that changed and is built against the stored project when it is
 replayed. A build from 3.4.1 keeps replaying them that way until the server refuses one with
-`REV_REQUIRED` (15.9.3) or a 404 (Q3). It then parks that entry for its user. It writes the entry's
+`REV_REQUIRED` (15.9.3) or a 404 (Q3), save the 404 of a creation whose row was deleted since, which
+ends it (Q3). It then parks that entry for its user. It writes the entry's
 next version, with `"state": "needs_choice"` and no `base` or `base_rev`: an `add_expense` becomes a
 `write`, slot expense, no `row`, its `id` as `eid`, its payload as `intent`; an `edit_expense`
 becomes a `write`, slot expense, its `row` kept, `eid` null, its payload as `intent`; a
 `delete_expense` becomes a `remove`, its `row` kept; an `update_project` or `edit_project` becomes
 a `write`, slot project, whose `intent` is the project payload with the entry applied at the moment
 of the refusal. A `write` or a `remove` with a `row` and no `base` is replayed only once its user
-has chosen.
+has chosen; one with a `base` and a null `base_rev` is replayed as any other. In its replay of an
+`edit_project`, a build from 3.4.1 names the `expected_rev` of the project row it read and built
+the write on (15.9.3), so the server does not refuse that type with `REV_REQUIRED`.
 
 From 3.4.1 a write of an expense or of the project row is queued as what the user meant, and is
 built only when it is replayed:
@@ -1731,31 +1766,97 @@ built only when it is replayed:
   "base_rev": <rev> | null, "base": <pair> | null }
 ```
 
-`intent` is the payload the form produced, sealed; `base` is the payload the form started from,
-sealed, and `base_rev` its `rev`. For an expense that exists, `row` is the server's row id and
-`eid` the clear id the server served with it, null when it served none (15.9.4). A creation has no
-`row`, no `base` and no `base_rev`, and its `eid` is the entry's `id`. For the project row, `eid`
-and `row` are null and the row is `project_id`; a project is never created through the queue.
+`intent` is the payload the form produced, sealed; `base` is the payload the form started from, the
+pair the device holds for that row, unchanged, and `base_rev` its `rev`, null when the row was
+served with none. A `base_rev` is 1 or more and never present without its `base`. For an expense
+that exists, `row` is the server's row id and `eid` the clear id the server served with it, null
+when it served none (15.9.4). A creation has no `row`, no `base` and no `base_rev`, and its `eid`
+is the entry's `id`. For the project row, `eid` and `row` are null and the row is `project_id`; a
+project is never created through the queue.
 
 A `write` or a `remove` of an expense whose creation is still queued names that entry in `after`,
 has no `row`, and has the creation's `id` as `eid`. An edit of it has the creation's `intent` as
 `base`, or its `payload` for an `add_expense`, and 1 as `base_rev`. At replay it is addressed by the
 row and the clear id the creation landed as.
 
+No build writes such an entry (R0). From 3.4.1 an entry names another in `after` only as a move's
+`remove` naming the creation written in the same handler; a row whose creation is queued is not
+edited, removed or moved. A build from 3.4.1 that reads such an entry does not address it by the row
+its creation landed as: it refuses it and lists it (Q9), and its user discards it.
+
 The replay reads the row as it is now, carries over from `intent` what the user changed since
 `base`, seals the result at that moment and sends it under 15.9.4; the history entry is built then
 too. How the two versions are merged is the client's policy and no part of the format.
 
+What the replay does depends on `base`, `intent` and the row read, not on whether `base_rev` is
+present, with one exception. An expense whose shares are still in its `payments` rows, which
+payloads cannot compare, is written whole, or deleted, only onto the row its user saw: the same
+payload, and either the very pair the entry holds as `base`, with the same `ct` and `iv`, or a
+`rev` equal to its `base_rev`. Every write of an expense's `payments` also writes its payload
+under a fresh `iv`, so a pair held as `base` that is served again means the row was not written
+since, with or without a `base_rev`. Otherwise a `write` with a `base_rev` is refused and one
+without waits for its user. Such a `remove` waits for its user: asked as changed when the payload
+differs, or when the row is served with a `rev` other than its `base_rev`, and asked to confirm
+when the entry or the read has no `rev`, so that no write is known. A `remove` of any expense
+whose row holds another `eid` or `slot` than its `base` is refused. The request names as
+`expected_rev` the `rev` of the row the replay read, never `base_rev`; read from a server that
+serves none, it names none and is checked as a write from a client before 3.4.1 (15.9.3).
+
 An entry is parked when its replay cannot decide alone: the row and the user changed the same thing,
 or the row is gone. The replay then writes its next version with `"state": "needs_choice"`. A parked
 entry is replayed only after its user has chosen. The choice writes the next version, with `base`,
-`base_rev` and `intent` rewritten and no `state`. Adding a deleted row back first writes a creation
-with a fresh `id` and the parked entry's `seq`, then the parked entry's `s` key naming it; an entry
-that named the old id in `after` waits on the new one (Q3). A landing of a creation writes in its
-`l` key the row it landed as, by which the entries waiting on it are addressed.
+`base_rev` and `intent` rewritten and no `state`: `base` is the pair the row was read as, and
+`base_rev` that read's `rev`, null when it had none. Adding a deleted row back first writes a
+creation with a fresh `id` and the parked entry's `seq`, then the parked entry's `s` key naming it;
+an entry that named the old id in `after` waits on the new one (Q3). A landing of a creation writes
+in its `l` key the row it landed as, by which the entries waiting on it are addressed.
+
+Deleted wins: no build adds a deleted row back through the queue, so no build writes that creation
+or an `s` key, and a row deleted on the server stays deleted. From 3.4.1 an entry whose row is gone
+is parked and its user discards it, shown what they had entered; a choice to keep it may be sent
+again and is parked again. No version changes its entry's project, slot, `eid`, `row` or type,
+beyond the parking of a type up to 3.4.0 described above: none turns an entry that names a row into
+a creation, or a creation into anything else, and a parked `write` or `remove` keeps its `op`. A
+choice is written only on a parked entry, and none on a creation, which is parked only for a 404
+`PROJECT_NOT_FOUND` and then only discarded. A discard from 3.4.1 writes the `x` key at the
+generation live when it is written, and nothing when none is live. The latest choice wins: a
+version written by its user's
+choice, or parked again, carries `ends`, and a build from 3.4.1 sends it only while every `l`,
+`x` or `s` key of its `id` that it reads is named there; otherwise it parks it again, and its
+user chooses once more, on a read that holds those keys.
 
 3.4.0 reads `write`, `remove`, `state`, `counted_q.v` keys and `s` keys, so as to list those entries
 as pending, to apply Q4 row by row and to resolve `after`. It holds them (Q1) and replays none.
+
+#### 15.9.6 The gain rule
+
+A gain (`expenseType` `gain`) records money its payer side received for its debtor side. Up to 3.4.0
+every build credits the payer side of every expense type and debits the debtor side, so a gain
+credits whoever received the money. The key `gainsDebitReceiver` in a project payload says the project
+counts a gain against whoever received it: in every balance a gain's payer side is debited and its
+debtor side credited, and every spending total takes a gain off instead of leaving it out.
+
+- **Read** from 3.4.1. Any value but JSON `null` turns the rule on, `false` included, so a member can
+  turn it off only by removing the key, and a garbled value never fails the decrypt. A device that
+  has stored a project row carrying the key, opened on the project page or synced for the home,
+  the tracker or the charts, keeps the rule for that project whatever row it is served later
+  (`LocalStorageProject.gains_debit_receiver`). The account's personal project never takes the
+  rule: its gains are income. 3.4.1 neither writes nor removes the key: it is a merge group of its
+  own, and every writer of a project payload keeps it.
+- **Written** by the build after 3.4.1. That build applies the rule to every project whether the key
+  is there or not, writes `true` into every project payload it opens that lacks it, the personal
+  project included, and creates every project with it. It ships, its web build included, only once
+  `MIN_APP_VERSION` is 3.4.1, so no build that ignores the key is still admitted when the first one
+  is written (15.5 step 2: no server switch).
+- **What the server learns**: one project payload write per project around the release of that
+  build, and possibly a padding bucket up (section 12). Writing it on every project, not only on
+  those holding a gain, keeps the write from telling which do.
+- **Residuals**, until `MIN_APP_VERSION` reaches the build that writes the key: a server that admits
+  builds below 3.4.1 leaves them on the old rule; a 3.4.1 device that has never seen the key, fresh
+  or with its store cleared, keeps the old rule when it is served the project row from before the key
+  or a member removes it, as with the conversion flag (15.7); a member who writes the key before that
+  build ships turns 3.4.1 devices to the new rule while older builds are still admitted. All three
+  end when the floor reaches the build that writes the key.
 
 ## 16. Test vectors
 

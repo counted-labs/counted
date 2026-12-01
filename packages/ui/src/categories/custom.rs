@@ -96,16 +96,14 @@ pub fn new_custom_id() -> Option<String> {
     Some(format!("c-{}", bytes.iter().map(|b| format!("{b:02x}")).collect::<String>()))
 }
 
-fn is_bidi_control(c: char) -> bool {
-    matches!(c, '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}')
-}
-
-/// Control and bidi characters dropped, trimmed, cut to [`MAX_NAME_CHARS`]. `None` when nothing is left.
+/// Controls and every character the import's rule always refuses dropped, trimmed, cut to
+/// [`MAX_NAME_CHARS`]. `None` when what is left still fails that rule (docs/plans/json-import-security.md I7).
 pub fn clean_name(raw: &str) -> Option<String> {
-    let kept: String = raw.chars().filter(|c| !c.is_control() && !is_bidi_control(*c)).collect();
+    use crate::common::text_rules::{check, is_always_hidden, TextKind};
+    let kept: String = raw.chars().filter(|c| !c.is_control() && !is_always_hidden(*c)).collect();
     let cut: String = kept.trim().chars().take(MAX_NAME_CHARS).collect();
     let cut = cut.trim_end().to_string();
-    (!cut.is_empty()).then_some(cut)
+    check(&cut, TextKind::Name).is_ok().then_some(cut)
 }
 
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -405,6 +403,16 @@ mod tests {
         ProjectCategories::from_value(Some(&value))
     }
 
+    #[test]
+    fn a_name_follows_the_import_text_rule() {
+        assert_eq!(clean_name("Ca\u{200B}fé\u{2060}"), Some("Café".into()));
+        assert_eq!(clean_name("\u{3164}\u{115F}"), None);
+        assert_eq!(clean_name("\u{E000}Bar"), Some("Bar".into()));
+        assert_eq!(clean_name("\u{1F469}\u{200D}\u{1F4BB} Travail"), Some("\u{1F469}\u{200D}\u{1F4BB} Travail".into()));
+        assert_eq!(clean_name("\u{200D}Bar"), None);
+        assert_eq!(clean_name(&format!("e{}", "\u{301}".repeat(9))), None);
+    }
+
     fn extra(value: Value) -> Unknown {
         let mut extra = Unknown::new();
         extra.insert(KEY.into(), value);
@@ -599,7 +607,7 @@ mod tests {
                 for id in c.entries().iter().map(|e| Some(e.id.clone())).chain([picked, None]) {
                     let shown = c.resolve(id.as_deref(), &name);
                     prop_assert!(CHART_CATEGORIES.contains(&shown.parent));
-                    prop_assert!(shown.name.as_ref().is_none_or(|n| n.chars().count() <= MAX_NAME_CHARS && !n.chars().any(|ch| ch.is_control() || is_bidi_control(ch))));
+                    prop_assert!(shown.name.as_ref().is_none_or(|n| n.chars().count() <= MAX_NAME_CHARS && crate::common::text_rules::check(n, crate::common::text_rules::TextKind::Name).is_ok()));
                     prop_assert!(is_allowed_emoji(&shown.emoji), "{}", shown.emoji);
                     let _ = (c.row_emoji(&shown, &name), shown.color(), shown.export_label());
                 }

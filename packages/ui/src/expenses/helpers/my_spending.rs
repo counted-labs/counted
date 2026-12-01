@@ -76,16 +76,21 @@ pub fn convert(share: f64, expense: &DecryptedExpense, from: &str, to: &str, fx:
     fx.and_then(|t| cross_rate(t, from, to)).map(|rate| share * rate)
 }
 
-/// Every expense of every group where I owe something. Transfers settle debts and gains are not
-/// spending, so neither is a share.
+/// Every expense of every group where I owe something, and under a group's gain rule every gain I
+/// share in, as a negative share: the money came back. Transfers settle debts, so they are no share.
 pub fn share_rows(ledgers: &[GroupLedger], uncounted: &HashSet<Uuid>, currency: &str, fx: Option<&CachedFx>) -> Vec<ShareRow> {
     let mut out = Vec::new();
     for ledger in ledgers {
         let Some(me) = ledger.me else { continue };
         let debts = my_debt_by_expense(&ledger.data.payments, me);
-        for row in ledger.data.expenses.iter().filter(|r| r.expense.expense_type == ExpenseType::Expense) {
+        for row in &ledger.data.expenses {
             let id = row.expense.id;
-            let Some(share) = debts.get(&id).copied().filter(|s| *s > 0.0) else { continue };
+            let sign = match row.expense.expense_type {
+                ExpenseType::Expense => 1.0,
+                ExpenseType::Gain if ledger.data.reversed_gains.contains(&id) => -1.0,
+                _ => continue,
+            };
+            let Some(share) = debts.get(&id).copied().filter(|s| *s > 0.0).map(|s| sign * s) else { continue };
             let by_me = ledger.data.payers_by_expense.get(&id).is_some_and(|p| p[..] == [me]);
             out.push(ShareRow {
                 row: row.clone(),
@@ -167,6 +172,7 @@ pub fn month_glance(
             expenses: p.cached_expenses.clone()?,
             payments: p.cached_payments.clone().unwrap_or_default(),
             version: None,
+            gain_rule_pinned: p.gains_debit_receiver,
         }),
         Some(personal),
     );
@@ -304,6 +310,7 @@ fn ledger_of(
             expenses,
             payments,
             version: None,
+            gain_rule_pinned: p.gains_debit_receiver,
         }),
         None,
     );
@@ -341,7 +348,7 @@ pub(crate) fn exercise_hostile(
     };
     let group_data = project_data::build(
         Some(k),
-        Some(&LiveData { project_id: group_id, project: Some(group_project), users, expenses: group, payments, version: None }),
+        Some(&LiveData { project_id: group_id, project: Some(group_project), users, expenses: group, payments, version: None, gain_rule_pinned: false }),
         None,
     );
     let mut payload = project;
@@ -349,7 +356,7 @@ pub(crate) fn exercise_hostile(
     let project = ProjectDto { payload: encrypt_json(&k, &payload).unwrap(), ..make_project(&k, personal, "", "") };
     let personal_data = project_data::build(
         Some(k),
-        Some(&LiveData { project_id: personal, project: Some(project), users: vec![], expenses: own, payments: vec![], version: None }),
+        Some(&LiveData { project_id: personal, project: Some(project), users: vec![], expenses: own, payments: vec![], version: None, gain_rule_pinned: false }),
         Some(personal),
     );
     let ledgers = [GroupLedger { project_id: group_id, name: "g".into(), emoji: None, me, members: 2, data: group_data }];
@@ -379,8 +386,11 @@ mod tests {
     }
 
     fn ledger(name: &str, currency: &str, me: Option<i32>, expenses: Vec<Expense>, payments: Vec<Payment>) -> GroupLedger {
+        ledger_in(Uuid::new_v4(), false, name, currency, me, expenses, payments)
+    }
+
+    fn ledger_in(project_id: Uuid, gain_rule_pinned: bool, name: &str, currency: &str, me: Option<i32>, expenses: Vec<Expense>, payments: Vec<Payment>) -> GroupLedger {
         let k = test_key();
-        let project_id = Uuid::new_v4();
         let data = project_data::build(
             Some(k),
             Some(&LiveData {
@@ -390,6 +400,7 @@ mod tests {
                 expenses,
                 payments,
                 version: None,
+                gain_rule_pinned,
             }),
             None,
         );
@@ -399,11 +410,13 @@ mod tests {
     /// Clara paid 128 for a dinner, my share 32; I paid 20 for a taxi, my share 10; a transfer and a
     /// gain owe nothing.
     fn corsica(me: Option<i32>) -> GroupLedger {
+        let (expenses, payments) = corsica_rows();
+        ledger("Corsica", "EUR", me, expenses, payments)
+    }
+
+    fn corsica_rows() -> (Vec<Expense>, Vec<Payment>) {
         let k = test_key();
-        ledger(
-            "Corsica",
-            "EUR",
-            me,
+        (
             vec![
                 make_expense(&k, 1, "Dîner", 128.0, ExpenseType::Expense, "2026-10-11"),
                 make_expense(&k, 2, "Taxi", 20.0, ExpenseType::Expense, "2026-09-30"),
@@ -423,6 +436,19 @@ mod tests {
                 make_payment(&k, 10, 4, 7, true, 30.0),
             ],
         )
+    }
+
+    /// Clara received 30 that was all mine: under the group's gain rule it comes off what I spent.
+    #[test]
+    fn under_a_groups_gain_rule_my_share_of_a_refund_lowers_what_i_spent() {
+        let (expenses, payments) = corsica_rows();
+        let group = ledger_in(Uuid::new_v4(), true, "Corsica", "EUR", Some(7), expenses, payments);
+        let rows = share_rows(std::slice::from_ref(&group), &HashSet::new(), "EUR", None);
+        let got: Vec<(i32, f64)> = rows.iter().map(|s| (s.row.expense.id, s.share)).collect();
+        assert_eq!(got, vec![(1, 32.0), (2, 10.0), (4, -30.0)]);
+        assert_eq!(month_totals(&[], &rows, day("2026-10-01")).groups, 2.0);
+        let by_category = crate::expenses::helpers::budgets::spent_by_category(&[], &rows, day("2026-10-01"));
+        assert_eq!(by_category.values().sum::<f64>(), 2.0);
     }
 
     #[test]

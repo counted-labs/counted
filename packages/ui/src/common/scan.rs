@@ -80,6 +80,19 @@ pub fn set_native_scan(scan: NativeScan) {
 
 /// The render gate for the Scan button. False on web, desktop and the server binary, because
 /// nothing there installs a scanner.
+/// The platform's copy of a picked file goes too: snapshot before the pick, then purge after it.
+pub fn arm_pick_purge() {
+    if let Some(native) = NATIVE.get() {
+        (native.arm)();
+    }
+}
+
+pub fn purge_picked() {
+    if let Some(native) = NATIVE.get() {
+        (native.purge)();
+    }
+}
+
 pub fn scanner_available() -> bool {
     NATIVE.get().is_some()
 }

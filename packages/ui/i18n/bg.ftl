@@ -46,10 +46,60 @@ queue-not-saved = Тази промяна не можа да бъде запаз
 unsent-title = Неизпратени промени
 unsent-row-hint = Тези промени засега не могат да бъдат изпратени от това устройство. Остават тук, докато не могат да бъдат изпратени или докато не ги отхвърлиш.
 unsent-body = Докосни промяна, за да я отхвърлиш.
+unsent-body-choice = Докосни промяна, за да я видиш или отхвърлиш.
 unsent-unnamed = Промяна без име
 unsent-discard-title = Да се отхвърли ли тази промяна?
 unsent-discard-message = Тя ще бъде изтрита от това устройство и никога няма да бъде изпратена.
 unsent-discard-failed = Тази промяна не можа да бъде отхвърлена: паметта на това устройство е пълна.
+choice-toast = Промяната ти на „{ $name }“ не можа да бъде изпратена: чака твоя избор.
+choice-toast-unnamed = Една промяна не можа да бъде изпратена: чака твоя избор.
+choice-badge = Чака избор
+choice-unsent-waiting = Чака твоя избор
+choice-unsent-discard-only = Може само да се отхвърли
+choice-kind-edit = Промяна на разход
+choice-kind-delete = Изтриване на разход
+choice-kind-add = Нов разход
+choice-kind-project = Промяна на проекта
+choice-conflict-title = Какво искаш да запазиш?
+choice-conflict-body = Същото беше променено в проекта, преди промяната ти да бъде изпратена. За всяка част избери какво запазваш. Дотогава промяната ти остава на това устройство.
+choice-part-money = Сума и разпределение
+choice-part-project = Име и описание
+choice-part-newer = Тази част не може да се покаже тук. Обнови приложението, за да избереш.
+choice-theirs = Сега в проекта
+choice-theirs-by = Променено от { $name }
+choice-mine = Твоята промяна
+choice-keep-mine = Запази моята
+choice-keep-theirs = Запази това от проекта
+choice-keep-theirs-hint = Промяната ти в тази част ще бъде отхвърлена.
+choice-pick-each = За всяка част избери какво запазваш.
+choice-apply = Приложи избора ми
+choice-discard-mine = Отхвърли моята промяна
+choice-changed-again = Този разход отново беше променен в проекта след твоя избор. Избери отново.
+choice-gone-title = Този разход беше изтрит
+choice-gone-body = Беше изтрит, преди промяната ти да бъде изпратена, и остава изтрит. Ако още ти трябва, копирай въведените данни или добави нов разход.
+choice-gone-new-title = Този разход не можа да бъде добавен
+choice-gone-new-body = Проектът беше изтрит или вече не си част от него. Ако разходът още ти трябва, копирай въведените данни.
+choice-gone-project-title = Този проект беше изтрит
+choice-gone-project-body = Беше изтрит, преди промяната ти да бъде изпратена, и остава изтрит. Ето проекта, както го видя това устройство, с твоята промяна.
+choice-entered = Въведени данни
+choice-copy-all = Копирай всичко
+choice-copy-value = Копирай тази стойност
+choice-discard = Отхвърли тази промяна
+choice-remove-title = Този разход беше променен
+choice-remove-body = Беше променен в проекта, преди изтриването ти да бъде изпратено. Ето разхода, какъвто е сега.
+choice-remove-keep = Запази разхода
+choice-remove-anyway = Изтрий въпреки това
+choice-remove-confirm-title = Да се изтрие ли този разход?
+choice-remove-confirm-body = Това изтриване чака твоето потвърждение. Ето разхода, какъвто е сега.
+choice-move-body = Беше променен в проекта, преди преместването ти да бъде изпратено. Нищо не е преместено. Ето разхода, какъвто е сега. Ако все пак го преместиш, тази промяна ще се загуби.
+choice-move-cancel = Отмени преместването
+choice-move-anyway = Премести въпреки това
+choice-moved-body = Беше копиран в „{ $project }“, а след това променен тук, преди да бъде премахнат от този проект. Засега е и в двата проекта. Ето този от този проект, какъвто е сега. Ако все пак го преместиш, тази промяна ще се загуби.
+choice-part-status = Статус
+choice-on-device = На това устройство
+choice-unreadable-expense = В момента този разход не може да бъде проверен. Опитай отново, когато имаш връзка.
+choice-unreadable-project = В момента този проект не може да бъде проверен. Опитай отново, когато имаш връзка.
+choice-nothing-left = Нямаше нищо за отхвърляне: тази промяна вече беше изпратена или отхвърлена.
 
 ### Errors
 
@@ -191,6 +241,9 @@ verify-email-request-waiting = Имейлът е потвърден. Чака т
 verify-email-back-to-login = Обратно към входа
 verify-email-intro = Въведи паролата си, за да потвърдиш, че този адрес е твой.
 verify-email-submit = Потвърди адреса ми
+verify-email-link-damaged = Тази връзка изглежда непълна. Отвори я отново от имейла или я копирай цялата в браузъра си.
+verify-email-link-dead = Тази връзка вече не работи. Може да е изтекла (връзките важат 24 часа) или да е заменена от по-нова регистрация. Отвори най-новия имейл или поискай нова връзка по-долу.
+verify-email-new-link = Изпрати нова връзка
 
 ### Project status
 
@@ -367,6 +420,153 @@ import-tricount-link-label = Връзка или ключ на Tricount
 import-tricount-key-required = Въведи връзка или ключ на Tricount.
 import-tricount-encryption-failed = Шифроването не успя.
 import-tricount-unimportable = Нищо не е импортирано: този Tricount има участници с акаунт в Tricount или суми, които не се връзват (засегнати записи: { $count }).
+import-tricount-income = Нищо не е импортирано: този Tricount има приходи, които Counted все още не може да импортира (засегнати записи: { $count }).
+projects-import = Импортирай проект
+import-from-tricount = От Tricount
+import-from-file = От файл .json
+import-paste = Постави от клипборда
+import-privacy = Чете се на това устройство. Всеки разход се шифрова преди изпращане: сървърът не може да го прочете.
+import-no-file = Още нямаш файл?
+import-copy-prompt = Копирай промпта за ИИ асистент
+import-guide = Ръководство за формата (на английски)
+import-assistant-hint = Постави промпта в разговора, после разходите си. Асистентът чете всичко: замени имената с инициали, ако предпочиташ.
+import-prompt-copied = Промптът е копиран
+import-check-title = Провери импорта
+import-new-project = { $currency } · нов проект
+import-export-copy = { $currency } · копие на експорт от Counted
+import-participants = { $count ->
+    [one] { $count } участник
+   *[other] { $count } участници
+}
+import-balances = Баланси след импорта · { $count ->
+    [one] { $count } участник
+   *[other] { $count } участници
+}
+import-see-all = Виж останалите { $count }
+import-count-expense = { $count ->
+    [one] { $count } разход
+   *[other] { $count } разхода
+}
+import-count-transfer = { $count ->
+    [one] { $count } превод
+   *[other] { $count } превода
+}
+import-count-gain = { $count ->
+    [one] { $count } приход
+   *[other] { $count } прихода
+}
+import-no-entries = Няма разходи
+import-period = От { $from } до { $to }
+import-converted = Конвертирано от { $currencies }
+import-inferred-categories = { $count ->
+    [one] { $count } разход ще получи категория според името си.
+   *[other] { $count } разхода ще получат категория според името си.
+}
+import-cents-adjusted = { $count ->
+    [one] { $count } разпределение е коригирано с един цент.
+   *[other] { $count } разпределения са коригирани с един цент.
+}
+import-legacy-negatives = { $count ->
+    [one] { $count } запис запазва отрицателна сума, както я е записала по-стара версия на Counted.
+   *[other] { $count } записа запазват отрицателна сума, както ги е записала по-стара версия на Counted.
+}
+import-export-lost = Не се пренасят: повтарящите се разходи (вече създадените се запазват), персонализираните или преименуваните категории, емоджито и бюджетите, кой кой участник е заявил за себе си, кой е добавил всеки разход. Сървърът не може да прочете копието, само да предположи, че повтаря съществуващ проект.
+import-removed-unknown = Този експорт е от по-стара версия: премахнатите участници се връщат като участници.
+import-compare = Сравни със собствените си сметки. Counted проверява дали всеки разход излиза точно, но не може да знае дали някоя сума е прочетена грешно.
+import-clear-clipboard = Изчисти клипборда след импорта
+import-clear-clipboard-hint = Изчиства се само копираният елемент, не историята на клавиатурата.
+import-clipboard-not-cleared = Клипбордът не можа да бъде изчистен.
+import-confirm = Импортирай проекта
+import-confirm-empty = Създай проекта
+import-sending-title = Импортиране
+import-sent-count = Изпратени записи: { $sent } / { $total }
+import-sending-hint = Разходите се шифроват на това устройство преди изпращане. Дръж Counted отворен до края.
+import-failed-title = Импортът не успя
+import-failed-count = { $count ->
+    [one] { $count } проблем.
+   *[other] { $count } проблема.
+} Нищо не е създадено. Поправи и опитай пак.
+import-entry = Запис { $number }
+import-entry-named = Запис { $number } „{ $name }“
+import-field-line = { $field }: { $message }
+import-more-problems = и още { $count }
+import-copy-problems = Копирай проблемите
+import-copy-problems-hint = Ако файлът е написан от ИИ асистент, постави ги в същия разговор: той ще знае как да го поправи. Иначе ги изпрати на човека, който ти е дал файла.
+import-problems-copied = Проблемите са копирани
+import-pick-again = Избери друг файл
+import-paste-again = Постави отново
+import-pick-file = Избери файл
+import-field-project = Проект
+import-field-participants = Участници
+import-field-name = Име
+import-field-date = Дата
+import-field-amount = Сума
+import-field-paid-by = Платено от
+import-field-split = За кого
+import-field-type = Тип
+import-field-currency = Валута
+import-field-rate = Курс
+import-field-category = Категория
+import-field-description = Бележка
+import-problem-unknown-field = непознато поле „{ $key }“
+import-problem-unknown-field-unnamed = име на поле не е част от формата
+import-problem-missing-field = липсва поле „{ $key }“
+import-problem-null-field = „{ $key }“ е null
+import-problem-duplicate-key = „{ $key }“ е написано два пъти в един и същ обект
+import-problem-wrong-shape = тази стойност е от грешен тип
+import-problem-shape-paid-by = трябва да е име или обект с имена и суми
+import-problem-shape-split = трябва да е списък с имена, {"{"}"amounts": ...{"}"} или {"{"}"parts": ...{"}"}
+import-problem-not-a-participant = „{ $name }“ не е участник
+import-problem-appears-twice = „{ $name }“ се появява два пъти
+import-problem-twins = „{ $first }“ и „{ $second }“ могат да бъдат объркани
+import-problem-hidden = съдържа невидим знак ({ $char })
+import-problem-too-many-marks = твърде много диакритични знаци върху една буква
+import-problem-empty = е празно
+import-problem-too-long = повече от { $max } знака
+import-problem-not-positive = трябва да е положително число
+import-problem-amount-out-of-range = сумата е извън допустимите граници
+import-problem-too-many-decimals = повече от два знака след десетичната запетая
+import-problem-bad-date = „{ $value }“ трябва да е във формат ГГГГ-ММ-ДД
+import-problem-date-out-of-range = { $value } е извън допустимите граници
+import-problem-sum-mismatch = общата сума ({ $total }) не съвпада със сумата ({ $expected })
+import-problem-bad-parts = дяловете трябва да са положителни числа
+import-problem-transfer-needs-split = преводът изисква „split“
+import-problem-sends-and-receives = „{ $name }“ едновременно изпраща и получава този превод
+import-problem-currency-needs-rate = „currency“ изисква „rate“
+import-problem-same-currency = „{ $code }“ е валутата на проекта
+import-problem-unknown-currency = непозната валута „{ $code }“
+import-problem-bad-rate = курсът трябва да е положително число
+import-problem-converted-out-of-range = конвертираната сума е извън допустимите граници
+import-problem-conversion-mismatch = сумата не съвпада с изходната сума, умножена по курса
+import-problem-unknown-category = непозната категория „{ $id }“
+import-problem-unknown-type = непознат тип „{ $value }“
+import-problem-too-many-entries = твърде много записи: { $count }, най-много 5000
+import-problem-too-many-people = { $count } души, най-много 100
+import-problem-no-people = няма участници
+import-problem-file-total = записите надхвърлят общо 10 000 000 000 000
+import-problem-row-unreadable = не може да бъде прочетен в експорта: експортирай проекта отново от устройство, на което се отваря
+import-refused-too-large = Файлът или копираният текст е по-голям от 5 MB. Раздели го на два проекта.
+import-refused-not-text = Това не е текст. Запази го отново като файл .json.
+import-refused-no-code = Клипбордът не съдържа код за импорт. Копирай целия отговор на асистента, после докосни „Постави отново“.
+import-refused-prompt = Клипбордът съдържа промпта, а не отговора на асистента. Постави промпта в разговора с асистента си, добави разходите си, после копирай целия му отговор и докосни „Постави отново“.
+import-refused-problem-list = Клипбордът съдържа списъка с проблеми. Постави го в разговора с асистента, после копирай поправения му отговор.
+import-refused-tricount = Клипбордът съдържа връзка към Tricount. Вместо това използвай „От Tricount“.
+import-refused-cut-off = Отговорът изглежда отрязан. Поискай от асистента файл .json вместо текст.
+import-refused-malformed = Текстът е неправилен на ред { $line }, колона { $column }. Често липсва запетая или кавичка. Поискай файла отново от асистента.
+import-refused-too-complex = Текстът е твърде дълбоко вложен или твърде дълъг на ред { $line }, колона { $column }.
+import-refused-not-counted = Това не е файл за импорт в Counted.
+import-refused-newer-version = Този файл е от по-нова версия: обнови Counted.
+import-refused-unreadable = Файлът не можа да бъде прочетен. Запази го отново като файл .json.
+import-clipboard-empty = Клипбордът не съдържа текст. Копирай отговора отново. Парола, копирана от мениджър на пароли, никога не се чете.
+import-clipboard-denied = Counted не можа да прочете клипборда. Разреши поставянето, когато системата попита, или избери файл.
+import-clipboard-denied-ios = Counted не можа да прочете клипборда. Разреши го в Настройки > Counted > Поставяне от други приложения, или избери файл.
+import-clipboard-blocked-web = Counted не можа да прочете клипборда. Разреши клипборда в настройките на този сайт, или избери файл.
+import-unfinished = Импортът не е завършен. Балансите ще са непълни, докато не приключи.
+import-resume = Продължи
+import-resume-wrong-file = Това не е файлът, с който започна този импорт. Избери отново същия файл или копирай същия текст.
+import-elsewhere = Импорт в ход на друго устройство. Балансите ще са непълни, докато не приключи. Отвори проекта отново по-късно.
+import-finish-anyway = Завърши въпреки това
+import-finish-anyway-warning = Някои записи може да липсват. Проектът ще показва балансите на импортираното.
 
 ### Expenses
 
@@ -667,6 +867,9 @@ not-found-hint = Тази страница не съществува или е �
 payers-title-paid-by = Платено от
 payers-title-sender = Подател
 payers-title-contributors = Участници
+payers-title-received-by = Получател
+gain-rule-notice = Отсега нататък който получи приход, дължи на останалите техния дял. Балансите в тази група се промениха и уредена група може отново да показва дългове: уреди ги с превод.
+gain-rule-notice-dismiss = Разбрах
 debtors-title-debtors = Дължат
 debtors-title-recipients = Получатели
 debtors-title-beneficiaries = Бенефициенти
@@ -728,6 +931,8 @@ help-minimal-transfers-a = Алгоритъмът първо съчетава б
 help-import-tricount-q = Как да импортирам проект от Tricount?
 help-import-tricount-a = От началния екран докосни бутона „+“ отдолу, после
 help-import-tricount-b = Постави връзката за споделяне на Tricount, който искаш да импортираш.
+help-import-json-q = Как да импортирам разходи от друго приложение или от таблица?
+help-import-json-a = Counted чете JSON файл в своя формат за импорт, а ИИ асистент може да го напише от почти всичко. Докосни „+“, после „Импортирай проект“ и „Копирай промпта за ИИ асистент“, или избери файл, който вече имаш.
 help-encryption-q = Шифровани ли са данните ми?
 help-encryption-a = Да. Counted съчетава две гаранции:
 help-encryption-e2ee-term = Шифроване от край до край
@@ -1094,6 +1299,10 @@ member-hide = Скрий от списъците
 error-user-not-admin = Този член не е админ.
 error-creator-proof-invalid = Това устройство не е създало този проект.
 error-project-has-admin = Този проект вече има админ.
+error-stale-rev = Това беше променено междувременно на друго устройство. Опитай отново.
+error-rev-required = За да запазиш тази промяна, е нужна по-нова версия на приложението. Обнови приложението.
+participants-reloaded = Някой междувременно промени участниците. Те са презаредени: провери ги и запази отново.
+participants-reload-unreadable = Някои участници не могат да бъдат прочетени на това устройство, затова промените по участниците не са запазени. Отвори проекта отново.
 error-not-project-admin = Само админите на проекта могат да направят това.
 error-user-not-claimed = Това лице няма акаунт, затова не може да е админ.
 error-project-key-rotated = Ключът на проекта е сменен. Поискай новата връзка от член.

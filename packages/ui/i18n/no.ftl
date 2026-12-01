@@ -46,10 +46,60 @@ queue-not-saved = Endringen kunne ikke lagres på denne enheten. Ingenting ble e
 unsent-title = Usendte endringer
 unsent-row-hint = Disse endringene kan ikke sendes fra denne enheten akkurat nå. De blir værende her til de kan sendes, eller til du forkaster dem.
 unsent-body = Trykk på en endring for å forkaste den.
+unsent-body-choice = Trykk på en endring for å se eller forkaste den.
 unsent-unnamed = Endring uten navn
 unsent-discard-title = Forkaste denne endringen?
 unsent-discard-message = Den slettes fra denne enheten og sendes aldri.
 unsent-discard-failed = Endringen kunne ikke forkastes: lagringen på denne enheten er full.
+choice-toast = Endringen din av «{ $name }» kunne ikke sendes: den venter på valget ditt.
+choice-toast-unnamed = En endring kunne ikke sendes: den venter på valget ditt.
+choice-badge = Trenger valget ditt
+choice-unsent-waiting = Venter på valget ditt
+choice-unsent-discard-only = Kan bare forkastes
+choice-kind-edit = Endring av en utgift
+choice-kind-delete = Sletting av en utgift
+choice-kind-add = Ny utgift
+choice-kind-project = Endring av prosjektet
+choice-conflict-title = Hva vil du beholde?
+choice-conflict-body = Det samme ble endret i prosjektet før endringen din kunne sendes. Velg for hver del hva du beholder. Inntil da blir endringen din værende på denne enheten.
+choice-part-money = Beløp og fordeling
+choice-part-project = Navn og beskrivelse
+choice-part-newer = Denne delen kan ikke vises her. Oppdater appen for å velge.
+choice-theirs = Nå i prosjektet
+choice-theirs-by = Endret av { $name }
+choice-mine = Endringen din
+choice-keep-mine = Behold min
+choice-keep-theirs = Behold det i prosjektet
+choice-keep-theirs-hint = Endringen din av denne delen blir forkastet.
+choice-pick-each = Velg for hver del hva du beholder.
+choice-apply = Bruk valgene mine
+choice-discard-mine = Forkast endringen min
+choice-changed-again = Denne utgiften er endret på nytt i prosjektet siden du valgte. Velg på nytt.
+choice-gone-title = Denne utgiften er slettet
+choice-gone-body = Den ble slettet før endringen din kunne sendes, og den forblir slettet. Hvis du fortsatt trenger den, kan du kopiere det du skrev inn eller legge til en ny utgift.
+choice-gone-new-title = Denne utgiften kunne ikke legges til
+choice-gone-new-body = Prosjektet er slettet, eller du er ikke lenger med i det. Hvis du fortsatt trenger utgiften, kan du kopiere det du skrev inn.
+choice-gone-project-title = Dette prosjektet er slettet
+choice-gone-project-body = Det ble slettet før endringen din kunne sendes, og det forblir slettet. Her er prosjektet slik denne enheten så det, med endringen din.
+choice-entered = Det du skrev inn
+choice-copy-all = Kopier alt
+choice-copy-value = Kopier denne verdien
+choice-discard = Forkast denne endringen
+choice-remove-title = Denne utgiften er endret
+choice-remove-body = Den ble endret i prosjektet før slettingen din kunne sendes. Her er utgiften slik den er nå.
+choice-remove-keep = Behold utgiften
+choice-remove-anyway = Slett likevel
+choice-remove-confirm-title = Slette denne utgiften?
+choice-remove-confirm-body = Denne slettingen venter på bekreftelsen din. Her er utgiften slik den er nå.
+choice-move-body = Den ble endret i prosjektet før flyttingen din kunne sendes. Ingenting er flyttet. Her er utgiften slik den er nå. Hvis du flytter den likevel, går den endringen tapt.
+choice-move-cancel = Avbryt flyttingen
+choice-move-anyway = Flytt likevel
+choice-moved-body = Den ble kopiert til «{ $project }» og deretter endret her før den kunne fjernes fra dette prosjektet. Akkurat nå ligger den i begge prosjektene. Her er den fra dette prosjektet slik den er nå. Hvis du flytter den likevel, går den endringen tapt.
+choice-part-status = Status
+choice-on-device = På denne enheten
+choice-unreadable-expense = Denne utgiften kan ikke sjekkes akkurat nå. Prøv igjen når du er på nett.
+choice-unreadable-project = Dette prosjektet kan ikke sjekkes akkurat nå. Prøv igjen når du er på nett.
+choice-nothing-left = Det var ingenting igjen å forkaste: endringen var allerede sendt eller forkastet.
 
 ### Errors
 
@@ -191,6 +241,9 @@ verify-email-request-waiting = E-post bekreftet. En delingsforespørsel venter p
 verify-email-back-to-login = Tilbake til innlogging
 verify-email-intro = Skriv inn passordet ditt for å bekrefte at adressen er din.
 verify-email-submit = Bekreft adressen min
+verify-email-link-damaged = Denne lenken ser ufullstendig ut. Åpne den igjen fra e-posten, eller kopier hele lenken inn i nettleseren.
+verify-email-link-dead = Denne lenken virker ikke lenger. Den kan ha utløpt (lenker gjelder i 24 timer) eller blitt erstattet av en nyere registrering. Åpne den nyeste e-posten, eller få en ny lenke nedenfor.
+verify-email-new-link = Få en ny lenke
 
 ### Project status
 
@@ -367,6 +420,153 @@ import-tricount-link-label = Tricount-lenke eller -nøkkel
 import-tricount-key-required = Skriv inn en Tricount-lenke eller -nøkkel.
 import-tricount-encryption-failed = Kryptering mislyktes.
 import-tricount-unimportable = Ingenting ble importert: denne Tricounten har medlemmer med Tricount-konto eller beløp som ikke går opp (berørte oppføringer: { $count }).
+import-tricount-income = Ingenting ble importert: denne Tricounten har inntekter, som Counted ikke kan importere ennå (berørte oppføringer: { $count }).
+projects-import = Importer et prosjekt
+import-from-tricount = Fra Tricount
+import-from-file = Fra en .json-fil
+import-paste = Lim inn fra utklippstavlen
+import-privacy = Leses på denne enheten. Hver utgift krypteres før den sendes: serveren kan ikke lese den.
+import-no-file = Ingen fil ennå?
+import-copy-prompt = Kopier prompten til en KI-assistent
+import-guide = Formatveiledning (på engelsk)
+import-assistant-hint = Lim inn prompten i samtalen, og deretter utgiftene dine. Assistenten leser alt: bytt ut navn med initialer hvis du foretrekker det.
+import-prompt-copied = Prompten er kopiert
+import-check-title = Sjekk importen
+import-new-project = { $currency } · nytt prosjekt
+import-export-copy = { $currency } · kopi av en Counted-eksport
+import-participants = { $count ->
+    [one] 1 deltaker
+   *[other] { $count } deltakere
+}
+import-balances = Saldoer etter importen · { $count ->
+    [one] 1 deltaker
+   *[other] { $count } deltakere
+}
+import-see-all = Se de { $count } andre
+import-count-expense = { $count ->
+    [one] 1 utgift
+   *[other] { $count } utgifter
+}
+import-count-transfer = { $count ->
+    [one] 1 overføring
+   *[other] { $count } overføringer
+}
+import-count-gain = { $count ->
+    [one] 1 inntekt
+   *[other] { $count } inntekter
+}
+import-no-entries = Ingen utgifter
+import-period = { $from } til { $to }
+import-converted = Omregnet fra { $currencies }
+import-inferred-categories = { $count ->
+    [one] 1 utgift får en kategori ut fra navnet sitt.
+   *[other] { $count } utgifter får en kategori ut fra navnet sitt.
+}
+import-cents-adjusted = { $count ->
+    [one] 1 fordeling ble justert med én øre.
+   *[other] { $count } fordelinger ble justert med én øre.
+}
+import-legacy-negatives = { $count ->
+    [one] 1 oppføring beholder et negativt beløp, slik en eldre versjon av Counted skrev det.
+   *[other] { $count } oppføringer beholder et negativt beløp, slik en eldre versjon av Counted skrev dem.
+}
+import-export-lost = Ikke overført: gjentakende utgifter (de som allerede er opprettet, beholdes), egne eller omdøpte kategorier, emojien og budsjettene, hvem som har gjort krav på hvilken deltaker, hvem som la til hver utgift. Serveren kan ikke lese kopien, bare gjette at den gjentar et eksisterende prosjekt.
+import-removed-unknown = Denne eksporten kommer fra en eldre versjon: fjernede deltakere kommer tilbake som deltakere.
+import-compare = Sammenlign med ditt eget regnskap. Counted sjekker at hver utgift går opp, men kan ikke vite om et beløp er lest feil.
+import-clear-clipboard = Tøm utklippstavlen etter importen
+import-clear-clipboard-hint = Bare det kopierte elementet tømmes, ikke tastaturets historikk.
+import-clipboard-not-cleared = Utklippstavlen kunne ikke tømmes.
+import-confirm = Importer prosjektet
+import-confirm-empty = Opprett prosjektet
+import-sending-title = Importerer
+import-sent-count = Sendte oppføringer: { $sent } / { $total }
+import-sending-hint = Utgiftene krypteres på denne enheten før de sendes. Hold Counted åpen til det er ferdig.
+import-failed-title = Importen mislyktes
+import-failed-count = { $count ->
+    [one] 1 problem.
+   *[other] { $count } problemer.
+} Ingenting ble opprettet. Rett det, og prøv igjen.
+import-entry = Oppføring { $number }
+import-entry-named = Oppføring { $number } «{ $name }»
+import-field-line = { $field }: { $message }
+import-more-problems = og { $count } til
+import-copy-problems = Kopier problemene
+import-copy-problems-hint = Hvis en KI-assistent skrev filen, lim dem inn i samme samtale: den vet hvordan den skal rettes. Ellers sender du dem til den som ga deg filen.
+import-problems-copied = Problemene er kopiert
+import-pick-again = Velg en annen fil
+import-paste-again = Lim inn igjen
+import-pick-file = Velg en fil
+import-field-project = Prosjekt
+import-field-participants = Deltakere
+import-field-name = Navn
+import-field-date = Dato
+import-field-amount = Beløp
+import-field-paid-by = Betalt av
+import-field-split = For hvem
+import-field-type = Type
+import-field-currency = Valuta
+import-field-rate = Kurs
+import-field-category = Kategori
+import-field-description = Notat
+import-problem-unknown-field = ukjent felt «{ $key }»
+import-problem-unknown-field-unnamed = et feltnavn er ikke en del av formatet
+import-problem-missing-field = feltet «{ $key }» mangler
+import-problem-null-field = «{ $key }» er null
+import-problem-duplicate-key = «{ $key }» står to ganger i samme objekt
+import-problem-wrong-shape = denne verdien har feil type
+import-problem-shape-paid-by = må være et navn eller et objekt med navn og beløp
+import-problem-shape-split = må være en liste med navn, {"{"}"amounts": ...{"}"} eller {"{"}"parts": ...{"}"}
+import-problem-not-a-participant = «{ $name }» er ikke deltaker
+import-problem-appears-twice = «{ $name }» forekommer to ganger
+import-problem-twins = «{ $first }» og «{ $second }» kan forveksles med hverandre
+import-problem-hidden = inneholder et usynlig tegn ({ $char })
+import-problem-too-many-marks = for mange aksenter på én bokstav
+import-problem-empty = er tom
+import-problem-too-long = lengre enn { $max } tegn
+import-problem-not-positive = må være et positivt tall
+import-problem-amount-out-of-range = beløpet er utenfor tillatt område
+import-problem-too-many-decimals = mer enn to desimaler
+import-problem-bad-date = «{ $value }» må skrives ÅÅÅÅ-MM-DD
+import-problem-date-out-of-range = { $value } er utenfor tillatt område
+import-problem-sum-mismatch = totalen ({ $total }) stemmer ikke med beløpet ({ $expected })
+import-problem-bad-parts = andeler må være positive tall
+import-problem-transfer-needs-split = en overføring trenger en «split»
+import-problem-sends-and-receives = «{ $name }» både sender og mottar denne overføringen
+import-problem-currency-needs-rate = «currency» trenger en «rate»
+import-problem-same-currency = «{ $code }» er prosjektets valuta
+import-problem-unknown-currency = ukjent valuta «{ $code }»
+import-problem-bad-rate = kursen må være et positivt tall
+import-problem-converted-out-of-range = det omregnede beløpet er utenfor tillatt område
+import-problem-conversion-mismatch = beløpet stemmer ikke med opprinnelig beløp ganger kursen
+import-problem-unknown-category = ukjent kategori «{ $id }»
+import-problem-unknown-type = ukjent type «{ $value }»
+import-problem-too-many-entries = for mange oppføringer: { $count }, maks 5000
+import-problem-too-many-people = { $count } personer, maks 100
+import-problem-no-people = ingen deltakere
+import-problem-file-total = oppføringene blir til sammen mer enn 10 000 000 000 000
+import-problem-row-unreadable = kunne ikke leses i eksporten: eksporter prosjektet på nytt fra en enhet der det åpnes
+import-refused-too-large = Filen eller den kopierte teksten er større enn 5 MB. Del den opp i to prosjekter.
+import-refused-not-text = Dette er ikke tekst. Lagre det på nytt som en .json-fil.
+import-refused-no-code = Utklippstavlen inneholder ingen importkode. Kopier hele svaret fra assistenten, og trykk deretter på «Lim inn igjen».
+import-refused-prompt = Utklippstavlen inneholder prompten, ikke svaret fra assistenten. Lim inn prompten i samtalen med assistenten din, legg til utgiftene dine, kopier så hele svaret og trykk på «Lim inn igjen».
+import-refused-problem-list = Utklippstavlen inneholder listen over problemer. Lim den inn i samtalen med assistenten, og kopier deretter det rettede svaret.
+import-refused-tricount = Utklippstavlen inneholder en Tricount-lenke. Bruk «Fra Tricount» i stedet.
+import-refused-cut-off = Svaret ser ut til å være avkuttet. Be assistenten om en .json-fil i stedet for tekst.
+import-refused-malformed = Teksten er feilformatert på linje { $line }, kolonne { $column }. Ofte mangler et komma eller et anførselstegn. Be assistenten om filen på nytt.
+import-refused-too-complex = Teksten er for dypt nestet eller for lang på linje { $line }, kolonne { $column }.
+import-refused-not-counted = Ikke en importfil fra Counted.
+import-refused-newer-version = Denne filen kommer fra en nyere versjon: oppdater Counted.
+import-refused-unreadable = Filen kunne ikke leses. Lagre den på nytt som en .json-fil.
+import-clipboard-empty = Utklippstavlen inneholder ingen tekst. Kopier svaret på nytt. Et passord som er kopiert fra en passordbehandler, leses aldri.
+import-clipboard-denied = Counted kunne ikke lese utklippstavlen. Tillat innliming når du blir spurt, eller velg en fil.
+import-clipboard-denied-ios = Counted kunne ikke lese utklippstavlen. Tillat det under Innstillinger > Counted > Lim inn fra andre apper, eller velg en fil.
+import-clipboard-blocked-web = Counted kunne ikke lese utklippstavlen. Tillat utklippstavlen i innstillingene for dette nettstedet, eller velg en fil.
+import-unfinished = Importen er ikke fullført. Saldoene er ufullstendige til den er ferdig.
+import-resume = Fortsett
+import-resume-wrong-file = Dette er ikke filen importen startet fra. Velg den samme filen igjen, eller kopier den samme teksten.
+import-elsewhere = Import pågår på en annen enhet. Saldoene er ufullstendige til den er ferdig. Åpne prosjektet igjen senere.
+import-finish-anyway = Fullfør likevel
+import-finish-anyway-warning = Noen oppføringer kan mangle. Prosjektet viser saldoene for det som ble importert.
 
 ### Expenses
 
@@ -667,6 +867,9 @@ not-found-hint = Denne siden finnes ikke, eller den er flyttet.
 payers-title-paid-by = Betalt av
 payers-title-sender = Avsender
 payers-title-contributors = Bidragsytere
+payers-title-received-by = Mottatt av
+gain-rule-notice = Fra nå av skylder den som mottar en inntekt de andre deres del. Saldoene i denne gruppen har endret seg, og en oppgjort gruppe kan igjen vise gjeld: gjør den opp med en overføring.
+gain-rule-notice-dismiss = Forstått
 debtors-title-debtors = Skylder
 debtors-title-recipients = Mottakere
 debtors-title-beneficiaries = Begunstigede
@@ -728,6 +931,8 @@ help-minimal-transfers-a = Algoritmen parer først saldoer som utligner hverandr
 help-import-tricount-q = Hvordan importerer jeg et prosjekt fra Tricount?
 help-import-tricount-a = Fra startskjermen trykker du på «+»-knappen nederst, og deretter
 help-import-tricount-b = Lim inn delingslenken til Tricount-en du vil importere.
+help-import-json-q = Hvordan importerer jeg utgifter fra en annen app eller et regneark?
+help-import-json-a = Counted leser en JSON-fil i sitt importformat, og en KI-assistent kan skrive en ut fra nesten hva som helst. Trykk på «+», deretter «Importer et prosjekt» og «Kopier prompten til en KI-assistent», eller velg en fil du allerede har.
 help-encryption-q = Er dataene mine kryptert?
 help-encryption-a = Ja. Counted kombinerer to garantier:
 help-encryption-e2ee-term = Ende-til-ende-kryptering
@@ -1094,6 +1299,10 @@ member-hide = Skjul i listene
 error-user-not-admin = Medlemmet er ikke admin.
 error-creator-proof-invalid = Denne enheten opprettet ikke prosjektet.
 error-project-has-admin = Prosjektet har allerede en admin.
+error-stale-rev = Dette ble endret på en annen enhet i mellomtiden. Prøv igjen.
+error-rev-required = Du trenger en nyere versjon av appen for å lagre denne endringen. Oppdater appen.
+participants-reloaded = Noen har endret deltakerne i mellomtiden. De er lastet inn på nytt: sjekk dem og lagre igjen.
+participants-reload-unreadable = Noen deltakere kan ikke leses på denne enheten, så endringene av deltakerne ble ikke lagret. Åpne prosjektet på nytt.
 error-not-project-admin = Bare prosjektets admins kan gjøre dette.
 error-user-not-claimed = Denne deltakeren har ingen konto og kan derfor ikke være admin.
 error-project-key-rotated = Prosjektets nøkkel er byttet. Be et medlem om den nye lenken.

@@ -223,6 +223,12 @@ pub fn i18n() -> I18n {
     consume_context()
 }
 
+/// The interface language where a component scope is current, `None` elsewhere, for the requests
+/// the server writes an account mail from; on `None` it falls back to the cookie.
+pub fn try_current_lang() -> Option<String> {
+    try_consume_context::<I18n>().map(|i| i.language().language.to_string())
+}
+
 /// Registers the i18n context. Called from `use_app_contexts`, before any other hook.
 ///
 /// The initial locale is resolved **on the server** and carried into hydration by

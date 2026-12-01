@@ -37,7 +37,8 @@ use crate::projects::home_balances::{debts, glance, home_currency, totals, Debt,
 use crate::projects::personal::{personal_project, PersonalExpenseSheet};
 use crate::projects::project_row_sheet::ProjectRowSheet;
 use crate::projects::personal_cards::{is_personal_dto, PersonalCard, PersonalCreateCard, PersonalCreateSheet};
-use crate::projects::{AddProjectModal, ImportTricountModal, JoinProjectModal};
+use crate::projects::import_flow::use_json_import;
+use crate::projects::{AddProjectModal, ImportTricountModal, JoinProjectModal, JsonImportSheets};
 use crate::friends::friends_service::my_private_key;
 use crate::friends::{use_friends, use_requests_after_verification, InvitationsCard, NotificationsBell, NotificationsSheet};
 use crate::route::Route;
@@ -154,6 +155,7 @@ pub fn ProjectsPage() -> Element {
 
     let mut show_add_project = use_signal(|| false);
     let mut show_import_tricount = use_signal(|| false);
+    let json_import = use_json_import();
     let mut show_join_project = use_signal(|| false);
     let mut show_personal_expense = use_signal(|| false);
     let mut show_personal_create = use_signal(|| false);
@@ -423,7 +425,7 @@ pub fn ProjectsPage() -> Element {
         });
     };
 
-    // read_from_ls(), not `cached_list`: archiving while online goes through `update_project_by_id`
+    // read_from_ls(), not `cached_list`: archiving while online writes the project row on the server
     // and the resource writes the merged cache with `write_to_ls` alone - `ls_ctx` is never set on
     // that path, so it stays stale for the rest of the session and the filter would not appear
     // until a reload. Reading `projects` re-runs this once the resource has written.
@@ -594,10 +596,10 @@ pub fn ProjectsPage() -> Element {
             // FAB - fixed above the bottom dock, expands into import/join/create
             SpeedDialFab { id: "projects-fab", label: tid!("projects-add"),
                 SpeedDialAction {
-                    id: "import-tricount-action",
-                    label: tid!("projects-import-tricount"),
+                    id: "import-action",
+                    label: tid!("projects-import"),
                     icon: rsx! { ImportIcon {} },
-                    onclick: move |_| show_import_tricount.set(true),
+                    onclick: move |_| json_import.open(),
                 }
                 SpeedDialAction {
                     id: "join-project-action",
@@ -638,6 +640,7 @@ pub fn ProjectsPage() -> Element {
             if show_import_tricount() {
                 ImportTricountModal { on_close: move |_| show_import_tricount.set(false) }
             }
+            JsonImportSheets { import: json_import, on_tricount: move |_| show_import_tricount.set(true) }
             if show_join_project() {
                 JoinProjectModal { on_close: move |_| show_join_project.set(false) }
             }
@@ -874,9 +877,12 @@ fn ProjectCard(props: ProjectCardProps) -> Element {
                     history: None,
                     expected_iv: None,
                     notify_closed: false,
+                    expected_rev: None,
                 }),
             };
-            let _ = update_project_fresh(project_id, edit).await;
+            if let Err(e) = update_project_fresh(project_id, edit).await {
+                flash.set(Some(Flash::err(error_message(&e))));
+            }
             on_change.call(());
         });
     };

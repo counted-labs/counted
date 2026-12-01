@@ -483,30 +483,82 @@ fn init_persistent_client() {
 }
 
 #[cfg(target_os = "android")]
-fn platform_read_clipboard() -> Option<String> {
-    fn inner() -> jni::errors::Result<String> {
+fn platform_read_clipboard() -> ui::common::ClipboardRead {
+    use jni::objects::{JObject, JValue};
+    use ui::common::{ClipboardRead, CLIPBOARD_MAX_CHARS};
+
+    /// `ClipDescription.getExtras` is API 24: where it is missing, the call throws and the flag
+    /// reads false.
+    fn sensitive(env: &mut jni::JNIEnv, desc: &JObject) -> bool {
+        let read = |env: &mut jni::JNIEnv| -> jni::errors::Result<bool> {
+            let extras = env.call_method(desc, "getExtras", "()Landroid/os/PersistableBundle;", &[])?.l()?;
+            if extras.is_null() {
+                return Ok(false);
+            }
+            let key = env.new_string("android.content.extra.IS_SENSITIVE")?;
+            env.call_method(&extras, "getBoolean", "(Ljava/lang/String;)Z", &[(&key).into()])?.z()
+        };
+        read(env).unwrap_or_else(|_| {
+            let _ = env.exception_clear();
+            false
+        })
+    }
+
+    fn inner(env: &mut jni::JNIEnv) -> jni::errors::Result<ClipboardRead> {
         let ctx = ndk_context::android_context();
-        let vm = unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) }?;
-        let mut env = vm.attach_current_thread()?;
-        let activity = unsafe { jni::objects::JObject::from_raw(ctx.context().cast()) };
+        let activity = unsafe { JObject::from_raw(ctx.context().cast()) };
         let service = env.new_string("clipboard")?;
         let clipboard = env.call_method(
             &activity, "getSystemService", "(Ljava/lang/String;)Ljava/lang/Object;",
             &[(&service).into()],
         )?.l()?;
-        let clip = env.call_method(
-            &clipboard, "getPrimaryClip", "()Landroid/content/ClipData;", &[],
-        )?.l()?;
-        let item = env.call_method(
-            &clip, "getItemAt", "(I)Landroid/content/ClipData$Item;",
-            &[jni::objects::JValue::Int(0)],
-        )?.l()?;
-        let cs = env.call_method(&item, "getText", "()Ljava/lang/CharSequence;", &[])?.l()?;
-        let s = env.call_method(&cs, "toString", "()Ljava/lang/String;", &[])?.l()?;
+        if clipboard.is_null() {
+            return Ok(ClipboardRead::Empty);
+        }
+        let desc = env.call_method(&clipboard, "getPrimaryClipDescription", "()Landroid/content/ClipDescription;", &[])?.l()?;
+        if desc.is_null() || sensitive(env, &desc) {
+            return Ok(ClipboardRead::Empty);
+        }
+        let mime = env.new_string("text/*")?;
+        if !env.call_method(&desc, "hasMimeType", "(Ljava/lang/String;)Z", &[(&mime).into()])?.z()? {
+            return Ok(ClipboardRead::Empty);
+        }
+        let clip = env.call_method(&clipboard, "getPrimaryClip", "()Landroid/content/ClipData;", &[])?.l()?;
+        if clip.is_null() || env.call_method(&clip, "getItemCount", "()I", &[])?.i()? < 1 {
+            return Ok(ClipboardRead::Empty);
+        }
+        let item = env.call_method(&clip, "getItemAt", "(I)Landroid/content/ClipData$Item;", &[JValue::Int(0)])?.l()?;
+        if item.is_null() {
+            return Ok(ClipboardRead::Empty);
+        }
+        let mut text = env.call_method(&item, "getText", "()Ljava/lang/CharSequence;", &[])?.l()?;
+        if text.is_null() {
+            return Ok(ClipboardRead::Empty);
+        }
+        let max = i32::try_from(CLIPBOARD_MAX_CHARS).unwrap_or(i32::MAX);
+        if env.call_method(&text, "length", "()I", &[])?.i()? > max {
+            text = env.call_method(&text, "subSequence", "(II)Ljava/lang/CharSequence;", &[JValue::Int(0), JValue::Int(max)])?.l()?;
+        }
+        let s = env.call_method(&text, "toString", "()Ljava/lang/String;", &[])?.l()?;
         let result: String = env.get_string(&jni::objects::JString::from(s))?.into();
-        Ok(result)
+        Ok(if result.is_empty() { ClipboardRead::Empty } else { ClipboardRead::Text(result) })
     }
-    inner().ok()
+
+    let ctx = ndk_context::android_context();
+    let Ok(vm) = (unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) }) else {
+        return ClipboardRead::Denied;
+    };
+    let Ok(mut env) = vm.attach_current_thread() else {
+        return ClipboardRead::Denied;
+    };
+    match inner(&mut env) {
+        Ok(read) => read,
+        Err(e) => {
+            let _ = env.exception_clear();
+            tracing::warn!("could not read the clipboard: {e}");
+            ClipboardRead::Denied
+        }
+    }
 }
 
 /// Reads the URL the activity started with and **consumes it**, so a later resume cannot replay it.
@@ -550,11 +602,28 @@ fn android_take_intent_url() -> Option<String> {
     }
 }
 
+/// `hasStrings` first: it asks for no permission, so an empty board never shows the paste prompt,
+/// and a `nil` string after it means the prompt was refused.
 #[cfg(target_os = "ios")]
-fn platform_read_clipboard() -> Option<String> {
+fn platform_read_clipboard() -> ui::common::ClipboardRead {
     use objc2::rc::autoreleasepool;
     use objc2_ui_kit::UIPasteboard;
-    unsafe { autoreleasepool(|_| UIPasteboard::generalPasteboard().string().map(|s| s.to_string())) }
+    use ui::common::{ClipboardRead, CLIPBOARD_MAX_CHARS};
+    unsafe {
+        autoreleasepool(|_| {
+            let board = UIPasteboard::generalPasteboard();
+            if !board.hasStrings() {
+                return ClipboardRead::Empty;
+            }
+            match board.string() {
+                Some(s) => {
+                    let text: String = s.to_string().chars().take(CLIPBOARD_MAX_CHARS).collect();
+                    if text.is_empty() { ClipboardRead::Empty } else { ClipboardRead::Text(text) }
+                }
+                None => ClipboardRead::Denied,
+            }
+        })
+    }
 }
 
 /// The window's interface style, which the status bar, the keyboard and the WebView's
@@ -1221,11 +1290,18 @@ fn arm_capture_purge() {
     }
 }
 
-/// Only entries that appeared during the pick, and only ones that look like an image. That cannot
-/// touch anything WebKit still needs, and it needs no knowledge of WebKit's naming.
+/// Only entries that appeared during the pick, and only ones that look like an image or an import
+/// file, also inside a folder that appeared with them. That cannot touch anything WebKit still
+/// needs, and it needs no knowledge of WebKit's naming.
 #[cfg(target_os = "ios")]
 fn purge_captures() {
-    const IMAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "heic", "heif"];
+    const PICKED_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "heic", "heif", "json", "txt"];
+    let picked = |path: &std::path::Path| {
+        path.extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_ascii_lowercase())
+            .is_some_and(|e| PICKED_EXTENSIONS.contains(&e.as_str()))
+    };
 
     let Some((dir, now)) = temp_dir_entries() else {
         return;
@@ -1236,12 +1312,14 @@ fn purge_captures() {
     };
     for name in now.difference(&before) {
         let path = dir.join(name);
-        let is_image = path
-            .extension()
-            .and_then(|e| e.to_str())
-            .map(|e| e.to_ascii_lowercase())
-            .is_some_and(|e| IMAGE_EXTENSIONS.contains(&e.as_str()));
-        if is_image {
+        if path.is_dir() {
+            for entry in std::fs::read_dir(&path).into_iter().flatten().flatten() {
+                if picked(&entry.path()) {
+                    let _ = std::fs::remove_file(entry.path());
+                }
+            }
+            let _ = std::fs::remove_dir(&path);
+        } else if picked(&path) {
             let _ = std::fs::remove_file(&path);
         }
     }

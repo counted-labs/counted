@@ -18,6 +18,7 @@ use crate::decrypted::{
     decrypt_ledger, decrypt_user, DecryptedExpense,
     DecryptedPayment,
 };
+use crate::expenses::helpers::gain_rule;
 use crate::expenses::tabs::expenses_tab::inconsistent_expense_ids;
 
 /// A decrypted expense plus the category emoji and parsed date every row needs.
@@ -62,7 +63,7 @@ impl RowExpense {
 /// `use_signal` survives. Untagged, A's rows render under B and land in B's cache entry beside B's
 /// `data_version`, after which the server answers "unchanged" forever. Every consumer filters on
 /// it rather than trusting mount semantics.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Default)]
 pub struct LiveData {
     pub project_id: uuid::Uuid,
     pub project: Option<ProjectDto>,
@@ -73,6 +74,8 @@ pub struct LiveData {
     /// patch. It is the cache's claim to be current, so clearing it is deliberate: the rows are
     /// right but their version is not, and claiming a stale one gets "unchanged" back forever.
     pub version: Option<i64>,
+    /// This device has stored a row of the project carrying the gain rule (SPEC 15.9.6).
+    pub gain_rule_pinned: bool,
 }
 
 /// Everything the page renders from, decrypted exactly once.
@@ -92,12 +95,17 @@ pub struct ProjectData {
     /// Expenses whose payments no longer add up to their total.
     pub inconsistent: HashSet<i32>,
     pub summary: UserSummary,
-    /// Sum of what was paid, counting `Expense` entries only - transfers and gains are excluded.
+    /// What was spent: `Expense` entries, less the gains in `reversed_gains`. Transfers never count.
     pub global_total: f64,
     /// Ids of the `Expense`-typed entries, so callers can apply the same exclusion.
     pub real_expense_ids: HashSet<i32>,
+    /// Every gain once the project counts gains against whoever received them (SPEC 15.9.6), none
+    /// before: their sides count reversed in balances and they lower the totals.
+    pub reversed_gains: HashSet<i32>,
     pub currency: String,
     pub project_status: ProjectStatus,
+    /// The project's server creation date while its JSON import is not finished (D8).
+    pub importing_since: Option<shared::time::DateTime>,
     pub read_only: bool,
     /// The account's "Mes dépenses": one participant, no balance to settle.
     pub personal: bool,
@@ -137,8 +145,10 @@ impl Default for ProjectData {
             },
             global_total: 0.0,
             real_expense_ids: HashSet::new(),
+            reversed_gains: HashSet::new(),
             currency: "...".to_string(),
             project_status: ProjectStatus::Ongoing,
+            importing_since: None,
             read_only: false,
             personal: false,
             budgets: Default::default(),
@@ -165,14 +175,28 @@ impl PartialEq for ProjectData {
 }
 
 impl ProjectData {
-    /// Transfers and gains excluded, matching `global_total`.
+    /// My share of what was spent, matching `global_total`.
     pub fn user_total(&self, user_id: i32) -> f64 {
         self.payments
             .iter()
             .filter(|p| p.user_id == user_id && p.is_debt)
-            .filter(|p| self.real_expense_ids.contains(&p.expense_id))
-            .map(|p| p.amount)
+            .map(|p| self.spent(p))
             .sum()
+    }
+
+    /// The project counts gains against whoever received them and holds at least one.
+    pub fn has_reversed_gains(&self) -> bool {
+        !self.reversed_gains.is_empty()
+    }
+
+    fn spent(&self, p: &DecryptedPayment) -> f64 {
+        if self.real_expense_ids.contains(&p.expense_id) {
+            p.amount
+        } else if self.reversed_gains.contains(&p.expense_id) {
+            -p.amount
+        } else {
+            0.0
+        }
     }
 
     pub fn payor_label(&self, expense_id: i32) -> String {
@@ -233,10 +257,20 @@ pub fn build(key: Option<[u8; 32]>, live: Option<&LiveData>, personal_project: O
         .map(|d| d.id)
         .collect();
 
+    let reversed_gains: HashSet<i32> = if !personal && gain_rule::applies(payload.as_ref(), live.gain_rule_pinned) {
+        decrypted.iter().filter(|d| d.expense_type == ExpenseType::Gain).map(|d| d.id).collect()
+    } else {
+        HashSet::new()
+    };
+
     let global_total: f64 = payments
         .iter()
-        .filter(|p| !p.is_debt && real_expense_ids.contains(&p.expense_id))
-        .map(|p| p.amount)
+        .filter(|p| !p.is_debt)
+        .map(|p| match (real_expense_ids.contains(&p.expense_id), reversed_gains.contains(&p.expense_id)) {
+            (true, _) => p.amount,
+            (_, true) => -p.amount,
+            _ => 0.0,
+        })
         .sum();
 
     let mut payers_by_expense: HashMap<i32, Vec<i32>> = HashMap::new();
@@ -244,7 +278,7 @@ pub fn build(key: Option<[u8; 32]>, live: Option<&LiveData>, personal_project: O
         payers_by_expense.entry(p.expense_id).or_default().push(p.user_id);
     }
 
-    let summary = summary_from_payments(&payments);
+    let summary = summary_from_payments(&payments, &reversed_gains);
 
     let (currency, project_status) = match (project, payload.as_ref()) {
         (Some(p), Some(pp)) => (pp.currency.clone(), pp.status.clone().unwrap_or_else(|| p.status.clone())),
@@ -263,8 +297,10 @@ pub fn build(key: Option<[u8; 32]>, live: Option<&LiveData>, personal_project: O
         summary,
         global_total,
         real_expense_ids,
+        reversed_gains,
         currency,
         project_status,
+        importing_since: payload.as_ref().filter(|p| crate::projects::import_write::is_importing(p)).and(project).map(|p| p.created_at),
         read_only: project.is_some_and(|p| p.read_only),
         personal,
         budgets: payload.as_ref().filter(|_| personal).map(|p| p.budgets()).unwrap_or_default(),
@@ -279,15 +315,10 @@ pub fn build(key: Option<[u8; 32]>, live: Option<&LiveData>, personal_project: O
 
 /// Net balance per user (positive is owed) and the transfers that settle them. Every payment
 /// counts, transfers and gains included: they move real money.
-pub fn summary_from_payments(payments: &[DecryptedPayment]) -> UserSummary {
+pub fn summary_from_payments(payments: &[DecryptedPayment], reversed_gains: &HashSet<i32>) -> UserSummary {
     let mut balances: HashMap<i32, f64> = HashMap::new();
     for dp in payments {
-        let entry = balances.entry(dp.user_id).or_insert(0.0);
-        if dp.is_debt {
-            *entry -= dp.amount;
-        } else {
-            *entry += dp.amount;
-        }
+        *balances.entry(dp.user_id).or_insert(0.0) += gain_rule::balance_delta(dp, reversed_gains.contains(&dp.expense_id));
     }
     let balance_vec: Vec<UserBalance> =
         balances.iter().map(|(id, amt)| UserBalance { user_id: *id, amount: *amt }).collect();
@@ -300,7 +331,7 @@ mod tests {
     use shared::time::DateTime;
     use super::*;
     use crate::common::test_fixtures::{
-        large_project, make_expense, make_expense_with_category, make_payment, make_user, test_key,
+        large_project, make_expense, make_expense_with_category, make_payment, make_project, make_user, test_key,
     };
     use crate::crypto::count_decrypts;
     use uuid::Uuid;
@@ -312,7 +343,7 @@ mod tests {
             users,
             expenses,
             payments,
-            version: None,
+            version: None, gain_rule_pinned: false,
         }
     }
 
@@ -343,7 +374,7 @@ mod tests {
             users: vec![],
             expenses: vec![expense(&k, 1, "Pizza", "2025-01-01")],
             payments: vec![],
-            version: None,
+            version: None, gain_rule_pinned: false,
         };
 
         let built = build(Some(k), Some(&held), None);
@@ -625,6 +656,141 @@ mod tests {
         assert!(!data.real_expense_ids.contains(&2));
     }
 
+    fn ruled_project(k: &[u8; 32], id: Uuid, rule: Option<serde_json::Value>) -> ProjectDto {
+        let mut payload =
+            shared::ProjectPayload { name: "Trip".into(), currency: "EUR".into(), description: None, status: None, extra: Default::default() };
+        if let Some(value) = rule {
+            payload.extra.insert(shared::GAINS_DEBIT_RECEIVER.into(), value);
+        }
+        ProjectDto { payload: crate::crypto::encrypt_json(k, &payload).unwrap(), ..make_project(k, id, "Trip", "EUR") }
+    }
+
+    fn gift_received_by_1_for_both(k: &[u8; 32]) -> (Vec<Expense>, Vec<Payment>) {
+        (
+            vec![make_expense(k, 1, "Gift", 10.0, ExpenseType::Gain, "2026-11-26")],
+            vec![make_payment(k, 1, 1, 1, false, 10.0), make_payment(k, 2, 1, 1, true, 5.0), make_payment(k, 3, 1, 2, true, 5.0)],
+        )
+    }
+
+    fn ruled(k: [u8; 32], id: Uuid, rule: Option<serde_json::Value>, (expenses, payments): (Vec<Expense>, Vec<Payment>)) -> ProjectData {
+        let l = LiveData { project_id: id, project: Some(ruled_project(&k, id, rule)), ..live(vec![], expenses, payments) };
+        build(Some(k), Some(&l), None)
+    }
+
+    #[test]
+    fn without_the_rule_a_gain_still_credits_whoever_received_it() {
+        let k = test_key();
+        let data = ruled(k, Uuid::new_v4(), None, gift_received_by_1_for_both(&k));
+        assert!(!data.has_reversed_gains());
+        assert_eq!(data.summary.summary[&1], 5.0);
+        assert_eq!(data.summary.summary[&2], -5.0);
+        assert_eq!((data.global_total, data.user_total(1)), (0.0, 0.0));
+    }
+
+    #[test]
+    fn under_the_rule_a_gain_counts_against_whoever_received_it() {
+        let k = test_key();
+        let data = ruled(k, Uuid::new_v4(), Some(serde_json::json!(true)), gift_received_by_1_for_both(&k));
+        assert!(data.has_reversed_gains());
+        assert_eq!(data.summary.summary[&1], -5.0, "received 10 for both, so owes the other 5");
+        assert_eq!(data.summary.summary[&2], 5.0);
+        let suggestion = &data.summary.reimbursement_suggestions[0];
+        assert_eq!((suggestion.user_id_debtor, suggestion.user_id_payer, suggestion.amount), (1, 2, 5.0));
+        assert_eq!((data.global_total, data.user_total(1), data.user_total(2)), (-10.0, -5.0, -5.0));
+    }
+
+    #[test]
+    fn any_value_turns_the_rule_on_and_only_a_missing_or_null_key_leaves_it_off() {
+        let k = test_key();
+        for value in [serde_json::json!(true), serde_json::json!(false), serde_json::json!("garbled"), serde_json::json!({})] {
+            assert!(ruled(k, Uuid::new_v4(), Some(value.clone()), gift_received_by_1_for_both(&k)).has_reversed_gains(), "{value}");
+        }
+        assert!(!ruled(k, Uuid::new_v4(), Some(serde_json::Value::Null), gift_received_by_1_for_both(&k)).has_reversed_gains());
+    }
+
+    /// Through the project page (`mark_key_opened`) or the home, tracker and charts sync
+    /// (`set_project_cache`), a row carrying the rule pins it, and a row served later without it
+    /// leaves the rule on.
+    #[test]
+    fn a_device_that_stored_a_row_with_the_rule_keeps_it_when_a_row_without_it_is_served() {
+        use crate::common::local_storage::{mark_key_opened, set_project_cache, upsert_project_key, LocalStorageState};
+        let k = test_key();
+        type Pin = fn(&mut LocalStorageState, Uuid, ProjectDto);
+        let pins: [(&str, Pin); 2] = [
+            ("mark_key_opened", |s, id, row| mark_key_opened(s, id, &row)),
+            ("set_project_cache", |s, id, row| set_project_cache(s, id, row, vec![], vec![], vec![], Some(1))),
+        ];
+        for (path, pin) in pins {
+            let id = Uuid::new_v4();
+            let mut state = LocalStorageState::default();
+            upsert_project_key(&mut state, id, crate::crypto::key_to_fragment(&k));
+            pin(&mut state, id, ruled_project(&k, id, None));
+            assert!(!state.projects[0].gains_debit_receiver, "{path}");
+            pin(&mut state, id, ruled_project(&k, id, Some(serde_json::json!(true))));
+            pin(&mut state, id, ruled_project(&k, id, None));
+            assert!(state.projects[0].gains_debit_receiver, "{path}");
+            let (expenses, payments) = gift_received_by_1_for_both(&k);
+            let l = LiveData {
+                project_id: id,
+                project: Some(ruled_project(&k, id, None)),
+                gain_rule_pinned: state.projects[0].gains_debit_receiver,
+                ..live(vec![], expenses, payments)
+            };
+            let data = build(Some(k), Some(&l), None);
+            assert_eq!(data.summary.summary[&1], -5.0, "{path}");
+        }
+        let other = test_key().map(|b| b ^ 1);
+        let id = Uuid::new_v4();
+        let mut state = LocalStorageState::default();
+        upsert_project_key(&mut state, id, crate::crypto::key_to_fragment(&k));
+        set_project_cache(&mut state, id, ruled_project(&other, id, Some(serde_json::json!(true))), vec![], vec![], vec![], Some(1));
+        assert!(!state.projects[0].gains_debit_receiver, "a row under another key pins nothing");
+    }
+
+    #[test]
+    fn the_personal_project_never_takes_the_rule_its_gains_are_income() {
+        let k = test_key();
+        let id = Uuid::new_v4();
+        let (expenses, payments) = gift_received_by_1_for_both(&k);
+        let l = LiveData { project_id: id, project: Some(ruled_project(&k, id, Some(serde_json::json!(true)))), gain_rule_pinned: true, ..live(vec![], expenses, payments) };
+        let data = build(Some(k), Some(&l), Some(id));
+        assert!(!data.has_reversed_gains());
+        assert_eq!(data.global_total, 0.0);
+    }
+
+    /// The Tricount registry behind issue #3, as Counted stores it once incomes import as gains.
+    /// Tricount's own screens show Person1 +5,00, Person2 -5,00, a total of 130,00 and Person1's
+    /// spending at 45,00.
+    #[test]
+    fn the_reporters_ledger_balances_and_totals_as_tricount_shows_them() {
+        let k = test_key();
+        let (p1, p2) = (1, 2);
+        type Entry<'a> = (i32, ExpenseType, f64, i32, &'a [(i32, f64)]);
+        let entries: [Entry; 7] = [
+            (1, ExpenseType::Gain, 10.0, p1, &[(p1, 5.0), (p2, 5.0)]),
+            (2, ExpenseType::Expense, 40.0, p2, &[(p1, 20.0), (p2, 20.0)]),
+            (3, ExpenseType::Expense, 30.0, p1, &[(p2, 30.0)]),
+            (4, ExpenseType::Gain, 20.0, p1, &[(p1, 10.0), (p2, 10.0)]),
+            (5, ExpenseType::Gain, 10.0, p2, &[(p1, 10.0)]),
+            (6, ExpenseType::Expense, 50.0, p2, &[(p1, 25.0), (p2, 25.0)]),
+            (7, ExpenseType::Expense, 50.0, p1, &[(p1, 25.0), (p2, 25.0)]),
+        ];
+        let (mut expenses, mut payments) = (vec![], vec![]);
+        for (id, kind, amount, payer, debtors) in entries {
+            expenses.push(make_expense(&k, id, "entry", amount, kind, "2026-11-26"));
+            payments.push(make_payment(&k, payments.len() as i32 + 1, id, payer, false, amount));
+            for (user, share) in debtors {
+                payments.push(make_payment(&k, payments.len() as i32 + 1, id, *user, true, *share));
+            }
+        }
+        let data = ruled(k, Uuid::new_v4(), Some(serde_json::json!(true)), (expenses, payments));
+        assert!((data.summary.summary[&p1] - 5.0).abs() < 0.001, "got {}", data.summary.summary[&p1]);
+        assert!((data.summary.summary[&p2] + 5.0).abs() < 0.001);
+        assert!((data.global_total - 130.0).abs() < 0.001, "got {}", data.global_total);
+        assert!((data.user_total(p1) - 45.0).abs() < 0.001, "got {}", data.user_total(p1));
+        assert!((data.user_total(p1) + data.user_total(p2) - data.global_total).abs() < 0.001);
+    }
+
     #[test]
     fn user_total_excludes_transfers_too() {
         let k = test_key();
@@ -702,14 +868,14 @@ mod tests {
 
     #[test]
     fn summary_of_nothing_is_empty() {
-        let s = summary_from_payments(&[]);
+        let s = summary_from_payments(&[], &HashSet::new());
         assert!(s.summary.is_empty());
         assert!(s.reimbursement_suggestions.is_empty());
     }
 
     #[test]
     fn the_payer_is_owed_and_the_debtor_owes() {
-        let s = summary_from_payments(&[dp(1, false, 30.0), dp(2, true, 30.0)]);
+        let s = summary_from_payments(&[dp(1, false, 30.0), dp(2, true, 30.0)], &HashSet::new());
         assert!(s.summary[&1] > 0.0, "payer should have positive balance");
         assert!(s.summary[&2] < 0.0, "debtor should have negative balance");
         assert!((s.summary[&1] + s.summary[&2]).abs() < 0.01, "net must be zero");
@@ -717,7 +883,7 @@ mod tests {
 
     #[test]
     fn a_split_expense_balances() {
-        let s = summary_from_payments(&[dp(1, false, 30.0), dp(2, true, 15.0), dp(3, true, 15.0)]);
+        let s = summary_from_payments(&[dp(1, false, 30.0), dp(2, true, 15.0), dp(3, true, 15.0)], &HashSet::new());
         assert!((s.summary[&1] - 30.0).abs() < 0.01);
         assert!((s.summary[&2] + 15.0).abs() < 0.01);
         assert!((s.summary[&3] + 15.0).abs() < 0.01);
@@ -726,7 +892,7 @@ mod tests {
 
     #[test]
     fn the_suggestion_points_from_debtor_to_payer() {
-        let s = summary_from_payments(&[dp(1, false, 100.0), dp(2, true, 100.0)]);
+        let s = summary_from_payments(&[dp(1, false, 100.0), dp(2, true, 100.0)], &HashSet::new());
         assert_eq!(s.reimbursement_suggestions.len(), 1);
         let sug = &s.reimbursement_suggestions[0];
         assert_eq!(sug.user_id_debtor, 2);

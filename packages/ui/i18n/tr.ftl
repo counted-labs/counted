@@ -46,10 +46,60 @@ queue-not-saved = Bu değişiklik bu cihaza kaydedilemedi. Hiçbir şey değişm
 unsent-title = Gönderilmemiş değişiklikler
 unsent-row-hint = Bu değişiklikler şu an bu cihazdan gönderilemiyor. Gönderilebilecekleri zamana ya da sen silene kadar burada kalırlar.
 unsent-body = Silmek için bir değişikliğe dokun.
+unsent-body-choice = Görmek ya da silmek için bir değişikliğe dokun.
 unsent-unnamed = Adsız değişiklik
 unsent-discard-title = Bu değişiklik silinsin mi?
 unsent-discard-message = Bu cihazdan silinecek ve hiç gönderilmeyecek.
 unsent-discard-failed = Bu değişiklik silinemedi: bu cihazın depolama alanı dolu.
+choice-toast = “{ $name }” üzerindeki değişikliğin gönderilemedi: senin seçimini bekliyor.
+choice-toast-unnamed = Bir değişiklik gönderilemedi: senin seçimini bekliyor.
+choice-badge = Seçim gerekli
+choice-unsent-waiting = Seçimini bekliyor
+choice-unsent-discard-only = Yalnızca silinebilir
+choice-kind-edit = Harcama değişikliği
+choice-kind-delete = Harcama silme
+choice-kind-add = Yeni harcama
+choice-kind-project = Proje değişikliği
+choice-conflict-title = Neyi tutmak istiyorsun?
+choice-conflict-body = Değişikliğin gönderilmeden önce aynı şey projede değiştirildi. Her bölüm için neyi tutacağını seç. O zamana kadar değişikliğin bu cihazda kalır.
+choice-part-money = Tutar ve paylaşım
+choice-part-project = Ad ve açıklama
+choice-part-newer = Bu bölüm burada gösterilemiyor. Seçmek için uygulamayı güncelle.
+choice-theirs = Şu an projede
+choice-theirs-by = Değiştiren: { $name }
+choice-mine = Senin değişikliğin
+choice-keep-mine = Benimkini tut
+choice-keep-theirs = Projedekini tut
+choice-keep-theirs-hint = Bu bölümdeki değişikliğin silinecek.
+choice-pick-each = Her bölüm için neyi tutacağını seç.
+choice-apply = Seçimlerimi uygula
+choice-discard-mine = Değişikliğimi sil
+choice-changed-again = Bu harcama, seçiminden sonra projede yeniden değiştirildi. Yeniden seç.
+choice-gone-title = Bu harcama silindi
+choice-gone-body = Değişikliğin gönderilmeden önce silindi ve silinmiş olarak kalacak. Hâlâ ihtiyacın varsa girdiklerini kopyala ya da yeni bir harcama ekle.
+choice-gone-new-title = Bu harcama eklenemedi
+choice-gone-new-body = Proje silindi ya da artık projenin parçası değilsin. Harcamaya hâlâ ihtiyacın varsa girdiklerini kopyala.
+choice-gone-project-title = Bu proje silindi
+choice-gone-project-body = Değişikliğin gönderilmeden önce silindi ve silinmiş olarak kalacak. İşte bu cihazın gördüğü haliyle proje, senin değişikliğinle.
+choice-entered = Girdiklerin
+choice-copy-all = Tümünü kopyala
+choice-copy-value = Bu değeri kopyala
+choice-discard = Bu değişikliği sil
+choice-remove-title = Bu harcama değiştirildi
+choice-remove-body = Silme isteğin gönderilmeden önce projede değiştirildi. İşte harcamanın şu anki hali.
+choice-remove-keep = Harcamayı tut
+choice-remove-anyway = Yine de sil
+choice-remove-confirm-title = Bu harcama silinsin mi?
+choice-remove-confirm-body = Bu silme işlemi onayını bekliyor. İşte harcamanın şu anki hali.
+choice-move-body = Taşıma isteğin gönderilmeden önce projede değiştirildi. Hiçbir şey taşınmadı. İşte harcamanın şu anki hali. Yine de taşırsan o değişiklik kaybolur.
+choice-move-cancel = Taşımayı iptal et
+choice-move-anyway = Yine de taşı
+choice-moved-body = “{ $project }” projesine kopyalandı, sonra bu projeden çıkarılamadan burada değiştirildi. Şimdilik iki projede de duruyor. İşte bu projedekinin şu anki hali. Yine de taşırsan o değişiklik kaybolur.
+choice-part-status = Durum
+choice-on-device = Bu cihazda
+choice-unreadable-expense = Bu harcama şu an kontrol edilemiyor. Bağlandığında yeniden dene.
+choice-unreadable-project = Bu proje şu an kontrol edilemiyor. Bağlandığında yeniden dene.
+choice-nothing-left = Silinecek bir şey kalmamıştı: bu değişiklik zaten gönderilmiş ya da silinmişti.
 
 ### Errors
 
@@ -191,6 +241,9 @@ verify-email-request-waiting = E-posta doğrulandı. Seni bir paylaşım isteği
 verify-email-back-to-login = Girişe dön
 verify-email-intro = Bu adresin sana ait olduğunu onaylamak için şifreni gir.
 verify-email-submit = Adresimi doğrula
+verify-email-link-damaged = Bu bağlantı eksik görünüyor. E-postadan yeniden aç veya tamamını tarayıcına kopyala.
+verify-email-link-dead = Bu bağlantı artık çalışmıyor. Süresi dolmuş olabilir (bağlantılar 24 saat geçerlidir) ya da yerini daha yeni bir kayıt almış olabilir. En son e-postayı aç veya aşağıdan yeni bir bağlantı al.
+verify-email-new-link = Yeni bağlantı al
 
 ### Project status
 
@@ -367,6 +420,153 @@ import-tricount-link-label = Tricount bağlantısı veya anahtarı
 import-tricount-key-required = Bir Tricount bağlantısı veya anahtarı gir.
 import-tricount-encryption-failed = Şifreleme başarısız oldu.
 import-tricount-unimportable = Hiçbir şey içe aktarılmadı: bu Tricount'ta Tricount hesabı olan üyeler ya da tutmayan tutarlar var (etkilenen kayıtlar: { $count }).
+import-tricount-income = Hiçbir şey içe aktarılmadı: bu Tricount'ta Counted'ın henüz içe aktaramadığı gelirler var (etkilenen kayıtlar: { $count }).
+projects-import = Proje içe aktar
+import-from-tricount = Tricount'tan
+import-from-file = .json dosyasından
+import-paste = Panodan yapıştır
+import-privacy = Bu cihazda okunur. Her harcama gönderilmeden önce şifrelenir: sunucu onu okuyamaz.
+import-no-file = Henüz dosyan yok mu?
+import-copy-prompt = Yapay zekâ asistanı için istemi kopyala
+import-guide = Biçim kılavuzu (İngilizce)
+import-assistant-hint = İstemi sohbete yapıştır, ardından harcamalarını. Asistan her şeyi okur: istersen adların yerine baş harfleri yaz.
+import-prompt-copied = İstem kopyalandı
+import-check-title = İçe aktarmayı kontrol et
+import-new-project = { $currency } · yeni proje
+import-export-copy = { $currency } · Counted dışa aktarımının kopyası
+import-participants = { $count ->
+    [one] { $count } katılımcı
+   *[other] { $count } katılımcı
+}
+import-balances = İçe aktarma sonrası bakiyeler · { $count ->
+    [one] { $count } katılımcı
+   *[other] { $count } katılımcı
+}
+import-see-all = Diğer { $count } kişiyi gör
+import-count-expense = { $count ->
+    [one] { $count } harcama
+   *[other] { $count } harcama
+}
+import-count-transfer = { $count ->
+    [one] { $count } transfer
+   *[other] { $count } transfer
+}
+import-count-gain = { $count ->
+    [one] { $count } gelir
+   *[other] { $count } gelir
+}
+import-no-entries = Harcama yok
+import-period = { $from } - { $to }
+import-converted = Çevrilen para birimleri: { $currencies }
+import-inferred-categories = { $count ->
+    [one] { $count } harcama adına göre bir kategori alacak.
+   *[other] { $count } harcama adlarına göre bir kategori alacak.
+}
+import-cents-adjusted = { $count ->
+    [one] { $count } paylaşım bir sent düzeltildi.
+   *[other] { $count } paylaşım bir sent düzeltildi.
+}
+import-legacy-negatives = { $count ->
+    [one] { $count } kayıt, Counted'ın eski bir sürümünün yazdığı gibi negatif tutarını koruyor.
+   *[other] { $count } kayıt, Counted'ın eski bir sürümünün yazdığı gibi negatif tutarlarını koruyor.
+}
+import-export-lost = Aktarılmayanlar: tekrarlanan harcamalar (zaten oluşturulanlar korunur), özel veya yeniden adlandırılmış kategoriler, emoji ve bütçeler, hangi katılımcıyı kimin üstlendiği, her harcamayı kimin eklediği. Sunucu kopyayı okuyamaz, yalnızca mevcut bir projeyi tekrarladığını tahmin edebilir.
+import-removed-unknown = Bu dışa aktarım eski bir sürümden: kaldırılan katılımcılar katılımcı olarak geri gelir.
+import-compare = Kendi hesaplarınla karşılaştır. Counted her harcamanın tuttuğunu kontrol eder, ama bir tutarın yanlış okunup okunmadığını bilemez.
+import-clear-clipboard = İçe aktarmadan sonra panoyu temizle
+import-clear-clipboard-hint = Yalnızca kopyalanan öğe temizlenir, klavye geçmişi değil.
+import-clipboard-not-cleared = Pano temizlenemedi.
+import-confirm = Projeyi içe aktar
+import-confirm-empty = Projeyi oluştur
+import-sending-title = İçe aktarılıyor
+import-sent-count = Gönderilen kayıtlar: { $sent } / { $total }
+import-sending-hint = Harcamalar gönderilmeden önce bu cihazda şifrelenir. Sonuna kadar Counted'ı açık tut.
+import-failed-title = İçe aktarma başarısız oldu
+import-failed-count = { $count ->
+    [one] { $count } sorun.
+   *[other] { $count } sorun.
+} Hiçbir şey oluşturulmadı. Düzelt, sonra tekrar dene.
+import-entry = Kayıt { $number }
+import-entry-named = Kayıt { $number } “{ $name }”
+import-field-line = { $field }: { $message }
+import-more-problems = ve { $count } tane daha
+import-copy-problems = Sorunları kopyala
+import-copy-problems-hint = Dosyayı bir yapay zekâ asistanı yazdıysa, sorunları aynı sohbete yapıştır: nasıl düzelteceğini bilir. Aksi halde, onları dosyayı sana veren kişiye gönder.
+import-problems-copied = Sorunlar kopyalandı
+import-pick-again = Başka bir dosya seç
+import-paste-again = Yeniden yapıştır
+import-pick-file = Dosya seç
+import-field-project = Proje
+import-field-participants = Katılımcılar
+import-field-name = Ad
+import-field-date = Tarih
+import-field-amount = Tutar
+import-field-paid-by = Ödeyen
+import-field-split = Kimin için
+import-field-type = Tür
+import-field-currency = Para birimi
+import-field-rate = Kur
+import-field-category = Kategori
+import-field-description = Not
+import-problem-unknown-field = bilinmeyen alan “{ $key }”
+import-problem-unknown-field-unnamed = bir alan adı biçimin parçası değil
+import-problem-missing-field = eksik alan “{ $key }”
+import-problem-null-field = “{ $key }” null
+import-problem-duplicate-key = “{ $key }” aynı nesnede iki kez yazılmış
+import-problem-wrong-shape = bu değerin türü yanlış
+import-problem-shape-paid-by = bir ad ya da adlar ve tutarlardan oluşan bir nesne olmalı
+import-problem-shape-split = bir ad listesi, {"{"}"amounts": ...{"}"} veya {"{"}"parts": ...{"}"} olmalı
+import-problem-not-a-participant = “{ $name }” bir katılımcı değil
+import-problem-appears-twice = “{ $name }” iki kez geçiyor
+import-problem-twins = “{ $first }” ve “{ $second }” birbirine karıştırılabilir
+import-problem-hidden = görünmez bir karakter içeriyor ({ $char })
+import-problem-too-many-marks = bir harfte çok fazla aksan işareti
+import-problem-empty = boş
+import-problem-too-long = { $max } karakterden uzun
+import-problem-not-positive = pozitif bir sayı olmalı
+import-problem-amount-out-of-range = tutar izin verilen aralığın dışında
+import-problem-too-many-decimals = ikiden fazla ondalık basamak
+import-problem-bad-date = “{ $value }” YYYY-AA-GG biçiminde yazılmalı
+import-problem-date-out-of-range = { $value } izin verilen aralığın dışında
+import-problem-sum-mismatch = toplam ({ $total }) tutarla ({ $expected }) eşleşmiyor
+import-problem-bad-parts = paylar pozitif sayılar olmalı
+import-problem-transfer-needs-split = bir transfer için “split” gerekli
+import-problem-sends-and-receives = “{ $name }” bu transferi hem gönderiyor hem alıyor
+import-problem-currency-needs-rate = “currency” için “rate” gerekli
+import-problem-same-currency = “{ $code }” projenin para birimi
+import-problem-unknown-currency = bilinmeyen para birimi “{ $code }”
+import-problem-bad-rate = kur pozitif bir sayı olmalı
+import-problem-converted-out-of-range = çevrilen tutar izin verilen aralığın dışında
+import-problem-conversion-mismatch = tutar, kaynak tutarın kurla çarpımıyla eşleşmiyor
+import-problem-unknown-category = bilinmeyen kategori “{ $id }”
+import-problem-unknown-type = bilinmeyen tür “{ $value }”
+import-problem-too-many-entries = çok fazla kayıt: { $count }, en fazla 5000
+import-problem-too-many-people = { $count } kişi, en fazla 100
+import-problem-no-people = katılımcı yok
+import-problem-file-total = kayıtların toplamı 10.000.000.000.000'u aşıyor
+import-problem-row-unreadable = dışa aktarımda okunamadı: projeyi açıldığı bir cihazdan yeniden dışa aktar
+import-refused-too-large = Dosya veya kopyalanan metin 5 MB'tan büyük. İki projeye böl.
+import-refused-not-text = Bu metin değil. .json dosyası olarak yeniden kaydet.
+import-refused-no-code = Panoda içe aktarma kodu yok. Asistanın tüm yanıtını kopyala, sonra “Yeniden yapıştır”a dokun.
+import-refused-prompt = Panoda asistanın yanıtı değil, istem var. İstemi asistanınla olan sohbete yapıştır, harcamalarını ekle, sonra asistanın tüm yanıtını kopyala ve “Yeniden yapıştır”a dokun.
+import-refused-problem-list = Panoda sorun listesi var. Onu asistanın sohbetine yapıştır, sonra düzeltilmiş yanıtını kopyala.
+import-refused-tricount = Panoda bir Tricount bağlantısı var. Bunun yerine “Tricount'tan” seçeneğini kullan.
+import-refused-cut-off = Yanıt yarıda kesilmiş görünüyor. Asistandan metin yerine bir .json dosyası iste.
+import-refused-malformed = Metin { $line }. satır, { $column }. sütunda hatalı. Genellikle eksik bir virgül veya tırnaktır. Dosyayı asistandan yeniden iste.
+import-refused-too-complex = Metin { $line }. satır, { $column }. sütunda çok derin iç içe ya da çok uzun.
+import-refused-not-counted = Bu bir Counted içe aktarma dosyası değil.
+import-refused-newer-version = Bu dosya daha yeni bir sürümden: Counted'ı güncelle.
+import-refused-unreadable = Dosya okunamadı. .json dosyası olarak yeniden kaydet.
+import-clipboard-empty = Panoda metin yok. Yanıtı yeniden kopyala. Bir şifre yöneticisinden kopyalanan şifre asla okunmaz.
+import-clipboard-denied = Counted panoyu okuyamadı. Sorulduğunda yapıştırmaya izin ver ya da bir dosya seç.
+import-clipboard-denied-ios = Counted panoyu okuyamadı. Ayarlar > Counted > Diğer Uygulamalardan Yapıştır bölümünden izin ver ya da bir dosya seç.
+import-clipboard-blocked-web = Counted panoyu okuyamadı. Bu sitenin ayarlarında panoya izin ver ya da bir dosya seç.
+import-unfinished = İçe aktarma bitmedi. Bitene kadar bakiyeler eksik olacak.
+import-resume = Devam et
+import-resume-wrong-file = Bu, içe aktarmanın başladığı dosya değil. Aynı dosyayı yeniden seç ya da aynı metni kopyala.
+import-elsewhere = Başka bir cihazda içe aktarma sürüyor. Bitene kadar bakiyeler eksik olacak. Projeyi daha sonra yeniden aç.
+import-finish-anyway = Yine de bitir
+import-finish-anyway-warning = Bazı kayıtlar eksik olabilir. Proje, içe aktarılanların bakiyelerini gösterecek.
 
 ### Expenses
 
@@ -667,6 +867,9 @@ not-found-hint = Bu sayfa yok veya taşınmış.
 payers-title-paid-by = Ödeyen
 payers-title-sender = Gönderen
 payers-title-contributors = Katkıda bulunanlar
+payers-title-received-by = Alan
+gain-rule-notice = Bundan sonra gelir alan kişi, diğerlerine kendi paylarını borçludur. Bu gruptaki bakiyeler değişti ve hesaplaşılmış bir grup yeniden borç gösterebilir: bunları bir transferle kapat.
+gain-rule-notice-dismiss = Anladım
 debtors-title-debtors = Borçlular
 debtors-title-recipients = Alıcılar
 debtors-title-beneficiaries = Yararlananlar
@@ -728,6 +931,8 @@ help-minimal-transfers-a = Algoritma önce birbirini tam olarak götüren bakiye
 help-import-tricount-q = Tricount'tan bir projeyi nasıl içe aktarırım?
 help-import-tricount-a = Ana ekranda alttaki “+” düğmesine dokun, ardından
 help-import-tricount-b = İçe aktarmak istediğin Tricount'un paylaşım bağlantısını yapıştır.
+help-import-json-q = Başka bir uygulamadan veya bir elektronik tablodan harcamaları nasıl içe aktarırım?
+help-import-json-a = Counted, kendi içe aktarma biçimindeki bir JSON dosyasını okur ve bir yapay zekâ asistanı neredeyse her şeyden böyle bir dosya yazabilir. “+” düğmesine dokun, ardından “Proje içe aktar” ve “Yapay zekâ asistanı için istemi kopyala” seçeneklerine dokun ya da elindeki bir dosyayı seç.
 help-encryption-q = Verilerim şifreli mi?
 help-encryption-a = Evet. Counted iki güvenceyi birleştirir:
 help-encryption-e2ee-term = Uçtan uca şifreleme
@@ -1094,6 +1299,10 @@ member-hide = Listelerden gizle
 error-user-not-admin = Bu üye yönetici değil.
 error-creator-proof-invalid = Bu projeyi bu cihaz oluşturmadı.
 error-project-has-admin = Bu projenin zaten bir yöneticisi var.
+error-stale-rev = Bu, bu arada başka bir cihazda değiştirildi. Tekrar dene.
+error-rev-required = Bu değişikliği kaydetmek için uygulamanın daha yeni bir sürümü gerekiyor. Uygulamayı güncelle.
+participants-reloaded = Biri bu arada katılımcıları değiştirdi. Yeniden yüklendiler: kontrol et ve yeniden kaydet.
+participants-reload-unreadable = Bazı katılımcılar bu cihazda okunamıyor, bu yüzden katılımcılardaki değişiklikler kaydedilmedi. Projeyi yeniden aç.
 error-not-project-admin = Bunu yalnızca projenin yöneticileri yapabilir.
 error-user-not-claimed = Bu katılımcının hesabı yok, bu yüzden yönetici olamaz.
 error-project-key-rotated = Proje anahtarı değişti. Yeni bağlantıyı bir üyeden iste.

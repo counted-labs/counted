@@ -46,10 +46,60 @@ queue-not-saved = Αυτή η αλλαγή δεν αποθηκεύτηκε σε 
 unsent-title = Αλλαγές που δεν στάλθηκαν
 unsent-row-hint = Αυτές οι αλλαγές δεν μπορούν να σταλούν από αυτή τη συσκευή προς το παρόν. Μένουν εδώ μέχρι να μπορούν να σταλούν ή μέχρι να τις απορρίψεις.
 unsent-body = Πάτησε μια αλλαγή για να την απορρίψεις.
+unsent-body-choice = Πάτησε μια αλλαγή για να τη δεις ή να την απορρίψεις.
 unsent-unnamed = Αλλαγή χωρίς όνομα
 unsent-discard-title = Απόρριψη αυτής της αλλαγής;
 unsent-discard-message = Θα διαγραφεί από αυτή τη συσκευή και δεν θα σταλεί ποτέ.
 unsent-discard-failed = Αυτή η αλλαγή δεν μπόρεσε να απορριφθεί: ο χώρος αποθήκευσης αυτής της συσκευής είναι πλήρης.
+choice-toast = Η αλλαγή σου στο «{ $name }» δεν στάλθηκε: περιμένει την επιλογή σου.
+choice-toast-unnamed = Μια αλλαγή δεν στάλθηκε: περιμένει την επιλογή σου.
+choice-badge = Χρειάζεται επιλογή
+choice-unsent-waiting = Περιμένει την επιλογή σου
+choice-unsent-discard-only = Μπορεί μόνο να απορριφθεί
+choice-kind-edit = Αλλαγή δαπάνης
+choice-kind-delete = Διαγραφή δαπάνης
+choice-kind-add = Νέα δαπάνη
+choice-kind-project = Αλλαγή έργου
+choice-conflict-title = Τι θέλεις να κρατήσεις;
+choice-conflict-body = Το ίδιο άλλαξε στο έργο πριν σταλεί η αλλαγή σου. Για κάθε μέρος, διάλεξε τι κρατάς. Μέχρι τότε, η αλλαγή σου μένει σε αυτή τη συσκευή.
+choice-part-money = Ποσό και κατανομή
+choice-part-project = Όνομα και περιγραφή
+choice-part-newer = Αυτό το μέρος δεν μπορεί να εμφανιστεί εδώ. Ενημέρωσε την εφαρμογή για να διαλέξεις.
+choice-theirs = Τώρα στο έργο
+choice-theirs-by = Αλλαγή από { $name }
+choice-mine = Η αλλαγή σου
+choice-keep-mine = Κράτα τη δική μου
+choice-keep-theirs = Κράτα αυτό του έργου
+choice-keep-theirs-hint = Η αλλαγή σου σε αυτό το μέρος θα απορριφθεί.
+choice-pick-each = Για κάθε μέρος, διάλεξε τι κρατάς.
+choice-apply = Αποθήκευση επιλογών
+choice-discard-mine = Απόρριψη της αλλαγής μου
+choice-changed-again = Αυτή η δαπάνη άλλαξε ξανά στο έργο μετά την επιλογή σου. Διάλεξε ξανά.
+choice-gone-title = Αυτή η δαπάνη διαγράφηκε
+choice-gone-body = Διαγράφηκε πριν σταλεί η αλλαγή σου και θα μείνει διαγραμμένη. Αν τη χρειάζεσαι ακόμα, αντέγραψε ό,τι είχες καταχωρίσει ή πρόσθεσε μια νέα δαπάνη.
+choice-gone-new-title = Δεν ήταν δυνατή η προσθήκη αυτής της δαπάνης
+choice-gone-new-body = Το έργο διαγράφηκε ή δεν συμμετέχεις πια σε αυτό. Αν χρειάζεσαι ακόμα τη δαπάνη, αντέγραψε ό,τι είχες καταχωρίσει.
+choice-gone-project-title = Αυτό το έργο διαγράφηκε
+choice-gone-project-body = Διαγράφηκε πριν σταλεί η αλλαγή σου και θα μείνει διαγραμμένο. Να το έργο όπως το είδε αυτή η συσκευή, με την αλλαγή σου.
+choice-entered = Ό,τι είχες καταχωρίσει
+choice-copy-all = Αντιγραφή όλων
+choice-copy-value = Αντιγραφή αυτής της τιμής
+choice-discard = Απόρριψη αυτής της αλλαγής
+choice-remove-title = Αυτή η δαπάνη άλλαξε
+choice-remove-body = Άλλαξε στο έργο πριν σταλεί η διαγραφή σου. Να η δαπάνη όπως είναι τώρα.
+choice-remove-keep = Κράτα τη δαπάνη
+choice-remove-anyway = Διαγραφή ούτως ή άλλως
+choice-remove-confirm-title = Διαγραφή αυτής της δαπάνης;
+choice-remove-confirm-body = Αυτή η διαγραφή περιμένει την επιβεβαίωσή σου. Να η δαπάνη όπως είναι τώρα.
+choice-move-body = Άλλαξε στο έργο πριν σταλεί η μετακίνησή σου. Δεν μετακινήθηκε τίποτα. Να η δαπάνη όπως είναι τώρα. Αν τη μετακινήσεις ούτως ή άλλως, αυτή η αλλαγή θα χαθεί.
+choice-move-cancel = Ακύρωση μετακίνησης
+choice-move-anyway = Μετακίνηση ούτως ή άλλως
+choice-moved-body = Αντιγράφηκε στο «{ $project }» και μετά άλλαξε εδώ, πριν αφαιρεθεί από αυτό το έργο. Προς το παρόν βρίσκεται και στα δύο έργα. Να αυτή του έργου αυτού όπως είναι τώρα. Αν τη μετακινήσεις ούτως ή άλλως, αυτή η αλλαγή θα χαθεί.
+choice-part-status = Κατάσταση
+choice-on-device = Σε αυτή τη συσκευή
+choice-unreadable-expense = Αυτή η δαπάνη δεν μπορεί να ελεγχθεί αυτή τη στιγμή. Δοκίμασε ξανά όταν συνδεθείς.
+choice-unreadable-project = Αυτό το έργο δεν μπορεί να ελεγχθεί αυτή τη στιγμή. Δοκίμασε ξανά όταν συνδεθείς.
+choice-nothing-left = Δεν είχε μείνει τίποτα για απόρριψη: αυτή η αλλαγή είχε ήδη σταλεί ή απορριφθεί.
 
 ### Errors
 
@@ -191,6 +241,9 @@ verify-email-request-waiting = Το email επαληθεύτηκε. Ένα αί�
 verify-email-back-to-login = Πίσω στη σύνδεση
 verify-email-intro = Πληκτρολόγησε τον κωδικό σου για να επιβεβαιώσεις ότι αυτή η διεύθυνση είναι δική σου.
 verify-email-submit = Επαλήθευση της διεύθυνσής μου
+verify-email-link-damaged = Αυτός ο σύνδεσμος φαίνεται ελλιπής. Άνοιξέ τον ξανά από το email ή αντίγραψέ τον ολόκληρο στο πρόγραμμα περιήγησής σου.
+verify-email-link-dead = Αυτός ο σύνδεσμος δεν λειτουργεί πια. Ίσως έληξε (οι σύνδεσμοι ισχύουν 24 ώρες) ή αντικαταστάθηκε από νεότερη εγγραφή. Άνοιξε το πιο πρόσφατο email ή πάρε νέο σύνδεσμο παρακάτω.
+verify-email-new-link = Πάρε νέο σύνδεσμο
 
 ### Project status
 
@@ -367,6 +420,153 @@ import-tricount-link-label = Σύνδεσμος ή κλειδί Tricount
 import-tricount-key-required = Εισήγαγε έναν σύνδεσμο ή κλειδί Tricount.
 import-tricount-encryption-failed = Η κρυπτογράφηση απέτυχε.
 import-tricount-unimportable = Δεν εισήχθη τίποτα: αυτό το Tricount έχει μέλη με λογαριασμό Tricount ή ποσά που δεν συμφωνούν (επηρεαζόμενες εγγραφές: { $count }).
+import-tricount-income = Δεν εισήχθη τίποτα: αυτό το Tricount έχει έσοδα, τα οποία το Counted δεν μπορεί ακόμη να εισαγάγει (επηρεαζόμενες εγγραφές: { $count }).
+projects-import = Εισαγωγή έργου
+import-from-tricount = Από Tricount
+import-from-file = Από αρχείο .json
+import-paste = Επικόλληση από το πρόχειρο
+import-privacy = Διαβάζεται σε αυτή τη συσκευή. Κάθε δαπάνη κρυπτογραφείται πριν σταλεί: ο διακομιστής δεν μπορεί να τη διαβάσει.
+import-no-file = Δεν έχεις ακόμη αρχείο;
+import-copy-prompt = Αντιγραφή οδηγιών για βοηθό ΤΝ
+import-guide = Οδηγός μορφής (στα αγγλικά)
+import-assistant-hint = Επικόλλησε τις οδηγίες στη συζήτηση και μετά τις δαπάνες σου. Ο βοηθός διαβάζει τα πάντα: αντικατάστησε τα ονόματα με αρχικά, αν προτιμάς.
+import-prompt-copied = Οι οδηγίες αντιγράφηκαν
+import-check-title = Έλεγχος εισαγωγής
+import-new-project = { $currency } · νέο έργο
+import-export-copy = { $currency } · αντίγραφο εξαγωγής του Counted
+import-participants = { $count ->
+    [one] { $count } συμμετέχων
+   *[other] { $count } συμμετέχοντες
+}
+import-balances = Υπόλοιπα μετά την εισαγωγή · { $count ->
+    [one] { $count } συμμετέχων
+   *[other] { $count } συμμετέχοντες
+}
+import-see-all = Δες τους υπόλοιπους { $count }
+import-count-expense = { $count ->
+    [one] { $count } δαπάνη
+   *[other] { $count } δαπάνες
+}
+import-count-transfer = { $count ->
+    [one] { $count } μεταφορά
+   *[other] { $count } μεταφορές
+}
+import-count-gain = { $count ->
+    [one] { $count } έσοδο
+   *[other] { $count } έσοδα
+}
+import-no-entries = Καμία δαπάνη
+import-period = Από { $from } έως { $to }
+import-converted = Μετατράπηκαν από { $currencies }
+import-inferred-categories = { $count ->
+    [one] { $count } δαπάνη θα πάρει κατηγορία από το όνομά της.
+   *[other] { $count } δαπάνες θα πάρουν κατηγορία από το όνομά τους.
+}
+import-cents-adjusted = { $count ->
+    [one] { $count } κατανομή προσαρμόστηκε κατά ένα λεπτό.
+   *[other] { $count } κατανομές προσαρμόστηκαν κατά ένα λεπτό.
+}
+import-legacy-negatives = { $count ->
+    [one] { $count } εγγραφή κρατά αρνητικό ποσό, όπως την έγραψε μια παλαιότερη έκδοση του Counted.
+   *[other] { $count } εγγραφές κρατούν αρνητικό ποσό, όπως τις έγραψε μια παλαιότερη έκδοση του Counted.
+}
+import-export-lost = Δεν μεταφέρονται: οι επαναλαμβανόμενες δαπάνες (όσες έχουν ήδη δημιουργηθεί διατηρούνται), οι προσαρμοσμένες ή μετονομασμένες κατηγορίες, το emoji και οι προϋπολογισμοί, ποιος διεκδίκησε ποιον συμμετέχοντα, ποιος πρόσθεσε κάθε δαπάνη. Ο διακομιστής δεν μπορεί να διαβάσει το αντίγραφο, μόνο να μαντέψει ότι επαναλαμβάνει ένα υπάρχον έργο.
+import-removed-unknown = Αυτή η εξαγωγή προέρχεται από παλαιότερη έκδοση: οι συμμετέχοντες που αφαιρέθηκαν επιστρέφουν ως συμμετέχοντες.
+import-compare = Σύγκρινε με τους δικούς σου λογαριασμούς. Το Counted ελέγχει ότι κάθε δαπάνη βγαίνει σωστά, αλλά δεν μπορεί να ξέρει αν κάποιο ποσό διαβάστηκε λάθος.
+import-clear-clipboard = Εκκαθάριση προχείρου μετά την εισαγωγή
+import-clear-clipboard-hint = Διαγράφεται μόνο το στοιχείο που αντιγράφηκε, όχι το ιστορικό του πληκτρολογίου.
+import-clipboard-not-cleared = Δεν ήταν δυνατή η εκκαθάριση του προχείρου.
+import-confirm = Εισαγωγή έργου
+import-confirm-empty = Δημιουργία έργου
+import-sending-title = Εισαγωγή σε εξέλιξη
+import-sent-count = Εγγραφές που στάλθηκαν: { $sent } / { $total }
+import-sending-hint = Οι δαπάνες κρυπτογραφούνται σε αυτή τη συσκευή πριν σταλούν. Κράτα το Counted ανοιχτό μέχρι το τέλος.
+import-failed-title = Η εισαγωγή απέτυχε
+import-failed-count = { $count ->
+    [one] { $count } πρόβλημα.
+   *[other] { $count } προβλήματα.
+} Δεν δημιουργήθηκε τίποτα. Διόρθωσέ το και δοκίμασε ξανά.
+import-entry = Εγγραφή { $number }
+import-entry-named = Εγγραφή { $number } «{ $name }»
+import-field-line = { $field }: { $message }
+import-more-problems = και άλλα { $count }
+import-copy-problems = Αντιγραφή προβλημάτων
+import-copy-problems-hint = Αν το αρχείο το έγραψε βοηθός ΤΝ, επικόλλησέ τα στην ίδια συζήτηση: θα ξέρει πώς να το διορθώσει. Αλλιώς, στείλε τα σε όποιον σου έδωσε το αρχείο.
+import-problems-copied = Τα προβλήματα αντιγράφηκαν
+import-pick-again = Επιλογή άλλου αρχείου
+import-paste-again = Νέα επικόλληση
+import-pick-file = Επιλογή αρχείου
+import-field-project = Έργο
+import-field-participants = Συμμετέχοντες
+import-field-name = Όνομα
+import-field-date = Ημερομηνία
+import-field-amount = Ποσό
+import-field-paid-by = Πληρώθηκε από
+import-field-split = Για ποιον
+import-field-type = Τύπος
+import-field-currency = Νόμισμα
+import-field-rate = Ισοτιμία
+import-field-category = Κατηγορία
+import-field-description = Σημείωση
+import-problem-unknown-field = άγνωστο πεδίο «{ $key }»
+import-problem-unknown-field-unnamed = ένα όνομα πεδίου δεν ανήκει στη μορφή
+import-problem-missing-field = λείπει το πεδίο «{ $key }»
+import-problem-null-field = το «{ $key }» είναι null
+import-problem-duplicate-key = το «{ $key }» γράφεται δύο φορές στο ίδιο αντικείμενο
+import-problem-wrong-shape = αυτή η τιμή έχει λάθος τύπο
+import-problem-shape-paid-by = πρέπει να είναι όνομα ή αντικείμενο με ονόματα και ποσά
+import-problem-shape-split = πρέπει να είναι λίστα ονομάτων, {"{"}"amounts": ...{"}"} ή {"{"}"parts": ...{"}"}
+import-problem-not-a-participant = «{ $name }» δεν ανήκει στους συμμετέχοντες
+import-problem-appears-twice = «{ $name }» εμφανίζεται δύο φορές
+import-problem-twins = «{ $first }» και «{ $second }» μπορεί να μπερδευτούν
+import-problem-hidden = περιέχει αόρατο χαρακτήρα ({ $char })
+import-problem-too-many-marks = πάρα πολλά διακριτικά σε ένα γράμμα
+import-problem-empty = είναι κενό
+import-problem-too-long = πάνω από { $max } χαρακτήρες
+import-problem-not-positive = πρέπει να είναι θετικός αριθμός
+import-problem-amount-out-of-range = το ποσό είναι εκτός ορίων
+import-problem-too-many-decimals = πάνω από δύο δεκαδικά ψηφία
+import-problem-bad-date = «{ $value }» πρέπει να γράφεται ΕΕΕΕ-ΜΜ-ΗΗ
+import-problem-date-out-of-range = { $value } είναι εκτός ορίων
+import-problem-sum-mismatch = το σύνολο ({ $total }) δεν ταιριάζει με το ποσό ({ $expected })
+import-problem-bad-parts = τα μερίδια πρέπει να είναι θετικοί αριθμοί
+import-problem-transfer-needs-split = μια μεταφορά χρειάζεται «split»
+import-problem-sends-and-receives = «{ $name }» και στέλνει και λαμβάνει αυτή τη μεταφορά
+import-problem-currency-needs-rate = το «currency» χρειάζεται «rate»
+import-problem-same-currency = «{ $code }» είναι το νόμισμα του έργου
+import-problem-unknown-currency = άγνωστο νόμισμα «{ $code }»
+import-problem-bad-rate = η ισοτιμία πρέπει να είναι θετικός αριθμός
+import-problem-converted-out-of-range = το ποσό μετά τη μετατροπή είναι εκτός ορίων
+import-problem-conversion-mismatch = το ποσό δεν ταιριάζει με το αρχικό ποσό επί την ισοτιμία
+import-problem-unknown-category = άγνωστη κατηγορία «{ $id }»
+import-problem-unknown-type = άγνωστος τύπος «{ $value }»
+import-problem-too-many-entries = πάρα πολλές εγγραφές: { $count }, το πολύ 5000
+import-problem-too-many-people = { $count } άτομα, το πολύ 100
+import-problem-no-people = κανένας συμμετέχων
+import-problem-file-total = οι εγγραφές ξεπερνούν συνολικά τα 10.000.000.000.000
+import-problem-row-unreadable = δεν ήταν δυνατή η ανάγνωση στην εξαγωγή: κάνε ξανά εξαγωγή του έργου από μια συσκευή όπου ανοίγει
+import-refused-too-large = Το αρχείο ή το κείμενο που αντιγράφηκε ξεπερνά τα 5 MB. Χώρισέ το σε δύο έργα.
+import-refused-not-text = Αυτό δεν είναι κείμενο. Αποθήκευσέ το ξανά ως αρχείο .json.
+import-refused-no-code = Το πρόχειρο δεν περιέχει κωδικό εισαγωγής. Αντίγραψε ολόκληρη την απάντηση του βοηθού και μετά πάτησε «Νέα επικόλληση».
+import-refused-prompt = Το πρόχειρο περιέχει τις οδηγίες, όχι την απάντηση του βοηθού. Επικόλλησε τις οδηγίες στη συζήτηση με τον βοηθό σου, πρόσθεσε τις δαπάνες σου, μετά αντίγραψε ολόκληρη την απάντησή του και πάτησε «Νέα επικόλληση».
+import-refused-problem-list = Το πρόχειρο περιέχει τη λίστα προβλημάτων. Επικόλλησέ τη στη συζήτηση με τον βοηθό και μετά αντίγραψε τη διορθωμένη απάντησή του.
+import-refused-tricount = Το πρόχειρο περιέχει έναν σύνδεσμο Tricount. Χρησιμοποίησε καλύτερα το «Από Tricount».
+import-refused-cut-off = Η απάντηση φαίνεται κομμένη. Ζήτα από τον βοηθό ένα αρχείο .json αντί για κείμενο.
+import-refused-malformed = Το κείμενο είναι κακοσχηματισμένο στη γραμμή { $line }, στήλη { $column }. Συνήθως λείπει ένα κόμμα ή ένα εισαγωγικό. Ζήτα ξανά το αρχείο από τον βοηθό.
+import-refused-too-complex = Το κείμενο έχει υπερβολικά βαθιά ένθεση ή είναι πολύ μεγάλο στη γραμμή { $line }, στήλη { $column }.
+import-refused-not-counted = Δεν είναι αρχείο εισαγωγής του Counted.
+import-refused-newer-version = Αυτό το αρχείο προέρχεται από νεότερη έκδοση: ενημέρωσε το Counted.
+import-refused-unreadable = Δεν ήταν δυνατή η ανάγνωση του αρχείου. Αποθήκευσέ το ξανά ως αρχείο .json.
+import-clipboard-empty = Το πρόχειρο δεν περιέχει κείμενο. Αντίγραψε ξανά την απάντηση. Ένας κωδικός που αντιγράφηκε από διαχειριστή κωδικών δεν διαβάζεται ποτέ.
+import-clipboard-denied = Το Counted δεν μπόρεσε να διαβάσει το πρόχειρο. Επίτρεψε την επικόλληση όταν σου ζητηθεί ή επίλεξε ένα αρχείο.
+import-clipboard-denied-ios = Το Counted δεν μπόρεσε να διαβάσει το πρόχειρο. Επίτρεψέ το στις Ρυθμίσεις > Counted > Επικόλληση από άλλες εφαρμογές ή επίλεξε ένα αρχείο.
+import-clipboard-blocked-web = Το Counted δεν μπόρεσε να διαβάσει το πρόχειρο. Επίτρεψε το πρόχειρο στις ρυθμίσεις αυτού του ιστότοπου ή επίλεξε ένα αρχείο.
+import-unfinished = Η εισαγωγή δεν ολοκληρώθηκε. Τα υπόλοιπα θα είναι ελλιπή μέχρι να τελειώσει.
+import-resume = Συνέχεια
+import-resume-wrong-file = Αυτό δεν είναι το αρχείο με το οποίο ξεκίνησε αυτή η εισαγωγή. Διάλεξε ξανά το ίδιο αρχείο ή αντίγραψε το ίδιο κείμενο.
+import-elsewhere = Εισαγωγή σε εξέλιξη σε άλλη συσκευή. Τα υπόλοιπα θα είναι ελλιπή μέχρι να τελειώσει. Άνοιξε ξανά το έργο αργότερα.
+import-finish-anyway = Ολοκλήρωση ούτως ή άλλως
+import-finish-anyway-warning = Μπορεί να λείπουν κάποιες εγγραφές. Το έργο θα δείχνει τα υπόλοιπα όσων εισήχθησαν.
 
 ### Expenses
 
@@ -667,6 +867,9 @@ not-found-hint = Αυτή η σελίδα δεν υπάρχει ή μετακι�
 payers-title-paid-by = Πληρώθηκε από
 payers-title-sender = Αποστολέας
 payers-title-contributors = Συνεισφέροντες
+payers-title-received-by = Παραλήπτης
+gain-rule-notice = Από εδώ και πέρα, όποιος λαμβάνει ένα έσοδο χρωστά στους άλλους το μερίδιό τους. Τα υπόλοιπα σε αυτή την ομάδα άλλαξαν και μια εξοφλημένη ομάδα μπορεί να δείχνει ξανά οφειλές: εξόφλησέ τες με μια μεταφορά.
+gain-rule-notice-dismiss = Κατάλαβα
 debtors-title-debtors = Χρωστούν
 debtors-title-recipients = Παραλήπτες
 debtors-title-beneficiaries = Δικαιούχοι
@@ -728,6 +931,8 @@ help-minimal-transfers-a = Ο αλγόριθμος ταιριάζει πρώτα
 help-import-tricount-q = Πώς εισάγω ένα έργο από το Tricount;
 help-import-tricount-a = Από την αρχική οθόνη, πάτησε το κουμπί «+» στο κάτω μέρος και μετά
 help-import-tricount-b = Επικόλλησε τον σύνδεσμο κοινής χρήσης του Tricount που θέλεις να εισάγεις.
+help-import-json-q = Πώς εισάγω δαπάνες από άλλη εφαρμογή ή υπολογιστικό φύλλο;
+help-import-json-a = Το Counted διαβάζει ένα αρχείο JSON στη δική του μορφή εισαγωγής, και ένας βοηθός ΤΝ μπορεί να το γράψει σχεδόν από οτιδήποτε. Πάτησε «+», μετά «Εισαγωγή έργου» και «Αντιγραφή οδηγιών για βοηθό ΤΝ», ή επίλεξε ένα αρχείο που ήδη έχεις.
 help-encryption-q = Είναι κρυπτογραφημένα τα δεδομένα μου;
 help-encryption-a = Ναι. Το Counted συνδυάζει δύο εγγυήσεις:
 help-encryption-e2ee-term = Κρυπτογράφηση από άκρο σε άκρο
@@ -1094,6 +1299,10 @@ member-hide = Απόκρυψη από τις λίστες
 error-user-not-admin = Αυτό το μέλος δεν έχει τον ρόλο διαχειριστή.
 error-creator-proof-invalid = Αυτή η συσκευή δεν δημιούργησε αυτό το έργο.
 error-project-has-admin = Αυτό το έργο έχει ήδη διαχειριστή.
+error-stale-rev = Αυτό άλλαξε στο μεταξύ σε άλλη συσκευή. Δοκίμασε ξανά.
+error-rev-required = Για να αποθηκεύσεις αυτή την αλλαγή χρειάζεται νεότερη έκδοση της εφαρμογής. Ενημέρωσε την εφαρμογή.
+participants-reloaded = Κάποιος άλλαξε στο μεταξύ τους συμμετέχοντες. Φορτώθηκαν ξανά: έλεγξέ τους και αποθήκευσε ξανά.
+participants-reload-unreadable = Κάποιοι συμμετέχοντες δεν μπορούν να διαβαστούν σε αυτή τη συσκευή, οπότε οι αλλαγές στους συμμετέχοντες δεν αποθηκεύτηκαν. Άνοιξε ξανά το έργο.
 error-not-project-admin = Μόνο η διαχείριση του έργου μπορεί να το κάνει αυτό.
 error-user-not-claimed = Αυτό το άτομο δεν έχει λογαριασμό, οπότε δεν μπορεί να έχει τον ρόλο διαχειριστή.
 error-project-key-rotated = Το κλειδί του έργου άλλαξε. Ζήτα τον νέο σύνδεσμο από ένα μέλος.

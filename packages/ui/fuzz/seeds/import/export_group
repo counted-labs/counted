@@ -1,0 +1,634 @@
+{
+  "expenses": [
+    {
+      "amount": 300,
+      "category": "Autres",
+      "created_at": "2026-04-02 09:00:00.000000",
+      "date": "2026-04-02",
+      "description": null,
+      "estimate": false,
+      "id": 20,
+      "name": "Acompte",
+      "rate": null,
+      "recurring_id": null,
+      "source_amount": null,
+      "source_currency": null,
+      "type": "Transfer"
+    },
+    {
+      "amount": 40,
+      "category": "Autres",
+      "created_at": "2026-04-02 09:00:00.000000",
+      "date": "2026-04-02",
+      "description": null,
+      "estimate": false,
+      "id": 21,
+      "name": "Visite",
+      "rate": null,
+      "recurring_id": null,
+      "source_amount": null,
+      "source_currency": null,
+      "type": "Expense"
+    },
+    {
+      "amount": 80,
+      "category": "Services",
+      "created_at": "2026-04-02 09:00:00.000000",
+      "date": "2026-04-02",
+      "description": null,
+      "estimate": false,
+      "id": 22,
+      "name": "Menage",
+      "rate": null,
+      "recurring_id": null,
+      "source_amount": null,
+      "source_currency": null,
+      "type": "Expense"
+    },
+    {
+      "amount": 117,
+      "category": "Hébergement",
+      "created_at": "2026-04-02 09:00:00.000000",
+      "date": "2026-04-02",
+      "description": null,
+      "estimate": false,
+      "id": 23,
+      "name": "Gite",
+      "rate": null,
+      "recurring_id": null,
+      "source_amount": null,
+      "source_currency": null,
+      "type": "Expense"
+    },
+    {
+      "amount": 351.8,
+      "category": "Autres",
+      "created_at": "2026-04-02 09:00:00.000000",
+      "date": "2026-04-02",
+      "description": null,
+      "estimate": false,
+      "id": 24,
+      "name": "Solde",
+      "rate": null,
+      "recurring_id": null,
+      "source_amount": null,
+      "source_currency": null,
+      "type": "Expense"
+    },
+    {
+      "amount": 23.28,
+      "category": "Autres",
+      "created_at": "2026-04-08 09:00:00.000000",
+      "date": "2026-04-08",
+      "description": null,
+      "estimate": false,
+      "id": 25,
+      "name": "Remboursement Jun vers Ana",
+      "rate": null,
+      "recurring_id": null,
+      "source_amount": null,
+      "source_currency": null,
+      "type": "Transfer"
+    }
+  ],
+  "payments": [
+    {
+      "amount": 50,
+      "expense_id": 20,
+      "id": 0,
+      "is_debt": false,
+      "user_id": 2
+    },
+    {
+      "amount": 25,
+      "expense_id": 20,
+      "id": 0,
+      "is_debt": false,
+      "user_id": 3
+    },
+    {
+      "amount": 25,
+      "expense_id": 20,
+      "id": 0,
+      "is_debt": false,
+      "user_id": 4
+    },
+    {
+      "amount": 25,
+      "expense_id": 20,
+      "id": 0,
+      "is_debt": false,
+      "user_id": 5
+    },
+    {
+      "amount": 25,
+      "expense_id": 20,
+      "id": 0,
+      "is_debt": false,
+      "user_id": 6
+    },
+    {
+      "amount": 25,
+      "expense_id": 20,
+      "id": 0,
+      "is_debt": false,
+      "user_id": 7
+    },
+    {
+      "amount": 25,
+      "expense_id": 20,
+      "id": 0,
+      "is_debt": false,
+      "user_id": 8
+    },
+    {
+      "amount": 25,
+      "expense_id": 20,
+      "id": 0,
+      "is_debt": false,
+      "user_id": 9
+    },
+    {
+      "amount": 25,
+      "expense_id": 20,
+      "id": 0,
+      "is_debt": false,
+      "user_id": 10
+    },
+    {
+      "amount": 25,
+      "expense_id": 20,
+      "id": 0,
+      "is_debt": false,
+      "user_id": 11
+    },
+    {
+      "amount": 25,
+      "expense_id": 20,
+      "id": 0,
+      "is_debt": false,
+      "user_id": 12
+    },
+    {
+      "amount": 300,
+      "expense_id": 20,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 1
+    },
+    {
+      "amount": 40,
+      "expense_id": 21,
+      "id": 0,
+      "is_debt": false,
+      "user_id": 1
+    },
+    {
+      "amount": 3.08,
+      "expense_id": 21,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 1
+    },
+    {
+      "amount": 3.08,
+      "expense_id": 21,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 2
+    },
+    {
+      "amount": 3.08,
+      "expense_id": 21,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 3
+    },
+    {
+      "amount": 3.08,
+      "expense_id": 21,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 4
+    },
+    {
+      "amount": 3.08,
+      "expense_id": 21,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 5
+    },
+    {
+      "amount": 3.08,
+      "expense_id": 21,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 6
+    },
+    {
+      "amount": 3.08,
+      "expense_id": 21,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 7
+    },
+    {
+      "amount": 3.08,
+      "expense_id": 21,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 8
+    },
+    {
+      "amount": 3.08,
+      "expense_id": 21,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 9
+    },
+    {
+      "amount": 3.07,
+      "expense_id": 21,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 10
+    },
+    {
+      "amount": 3.07,
+      "expense_id": 21,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 11
+    },
+    {
+      "amount": 3.07,
+      "expense_id": 21,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 12
+    },
+    {
+      "amount": 3.07,
+      "expense_id": 21,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 13
+    },
+    {
+      "amount": 80,
+      "expense_id": 22,
+      "id": 0,
+      "is_debt": false,
+      "user_id": 1
+    },
+    {
+      "amount": 6.16,
+      "expense_id": 22,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 1
+    },
+    {
+      "amount": 6.16,
+      "expense_id": 22,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 2
+    },
+    {
+      "amount": 6.16,
+      "expense_id": 22,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 3
+    },
+    {
+      "amount": 6.16,
+      "expense_id": 22,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 4
+    },
+    {
+      "amount": 6.16,
+      "expense_id": 22,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 5
+    },
+    {
+      "amount": 6.15,
+      "expense_id": 22,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 6
+    },
+    {
+      "amount": 6.15,
+      "expense_id": 22,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 7
+    },
+    {
+      "amount": 6.15,
+      "expense_id": 22,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 8
+    },
+    {
+      "amount": 6.15,
+      "expense_id": 22,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 9
+    },
+    {
+      "amount": 6.15,
+      "expense_id": 22,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 10
+    },
+    {
+      "amount": 6.15,
+      "expense_id": 22,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 11
+    },
+    {
+      "amount": 6.15,
+      "expense_id": 22,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 12
+    },
+    {
+      "amount": 6.15,
+      "expense_id": 22,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 13
+    },
+    {
+      "amount": 117,
+      "expense_id": 23,
+      "id": 0,
+      "is_debt": false,
+      "user_id": 1
+    },
+    {
+      "amount": 9.75,
+      "expense_id": 23,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 1
+    },
+    {
+      "amount": 9.75,
+      "expense_id": 23,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 2
+    },
+    {
+      "amount": 9.75,
+      "expense_id": 23,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 3
+    },
+    {
+      "amount": 9.75,
+      "expense_id": 23,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 4
+    },
+    {
+      "amount": 9.75,
+      "expense_id": 23,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 5
+    },
+    {
+      "amount": 9.75,
+      "expense_id": 23,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 6
+    },
+    {
+      "amount": 9.75,
+      "expense_id": 23,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 8
+    },
+    {
+      "amount": 9.75,
+      "expense_id": 23,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 9
+    },
+    {
+      "amount": 9.75,
+      "expense_id": 23,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 10
+    },
+    {
+      "amount": 9.75,
+      "expense_id": 23,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 11
+    },
+    {
+      "amount": 9.75,
+      "expense_id": 23,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 12
+    },
+    {
+      "amount": 9.75,
+      "expense_id": 23,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 13
+    },
+    {
+      "amount": 351.8,
+      "expense_id": 24,
+      "id": 0,
+      "is_debt": false,
+      "user_id": 1
+    },
+    {
+      "amount": 29.32,
+      "expense_id": 24,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 1
+    },
+    {
+      "amount": 29.32,
+      "expense_id": 24,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 2
+    },
+    {
+      "amount": 29.32,
+      "expense_id": 24,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 3
+    },
+    {
+      "amount": 29.32,
+      "expense_id": 24,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 4
+    },
+    {
+      "amount": 29.32,
+      "expense_id": 24,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 5
+    },
+    {
+      "amount": 29.32,
+      "expense_id": 24,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 6
+    },
+    {
+      "amount": 29.32,
+      "expense_id": 24,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 8
+    },
+    {
+      "amount": 29.32,
+      "expense_id": 24,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 9
+    },
+    {
+      "amount": 29.31,
+      "expense_id": 24,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 10
+    },
+    {
+      "amount": 29.31,
+      "expense_id": 24,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 11
+    },
+    {
+      "amount": 29.31,
+      "expense_id": 24,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 12
+    },
+    {
+      "amount": 29.31,
+      "expense_id": 24,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 13
+    },
+    {
+      "amount": 23.28,
+      "expense_id": 25,
+      "id": 0,
+      "is_debt": false,
+      "user_id": 10
+    },
+    {
+      "amount": 23.28,
+      "expense_id": 25,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 1
+    }
+  ],
+  "project": {
+    "created_at": "2026-04-01 08:00:00.000000",
+    "currency": "EUR",
+    "description": null,
+    "id": "00000000-0000-4000-8000-000000000002",
+    "name": "Gîte 2026",
+    "status": "Ongoing"
+  },
+  "users": [
+    {
+      "id": 1,
+      "name": "Ana"
+    },
+    {
+      "id": 2,
+      "name": "Bilal"
+    },
+    {
+      "id": 3,
+      "name": "Chen"
+    },
+    {
+      "id": 4,
+      "name": "Dara"
+    },
+    {
+      "id": 5,
+      "name": "Elif"
+    },
+    {
+      "id": 6,
+      "name": "Femi"
+    },
+    {
+      "id": 7,
+      "name": "Gaia"
+    },
+    {
+      "id": 8,
+      "name": "Hugo"
+    },
+    {
+      "id": 9,
+      "name": "Ines"
+    },
+    {
+      "id": 10,
+      "name": "Jun"
+    },
+    {
+      "id": 11,
+      "name": "Kofi"
+    },
+    {
+      "id": 12,
+      "name": "Lena"
+    },
+    {
+      "id": 13,
+      "name": "Malo"
+    }
+  ]
+}

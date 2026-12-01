@@ -1,5 +1,5 @@
 use super::*;
-use crate::common::offline_queue::{OpKind, ProjectEdit, QueuedOp};
+use crate::common::offline_queue::{OpKind, ProjectEdit, QueuedOp, RemoveOp, Slot, WriteOp, NEEDS_CHOICE};
 use std::cell::RefCell;
 
 /// The I2 fake: any test fails in which a key read as present is written again, `o` keys and the
@@ -133,13 +133,13 @@ pub fn add(n: u128, project: Uuid) -> Value {
 pub fn edit(n: u128, project: Uuid, row: i32) -> Value {
     op(
         n,
-        OpKind::EditExpense(shared::EditableExpense { id: row, project_id: project, author_id: None, payload: pair(), payers: vec![], debtors: vec![], history: None }),
+        OpKind::EditExpense(shared::EditableExpense { id: row, project_id: project, author_id: None, payload: pair(), payers: vec![], debtors: vec![], history: None, eid: None, expected_rev: None }),
         None,
     )
 }
 
 pub fn delete(n: u128, project: Uuid, row: i32, after: Option<Uuid>) -> Value {
-    op(n, OpKind::DeleteExpense(shared::DeleteExpenseRequest { id: row, project_id: project, history: None }), after)
+    op(n, OpKind::DeleteExpense(shared::DeleteExpenseRequest { id: row, project_id: project, history: None, eid: None, expected_rev: None }), after)
 }
 
 fn remove_op(n: u128, project: Uuid, row: Option<i64>) -> Value {
@@ -1108,4 +1108,727 @@ fn stamps_stay_while_no_marker_of_the_id_is_read() {
     let snap = Snapshot::read(&mut store);
     tidy(&mut store, &snap);
     assert!(!store.map.contains_key(&stamp_key(1, 7)));
+}
+
+fn v341(store: &mut MemStore) -> Snapshot {
+    Snapshot::read_as(Build::V341, store)
+}
+
+fn v340(store: &mut MemStore) -> Snapshot {
+    Snapshot::read_as(Build::V340, store)
+}
+
+fn statuses_340(store: &mut MemStore) -> Vec<(Uuid, Status)> {
+    v340(store).entries().iter().map(|e| (e.id.unwrap(), e.status)).collect()
+}
+
+fn statuses_341(store: &mut MemStore) -> Vec<(Uuid, Status)> {
+    v341(store).entries().iter().map(|e| (e.id.unwrap(), e.status)).collect()
+}
+
+fn sealed() -> Value {
+    json!({ "ct": "c", "iv": "i" })
+}
+
+fn write_row(n: u128, project: Uuid, row: i64) -> Value {
+    json!({ "id": id(n), "label": "", "op": { "type": "write", "project_id": project, "slot": "expense", "eid": null, "row": row, "base_rev": 1, "base": sealed(), "intent": sealed() } })
+}
+
+fn write_creation_op(n: u128, project: Uuid) -> Value {
+    json!({ "id": id(n), "label": "", "op": { "type": "write", "project_id": project, "slot": "expense", "eid": id(n), "row": null, "base_rev": null, "base": null, "intent": sealed() } })
+}
+
+fn edit_of_queued(n: u128, project: Uuid, creation: Uuid) -> Value {
+    json!({ "id": id(n), "label": "", "after": creation, "op": { "type": "write", "project_id": project, "slot": "expense", "eid": creation, "row": null, "base_rev": 1, "base": sealed(), "intent": sealed() } })
+}
+
+fn rid(n: u128) -> Uuid {
+    Uuid::from_u128(0xf000 + n)
+}
+
+/// A park as SPEC 15.9.5 writes it for a type up to 3.4.0: no `base` and no `base_rev`, the payload
+/// of `add` and `edit` as `intent`.
+fn unbased_write(project: Uuid, slot: Slot, eid: Option<Uuid>, row: Option<i64>) -> OpKind {
+    OpKind::Write(WriteOp { project_id: project, slot, eid, row, base_rev: None, base: None, intent: pair() })
+}
+
+fn unbased_remove(project: Uuid, row: Option<i64>) -> OpKind {
+    OpKind::Remove(RemoveOp { project_id: project, slot: Slot::Expense, eid: None, row, base_rev: None, base: None })
+}
+
+/// The entry's own op, parked: the next version 3.4.1 writes when its replay cannot decide alone.
+fn park(store: &mut MemStore, n: u128) -> bool {
+    let snap = v341(store);
+    let Some(entry) = snap.entries().into_iter().find(|e| e.id == Some(id(n))) else { return false };
+    let op = entry.op.as_ref().unwrap().op.clone();
+    write_version(store, &snap, &entry, &op, Some(NEEDS_CHOICE), rid(n))
+}
+
+/// Q2a under 3.4.1: a `v` key whose value names its id is the entry at its `gen`, the live version
+/// the one of greatest `gen`, then `seq`, then key; 3.4.0 holds it.
+#[test]
+fn under_3_4_1_a_version_naming_its_id_is_the_entry_at_its_generation() {
+    let a = id(1);
+    let version = |gen: i64, seq: i64, row: i64| {
+        let mut v = write_row(1, P, row);
+        v["gen"] = json!(gen);
+        v["seq"] = json!(seq);
+        v
+    };
+    let mut store = with(&[write_row(1, P, 4)]);
+    put(&mut store, version_key(a, Uuid::from_u128(3)), version(2, 5, 7));
+    put(&mut store, version_key(a, Uuid::from_u128(1)), version(2, 5, 5));
+    put(&mut store, version_key(a, Uuid::from_u128(2)), version(1, 9_000_000, 6));
+    let queue = v341(&mut store).queue();
+    assert_eq!(queue.iter().map(|e| (e.gen, e.row(), e.status)).collect::<Vec<_>>(), vec![(2, Some(7), Status::Ready)]);
+    assert_eq!(statuses_340(&mut store), vec![(a, Status::Held)], "3.4.0 holds it");
+
+    let mut other = version(3, 5, 8);
+    other["id"] = json!(id(2));
+    put(&mut store, version_key(a, Uuid::from_u128(4)), other);
+    let queue = v341(&mut store).queue();
+    assert_eq!(queue.iter().map(|e| (e.id, e.gen, e.status)).collect::<Vec<_>>(), vec![(Some(a), 3, Status::Held)], "a version naming another id holds the entry");
+}
+
+/// Q2b, Q2c: a version is stored before the keys it supersedes are removed, keeps the entry's
+/// `seq`, and one that cannot be written changes nothing; cut after any call, the entry reads as
+/// before or as after. Only a 3.4.1 snapshot writes one.
+#[test]
+fn a_version_is_stored_before_what_it_supersedes_is_removed() {
+    let setup = || with(&[write_creation_op(1, P), write_row(2, P, 4)]);
+    let before = statuses_341(&mut setup());
+    let mut full = setup();
+    let seq = v341(&mut full).queue()[0].seq;
+    let start = full.changes;
+    assert!(park(&mut full, 1));
+    let after = statuses_341(&mut full);
+    assert_eq!(after, vec![(id(1), Status::Parked), (id(2), Status::Ready)]);
+    assert!(!full.map.contains_key(&entry_key(id(1))), "the e key it supersedes is removed");
+    let stored: Value = serde_json::from_str(&full.map[&version_key(id(1), rid(1))]).unwrap();
+    assert_eq!((stored["gen"].clone(), stored["seq"].clone(), stored["id"].clone()), (json!(1), json!(seq), json!(id(1))));
+    for cut in 0..=(full.changes - start) {
+        let mut store = setup();
+        store.writes_left = Some(cut);
+        park(&mut store, 1);
+        store.writes_left = None;
+        let state = statuses_341(&mut store);
+        assert!(state == before || state == after, "cut after {cut} calls: {state:?}");
+    }
+
+    let mut refused = setup();
+    refused.refuse = Some(format!("{PREFIX}v."));
+    assert!(!park(&mut refused, 1));
+    assert_eq!(statuses_341(&mut refused), before);
+    assert!(refused.map.contains_key(&entry_key(id(1))));
+
+    for meanwhile in ["x", "l"] {
+        let mut store = setup();
+        let snap = v341(&mut store);
+        let entry = snap.queue()[0].clone();
+        put(&mut store, marker_key(meanwhile, id(1), Some(0)), json!({ "seq": 1 }));
+        let op = entry.op.as_ref().unwrap().op.clone();
+        assert!(!write_version(&mut store, &snap, &entry, &op, Some(NEEDS_CHOICE), rid(1)), "a {meanwhile} key stored since the snapshot");
+        assert!(!has_key_of(&store, "v", 1));
+    }
+
+    let mut old = with(&[add(1, P)]);
+    let snap = Snapshot::read(&mut old);
+    let entry = snap.queue()[0].clone();
+    let op: OpKind = serde_json::from_value(write_creation_op(1, P)["op"].clone()).unwrap();
+    let keys = old.keys();
+    assert!(!write_version(&mut old, &snap, &entry, &op, Some(NEEDS_CHOICE), rid(1)), "3.4.0 writes no v key");
+    let mut parked = with(&[write_row(1, P, 4)]);
+    assert!(park(&mut parked, 1));
+    let snap = Snapshot::read(&mut parked);
+    let held = snap.entries()[0].clone();
+    let parked_keys = parked.keys();
+    assert!(!write_version(&mut parked, &snap, &held, &op, None, rid(2)));
+    assert_eq!(parked.keys(), parked_keys);
+    assert_eq!(old.keys(), keys);
+}
+
+/// A choice writes the next version without `state`; a version of a version keeps the `seq` and
+/// takes one generation more.
+#[test]
+fn a_choice_is_the_next_version_without_state() {
+    let mut store = with(&[write_row(1, P, 4)]);
+    assert!(park(&mut store, 1));
+    let snap = v341(&mut store);
+    let parked = snap.queue()[0].clone();
+    let op = parked.op.as_ref().unwrap().op.clone();
+    assert!(write_version(&mut store, &snap, &parked, &op, None, rid(2)));
+    let queue = v341(&mut store).queue();
+    assert_eq!(queue.iter().map(|e| (e.gen, e.seq, e.status)).collect::<Vec<_>>(), vec![(2, parked.seq, Status::Ready)]);
+    assert_eq!(store.keys(), vec![version_key(id(1), rid(2))]);
+}
+
+fn parked_in(store: &mut MemStore, n: u128) -> Entry {
+    v341(store).entries().into_iter().find(|e| e.id == Some(id(n))).unwrap()
+}
+
+/// A parked edit of row 4.
+fn parked_edit() -> MemStore {
+    let mut store = with(&[write_row(1, P, 4)]);
+    assert!(park(&mut store, 1));
+    store
+}
+
+/// "Keep mine" on parked entry `n`: the next version without `state`, a `base` read now, its own
+/// `row`, `eid` and `intent`.
+fn keep_mine(store: &mut MemStore, n: u128, r: Uuid) -> bool {
+    let snap = v341(store);
+    let parked = parked_in(store, n);
+    let op = match &parked.op.as_ref().unwrap().op {
+        OpKind::Write(w) => OpKind::Write(WriteOp { base_rev: Some(2), base: Some(serde_json::from_value(sealed()).unwrap()), ..w.clone() }),
+        other => other.clone(),
+    };
+    write_version(store, &snap, &parked, &op, None, r)
+}
+
+/// A tab of 3.4.0 beside: it holds entry `n` at the generation 3.4.1 reads, never picks it to send,
+/// and its tidy keeps that version.
+fn held_by_3_4_0(store: &mut MemStore, n: u128) {
+    let live = parked_in(store, n);
+    let old = v340(store);
+    let of_n: Vec<(Status, i64)> = old.entries().iter().filter(|e| e.id == Some(id(n))).map(|e| (e.status, e.gen)).collect();
+    assert_eq!(of_n, vec![(Status::Held, live.gen)]);
+    let queue = old.queue();
+    assert!(next_to_send(&queue, |_| false).is_none_or(|i| queue[i].id != Some(id(n))));
+    tidy(store, &old);
+    assert!(store.map.contains_key(&live.key), "its tidy keeps {}", live.key);
+}
+
+/// The drain of 3.4.1 against a server where row 4 is gone: every entry it may send gets the 404
+/// and is parked, its own op kept, one generation more. The creations it sent, counted.
+fn drain_onto_a_deleted_row(store: &mut MemStore, next_rid: &mut u128) -> usize {
+    let mut creations = 0;
+    loop {
+        let snap = v341(store);
+        let queue = snap.queue();
+        let Some(i) = next_to_send(&queue, |_| false) else { return creations };
+        let sent = queue[i].clone();
+        assert_eq!(sent.row(), Some(4), "every entry here names row 4");
+        creations += usize::from(sent.creates());
+        let op = sent.op.as_ref().unwrap().op.clone();
+        *next_rid += 1;
+        assert!(write_version(store, &snap, &sent, &op, Some(NEEDS_CHOICE), rid(*next_rid)), "parked for its 404");
+    }
+}
+
+/// A chosen entry whose `ends` names a marker of its own keeps that marker through the 30-day tidy
+/// of either build, its `v` key being stored, and stays sendable.
+#[test]
+fn the_tidy_at_day_31_keeps_a_chosen_entry_s_markers_and_it_stays_sendable() {
+    let mut store = parked_edit();
+    let stale = marker_key("x", id(1), Some(0));
+    let now = store.now;
+    put(&mut store, stale.clone(), json!({ "seq": now }));
+    assert!(keep_mine(&mut store, 1, rid(2)));
+    let version: Value = serde_json::from_str(&store.map[&version_key(id(1), rid(2))]).unwrap();
+    assert_eq!(version["ends"], json!([format!("x.{}.0", id(1))]));
+    store.now += MARKERS_KEPT_MS + 24 * 3600 * 1000;
+    for build in [Build::V340, Build::V341] {
+        let snap = Snapshot::read_as(build, &mut store);
+        tidy(&mut store, &snap);
+        assert!(store.map.contains_key(&stale), "{build:?}");
+    }
+    let snap = v341(&mut store);
+    let chosen = parked_in(&mut store, 1);
+    assert_eq!((chosen.status, chosen.gen, snap.overtaken(&chosen)), (Status::Ready, 2, false));
+    let queue = snap.queue();
+    assert_eq!(next_to_send(&queue, |_| false).map(|i| queue[i].id), Some(Some(id(1))));
+}
+
+/// Review finding 3: `ends` is what the user decided on, the snapshot passed in, not a fresh read;
+/// a key below the live generation that reached storage since, as a stale discard of 3.4.0, parks
+/// the choice again.
+#[test]
+fn ends_comes_from_the_read_the_user_decided_on() {
+    let stale = marker_key("x", id(1), Some(0));
+    let mut store = parked_edit();
+    let snap = v341(&mut store);
+    let parked = parked_in(&mut store, 1);
+    put(&mut store, stale, json!({ "seq": 1 }));
+    let op = parked.op.as_ref().unwrap().op.clone();
+    assert!(write_version(&mut store, &snap, &parked, &op, None, rid(2)), "generation 1 is still live");
+    let chosen: Value = serde_json::from_str(&store.map[&version_key(id(1), rid(2))]).unwrap();
+    assert_eq!(chosen["ends"], json!([]));
+    let now = v341(&mut store);
+    assert!(now.overtaken(&parked_in(&mut store, 1)), "parked again by the stale discard");
+}
+
+/// Deleted wins (SPEC §15.9.5): no version of an edit, chosen or parked, before its park or after
+/// it, turns it into a creation or names another row; `write_version` refuses each and writes
+/// nothing, for a `write` of 3.4.1 and for a 3.4.0 edit parked by 3.4.1 alike. "Keep mine", its own
+/// row kept, is the one choice written.
+#[test]
+fn an_edit_parked_for_a_404_never_becomes_a_creation() {
+    let intent: shared::EncryptedPair = serde_json::from_value(sealed()).unwrap();
+    let write = |eid: Option<Uuid>, row: Option<i64>, base: bool| {
+        OpKind::Write(WriteOp { project_id: P, slot: Slot::Expense, eid, row, base_rev: base.then_some(2), base: base.then(|| intent.clone()), intent: intent.clone() })
+    };
+    let remove = |eid: Option<Uuid>, row: Option<i64>| OpKind::Remove(RemoveOp { project_id: P, slot: Slot::Expense, eid, row, base_rev: Some(2), base: Some(intent.clone()) });
+    let refused = [
+        ("a creation of its id", write(Some(id(1)), None, false)),
+        ("a creation of its id with a base", write(Some(id(1)), None, true)),
+        ("a write of another row", write(None, Some(5), true)),
+        ("a write of no row", write(None, None, true)),
+        ("a write of no row naming another id", write(Some(id(9)), None, true)),
+        ("a remove of no row", remove(Some(id(1)), None)),
+        ("a remove of another row", remove(None, Some(5))),
+    ];
+    for (name, raw) in [("a write of 3.4.1", write_row(1, P, 4)), ("an edit of 3.4.0", edit(1, P, 4))] {
+        let mut store = with(&[raw]);
+        let snap = v341(&mut store);
+        let ready = parked_in(&mut store, 1);
+        for (what, op) in &refused {
+            for state in [None, Some(NEEDS_CHOICE)] {
+                let keys = store.keys();
+                assert!(!write_version(&mut store, &snap, &ready, op, state, rid(1)), "{name}, before its park: {what}, state {state:?}");
+                assert_eq!(store.keys(), keys);
+            }
+        }
+        let park_op = match &ready.op.as_ref().unwrap().op {
+            OpKind::Write(_) => ready.op.as_ref().unwrap().op.clone(),
+            _ => unbased_write(P, Slot::Expense, None, Some(4)),
+        };
+        assert!(write_version(&mut store, &snap, &ready, &park_op, Some(NEEDS_CHOICE), rid(2)), "{name}: parked for its 404");
+        let snap = v341(&mut store);
+        let parked = parked_in(&mut store, 1);
+        assert_eq!((parked.status, parked.creates(), parked.row(), parked.discard_only()), (Status::Parked, false, Some(4), false), "{name}");
+        for (what, op) in &refused {
+            for state in [None, Some(NEEDS_CHOICE)] {
+                let keys = store.keys();
+                assert!(!write_version(&mut store, &snap, &parked, op, state, rid(3)), "{name}, parked: {what}, state {state:?}");
+                assert_eq!(store.keys(), keys);
+            }
+        }
+        assert!(write_version(&mut store, &snap, &parked, &write(None, Some(4), true), None, rid(4)), "{name}: keep mine");
+        let kept = parked_in(&mut store, 1);
+        assert_eq!((kept.status, kept.gen, kept.creates(), kept.row()), (Status::Ready, 2, false, Some(4)), "{name}");
+        held_by_3_4_0(&mut store, 1);
+    }
+}
+
+/// Deleted wins: "keep mine" on an edit whose row is gone may be sent again; each send gets the
+/// 404 and parks it again, one generation more, no `l` key is written and no row created, and its
+/// discard ends it. A tab of 3.4.0 beside holds every version, sends none and keeps it.
+#[test]
+fn keep_mine_on_an_edit_whose_row_is_gone_is_sent_parks_again_and_nothing_lands() {
+    let mut store = with(&[write_row(1, P, 4)]);
+    let mut next_rid = 0;
+    let mut creations = 0;
+    for round in 0..3 {
+        creations += drain_onto_a_deleted_row(&mut store, &mut next_rid);
+        let parked = parked_in(&mut store, 1);
+        assert_eq!((parked.status, parked.gen, parked.creates(), parked.row()), (Status::Parked, 2 * round + 1, false, Some(4)));
+        held_by_3_4_0(&mut store, 1);
+        next_rid += 1;
+        assert!(keep_mine(&mut store, 1, rid(next_rid)), "keep mine, round {round}");
+        held_by_3_4_0(&mut store, 1);
+    }
+    creations += drain_onto_a_deleted_row(&mut store, &mut next_rid);
+    assert_eq!(creations, 0);
+    assert!(!has_key_of(&store, "l", 1), "nothing landed");
+    assert_eq!(parked_in(&mut store, 1).gen, 7);
+    assert!(discard_live(&mut store, Build::V341, id(1)));
+    assert!(store.map.contains_key(&marker_key("x", id(1), Some(7))));
+    assert!(v341(&mut store).queue().is_empty() && Snapshot::read(&mut store).queue().is_empty());
+}
+
+/// Deleted wins with two edits E and F of one deleted row: F waits behind E while E is parked
+/// (Q4); every choice on either is refused but "keep mine", which parks again on the next 404; no
+/// row is created, and both end by their discard. A tab of 3.4.0 beside holds both throughout.
+#[test]
+fn two_parked_edits_of_one_deleted_row_create_no_row_and_both_are_discardable() {
+    let mut store = with(&[write_row(1, P, 4), write_row(2, P, 4)]);
+    let creation = |n: u128| OpKind::Write(WriteOp { project_id: P, slot: Slot::Expense, eid: Some(id(n)), row: None, base_rev: None, base: None, intent: serde_json::from_value(sealed()).unwrap() });
+    let mut next_rid = 0;
+    let mut creations = drain_onto_a_deleted_row(&mut store, &mut next_rid);
+    assert_eq!(statuses_341(&mut store), vec![(id(1), Status::Parked), (id(2), Status::Ready)]);
+    for _ in 0..2 {
+        let snap = v341(&mut store);
+        let parked = parked_in(&mut store, 1);
+        assert!(!write_version(&mut store, &snap, &parked, &creation(1), None, rid(99)), "no add-back");
+        next_rid += 1;
+        assert!(keep_mine(&mut store, 1, rid(next_rid)));
+        creations += drain_onto_a_deleted_row(&mut store, &mut next_rid);
+        held_by_3_4_0(&mut store, 1);
+        held_by_3_4_0(&mut store, 2);
+    }
+    assert_eq!(parked_in(&mut store, 2).gen, 0, "F waited behind E");
+    assert!(discard_live(&mut store, Build::V341, id(1)));
+    creations += drain_onto_a_deleted_row(&mut store, &mut next_rid);
+    let snap = v341(&mut store);
+    let f = parked_in(&mut store, 2);
+    assert_eq!((f.status, f.gen), (Status::Parked, 1));
+    assert!(!write_version(&mut store, &snap, &f, &creation(2), None, rid(99)), "no add-back of F either");
+    next_rid += 1;
+    assert!(keep_mine(&mut store, 2, rid(next_rid)));
+    creations += drain_onto_a_deleted_row(&mut store, &mut next_rid);
+    held_by_3_4_0(&mut store, 2);
+    assert!(discard_live(&mut store, Build::V341, id(2)));
+    assert_eq!(creations, 0, "no row created");
+    assert!(!has_key_of(&store, "l", 1) && !has_key_of(&store, "l", 2));
+    assert!(v341(&mut store).queue().is_empty() && Snapshot::read(&mut store).queue().is_empty());
+}
+
+/// Review finding 5: the functions of 3.4.1 write nothing for a 3.4.0 reader.
+#[test]
+fn a_discard_of_3_4_1_refuses_a_3_4_0_reader() {
+    let mut store = with(&[write_row(1, P, 4)]);
+    let keys = store.keys();
+    assert!(!discard_live(&mut store, Build::V340, id(1)));
+    assert_eq!(store.keys(), keys);
+    assert!(discard_live(&mut store, Build::V341, id(1)));
+}
+
+/// Q3 as 3.4.1 discards: the `x` key at the generation storage holds live when the discard is
+/// made, not at the one a list showed.
+#[test]
+fn a_discard_ends_the_generation_live_when_it_is_made() {
+    let mut store = with(&[write_row(1, P, 4)]);
+    let shown = v341(&mut store).queue()[0].clone();
+    assert_eq!(shown.gen, 0);
+    assert!(park(&mut store, 1));
+    assert!(discard_live(&mut store, Build::V341, id(1)));
+    assert!(store.map.contains_key(&marker_key("x", id(1), Some(1))) && !store.map.contains_key(&marker_key("x", id(1), Some(0))));
+    assert!(v341(&mut store).queue().is_empty());
+    assert!(!discard_live(&mut store, Build::V341, id(1)), "nothing live to discard");
+}
+
+/// A creation parked for a 404, its project gone, offers its discard alone: no choice is written on
+/// a creation, parked or not, and no version of one names a row.
+#[test]
+fn a_creation_is_discard_only_when_parked_for_a_404() {
+    let form: shared::EncryptedPair = serde_json::from_value(json!({ "ct": "form", "iv": "i" })).unwrap();
+    let mut store = with(&[write_creation_op(1, P)]);
+    assert!(park(&mut store, 1));
+    let snap = v341(&mut store);
+    let parked = parked_in(&mut store, 1);
+    assert_eq!((parked.status, parked.discard_only()), (Status::Parked, true));
+    let op = parked.op.as_ref().unwrap().op.clone();
+    let keys = store.keys();
+    assert!(!write_version(&mut store, &snap, &parked, &op, None, rid(2)), "no choice");
+    let form_op = match op.clone() {
+        OpKind::Write(w) => OpKind::Write(WriteOp { intent: form, ..w }),
+        other => other,
+    };
+    assert!(!write_version(&mut store, &snap, &parked, &form_op, None, rid(2)), "nor a rewritten intent");
+    assert_eq!(store.keys(), keys);
+    assert!(discard_live(&mut store, Build::V341, id(1)));
+    assert!(store.map.contains_key(&marker_key("x", id(1), Some(1))));
+    assert!(!has_key_of(&store, "s", 1) && v341(&mut store).queue().is_empty());
+
+    let mut store = with(&[write_creation_op(1, P)]);
+    let snap = v341(&mut store);
+    let ready = parked_in(&mut store, 1);
+    assert_eq!((ready.status, ready.discard_only()), (Status::Ready, false));
+    let op = ready.op.as_ref().unwrap().op.clone();
+    let keys = store.keys();
+    assert!(!write_version(&mut store, &snap, &ready, &op, None, rid(3)), "no choice on a creation");
+    let edit_op: OpKind = serde_json::from_value(write_row(1, P, 4)["op"].clone()).unwrap();
+    assert!(!write_version(&mut store, &snap, &ready, &edit_op, Some(NEEDS_CHOICE), rid(3)), "nor a version that names a row");
+    assert_eq!(store.keys(), keys);
+}
+
+/// R0 in the store: a 3.4.1 writer names another entry in `after` only as the `remove` of a move,
+/// naming the creation written in the same call; anything else is refused and writes nothing.
+#[test]
+fn the_store_refuses_a_dependent_outside_a_move() {
+    let creation = |n: u128| write_creation_op(n, P);
+    let remove_of = |n: u128, after: Uuid| json!({ "id": id(n), "label": "", "after": after, "op": { "type": "remove", "project_id": Q, "slot": "expense", "eid": null, "row": 4, "base_rev": 1, "base": sealed() } });
+    let mut store = with(&[creation(1)]);
+    let refused: Vec<(&str, Vec<Value>)> = vec![
+        ("an edit of a queued creation", vec![edit_of_queued(2, P, id(1))]),
+        ("a remove naming a creation stored before", vec![remove_of(2, id(1))]),
+        ("a write naming the creation of the same call", vec![edit_of_queued(3, P, id(4)), creation(4)]),
+        ("a remove naming an entry that is no creation", vec![remove_of(3, id(4)), write_row(4, P, 5)]),
+    ];
+    for (name, entries) in refused {
+        let keys = store.keys();
+        assert!(!write_change_as(Build::V341, &mut store, &entries), "{name}");
+        assert_eq!(store.keys(), keys, "{name}: nothing written");
+    }
+    assert!(write_change_as(Build::V341, &mut store, &[remove_of(5, id(6)), creation(6)]), "a move");
+    assert!(write_change_as(Build::V340, &mut store, &[delete(7, P, 3, Some(id(8))), add(8, Q)]), "a move of 3.4.0");
+    assert!(write_change_as(Build::V340, &mut store, &[edit_of_queued(9, P, id(1))]), "3.4.0 refuses nothing new");
+}
+
+/// SPEC §15.9.5: a choice carries `ends`, the `l`, `x` and `s` keys of the entry storage holds when
+/// it is written; it is sent only while every such key read is in `ends`, else parked again.
+#[test]
+fn ends_is_written_with_a_choice_and_an_unread_marker_parks_it_again() {
+    let mut store = with(&[write_row(1, P, 4)]);
+    assert!(park(&mut store, 1));
+    put(&mut store, marker_key("x", id(1), Some(0)), json!({ "seq": 1 }));
+    let snap = v341(&mut store);
+    let parked = parked_in(&mut store, 1);
+    let op = parked.op.as_ref().unwrap().op.clone();
+    assert!(write_version(&mut store, &snap, &parked, &op, None, rid(2)));
+    let chosen: Value = serde_json::from_str(&store.map[&version_key(id(1), rid(2))]).unwrap();
+    assert_eq!(chosen["ends"], json!([format!("x.{}.0", id(1))]));
+    let snap = v341(&mut store);
+    let ready = snap.queue()[0].clone();
+    assert_eq!((ready.status, ready.gen, snap.overtaken(&ready)), (Status::Ready, 2, false));
+    for (kind, gen) in [("x", 1), ("l", 0), ("s", 1)] {
+        let mut later = MemStore::new();
+        later.map = store.map.clone();
+        put(&mut later, marker_key(kind, id(1), Some(gen)), json!({ "seq": 2, "by": id(9) }));
+        let snap = v341(&mut later);
+        let live = parked_in(&mut later, 1);
+        assert_eq!(live.gen, 2, "{kind}.{gen} does not end generation 2 (Q2a)");
+        assert!(snap.overtaken(&live), "{kind}.{gen} was not read by the choice");
+        let op = live.op.as_ref().unwrap().op.clone();
+        assert!(write_version(&mut later, &snap, &live, &op, Some(NEEDS_CHOICE), rid(3)), "parked again");
+        let again = parked_in(&mut later, 1);
+        assert_eq!((again.status, again.gen, again.ends().is_some()), (Status::Parked, 3, true), "parked again for a key, which it carries");
+        let snap = v341(&mut later);
+        assert!(write_version(&mut later, &snap, &again, &op, None, rid(4)), "chosen again, knowing it");
+        let snap = v341(&mut later);
+        assert!(!snap.overtaken(&parked_in(&mut later, 1)));
+    }
+}
+
+/// Q1, Q7 at 3.4.0: an entry with `ends`, a choice under a `v` key, is held, kept whole and never
+/// removed by the tidy.
+#[test]
+fn a_3_4_0_reader_keeps_entries_with_ends_held_and_intact() {
+    let mut store = parked_edit();
+    let snap = v341(&mut store);
+    let parked = parked_in(&mut store, 1);
+    let op = parked.op.as_ref().unwrap().op.clone();
+    assert!(write_version(&mut store, &snap, &parked, &op, None, rid(2)));
+    let mut other = with(&[write_row(3, P, 5)]);
+    assert!(park(&mut other, 3));
+    assert!(keep_mine(&mut other, 3, rid(6)));
+    for (key, value) in other.map.clone() {
+        store.map.insert(key, value);
+    }
+    let stored = store.map.clone();
+    let snap = v340(&mut store);
+    let with_ends: Vec<(Uuid, Status)> = snap.entries().into_iter().filter(|e| e.raw().get("ends").is_some()).map(|e| (e.id.unwrap(), e.status)).collect();
+    assert_eq!(with_ends.len(), 2);
+    assert!(with_ends.contains(&(id(1), Status::Held)) && with_ends.contains(&(id(3), Status::Held)));
+    for e in snap.entries().iter().filter(|e| e.raw().get("ends").is_some()) {
+        assert_eq!(e.raw(), &serde_json::from_str::<Value>(&stored[&e.key]).unwrap(), "kept whole");
+    }
+    tidy(&mut store, &snap);
+    for key in [version_key(id(1), rid(2)), version_key(id(3), rid(6))] {
+        assert_eq!(store.map.get(&key), stored.get(&key), "{key} kept");
+    }
+}
+
+/// Q3: an entry naming a replaced entry follows `by` down a chain, to the row its last creation
+/// landed as; a cycle of `s` keys is listed and addresses nothing.
+#[test]
+fn after_and_the_address_follow_s_chains_and_a_cycle_is_listed() {
+    let by = |n: u128| json!({ "seq": 1, "by": id(n) });
+    type Case = (&'static str, Vec<(String, Value)>, Status, Option<(i64, Uuid)>);
+    let cases: Vec<Case> = vec![
+        ("a chain to a landing", vec![(marker_key("s", id(1), Some(0)), by(3)), (marker_key("s", id(3), Some(1)), by(4)), (marker_key("l", id(4), Some(0)), json!({ "seq": 1, "row": 42 }))], Status::Ready, Some((42, id(4)))),
+        ("the greatest generation decides", vec![(marker_key("l", id(1), Some(0)), json!({ "seq": 1, "row": 5 })), (marker_key("s", id(1), Some(1)), by(4)), (marker_key("l", id(4), Some(0)), json!({ "seq": 1, "row": 42 }))], Status::Ready, Some((42, id(4)))),
+        ("a landing of 1 over an s of 0", vec![(marker_key("s", id(1), Some(0)), by(4)), (marker_key("l", id(1), Some(1)), json!({ "seq": 1, "row": 5 }))], Status::Ready, Some((5, id(1)))),
+        ("a cycle", vec![(marker_key("s", id(1), Some(0)), by(3)), (marker_key("s", id(3), Some(0)), by(1))], Status::Stuck, None),
+        ("a chain to a creation that left", vec![(marker_key("s", id(1), Some(0)), by(3)), (marker_key("x", id(3), Some(0)), json!({ "seq": 1 }))], Status::Leaves, None),
+        ("a chain to nothing stored", vec![(marker_key("s", id(1), Some(0)), by(3))], Status::Stuck, None),
+        ("a landing with no row", vec![(marker_key("l", id(1), Some(0)), json!({ "seq": 1 }))], Status::Ready, None),
+        ("landed before 3.4.0", vec![(marker_key("i", id(1), None), json!({ "seq": 1 }))], Status::Ready, None),
+    ];
+    for (name, keys, status, address) in cases {
+        let mut store = with(&[edit_of_queued(2, P, id(1))]);
+        for (key, value) in keys {
+            put(&mut store, key, value);
+        }
+        let snap = v341(&mut store);
+        let entry = snap.entries().into_iter().find(|e| e.id == Some(id(2))).unwrap();
+        assert_eq!((entry.status, snap.addressed(&entry)), (status, address), "{name}");
+    }
+    let mut store = with(&[write_creation_op(4, P), edit_of_queued(2, P, id(1))]);
+    put(&mut store, marker_key("s", id(1), Some(0)), by(4));
+    let snap = v341(&mut store);
+    let entry = snap.entries().into_iter().find(|e| e.id == Some(id(2))).unwrap();
+    assert_eq!((entry.status, snap.addressed(&entry)), (Status::Waits, None), "a chain to a live creation waits");
+}
+
+/// Q4 under 3.4.1: a parked entry stops the entries behind it for its row; a creation passes it.
+/// 3.4.0 holds every write and lets the same entries pass.
+#[test]
+fn a_parked_entry_stops_its_row_and_the_others_drain() {
+    let mut store = with(&[write_row(1, P, 4), edit(2, P, 4), write_row(3, P, 5), add(4, P)]);
+    assert!(park(&mut store, 1));
+    let queue = v341(&mut store).queue();
+    assert_eq!(next_to_send(&queue, |_| false).map(|i| queue[i].id), Some(Some(id(3))));
+    let queue: Vec<Entry> = queue.into_iter().filter(|e| e.id != Some(id(3))).collect();
+    assert_eq!(next_to_send(&queue, |_| false).map(|i| queue[i].id), Some(Some(id(4))), "a creation passes it");
+    let queue = v340(&mut store).queue();
+    assert_eq!(next_to_send(&queue, |_| false).map(|i| queue[i].id), Some(Some(id(4))), "3.4.0 holds every write, row by row");
+}
+
+/// A version keeps its entry's project, slot, `eid`, `row` and type, chosen or parked: `write_version`
+/// refuses each change and writes nothing. A park turns the types up to 3.4.0 into the `write` or
+/// `remove` SPEC 15.9.5 names, and into nothing else; no choice converts them.
+#[test]
+fn a_version_keeps_its_entry_s_project_slot_eid_row_and_type() {
+    let intent: shared::EncryptedPair = serde_json::from_value(sealed()).unwrap();
+    let write = |project: Uuid, slot: Slot, eid: Option<Uuid>, row: Option<i64>| {
+        OpKind::Write(WriteOp { project_id: project, slot, eid, row, base_rev: Some(2), base: Some(intent.clone()), intent: intent.clone() })
+    };
+    let remove = |project: Uuid, eid: Option<Uuid>, row: Option<i64>| OpKind::Remove(RemoveOp { project_id: project, slot: Slot::Expense, eid, row, base_rev: Some(2), base: Some(intent.clone()) });
+    let refused = |store: &mut MemStore, n: u128, cases: &[(&str, OpKind, Option<&str>)]| {
+        let snap = v341(store);
+        let entry = parked_in(store, n);
+        for (what, op, state) in cases {
+            let keys = store.keys();
+            assert!(!write_version(store, &snap, &entry, op, *state, rid(50)), "{what}");
+            assert_eq!(store.keys(), keys, "{what}: nothing written");
+        }
+    };
+    let choice_and_park = |what: &'static str, op: OpKind| [(what, op.clone(), None), (what, op, Some(NEEDS_CHOICE))];
+
+    let mut store = parked_edit();
+    let cases: Vec<(&str, OpKind, Option<&str>)> = [
+        choice_and_park("another project", write(Q, Slot::Expense, None, Some(4))),
+        choice_and_park("its own id as eid", write(P, Slot::Expense, Some(id(1)), Some(4))),
+        choice_and_park("another eid", write(P, Slot::Expense, Some(id(9)), Some(4))),
+        choice_and_park("the project slot", write(P, Slot::Project, None, None)),
+        choice_and_park("a remove of its row", remove(P, None, Some(4))),
+    ]
+    .concat();
+    refused(&mut store, 1, &cases);
+    assert!(keep_mine(&mut store, 1, rid(2)), "its own target is kept");
+
+    let mut store = with(&[remove_op(1, P, Some(4))]);
+    refused(&mut store, 1, &[choice_and_park("a write of its row", write(P, Slot::Expense, None, Some(4))), choice_and_park("another project", remove(Q, None, Some(4)))].concat());
+
+    let parks = [
+        (edit(1, P, 4), unbased_remove(P, Some(4)), "an edit of 3.4.0 parked as a remove"),
+        (edit(1, P, 4), unbased_write(Q, Slot::Expense, None, Some(4)), "an edit of 3.4.0 parked in another project"),
+        (edit(1, P, 4), unbased_write(P, Slot::Expense, Some(id(1)), Some(4)), "an edit of 3.4.0 parked with its own id as eid"),
+        (delete(1, P, 4, None), unbased_write(P, Slot::Expense, None, Some(4)), "a delete of 3.4.0 parked as a write"),
+        (add(1, P), unbased_write(P, Slot::Expense, None, Some(4)), "an add of 3.4.0 parked as an edit"),
+        (status_edit(1, P), unbased_write(Q, Slot::Project, None, None), "a project edit of 3.4.0 parked for another project"),
+    ];
+    for (raw, op, what) in parks {
+        let mut store = with(&[raw]);
+        refused(&mut store, 1, &[(what, op, Some(NEEDS_CHOICE))]);
+    }
+    let named = [
+        (edit(1, P, 4), unbased_write(P, Slot::Expense, None, Some(4))),
+        (delete(1, P, 4, None), unbased_remove(P, Some(4))),
+        (add(1, P), unbased_write(P, Slot::Expense, Some(id(1)), None)),
+        (status_edit(1, P), unbased_write(P, Slot::Project, None, None)),
+    ];
+    for (raw, op) in named {
+        let mut store = with(std::slice::from_ref(&raw));
+        let snap = v341(&mut store);
+        let entry = parked_in(&mut store, 1);
+        assert!(!write_version(&mut store, &snap, &entry, &op, None, rid(51)), "no choice converts {}", raw["op"]["type"]);
+        assert!(write_version(&mut store, &snap, &entry, &op, Some(NEEDS_CHOICE), rid(52)), "the park SPEC names for {}", raw["op"]["type"]);
+    }
+}
+
+/// A park keeps what SPEC 15.9.5 fixes of it: a type up to 3.4.0 is parked with no `base` and no
+/// `base_rev`, an `add_expense` or an `edit_expense` with its own payload as `intent`; a `write` or a
+/// `remove` keeps its `op`. The `intent` of a parked project edit, the project with the edit applied
+/// at the refusal, is not the store's to check.
+#[test]
+fn a_park_keeps_the_content_spec_fixes() {
+    let other: shared::EncryptedPair = serde_json::from_value(json!({ "ct": "other", "iv": "i" })).unwrap();
+    let based = |op: OpKind, rev: i64| match op {
+        OpKind::Write(w) => OpKind::Write(WriteOp { base_rev: Some(rev), base: Some(pair()), ..w }),
+        OpKind::Remove(r) => OpKind::Remove(RemoveOp { base_rev: Some(rev), base: Some(pair()), ..r }),
+        op => op,
+    };
+    let unbased = |op: OpKind| match op {
+        OpKind::Write(w) => OpKind::Write(WriteOp { base_rev: None, base: None, ..w }),
+        op => op,
+    };
+    let rewritten = |op: OpKind| match op {
+        OpKind::Write(w) => OpKind::Write(WriteOp { intent: other.clone(), ..w }),
+        op => op,
+    };
+    let own = |raw: &Value| serde_json::from_value::<OpKind>(raw["op"].clone()).unwrap();
+    let update_project = op(1, OpKind::UpdateProject(shared::EditableProject { id: P, payload: Some(pair()), status: None, history: None, expected_iv: None, notify_closed: false, expected_rev: None }), None);
+    let edit_park = unbased_write(P, Slot::Expense, None, Some(4));
+    let add_park = unbased_write(P, Slot::Expense, Some(id(1)), None);
+    let project_park = unbased_write(P, Slot::Project, None, None);
+    let row_write = write_row(1, P, 4);
+    let creation = write_creation_op(1, P);
+    let remove = remove_op(1, P, Some(4));
+    type Case = (&'static str, Value, Vec<(&'static str, OpKind)>, Vec<OpKind>);
+    let cases: Vec<Case> = vec![
+        ("an edit of 3.4.0", edit(1, P, 4), vec![("a base and a base_rev of 3", based(edit_park.clone(), 3)), ("another intent", rewritten(edit_park.clone())), ("all three", based(rewritten(edit_park.clone()), 3))], vec![edit_park]),
+        ("an add of 3.4.0", add(1, P), vec![("another intent", rewritten(add_park.clone())), ("a base", based(add_park.clone(), 1))], vec![add_park]),
+        ("a delete of 3.4.0", delete(1, P, 4, None), vec![("a base and a base_rev of 3", based(unbased_remove(P, Some(4)), 3))], vec![unbased_remove(P, Some(4))]),
+        ("a project edit of 3.4.0", status_edit(1, P), vec![("a base and a base_rev of 3", based(project_park.clone(), 3))], vec![project_park.clone(), rewritten(project_park.clone())]),
+        ("a project update of 3.4.0", update_project, vec![("a base and a base_rev of 3", based(project_park.clone(), 3))], vec![project_park.clone(), rewritten(project_park)]),
+        (
+            "a write of 3.4.1",
+            row_write.clone(),
+            vec![("another base_rev", based(own(&row_write), 2)), ("its base dropped", unbased(own(&row_write))), ("another intent", rewritten(own(&row_write))), ("another base", based(own(&row_write), 1))],
+            vec![own(&row_write)],
+        ),
+        ("a creation of 3.4.1", creation.clone(), vec![("another intent", rewritten(own(&creation)))], vec![own(&creation)]),
+        ("a remove of 3.4.1", remove.clone(), vec![("a base", based(own(&remove), 2))], vec![own(&remove)]),
+    ];
+    for (name, raw, refused, accepted) in cases {
+        for (what, op) in refused {
+            let mut store = with(std::slice::from_ref(&raw));
+            let snap = v341(&mut store);
+            let entry = parked_in(&mut store, 1);
+            let keys = store.keys();
+            assert!(!write_version(&mut store, &snap, &entry, &op, Some(NEEDS_CHOICE), rid(60)), "{name} parked with {what}");
+            assert_eq!(store.keys(), keys, "{name} parked with {what}: nothing written");
+        }
+        for op in accepted {
+            let mut store = with(std::slice::from_ref(&raw));
+            let snap = v341(&mut store);
+            let entry = parked_in(&mut store, 1);
+            assert!(write_version(&mut store, &snap, &entry, &op, Some(NEEDS_CHOICE), rid(61)), "{name} parked as {op:?}");
+            assert_eq!(parked_in(&mut store, 1).status, Status::Parked, "{name}");
+        }
+    }
+}
+
+#[test]
+fn a_choice_is_written_only_on_a_parked_entry() {
+    let mut store = with(&[write_row(1, P, 4)]);
+    let snap = v341(&mut store);
+    let ready = parked_in(&mut store, 1);
+    assert_eq!(ready.status, Status::Ready);
+    let keys = store.keys();
+    let op = ready.op.as_ref().unwrap().op.clone();
+    assert!(!write_version(&mut store, &snap, &ready, &op, None, rid(2)), "a choice on an entry that was never parked");
+    assert_eq!(store.keys(), keys);
+    assert!(park(&mut store, 1));
+    assert!(keep_mine(&mut store, 1, rid(3)));
+    let chosen = parked_in(&mut store, 1);
+    assert_eq!((chosen.status, chosen.gen), (Status::Ready, 2));
+    let snap = v341(&mut store);
+    let op = chosen.op.as_ref().unwrap().op.clone();
+    assert!(!write_version(&mut store, &snap, &chosen, &op, None, rid(4)), "a choice on a version already chosen");
+}
+
+/// The model's switch `ACCEPT_ANY_VERSION` lets a version through that keeps no target, never one
+/// whose `op` the build cannot read.
+#[test]
+fn no_version_is_written_that_its_build_cannot_read() {
+    let mut store = parked_edit();
+    let snap = v341(&mut store);
+    let parked = parked_in(&mut store, 1);
+    let unreadable = OpKind::Write(WriteOp { project_id: P, slot: Slot::Expense, eid: None, row: Some(4), base_rev: Some(2), base: None, intent: pair() });
+    let keys = store.keys();
+    for accept_any in [false, true] {
+        ACCEPT_ANY_VERSION.set(accept_any);
+        let written = write_version(&mut store, &snap, &parked, &unreadable, None, rid(2));
+        ACCEPT_ANY_VERSION.set(false);
+        assert!(!written, "a base_rev without its base, switch {accept_any}");
+        assert_eq!(store.keys(), keys);
+    }
+    let another_row = OpKind::Write(WriteOp { project_id: P, slot: Slot::Expense, eid: None, row: Some(5), base_rev: Some(2), base: Some(pair()), intent: pair() });
+    ACCEPT_ANY_VERSION.set(true);
+    let written = write_version(&mut store, &snap, &parked, &another_row, None, rid(3));
+    ACCEPT_ANY_VERSION.set(false);
+    assert!(written, "the switch still writes a readable version of another row");
 }

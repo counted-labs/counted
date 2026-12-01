@@ -167,6 +167,7 @@ async fn rotate(current: &str, new: &str, compromise: bool) -> Result<Rotated, S
         expected_amk_epoch: account.amk_epoch,
         rotation,
         recovery,
+        lang: crate::i18n::try_current_lang(),
     }))
     .await?;
 
@@ -208,6 +209,7 @@ pub async fn save_recovery_key(current: &str, key_text: &str) -> Result<(Account
         setup: recovery_setup(&key, account.id, &master)?,
         rotation,
         amk_wrap,
+        lang: crate::i18n::try_current_lang(),
     }))
     .await?;
     let stored = me().await?.ok_or_else(|| ServerFnError::new(errors::UNAUTHENTICATED))?;

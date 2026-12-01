@@ -48,10 +48,60 @@ queue-not-saved = Šio pakeitimo nepavyko išsaugoti šiame įrenginyje. Niekas 
 unsent-title = Neišsiųsti pakeitimai
 unsent-row-hint = Šių pakeitimų kol kas negalima išsiųsti iš šio įrenginio. Jie lieka čia, kol juos bus galima išsiųsti arba kol juos atmesi.
 unsent-body = Paliesk pakeitimą, kad jį atmestum.
+unsent-body-choice = Paliesk pakeitimą, kad jį pamatytum arba atmestum.
 unsent-unnamed = Pakeitimas be pavadinimo
 unsent-discard-title = Atmesti šį pakeitimą?
 unsent-discard-message = Jis bus ištrintas iš šio įrenginio ir niekada neišsiųstas.
 unsent-discard-failed = Šio pakeitimo nepavyko atmesti: šio įrenginio saugykla pilna.
+choice-toast = Tavo pakeitimo „{ $name }“ nepavyko išsiųsti: jis laukia tavo pasirinkimo.
+choice-toast-unnamed = Vieno pakeitimo nepavyko išsiųsti: jis laukia tavo pasirinkimo.
+choice-badge = Laukia pasirinkimo
+choice-unsent-waiting = Laukia tavo pasirinkimo
+choice-unsent-discard-only = Galima tik atmesti
+choice-kind-edit = Išlaidos pakeitimas
+choice-kind-delete = Išlaidos ištrynimas
+choice-kind-add = Nauja išlaida
+choice-kind-project = Projekto pakeitimas
+choice-conflict-title = Ką nori palikti?
+choice-conflict-body = Tas pats projekte buvo pakeistas anksčiau, nei pavyko išsiųsti tavo pakeitimą. Kiekvienai daliai pasirink, ką palieki. Iki tol tavo pakeitimas lieka šiame įrenginyje.
+choice-part-money = Suma ir padalijimas
+choice-part-project = Pavadinimas ir aprašymas
+choice-part-newer = Šios dalies čia parodyti negalima. Atnaujink programėlę, kad galėtum pasirinkti.
+choice-theirs = Dabar projekte
+choice-theirs-by = Pakeitė { $name }
+choice-mine = Tavo pakeitimas
+choice-keep-mine = Palikti manąjį
+choice-keep-theirs = Palikti tai, kas projekte
+choice-keep-theirs-hint = Tavo pakeitimas šioje dalyje bus atmestas.
+choice-pick-each = Kiekvienai daliai pasirink, ką palieki.
+choice-apply = Taikyti mano pasirinkimus
+choice-discard-mine = Atmesti mano pakeitimą
+choice-changed-again = Ši išlaida projekte vėl buvo pakeista po tavo pasirinkimo. Pasirink dar kartą.
+choice-gone-title = Ši išlaida buvo ištrinta
+choice-gone-body = Ji buvo ištrinta anksčiau, nei pavyko išsiųsti tavo pakeitimą, ir liks ištrinta. Jei jos dar reikia, nukopijuok įvestus duomenis arba pridėk naują išlaidą.
+choice-gone-new-title = Šios išlaidos nepavyko pridėti
+choice-gone-new-body = Projektas buvo ištrintas arba tu jame nebedalyvauji. Jei išlaidos dar reikia, nukopijuok įvestus duomenis.
+choice-gone-project-title = Šis projektas buvo ištrintas
+choice-gone-project-body = Jis buvo ištrintas anksčiau, nei pavyko išsiųsti tavo pakeitimą, ir liks ištrintas. Štai projektas, kokį jį matė šis įrenginys, su tavo pakeitimu.
+choice-entered = Įvesti duomenys
+choice-copy-all = Kopijuoti viską
+choice-copy-value = Kopijuoti šią reikšmę
+choice-discard = Atmesti šį pakeitimą
+choice-remove-title = Ši išlaida buvo pakeista
+choice-remove-body = Ji projekte buvo pakeista anksčiau, nei pavyko išsiųsti tavo ištrynimą. Štai išlaida, kokia ji yra dabar.
+choice-remove-keep = Palikti išlaidą
+choice-remove-anyway = Vis tiek ištrinti
+choice-remove-confirm-title = Ištrinti šią išlaidą?
+choice-remove-confirm-body = Šis ištrynimas laukia tavo patvirtinimo. Štai išlaida, kokia ji yra dabar.
+choice-move-body = Ji projekte buvo pakeista anksčiau, nei pavyko išsiųsti tavo perkėlimą. Niekas nebuvo perkelta. Štai išlaida, kokia ji yra dabar. Jei vis tiek ją perkelsi, tas pakeitimas bus prarastas.
+choice-move-cancel = Atšaukti perkėlimą
+choice-move-anyway = Vis tiek perkelti
+choice-moved-body = Ji buvo nukopijuota į „{ $project }“, o paskui čia pakeista anksčiau, nei pavyko ją pašalinti iš šio projekto. Kol kas ji yra abiejuose projektuose. Štai šio projekto išlaida, kokia ji yra dabar. Jei vis tiek ją perkelsi, tas pakeitimas bus prarastas.
+choice-part-status = Būsena
+choice-on-device = Šiame įrenginyje
+choice-unreadable-expense = Šios išlaidos dabar patikrinti nepavyksta. Bandyk dar kartą, kai būsi prisijungęs.
+choice-unreadable-project = Šio projekto dabar patikrinti nepavyksta. Bandyk dar kartą, kai būsi prisijungęs.
+choice-nothing-left = Nebeliko ko atmesti: šis pakeitimas jau buvo išsiųstas arba atmestas.
 
 ### Errors
 
@@ -193,6 +243,9 @@ verify-email-request-waiting = El. paštas patvirtintas. Tavęs laukia dalijimos
 verify-email-back-to-login = Grįžti į prisijungimą
 verify-email-intro = Įvesk savo slaptažodį, kad patvirtintum, jog šis adresas yra tavo.
 verify-email-submit = Patvirtinti mano adresą
+verify-email-link-damaged = Ši nuoroda atrodo nepilna. Atidaryk ją dar kartą iš laiško arba nukopijuok visą į naršyklę.
+verify-email-link-dead = Ši nuoroda nebeveikia. Galbūt ji nebegalioja (nuorodos galioja 24 valandas) arba ją pakeitė naujesnė registracija. Atidaryk naujausią laišką arba gauk naują nuorodą žemiau.
+verify-email-new-link = Gauti naują nuorodą
 
 ### Project status
 
@@ -371,6 +424,171 @@ import-tricount-link-label = Tricount nuoroda arba raktas
 import-tricount-key-required = Įvesk Tricount nuorodą arba raktą.
 import-tricount-encryption-failed = Šifravimas nepavyko.
 import-tricount-unimportable = Nieko neimportuota: šiame Tricount yra narių su Tricount paskyra arba sumų, kurios nesutampa (paveikti įrašai: { $count }).
+import-tricount-income = Nieko neimportuota: šiame Tricount yra pajamų, kurių Counted kol kas negali importuoti (paveikti įrašai: { $count }).
+projects-import = Importuoti projektą
+import-from-tricount = Iš Tricount
+import-from-file = Iš .json failo
+import-paste = Įklijuoti iš iškarpinės
+import-privacy = Skaitoma šiame įrenginyje. Kiekviena išlaida užšifruojama prieš išsiunčiant: serveris negali jos perskaityti.
+import-no-file = Dar neturi failo?
+import-copy-prompt = Kopijuoti užklausą DI asistentui
+import-guide = Formato vadovas (anglų k.)
+import-assistant-hint = Įklijuok užklausą į pokalbį, tada savo išlaidas. Asistentas perskaitys viską: jei nori, pakeisk vardus inicialais.
+import-prompt-copied = Užklausa nukopijuota
+import-check-title = Patikrinti importą
+import-new-project = { $currency } · naujas projektas
+import-export-copy = { $currency } · Counted eksporto kopija
+import-participants = { $count ->
+    [one] { $count } dalyvis
+    [few] { $count } dalyviai
+    [many] { $count } dalyvio
+   *[other] { $count } dalyvių
+}
+import-balances = Balansai po importo · { $count ->
+    [one] { $count } dalyvis
+    [few] { $count } dalyviai
+    [many] { $count } dalyvio
+   *[other] { $count } dalyvių
+}
+import-see-all = Rodyti dar { $count }
+import-count-expense = { $count ->
+    [one] { $count } išlaida
+    [few] { $count } išlaidos
+    [many] { $count } išlaidos
+   *[other] { $count } išlaidų
+}
+import-count-transfer = { $count ->
+    [one] { $count } pervedimas
+    [few] { $count } pervedimai
+    [many] { $count } pervedimo
+   *[other] { $count } pervedimų
+}
+import-count-gain = { $count ->
+    [one] { $count } pajamų įrašas
+    [few] { $count } pajamų įrašai
+    [many] { $count } pajamų įrašo
+   *[other] { $count } pajamų įrašų
+}
+import-no-entries = Išlaidų nėra
+import-period = { $from } - { $to }
+import-converted = Konvertuota iš { $currencies }
+import-inferred-categories = { $count ->
+    [one] { $count } išlaida gaus kategoriją pagal pavadinimą.
+    [few] { $count } išlaidos gaus kategoriją pagal pavadinimą.
+    [many] { $count } išlaidos gaus kategoriją pagal pavadinimą.
+   *[other] { $count } išlaidų gaus kategoriją pagal pavadinimą.
+}
+import-cents-adjusted = { $count ->
+    [one] { $count } padalijimas pakoreguotas vienu centu.
+    [few] { $count } padalijimai pakoreguoti vienu centu.
+    [many] { $count } padalijimo pakoreguota vienu centu.
+   *[other] { $count } padalijimų pakoreguota vienu centu.
+}
+import-legacy-negatives = { $count ->
+    [one] { $count } įrašas išlaiko neigiamą sumą, kaip ją įrašė senesnė Counted versija.
+    [few] { $count } įrašai išlaiko neigiamas sumas, kaip jas įrašė senesnė Counted versija.
+    [many] { $count } įrašo išlaiko neigiamas sumas, kaip jas įrašė senesnė Counted versija.
+   *[other] { $count } įrašų išlaiko neigiamas sumas, kaip jas įrašė senesnė Counted versija.
+}
+import-export-lost = Neperkeliama: pasikartojančios išlaidos (jau sukurtos išlieka), pasirinktinės ar pervadintos kategorijos, jaustukas ir biudžetai, kas kurį dalyvį pasisavino, kas pridėjo kiekvieną išlaidą. Serveris negali perskaityti kopijos, tik spėti, kad ji kartoja esamą projektą.
+import-removed-unknown = Šis eksportas iš senesnės versijos: pašalinti dalyviai grįžta kaip dalyviai.
+import-compare = Palygink su savo apskaita. Counted patikrina, ar kiekviena išlaida sutampa, bet negali žinoti, ar kuri nors suma nebuvo perskaityta neteisingai.
+import-clear-clipboard = Išvalyti iškarpinę po importo
+import-clear-clipboard-hint = Išvalomas tik nukopijuotas elementas, ne klaviatūros istorija.
+import-clipboard-not-cleared = Nepavyko išvalyti iškarpinės.
+import-confirm = Importuoti projektą
+import-confirm-empty = Sukurti projektą
+import-sending-title = Importuojama
+import-sent-count = Išsiųsta įrašų: { $sent } / { $total }
+import-sending-hint = Išlaidos užšifruojamos šiame įrenginyje prieš išsiunčiant. Laikyk Counted atidarytą iki pabaigos.
+import-failed-title = Importuoti nepavyko
+import-failed-count = { $count ->
+    [one] { $count } problema.
+    [few] { $count } problemos.
+    [many] { $count } problemos.
+   *[other] { $count } problemų.
+} Niekas nesukurta. Pataisyk ir bandyk dar kartą.
+import-entry = Įrašas { $number }
+import-entry-named = Įrašas { $number } „{ $name }“
+import-field-line = { $field }: { $message }
+import-more-problems = ir dar { $count }
+import-copy-problems = Kopijuoti problemas
+import-copy-problems-hint = Jei failą parašė DI asistentas, įklijuok jas į tą patį pokalbį: jis žinos, kaip jį pataisyti. Kitu atveju nusiųsk jas tam, kas tau davė failą.
+import-problems-copied = Problemos nukopijuotos
+import-pick-again = Pasirinkti kitą failą
+import-paste-again = Įklijuoti dar kartą
+import-pick-file = Pasirinkti failą
+import-field-project = Projektas
+import-field-participants = Dalyviai
+import-field-name = Pavadinimas
+import-field-date = Data
+import-field-amount = Suma
+import-field-paid-by = Sumokėjo
+import-field-split = Kam
+import-field-type = Tipas
+import-field-currency = Valiuta
+import-field-rate = Kursas
+import-field-category = Kategorija
+import-field-description = Pastaba
+import-problem-unknown-field = nežinomas laukas „{ $key }“
+import-problem-unknown-field-unnamed = lauko pavadinimas nėra formato dalis
+import-problem-missing-field = trūksta lauko „{ $key }“
+import-problem-null-field = „{ $key }“ yra null
+import-problem-duplicate-key = „{ $key }“ tame pačiame objekte parašytas du kartus
+import-problem-wrong-shape = šios reikšmės tipas netinkamas
+import-problem-shape-paid-by = turi būti vardas arba vardų ir sumų objektas
+import-problem-shape-split = turi būti vardų sąrašas, {"{"}"amounts": ...{"}"} arba {"{"}"parts": ...{"}"}
+import-problem-not-a-participant = „{ $name }“ nėra dalyvis
+import-problem-appears-twice = „{ $name }“ pasikartoja du kartus
+import-problem-twins = „{ $first }“ ir „{ $second }“ galima supainioti
+import-problem-hidden = yra nematomas simbolis ({ $char })
+import-problem-too-many-marks = per daug diakritinių ženklų ant vienos raidės
+import-problem-empty = yra tuščias
+import-problem-too-long = daugiau nei { $max } simbolių
+import-problem-not-positive = turi būti teigiamas skaičius
+import-problem-amount-out-of-range = suma už leistinų ribų
+import-problem-too-many-decimals = daugiau nei du skaitmenys po kablelio
+import-problem-bad-date = „{ $value }“ turi būti rašoma MMMM-MM-DD
+import-problem-date-out-of-range = { $value } už leistinų ribų
+import-problem-sum-mismatch = bendra suma ({ $total }) nesutampa su suma ({ $expected })
+import-problem-bad-parts = dalys turi būti teigiami skaičiai
+import-problem-transfer-needs-split = pervedimui reikia „split“
+import-problem-sends-and-receives = „{ $name }“ ir siunčia, ir gauna šį pervedimą
+import-problem-currency-needs-rate = laukui „currency“ reikia „rate“
+import-problem-same-currency = „{ $code }“ yra projekto valiuta
+import-problem-unknown-currency = nežinoma valiuta „{ $code }“
+import-problem-bad-rate = kursas turi būti teigiamas skaičius
+import-problem-converted-out-of-range = konvertuota suma už leistinų ribų
+import-problem-conversion-mismatch = suma nesutampa su pradine suma, padauginta iš kurso
+import-problem-unknown-category = nežinoma kategorija „{ $id }“
+import-problem-unknown-type = nežinomas tipas „{ $value }“
+import-problem-too-many-entries = per daug įrašų: { $count }, daugiausia 5000
+import-problem-too-many-people = žmonių: { $count }, daugiausia 100
+import-problem-no-people = nėra dalyvių
+import-problem-file-total = įrašų bendra suma viršija 10 000 000 000 000
+import-problem-row-unreadable = nepavyko perskaityti eksporte: dar kartą eksportuok projektą iš įrenginio, kuriame jis atsidaro
+import-refused-too-large = Failas arba nukopijuotas tekstas didesnis nei 5 MB. Padalyk jį į du projektus.
+import-refused-not-text = Tai ne tekstas. Išsaugok jį iš naujo kaip .json failą.
+import-refused-no-code = Iškarpinėje nėra importo kodo. Nukopijuok visą asistento atsakymą, tada paliesk „Įklijuoti dar kartą“.
+import-refused-prompt = Iškarpinėje yra užklausa, o ne asistento atsakymas. Įklijuok užklausą į pokalbį su savo asistentu, pridėk savo išlaidas, tada nukopijuok visą jo atsakymą ir paliesk „Įklijuoti dar kartą“.
+import-refused-problem-list = Iškarpinėje yra problemų sąrašas. Įklijuok jį į pokalbį su asistentu, tada nukopijuok jo pataisytą atsakymą.
+import-refused-tricount = Iškarpinėje yra Tricount nuoroda. Vietoj to naudok „Iš Tricount“.
+import-refused-cut-off = Atrodo, kad atsakymas nukirptas. Paprašyk asistento .json failo vietoj teksto.
+import-refused-malformed = Tekstas netaisyklingas { $line } eilutėje, { $column } stulpelyje. Dažnai trūksta kablelio ar kabutės. Paprašyk asistento failo dar kartą.
+import-refused-too-complex = Tekstas per giliai įdėtas arba per ilgas { $line } eilutėje, { $column } stulpelyje.
+import-refused-not-counted = Tai ne Counted importo failas.
+import-refused-newer-version = Šis failas iš naujesnės versijos: atnaujink Counted.
+import-refused-unreadable = Nepavyko perskaityti failo. Išsaugok jį iš naujo kaip .json failą.
+import-clipboard-empty = Iškarpinėje nėra teksto. Nukopijuok atsakymą dar kartą. Iš slaptažodžių tvarkyklės nukopijuotas slaptažodis niekada neskaitomas.
+import-clipboard-denied = Counted nepavyko perskaityti iškarpinės. Leisk įklijuoti, kai bus paklausta, arba pasirink failą.
+import-clipboard-denied-ios = Counted nepavyko perskaityti iškarpinės. Leisk tai skiltyje Nustatymai > Counted > Įklijuoti iš kitų programų arba pasirink failą.
+import-clipboard-blocked-web = Counted nepavyko perskaityti iškarpinės. Leisk iškarpinę šios svetainės nustatymuose arba pasirink failą.
+import-unfinished = Importas nebaigtas. Balansai bus neišsamūs, kol jis baigsis.
+import-resume = Tęsti
+import-resume-wrong-file = Tai ne tas failas, nuo kurio prasidėjo šis importas. Iš naujo pasirink tą patį failą arba nukopijuok tą patį tekstą.
+import-elsewhere = Kitame įrenginyje vyksta importas. Balansai bus neišsamūs, kol jis baigsis. Vėliau atidaryk projektą dar kartą.
+import-finish-anyway = Vis tiek baigti
+import-finish-anyway-warning = Gali trūkti kai kurių įrašų. Projekte bus rodomi to, kas importuota, balansai.
 
 ### Expenses
 
@@ -679,6 +897,9 @@ not-found-hint = Šio puslapio nėra arba jis perkeltas.
 payers-title-paid-by = Sumokėjo
 payers-title-sender = Siuntėjas
 payers-title-contributors = Prisidėję
+payers-title-received-by = Gavo
+gain-rule-notice = Nuo šiol tas, kas gauna pajamų, skolingas kitiems jų dalį. Šios grupės likučiai pasikeitė, o atsiskaičiusi grupė vėl gali rodyti skolas: atsiskaityk pervedimu.
+gain-rule-notice-dismiss = Supratau
 debtors-title-debtors = Skolingi
 debtors-title-recipients = Gavėjai
 debtors-title-beneficiaries = Naudos gavėjai
@@ -742,6 +963,8 @@ help-minimal-transfers-a = Algoritmas pirmiausia suporuoja balansus, kurie tiksl
 help-import-tricount-q = Kaip importuoti projektą iš Tricount?
 help-import-tricount-a = Pradiniame ekrane paliesk mygtuką „+“ apačioje, tada
 help-import-tricount-b = Įklijuok Tricount, kurį nori importuoti, bendrinimo nuorodą.
+help-import-json-q = Kaip importuoti išlaidas iš kitos programėlės ar skaičiuoklės?
+help-import-json-a = Counted skaito JSON failą savo importo formatu, o DI asistentas gali jį parašyti beveik iš bet ko. Paliesk „+“, tada „Importuoti projektą“ ir „Kopijuoti užklausą DI asistentui“ arba pasirink failą, kurį jau turi.
 help-encryption-q = Ar mano duomenys užšifruoti?
 help-encryption-a = Taip. Counted derina dvi garantijas:
 help-encryption-e2ee-term = Ištisinis šifravimas
@@ -1112,6 +1335,10 @@ member-hide = Paslėpti sąrašuose
 error-user-not-admin = Šis narys neturi administratoriaus vaidmens.
 error-creator-proof-invalid = Šis įrenginys nesukūrė šio projekto.
 error-project-has-admin = Šis projektas jau turi administratorių.
+error-stale-rev = Tuo metu tai buvo pakeista kitame įrenginyje. Bandyk dar kartą.
+error-rev-required = Šiam pakeitimui išsaugoti reikia naujesnės programėlės versijos. Atnaujink programėlę.
+participants-reloaded = Kažkas tuo metu pakeitė dalyvius. Jie įkelti iš naujo: patikrink juos ir išsaugok dar kartą.
+participants-reload-unreadable = Kai kurių dalyvių šiame įrenginyje nepavyksta perskaityti, todėl dalyvių pakeitimai neišsaugoti. Atidaryk projektą iš naujo.
 error-not-project-admin = Tai gali padaryti tik projekto administratoriai.
 error-user-not-claimed = Šis asmuo neturi paskyros, todėl negali gauti administratoriaus vaidmens.
 error-project-key-rotated = Projekto raktas pasikeitė. Paprašyk nario naujos nuorodos.

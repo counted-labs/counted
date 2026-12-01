@@ -50,10 +50,60 @@ queue-not-saved = This change could not be saved on this device. Nothing was cha
 unsent-title = Unsent changes
 unsent-row-hint = These changes can't be sent from this device for now. They stay here until they can be sent, or until you discard them.
 unsent-body = Tap a change to discard it.
+unsent-body-choice = Tap a change to see it or discard it.
 unsent-unnamed = Unnamed change
 unsent-discard-title = Discard this change?
 unsent-discard-message = It will be deleted from this device and never sent.
 unsent-discard-failed = This change could not be discarded: this device's storage is full.
+choice-toast = Your change to “{ $name }” could not be sent: it needs your choice.
+choice-toast-unnamed = A change could not be sent: it needs your choice.
+choice-badge = Needs your choice
+choice-unsent-waiting = Waiting for your choice
+choice-unsent-discard-only = Can only be discarded
+choice-kind-edit = Expense edit
+choice-kind-delete = Expense deletion
+choice-kind-add = New expense
+choice-kind-project = Project change
+choice-conflict-title = What do you want to keep?
+choice-conflict-body = The same thing was changed on the project before your change could be sent. For each part, choose what to keep. Until then, your change stays on this device.
+choice-part-money = Amount and split
+choice-part-project = Name and description
+choice-part-newer = This part can’t be shown here. Update the app to choose for it.
+choice-theirs = On the project now
+choice-theirs-by = Changed by { $name }
+choice-mine = Yours
+choice-keep-mine = Keep mine
+choice-keep-theirs = Keep what’s on the project
+choice-keep-theirs-hint = Your change to this part will be discarded.
+choice-pick-each = Choose what to keep for each part.
+choice-apply = Apply my choices
+choice-discard-mine = Discard my change
+choice-changed-again = This expense was changed again on the project since your choice. Choose again.
+choice-gone-title = This expense was deleted
+choice-gone-body = It was deleted before your change could be sent, and it stays deleted. If you still need it, copy what you entered or add a new expense.
+choice-gone-new-title = This expense could not be added
+choice-gone-new-body = Its project was deleted, or you’re no longer part of it. If you still need it, copy what you entered.
+choice-gone-project-title = This project was deleted
+choice-gone-project-body = It was deleted before your change could be sent, and it stays deleted. Here is the project as this device saw it, with your change.
+choice-entered = What you entered
+choice-copy-all = Copy everything
+choice-copy-value = Copy this value
+choice-discard = Discard this change
+choice-remove-title = This expense was changed
+choice-remove-body = It was changed on the project before your deletion could be sent. Here is the expense as it is now.
+choice-remove-keep = Keep the expense
+choice-remove-anyway = Delete anyway
+choice-remove-confirm-title = Delete this expense?
+choice-remove-confirm-body = This deletion is waiting for your confirmation. Here is the expense as it is now.
+choice-move-body = It was changed on the project before your move could be sent. Nothing was moved. Here is the expense as it is now. If you move it anyway, that change will be lost.
+choice-move-cancel = Cancel the move
+choice-move-anyway = Move anyway
+choice-moved-body = It was copied to “{ $project }”, then changed here before it could be removed from this project. For now it is in both projects. Here is this project's one as it is now. If you move it anyway, that change will be lost.
+choice-part-status = Status
+choice-on-device = On this device
+choice-unreadable-expense = This expense can't be checked right now. Try again once you're connected.
+choice-unreadable-project = This project can't be checked right now. Try again once you're connected.
+choice-nothing-left = There was nothing left to discard: this change was already sent or discarded.
 
 ### Errors
 #
@@ -199,6 +249,9 @@ verify-email-request-waiting = Email verified. A sharing request is waiting for 
 verify-email-back-to-login = Back to sign in
 verify-email-intro = Enter your password to confirm this address is yours.
 verify-email-submit = Verify my address
+verify-email-link-damaged = This link looks incomplete. Open it again from the email, or copy it whole into your browser.
+verify-email-link-dead = This link no longer works. It may have expired (links last 24 hours) or been replaced by a newer sign-up. Open the most recent email, or get a new link below.
+verify-email-new-link = Get a new link
 
 ### Project status
 
@@ -378,6 +431,153 @@ import-tricount-link-label = Tricount link or key
 import-tricount-key-required = Enter a Tricount link or key.
 import-tricount-encryption-failed = Encryption failed.
 import-tricount-unimportable = Nothing was imported: this Tricount has members with a Tricount account, or amounts that don't add up (entries affected: { $count }).
+import-tricount-income = Nothing was imported: this Tricount has income entries, which Counted can't import yet (entries affected: { $count }).
+projects-import = Import a project
+import-from-tricount = From Tricount
+import-from-file = From a .json file
+import-paste = Paste from the clipboard
+import-privacy = Read on this device. Each expense is encrypted before it is sent: the server cannot read it.
+import-no-file = No file yet?
+import-copy-prompt = Copy the prompt for an AI assistant
+import-guide = Format guide (in English)
+import-assistant-hint = Paste the prompt into the conversation, then your expenses. The assistant reads everything: replace names with initials if you prefer.
+import-prompt-copied = Prompt copied
+import-check-title = Check the import
+import-new-project = { $currency } · new project
+import-export-copy = { $currency } · copy of a Counted export
+import-participants = { $count ->
+    [one] 1 participant
+   *[other] { $count } participants
+}
+import-balances = Balances after the import · { $count ->
+    [one] 1 participant
+   *[other] { $count } participants
+}
+import-see-all = See the { $count } others
+import-count-expense = { $count ->
+    [one] 1 expense
+   *[other] { $count } expenses
+}
+import-count-transfer = { $count ->
+    [one] 1 transfer
+   *[other] { $count } transfers
+}
+import-count-gain = { $count ->
+    [one] 1 gain
+   *[other] { $count } gains
+}
+import-no-entries = No expenses
+import-period = { $from } to { $to }
+import-converted = Converted from { $currencies }
+import-inferred-categories = { $count ->
+    [one] 1 expense will get a category from its name.
+   *[other] { $count } expenses will get a category from their name.
+}
+import-cents-adjusted = { $count ->
+    [one] 1 split was adjusted by a cent.
+   *[other] { $count } splits were adjusted by a cent.
+}
+import-legacy-negatives = { $count ->
+    [one] 1 entry keeps a negative amount, as an older version of Counted wrote it.
+   *[other] { $count } entries keep a negative amount, as an older version of Counted wrote them.
+}
+import-export-lost = Not carried over: recurring expenses (the ones already created are kept), custom or renamed categories, the emoji and budgets, who claimed which participant, who added each expense. The server cannot read the copy, only guess that it repeats an existing project.
+import-removed-unknown = This export comes from an older version: removed participants come back as participants.
+import-compare = Compare with your own accounts. Counted checks that each expense adds up, but cannot know if an amount was misread.
+import-clear-clipboard = Clear the clipboard after the import
+import-clear-clipboard-hint = Only the copied item is cleared, not the keyboard's history.
+import-clipboard-not-cleared = The clipboard could not be cleared.
+import-confirm = Import the project
+import-confirm-empty = Create the project
+import-sending-title = Importing
+import-sent-count = Entries sent: { $sent } / { $total }
+import-sending-hint = The expenses are encrypted on this device before they are sent. Keep Counted open until the end.
+import-failed-title = The import failed
+import-failed-count = { $count ->
+    [one] 1 problem.
+   *[other] { $count } problems.
+} Nothing was created. Fix it, then try again.
+import-entry = Entry { $number }
+import-entry-named = Entry { $number } "{ $name }"
+import-field-line = { $field }: { $message }
+import-more-problems = and { $count } more
+import-copy-problems = Copy the problems
+import-copy-problems-hint = If an AI assistant wrote the file, paste them into the same conversation: it will know how to fix it. Otherwise, send them to whoever gave you the file.
+import-problems-copied = Problems copied
+import-pick-again = Choose another file
+import-paste-again = Paste again
+import-pick-file = Choose a file
+import-field-project = Project
+import-field-participants = Participants
+import-field-name = Name
+import-field-date = Date
+import-field-amount = Amount
+import-field-paid-by = Paid by
+import-field-split = For whom
+import-field-type = Type
+import-field-currency = Currency
+import-field-rate = Rate
+import-field-category = Category
+import-field-description = Note
+import-problem-unknown-field = unknown field "{ $key }"
+import-problem-unknown-field-unnamed = a field name is not part of the format
+import-problem-missing-field = missing field "{ $key }"
+import-problem-null-field = "{ $key }" is null
+import-problem-duplicate-key = "{ $key }" is written twice in the same object
+import-problem-wrong-shape = this value has the wrong type
+import-problem-shape-paid-by = must be a name or an object of names and amounts
+import-problem-shape-split = must be a list of names, {"{"}"amounts": ...{"}"} or {"{"}"parts": ...{"}"}
+import-problem-not-a-participant = "{ $name }" is not a participant
+import-problem-appears-twice = "{ $name }" appears twice
+import-problem-twins = "{ $first }" and "{ $second }" could be taken for one another
+import-problem-hidden = holds an invisible character ({ $char })
+import-problem-too-many-marks = too many accents on one letter
+import-problem-empty = is empty
+import-problem-too-long = longer than { $max } characters
+import-problem-not-positive = must be a positive number
+import-problem-amount-out-of-range = the amount is out of range
+import-problem-too-many-decimals = more than two decimals
+import-problem-bad-date = "{ $value }" must be written YYYY-MM-DD
+import-problem-date-out-of-range = { $value } is out of range
+import-problem-sum-mismatch = the total ({ $total }) does not match the amount ({ $expected })
+import-problem-bad-parts = parts must be positive numbers
+import-problem-transfer-needs-split = a transfer needs a "split"
+import-problem-sends-and-receives = "{ $name }" both sends and receives this transfer
+import-problem-currency-needs-rate = "currency" needs a "rate"
+import-problem-same-currency = "{ $code }" is the project's currency
+import-problem-unknown-currency = unknown currency "{ $code }"
+import-problem-bad-rate = the rate must be a positive number
+import-problem-converted-out-of-range = the converted amount is out of range
+import-problem-conversion-mismatch = the amount does not match the source amount times the rate
+import-problem-unknown-category = unknown category "{ $id }"
+import-problem-unknown-type = unknown type "{ $value }"
+import-problem-too-many-entries = too many entries: { $count }, at most 5000
+import-problem-too-many-people = { $count } people, at most 100
+import-problem-no-people = no participants
+import-problem-file-total = the entries add up to more than 10,000,000,000,000
+import-problem-row-unreadable = could not be read in the export: export the project again from a device where it opens
+import-refused-too-large = The file or the copied text is larger than 5 MB. Split it into two projects.
+import-refused-not-text = This is not text. Save it again as a .json file.
+import-refused-no-code = The clipboard holds no import code. Copy the assistant's whole answer, then tap "Paste again".
+import-refused-prompt = The clipboard holds the prompt, not the assistant's answer. Paste the prompt into the conversation with your assistant, add your expenses, then copy its whole answer and tap "Paste again".
+import-refused-problem-list = The clipboard holds the list of problems. Paste it into the assistant's conversation, then copy its corrected answer.
+import-refused-tricount = The clipboard holds a Tricount link. Use "From Tricount" instead.
+import-refused-cut-off = The answer seems cut off. Ask the assistant for a .json file instead of text.
+import-refused-malformed = The text is malformed at line { $line }, column { $column }. Often a missing comma or quote. Ask the assistant for the file again.
+import-refused-too-complex = The text is too deeply nested or too long at line { $line }, column { $column }.
+import-refused-not-counted = Not a Counted import file.
+import-refused-newer-version = This file comes from a newer version: update Counted.
+import-refused-unreadable = The file could not be read. Save it again as a .json file.
+import-clipboard-empty = The clipboard holds no text. Copy the answer again. A password copied from a password manager is never read.
+import-clipboard-denied = Counted could not read the clipboard. Allow pasting when asked, or choose a file.
+import-clipboard-denied-ios = Counted could not read the clipboard. Allow it in Settings > Counted > Paste from Other Apps, or choose a file.
+import-clipboard-blocked-web = Counted could not read the clipboard. Allow the clipboard in this site's settings, or choose a file.
+import-unfinished = Import not finished. The balances will be incomplete until it ends.
+import-resume = Resume
+import-resume-wrong-file = This is not the file this import started from. Choose the same file, or copy the same text, again.
+import-elsewhere = Import in progress on another device. The balances will be incomplete until it ends. Open the project again later.
+import-finish-anyway = Finish anyway
+import-finish-anyway-warning = Some entries may be missing. The project will show the balances of what was imported.
 
 ### Expenses
 
@@ -684,6 +884,9 @@ not-found-hint = This page doesn’t exist, or it moved.
 payers-title-paid-by = Paid by
 payers-title-sender = Sender
 payers-title-contributors = Contributors
+payers-title-received-by = Received by
+gain-rule-notice = From now on, whoever receives a gain owes the others their part. Balances in this group have changed, and a settled group can show money owed again: settle it with a transfer.
+gain-rule-notice-dismiss = Got it
 debtors-title-debtors = Owes
 debtors-title-recipients = Recipients
 debtors-title-beneficiaries = Beneficiaries
@@ -748,6 +951,8 @@ help-minimal-transfers-a = The algorithm first pairs balances that cancel out ex
 help-import-tricount-q = How do I import a project from Tricount?
 help-import-tricount-a = From the home screen, tap the “+” button at the bottom, then
 help-import-tricount-b = Paste the share link of the Tricount you want to import.
+help-import-json-q = How do I import expenses from another app or a spreadsheet?
+help-import-json-a = Counted reads a JSON file in its import format, and an AI assistant can write one from almost anything. Tap “+”, then “Import a project” and “Copy the prompt for an AI assistant”, or choose a file you already have.
 help-encryption-q = Is my data encrypted?
 help-encryption-a = Yes. Counted combines two guarantees:
 help-encryption-e2ee-term = End-to-end encryption
@@ -1300,6 +1505,10 @@ member-hide = Hide from the lists
 error-user-not-admin = This member is not an admin.
 error-creator-proof-invalid = This device did not create this project.
 error-project-has-admin = This project already has an admin.
+error-stale-rev = This was changed on another device meanwhile. Try again.
+error-rev-required = A newer version of the app is needed to save this change. Update the app.
+participants-reloaded = Someone changed the participants meanwhile. They have been reloaded: check them and save again.
+participants-reload-unreadable = Some participants can’t be read on this device, so the changes to participants were not saved. Open the project again.
 error-not-project-admin = Only the project’s admins can do this.
 error-user-not-claimed = This participant has no account, so they can’t be an admin.
 error-project-key-rotated = The project key changed. Ask a member for the new link.

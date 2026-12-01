@@ -100,9 +100,23 @@ pub fn HelpPage() -> Element {
                         p {
                             {tid!("help-import-tricount-a")}
                             " "
-                            strong { {tid!("projects-import-tricount")} }
+                            strong { {tid!("projects-import")} }
+                            " › "
+                            strong { {tid!("import-from-tricount")} }
                             ". "
                             {tid!("help-import-tricount-b")}
+                        }
+                    },
+                }
+
+                FaqItem {
+                    question: tid!("help-import-json-q"),
+                    answer: rsx! {
+                        p { {tid!("help-import-json-a")} }
+                        p {
+                            a { class: "link", href: "https://github.com/counted-labs/counted/blob/main/IMPORT.md", target: "_blank", rel: "noopener noreferrer",
+                                {tid!("import-guide")}
+                            }
                         }
                     },
                 }

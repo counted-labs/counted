@@ -1,0 +1,260 @@
+{
+  "members": [
+    "member-person1",
+    "member-person2"
+  ],
+  "entries": [
+    {
+      "description": "Income P2 for P1&P2",
+      "type_transaction": "INCOME",
+      "created": "2026-11-26 08:47:17.725938",
+      "date": "2026-11-26 08:46:48.005000",
+      "amount": {
+        "value": "10.00"
+      },
+      "membership_owned": {
+        "RegistryMembershipNonUser": {
+          "uuid": "member-person1"
+        }
+      },
+      "allocations": [
+        {
+          "membership": {
+            "RegistryMembershipNonUser": {
+              "uuid": "member-person1"
+            }
+          },
+          "amount": {
+            "value": "5.00"
+          }
+        },
+        {
+          "membership": {
+            "RegistryMembershipNonUser": {
+              "uuid": "member-person2"
+            }
+          },
+          "amount": {
+            "value": "5.00"
+          }
+        }
+      ]
+    },
+    {
+      "description": "Expense P2 for P1&P2",
+      "type_transaction": "NORMAL",
+      "created": "2026-11-26 08:45:58.670739",
+      "date": "2026-11-21 08:45:00.000000",
+      "amount": {
+        "value": "-40.00"
+      },
+      "membership_owned": {
+        "RegistryMembershipNonUser": {
+          "uuid": "member-person2"
+        }
+      },
+      "allocations": [
+        {
+          "membership": {
+            "RegistryMembershipNonUser": {
+              "uuid": "member-person1"
+            }
+          },
+          "amount": {
+            "value": "-20.00"
+          }
+        },
+        {
+          "membership": {
+            "RegistryMembershipNonUser": {
+              "uuid": "member-person2"
+            }
+          },
+          "amount": {
+            "value": "-20.00"
+          }
+        }
+      ]
+    },
+    {
+      "description": "Expense P1 for P2",
+      "type_transaction": "NORMAL",
+      "created": "2026-11-26 08:45:22.138539",
+      "date": "2026-11-22 08:44:00.000000",
+      "amount": {
+        "value": "-30.00"
+      },
+      "membership_owned": {
+        "RegistryMembershipNonUser": {
+          "uuid": "member-person1"
+        }
+      },
+      "allocations": [
+        {
+          "membership": {
+            "RegistryMembershipNonUser": {
+              "uuid": "member-person2"
+            }
+          },
+          "amount": {
+            "value": "-30.00"
+          }
+        },
+        {
+          "membership": {
+            "RegistryMembershipNonUser": {
+              "uuid": "member-person1"
+            }
+          },
+          "amount": {
+            "value": "0.00"
+          }
+        }
+      ]
+    },
+    {
+      "description": "Income P1 for P1&P2",
+      "type_transaction": "INCOME",
+      "created": "2026-11-26 08:44:22.490242",
+      "date": "2026-11-26 08:43:52.587000",
+      "amount": {
+        "value": "20.00"
+      },
+      "membership_owned": {
+        "RegistryMembershipNonUser": {
+          "uuid": "member-person1"
+        }
+      },
+      "allocations": [
+        {
+          "membership": {
+            "RegistryMembershipNonUser": {
+              "uuid": "member-person1"
+            }
+          },
+          "amount": {
+            "value": "10.00"
+          }
+        },
+        {
+          "membership": {
+            "RegistryMembershipNonUser": {
+              "uuid": "member-person2"
+            }
+          },
+          "amount": {
+            "value": "10.00"
+          }
+        }
+      ]
+    },
+    {
+      "description": "Income P2 for P1",
+      "type_transaction": "INCOME",
+      "created": "2026-11-26 08:43:21.392238",
+      "date": "2026-11-23 08:42:00.000000",
+      "amount": {
+        "value": "10.00"
+      },
+      "membership_owned": {
+        "RegistryMembershipNonUser": {
+          "uuid": "member-person2"
+        }
+      },
+      "allocations": [
+        {
+          "membership": {
+            "RegistryMembershipNonUser": {
+              "uuid": "member-person1"
+            }
+          },
+          "amount": {
+            "value": "10.00"
+          }
+        },
+        {
+          "membership": {
+            "RegistryMembershipNonUser": {
+              "uuid": "member-person2"
+            }
+          },
+          "amount": {
+            "value": "0.00"
+          }
+        }
+      ]
+    },
+    {
+      "description": "Expense P2 for P1&P2",
+      "type_transaction": "NORMAL",
+      "created": "2026-11-26 08:42:48.032777",
+      "date": "2026-11-26 08:42:12.010000",
+      "amount": {
+        "value": "-50.00"
+      },
+      "membership_owned": {
+        "RegistryMembershipNonUser": {
+          "uuid": "member-person2"
+        }
+      },
+      "allocations": [
+        {
+          "membership": {
+            "RegistryMembershipNonUser": {
+              "uuid": "member-person1"
+            }
+          },
+          "amount": {
+            "value": "-25.00"
+          }
+        },
+        {
+          "membership": {
+            "RegistryMembershipNonUser": {
+              "uuid": "member-person2"
+            }
+          },
+          "amount": {
+            "value": "-25.00"
+          }
+        }
+      ]
+    },
+    {
+      "description": "Expenses P1 for P1&P2",
+      "type_transaction": "NORMAL",
+      "created": "2026-11-26 08:42:05.959628",
+      "date": "2026-11-24 08:41:00.000000",
+      "amount": {
+        "value": "-50.00"
+      },
+      "membership_owned": {
+        "RegistryMembershipNonUser": {
+          "uuid": "member-person1"
+        }
+      },
+      "allocations": [
+        {
+          "membership": {
+            "RegistryMembershipNonUser": {
+              "uuid": "member-person1"
+            }
+          },
+          "amount": {
+            "value": "-25.00"
+          }
+        },
+        {
+          "membership": {
+            "RegistryMembershipNonUser": {
+              "uuid": "member-person2"
+            }
+          },
+          "amount": {
+            "value": "-25.00"
+          }
+        }
+      ]
+    }
+  ]
+}

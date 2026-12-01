@@ -99,6 +99,7 @@ pub fn ExpensesPage(project_id: Uuid) -> Element {
     let account_key_ctx = use_context::<Signal<Option<[u8; 32]>>>();
     let mut show_counted_groups = use_signal(|| false);
     let mut show_members = use_signal(|| false);
+    let json_import = crate::projects::import_flow::use_json_import();
 
     // "Mes dépenses" counts my share of every other project this device holds.
     let personal_id = use_memo(move || {
@@ -134,6 +135,8 @@ pub fn ExpensesPage(project_id: Uuid) -> Element {
     let stored_user_id = move || {
         ls_ctx.read().projects.iter().find(|p| p.project_id == project_id).and_then(|p| p.user_id)
     };
+    let gain_rule_notice_seen = ls_ctx.read().projects.iter().find(|p| p.project_id == project_id).is_some_and(|p| p.gain_rule_notice_seen);
+    let import_record = ls_ctx.read().projects.iter().find(|p| p.project_id == project_id).and_then(|p| p.import_resume.clone());
 
     // One small DTO, not `ls_ctx()`, which would deep-clone every cached expense and payment per
     // render. Only the header's offline branch needs it, and only for the name.
@@ -267,7 +270,9 @@ pub fn ExpensesPage(project_id: Uuid) -> Element {
                 on_status: move |status: ProjectStatus| {
                     spawn(async move {
                         let edit = |stored: &ProjectDto| status_edit(&key, stored, &status);
-                        let _ = update_project_fresh(project_id, edit).await;
+                        if let Err(e) = update_project_fresh(project_id, edit).await {
+                            flash.set(Some(Flash::err(crate::common::error_message(&e))));
+                        }
                         sync.restart();
                     });
                 },
@@ -364,6 +369,8 @@ pub fn ExpensesPage(project_id: Uuid) -> Element {
                 }
             }
 
+            crate::projects::JsonImportSheets { import: json_import, on_tricount: move |_| {} }
+
             if show_invite_modal() {
                 InviteFriendsModal {
                     project_id,
@@ -408,6 +415,25 @@ pub fn ExpensesPage(project_id: Uuid) -> Element {
                             }
                         }
 
+                        if let Some(since) = d.importing_since {
+                            crate::projects::ImportUnfinishedBanner {
+                                project_id,
+                                project_key: key,
+                                since,
+                                resumable: import_record.is_some(),
+                                on_resume: {
+                                    let record = import_record.clone();
+                                    move |_| {
+                                        if let Some(record) = record.clone() {
+                                            json_import.resume(project_id, key, record, EventHandler::new(move |_| sync.restart()));
+                                        }
+                                    }
+                                },
+                                on_leave: move |_| show_leave_confirm.set(true),
+                                on_finished: move |_| sync.restart(),
+                            }
+                        }
+
                         if unreadable {
                             div { id: "unreadable-banner", role: "alert",
                                 class: "alert alert-warning alert-soft text-sm",
@@ -448,6 +474,19 @@ pub fn ExpensesPage(project_id: Uuid) -> Element {
                                     encryption_key: key,
                                     me: stored_user_id(),
                                     on_close: move |_| show_members.set(false),
+                                }
+                            }
+                        }
+
+                        if !personal && d.has_reversed_gains() && !gain_rule_notice_seen {
+                            div { id: "gain-rule-notice", class: "alert alert-info alert-soft text-sm flex flex-wrap justify-between gap-2",
+                                span { {tid!("gain-rule-notice")} }
+                                button {
+                                    id: "gain-rule-notice-dismiss",
+                                    r#type: "button",
+                                    class: "btn btn-sm btn-ghost shrink-0",
+                                    onclick: move |_| crate::common::local_storage::update_ls(ls_ctx, |s| crate::common::local_storage::mark_gain_rule_notice_seen(s, project_id)),
+                                    {tid!("gain-rule-notice-dismiss")}
                                 }
                             }
                         }

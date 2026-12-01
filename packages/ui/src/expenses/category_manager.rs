@@ -120,6 +120,7 @@ async fn save_edit(
             history,
             expected_iv: None,
             notify_closed: false,
+            expected_rev: None,
         })
     })
     .await;
@@ -643,7 +644,7 @@ mod tests {
                 crate::common::test_fixtures::make_expense_with_category(&k, 2, "Taxi", "Transport"),
             ],
             payments: vec![],
-            version: None,
+            version: None, gain_rule_pinned: false,
         };
         let data = crate::expenses::helpers::project_data::build(Some(k), Some(&live), None);
         let (counts, referenced) = usage(Some(&data), Some(&RecurringData::default()));

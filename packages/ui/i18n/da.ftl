@@ -46,10 +46,60 @@ queue-not-saved = Ændringen kunne ikke gemmes på denne enhed. Intet er ændret
 unsent-title = Ikke-sendte ændringer
 unsent-row-hint = Disse ændringer kan ikke sendes fra denne enhed lige nu. De bliver her, indtil de kan sendes, eller indtil du kasserer dem.
 unsent-body = Tryk på en ændring for at kassere den.
+unsent-body-choice = Tryk på en ændring for at se eller kassere den.
 unsent-unnamed = Ændring uden navn
 unsent-discard-title = Kassér denne ændring?
 unsent-discard-message = Den slettes fra denne enhed og sendes aldrig.
 unsent-discard-failed = Ændringen kunne ikke kasseres: lageret på denne enhed er fuldt.
+choice-toast = Din ændring af ”{ $name }” kunne ikke sendes: den venter på dit valg.
+choice-toast-unnamed = En ændring kunne ikke sendes: den venter på dit valg.
+choice-badge = Kræver dit valg
+choice-unsent-waiting = Venter på dit valg
+choice-unsent-discard-only = Kan kun kasseres
+choice-kind-edit = Ændring af en udgift
+choice-kind-delete = Sletning af en udgift
+choice-kind-add = Ny udgift
+choice-kind-project = Ændring af projektet
+choice-conflict-title = Hvad vil du beholde?
+choice-conflict-body = Det samme blev ændret i projektet, før din ændring kunne sendes. Vælg for hver del, hvad du beholder. Indtil da bliver din ændring på denne enhed.
+choice-part-money = Beløb og fordeling
+choice-part-project = Navn og beskrivelse
+choice-part-newer = Denne del kan ikke vises her. Opdater appen for at vælge.
+choice-theirs = Nu i projektet
+choice-theirs-by = Ændret af { $name }
+choice-mine = Din ændring
+choice-keep-mine = Behold min
+choice-keep-theirs = Behold det i projektet
+choice-keep-theirs-hint = Din ændring af denne del bliver kasseret.
+choice-pick-each = Vælg for hver del, hvad du beholder.
+choice-apply = Anvend mine valg
+choice-discard-mine = Kassér min ændring
+choice-changed-again = Denne udgift er blevet ændret igen i projektet siden dit valg. Vælg igen.
+choice-gone-title = Denne udgift er slettet
+choice-gone-body = Den blev slettet, før din ændring kunne sendes, og den forbliver slettet. Hvis du stadig har brug for den, så kopiér det, du indtastede, eller tilføj en ny udgift.
+choice-gone-new-title = Denne udgift kunne ikke tilføjes
+choice-gone-new-body = Projektet er slettet, eller du er ikke længere med i det. Hvis du stadig har brug for udgiften, så kopiér det, du indtastede.
+choice-gone-project-title = Dette projekt er slettet
+choice-gone-project-body = Det blev slettet, før din ændring kunne sendes, og det forbliver slettet. Her er projektet, som denne enhed så det, med din ændring.
+choice-entered = Det, du indtastede
+choice-copy-all = Kopiér alt
+choice-copy-value = Kopiér denne værdi
+choice-discard = Kassér denne ændring
+choice-remove-title = Denne udgift er blevet ændret
+choice-remove-body = Den blev ændret i projektet, før din sletning kunne sendes. Her er udgiften, som den ser ud nu.
+choice-remove-keep = Behold udgiften
+choice-remove-anyway = Slet alligevel
+choice-remove-confirm-title = Slet denne udgift?
+choice-remove-confirm-body = Denne sletning venter på din bekræftelse. Her er udgiften, som den ser ud nu.
+choice-move-body = Den blev ændret i projektet, før din flytning kunne sendes. Intet er blevet flyttet. Her er udgiften, som den ser ud nu. Hvis du flytter den alligevel, går den ændring tabt.
+choice-move-cancel = Annuller flytningen
+choice-move-anyway = Flyt alligevel
+choice-moved-body = Den blev kopieret til ”{ $project }” og derefter ændret her, før den kunne fjernes fra dette projekt. Lige nu ligger den i begge projekter. Her er den fra dette projekt, som den ser ud nu. Hvis du flytter den alligevel, går den ændring tabt.
+choice-part-status = Status
+choice-on-device = På denne enhed
+choice-unreadable-expense = Denne udgift kan ikke tjekkes lige nu. Prøv igen, når du er online.
+choice-unreadable-project = Dette projekt kan ikke tjekkes lige nu. Prøv igen, når du er online.
+choice-nothing-left = Der var intet tilbage at kassere: ændringen var allerede sendt eller kasseret.
 
 ### Errors
 
@@ -191,6 +241,9 @@ verify-email-request-waiting = E-mail bekræftet. En anmodning om deling venter 
 verify-email-back-to-login = Tilbage til login
 verify-email-intro = Indtast din adgangskode for at bekræfte, at adressen er din.
 verify-email-submit = Bekræft min adresse
+verify-email-link-damaged = Dette link ser ufuldstændigt ud. Åbn det igen fra e-mailen, eller kopiér det helt ind i din browser.
+verify-email-link-dead = Dette link virker ikke længere. Det er måske udløbet (links gælder i 24 timer) eller erstattet af en nyere tilmelding. Åbn den nyeste e-mail, eller få et nyt link herunder.
+verify-email-new-link = Få et nyt link
 
 ### Project status
 
@@ -367,6 +420,153 @@ import-tricount-link-label = Tricount-link eller -nøgle
 import-tricount-key-required = Indtast et Tricount-link eller en nøgle.
 import-tricount-encryption-failed = Kryptering mislykkedes.
 import-tricount-unimportable = Intet blev importeret: denne Tricount har medlemmer med en Tricount-konto eller beløb, der ikke går op (berørte poster: { $count }).
+import-tricount-income = Intet blev importeret: denne Tricount har indtægter, som Counted endnu ikke kan importere (berørte poster: { $count }).
+projects-import = Importér et projekt
+import-from-tricount = Fra Tricount
+import-from-file = Fra en .json-fil
+import-paste = Indsæt fra udklipsholderen
+import-privacy = Læses på denne enhed. Hver udgift krypteres, før den sendes: serveren kan ikke læse den.
+import-no-file = Ingen fil endnu?
+import-copy-prompt = Kopiér prompten til en AI-assistent
+import-guide = Formatguide (på engelsk)
+import-assistant-hint = Indsæt prompten i samtalen og derefter dine udgifter. Assistenten læser det hele: erstat navne med initialer, hvis du foretrækker det.
+import-prompt-copied = Prompt kopieret
+import-check-title = Tjek importen
+import-new-project = { $currency } · nyt projekt
+import-export-copy = { $currency } · kopi af en Counted-eksport
+import-participants = { $count ->
+    [one] 1 deltager
+   *[other] { $count } deltagere
+}
+import-balances = Saldi efter importen · { $count ->
+    [one] 1 deltager
+   *[other] { $count } deltagere
+}
+import-see-all = Se de { $count } andre
+import-count-expense = { $count ->
+    [one] 1 udgift
+   *[other] { $count } udgifter
+}
+import-count-transfer = { $count ->
+    [one] 1 overførsel
+   *[other] { $count } overførsler
+}
+import-count-gain = { $count ->
+    [one] 1 indtægt
+   *[other] { $count } indtægter
+}
+import-no-entries = Ingen udgifter
+import-period = { $from } til { $to }
+import-converted = Omregnet fra { $currencies }
+import-inferred-categories = { $count ->
+    [one] 1 udgift får en kategori ud fra sit navn.
+   *[other] { $count } udgifter får en kategori ud fra deres navn.
+}
+import-cents-adjusted = { $count ->
+    [one] 1 fordeling blev justeret med en øre.
+   *[other] { $count } fordelinger blev justeret med en øre.
+}
+import-legacy-negatives = { $count ->
+    [one] 1 post beholder et negativt beløb, som en ældre version af Counted skrev det.
+   *[other] { $count } poster beholder et negativt beløb, som en ældre version af Counted skrev dem.
+}
+import-export-lost = Ikke overført: tilbagevendende udgifter (dem, der allerede er oprettet, beholdes), egne eller omdøbte kategorier, emojien og budgetterne, hvem der har gjort krav på hvilken deltager, hvem der tilføjede hver udgift. Serveren kan ikke læse kopien, kun gætte, at den gentager et eksisterende projekt.
+import-removed-unknown = Denne eksport kommer fra en ældre version: fjernede deltagere kommer tilbage som deltagere.
+import-compare = Sammenlign med dit eget regnskab. Counted tjekker, at hver udgift går op, men kan ikke vide, om et beløb er læst forkert.
+import-clear-clipboard = Ryd udklipsholderen efter importen
+import-clear-clipboard-hint = Kun det kopierede element ryddes, ikke tastaturets historik.
+import-clipboard-not-cleared = Udklipsholderen kunne ikke ryddes.
+import-confirm = Importér projektet
+import-confirm-empty = Opret projektet
+import-sending-title = Importerer
+import-sent-count = Sendte poster: { $sent } / { $total }
+import-sending-hint = Udgifterne krypteres på denne enhed, før de sendes. Hold Counted åben, til det er færdigt.
+import-failed-title = Importen mislykkedes
+import-failed-count = { $count ->
+    [one] 1 problem.
+   *[other] { $count } problemer.
+} Intet blev oprettet. Ret det, og prøv igen.
+import-entry = Post { $number }
+import-entry-named = Post { $number } ”{ $name }”
+import-field-line = { $field }: { $message }
+import-more-problems = og { $count } til
+import-copy-problems = Kopiér problemerne
+import-copy-problems-hint = Hvis en AI-assistent har skrevet filen, så indsæt dem i den samme samtale: den ved, hvordan den skal rettes. Ellers send dem til den, der gav dig filen.
+import-problems-copied = Problemer kopieret
+import-pick-again = Vælg en anden fil
+import-paste-again = Indsæt igen
+import-pick-file = Vælg en fil
+import-field-project = Projekt
+import-field-participants = Deltagere
+import-field-name = Navn
+import-field-date = Dato
+import-field-amount = Beløb
+import-field-paid-by = Betalt af
+import-field-split = Til hvem
+import-field-type = Type
+import-field-currency = Valuta
+import-field-rate = Kurs
+import-field-category = Kategori
+import-field-description = Note
+import-problem-unknown-field = ukendt felt ”{ $key }”
+import-problem-unknown-field-unnamed = et feltnavn er ikke en del af formatet
+import-problem-missing-field = feltet ”{ $key }” mangler
+import-problem-null-field = ”{ $key }” er null
+import-problem-duplicate-key = ”{ $key }” står to gange i samme objekt
+import-problem-wrong-shape = denne værdi har den forkerte type
+import-problem-shape-paid-by = skal være et navn eller et objekt med navne og beløb
+import-problem-shape-split = skal være en liste med navne, {"{"}"amounts": ...{"}"} eller {"{"}"parts": ...{"}"}
+import-problem-not-a-participant = ”{ $name }” er ikke deltager
+import-problem-appears-twice = ”{ $name }” optræder to gange
+import-problem-twins = ”{ $first }” og ”{ $second }” kan forveksles med hinanden
+import-problem-hidden = indeholder et usynligt tegn ({ $char })
+import-problem-too-many-marks = for mange accenter på ét bogstav
+import-problem-empty = er tom
+import-problem-too-long = længere end { $max } tegn
+import-problem-not-positive = skal være et positivt tal
+import-problem-amount-out-of-range = beløbet er uden for det tilladte område
+import-problem-too-many-decimals = mere end to decimaler
+import-problem-bad-date = ”{ $value }” skal skrives ÅÅÅÅ-MM-DD
+import-problem-date-out-of-range = { $value } er uden for det tilladte område
+import-problem-sum-mismatch = totalen ({ $total }) svarer ikke til beløbet ({ $expected })
+import-problem-bad-parts = andele skal være positive tal
+import-problem-transfer-needs-split = en overførsel skal have et ”split”
+import-problem-sends-and-receives = ”{ $name }” både sender og modtager denne overførsel
+import-problem-currency-needs-rate = ”currency” skal have et ”rate”
+import-problem-same-currency = ”{ $code }” er projektets valuta
+import-problem-unknown-currency = ukendt valuta ”{ $code }”
+import-problem-bad-rate = kursen skal være et positivt tal
+import-problem-converted-out-of-range = det omregnede beløb er uden for det tilladte område
+import-problem-conversion-mismatch = beløbet svarer ikke til det oprindelige beløb gange kursen
+import-problem-unknown-category = ukendt kategori ”{ $id }”
+import-problem-unknown-type = ukendt type ”{ $value }”
+import-problem-too-many-entries = for mange poster: { $count }, højst 5000
+import-problem-too-many-people = { $count } personer, højst 100
+import-problem-no-people = ingen deltagere
+import-problem-file-total = posterne giver i alt mere end 10.000.000.000.000
+import-problem-row-unreadable = kunne ikke læses i eksporten: eksportér projektet igen fra en enhed, hvor det kan åbnes
+import-refused-too-large = Filen eller den kopierede tekst er større end 5 MB. Del den op i to projekter.
+import-refused-not-text = Det er ikke tekst. Gem det igen som en .json-fil.
+import-refused-no-code = Udklipsholderen indeholder ingen importkode. Kopiér hele assistentens svar, og tryk derefter på ”Indsæt igen”.
+import-refused-prompt = Udklipsholderen indeholder prompten, ikke assistentens svar. Indsæt prompten i samtalen med din assistent, tilføj dine udgifter, kopiér så hele svaret, og tryk på ”Indsæt igen”.
+import-refused-problem-list = Udklipsholderen indeholder listen over problemer. Indsæt den i samtalen med assistenten, og kopiér derefter det rettede svar.
+import-refused-tricount = Udklipsholderen indeholder et Tricount-link. Brug ”Fra Tricount” i stedet.
+import-refused-cut-off = Svaret ser ud til at være afkortet. Bed assistenten om en .json-fil i stedet for tekst.
+import-refused-malformed = Teksten er fejlformateret i linje { $line }, kolonne { $column }. Ofte mangler et komma eller et anførselstegn. Bed assistenten om filen igen.
+import-refused-too-complex = Teksten er for dybt indlejret eller for lang i linje { $line }, kolonne { $column }.
+import-refused-not-counted = Ikke en importfil fra Counted.
+import-refused-newer-version = Denne fil kommer fra en nyere version: opdater Counted.
+import-refused-unreadable = Filen kunne ikke læses. Gem den igen som en .json-fil.
+import-clipboard-empty = Udklipsholderen indeholder ingen tekst. Kopiér svaret igen. En adgangskode, der er kopieret fra en adgangskodeadministrator, læses aldrig.
+import-clipboard-denied = Counted kunne ikke læse udklipsholderen. Tillad indsættelse, når du bliver spurgt, eller vælg en fil.
+import-clipboard-denied-ios = Counted kunne ikke læse udklipsholderen. Tillad det under Indstillinger > Counted > Indsæt fra andre apps, eller vælg en fil.
+import-clipboard-blocked-web = Counted kunne ikke læse udklipsholderen. Tillad udklipsholderen i dette websteds indstillinger, eller vælg en fil.
+import-unfinished = Importen er ikke færdig. Saldiene er ufuldstændige, indtil den er færdig.
+import-resume = Genoptag
+import-resume-wrong-file = Det er ikke den fil, importen startede fra. Vælg den samme fil igen, eller kopiér den samme tekst.
+import-elsewhere = Import i gang på en anden enhed. Saldiene er ufuldstændige, indtil den er færdig. Åbn projektet igen senere.
+import-finish-anyway = Afslut alligevel
+import-finish-anyway-warning = Nogle poster kan mangle. Projektet viser saldiene for det, der blev importeret.
 
 ### Expenses
 
@@ -667,6 +867,9 @@ not-found-hint = Denne side findes ikke eller er flyttet.
 payers-title-paid-by = Betalt af
 payers-title-sender = Afsender
 payers-title-contributors = Bidragydere
+payers-title-received-by = Modtaget af
+gain-rule-notice = Fremover skylder den, der modtager en indtægt, de andre deres del. Saldiene i denne gruppe er ændret, og en afregnet gruppe kan igen vise gæld: afregn den med en overførsel.
+gain-rule-notice-dismiss = Forstået
 debtors-title-debtors = Skylder
 debtors-title-recipients = Modtagere
 debtors-title-beneficiaries = Begunstigede
@@ -728,6 +931,8 @@ help-minimal-transfers-a = Algoritmen parrer først saldi, der udligner hinanden
 help-import-tricount-q = Hvordan importerer jeg et projekt fra Tricount?
 help-import-tricount-a = Fra startskærmen trykker du på ”+”-knappen nederst og derefter
 help-import-tricount-b = Indsæt delelinket til det Tricount, du vil importere.
+help-import-json-q = Hvordan importerer jeg udgifter fra en anden app eller et regneark?
+help-import-json-a = Counted læser en JSON-fil i sit importformat, og en AI-assistent kan skrive en ud fra næsten hvad som helst. Tryk på ”+”, derefter ”Importér et projekt” og ”Kopiér prompten til en AI-assistent”, eller vælg en fil, du allerede har.
 help-encryption-q = Er mine data krypteret?
 help-encryption-a = Ja. Counted kombinerer to garantier:
 help-encryption-e2ee-term = End-to-end-kryptering
@@ -1094,6 +1299,10 @@ member-hide = Skjul i listerne
 error-user-not-admin = Medlemmet er ikke admin.
 error-creator-proof-invalid = Denne enhed oprettede ikke projektet.
 error-project-has-admin = Projektet har allerede en admin.
+error-stale-rev = Det blev ændret på en anden enhed imens. Prøv igen.
+error-rev-required = Der kræves en nyere version af appen for at gemme denne ændring. Opdater appen.
+participants-reloaded = Nogen har ændret deltagerne imens. De er genindlæst: tjek dem og gem igen.
+participants-reload-unreadable = Nogle deltagere kan ikke læses på denne enhed, så ændringerne af deltagerne blev ikke gemt. Åbn projektet igen.
 error-not-project-admin = Kun projektets admins kan gøre det.
 error-user-not-claimed = Denne deltager har ingen konto og kan derfor ikke være admin.
 error-project-key-rotated = Projektets nøgle er skiftet. Bed et medlem om det nye link.

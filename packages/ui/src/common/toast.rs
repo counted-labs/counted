@@ -21,6 +21,25 @@ struct Shown {
     leaving: bool,
 }
 
+/// How a toast reads: its `data-kind`, and whether the polite live region speaks it (a failure is an
+/// `alert` instead).
+fn kind_of(flash: &Flash) -> (&'static str, bool) {
+    match (flash.neutral, flash.success) {
+        (true, _) => ("neutral", true),
+        (false, true) => ("success", true),
+        (false, false) => ("error", false),
+    }
+}
+
+/// A success or a failure is felt; a neutral toast tells and asks nothing, so it is silent.
+fn toast_haptic(flash: &Flash) -> Option<Haptic> {
+    match (flash.neutral, flash.success) {
+        (true, _) => None,
+        (false, true) => Some(Haptic::Success),
+        (false, false) => Some(Haptic::Error),
+    }
+}
+
 /// One toast at a time, the next once the current one has played its exit, as a UIKit banner or
 /// an M3 snackbar does.
 #[derive(Default, Clone, PartialEq, Debug)]
@@ -102,7 +121,9 @@ pub fn ToastHost() -> Element {
             return;
         }
         let success = shown.flash.success;
-        haptic(if success { Haptic::Success } else { Haptic::Error });
+        if let Some(kind) = toast_haptic(&shown.flash) {
+            haptic(kind);
+        }
         spawn(async move {
             sleep(if success { SUCCESS_MS } else { ERROR_MS }).await;
             toasts.write().leave(id);
@@ -115,28 +136,30 @@ pub fn ToastHost() -> Element {
             div {
                 key: "{s.id}",
                 class: "app-toast",
-                "data-kind": if s.flash.success { "success" } else { "error" },
+                "data-kind": kind_of(&s.flash).0,
                 "data-leaving": if s.leaving { "true" },
                 // A success is spoken by the permanent live region below: a region inserted
                 // together with its text is often not announced. `alert` is, on insertion.
-                role: if !s.flash.success { "alert" },
-                aria_hidden: if s.flash.success { "true" },
+                role: if !kind_of(&s.flash).1 { "alert" },
+                aria_hidden: if kind_of(&s.flash).1 { "true" },
                 onclick: move |event| {
                     event.stop_propagation();
                     toasts.write().leave(s.id);
                 },
-                span { class: "app-toast-icon", aria_hidden: "true",
-                    if s.flash.success {
-                        CheckIcon { size: 18 }
-                    } else {
-                        "!"
+                if !s.flash.neutral {
+                    span { class: "app-toast-icon", aria_hidden: "true",
+                        if s.flash.success {
+                            CheckIcon { size: 18 }
+                        } else {
+                            "!"
+                        }
                     }
                 }
                 span { class: "min-w-0 flex-1", "{s.flash.msg}" }
             }
         }
         div { class: "sr-only", role: "status", aria_live: "polite", aria_atomic: "true",
-            if let Some(s) = shown.filter(|s| s.flash.success) {
+            if let Some(s) = shown.filter(|s| kind_of(&s.flash).1) {
                 "{s.flash.msg}"
             }
         }
@@ -149,6 +172,20 @@ mod tests {
 
     fn shown(t: &Toasts) -> Option<(u64, &str, bool)> {
         t.shown.as_ref().map(|s| (s.id, s.flash.msg.as_str(), s.leaving))
+    }
+
+    #[test]
+    fn a_neutral_toast_plays_no_haptic_and_the_others_keep_theirs() {
+        assert_eq!(toast_haptic(&Flash::neutral("a")), None);
+        assert_eq!(toast_haptic(&Flash::ok("a")), Some(Haptic::Success));
+        assert_eq!(toast_haptic(&Flash::err("a")), Some(Haptic::Error));
+    }
+
+    #[test]
+    fn a_neutral_toast_is_neither_a_success_nor_an_alert() {
+        assert_eq!(kind_of(&Flash::neutral("a")), ("neutral", true));
+        assert_eq!(kind_of(&Flash::ok("a")), ("success", true));
+        assert_eq!(kind_of(&Flash::err("a")), ("error", false));
     }
 
     #[test]

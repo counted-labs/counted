@@ -3248,6 +3248,10 @@
     width: calc(var(--spacing) * 4.5);
     height: calc(var(--spacing) * 4.5);
   }
+  .size-5 {
+    width: calc(var(--spacing) * 5);
+    height: calc(var(--spacing) * 5);
+  }
   .size-6 {
     width: calc(var(--spacing) * 6);
     height: calc(var(--spacing) * 6);
@@ -3645,6 +3649,9 @@
   .items-start {
     align-items: flex-start;
   }
+  .items-stretch {
+    align-items: stretch;
+  }
   .justify-between {
     justify-content: space-between;
   }
@@ -3704,6 +3711,9 @@
   }
   .gap-x-3 {
     column-gap: calc(var(--spacing) * 3);
+  }
+  .gap-x-4 {
+    column-gap: calc(var(--spacing) * 4);
   }
   .-space-x-2 {
     :where(& > :not(:last-child)) {
@@ -3905,6 +3915,10 @@
     border-style: var(--tw-border-style);
     border-width: 1.5px;
   }
+  .border-\[6px\] {
+    border-style: var(--tw-border-style);
+    border-width: 6px;
+  }
   .border-s-3 {
     border-inline-start-style: var(--tw-border-style);
     border-inline-start-width: 3px;
@@ -3997,6 +4011,12 @@
       border-color: color-mix(in oklab, var(--color-base-content) 50%, transparent);
     }
   }
+  .border-base-content\/60 {
+    border-color: var(--color-base-content);
+    @supports (color: color-mix(in lab, red, red)) {
+      border-color: color-mix(in oklab, var(--color-base-content) 60%, transparent);
+    }
+  }
   .border-primary {
     border-color: var(--color-primary);
   }
@@ -4023,6 +4043,9 @@
     @supports (color: color-mix(in lab, red, red)) {
       border-color: color-mix(in oklab, var(--color-secondary-content) 40%, transparent);
     }
+  }
+  .border-transparent {
+    border-color: transparent;
   }
   .border-warning\/50 {
     border-color: var(--color-warning);
@@ -4573,6 +4596,10 @@
   .break-all {
     word-break: break-all;
   }
+  .hyphens-auto {
+    -webkit-hyphens: auto;
+    hyphens: auto;
+  }
   .whitespace-normal {
     white-space: normal;
   }
@@ -4599,6 +4626,9 @@
         }
       }
     }
+  }
+  .progress-primary {
+    color: var(--color-primary);
   }
   .text-base-content {
     color: var(--color-base-content);
@@ -5157,6 +5187,17 @@
   .disabled\:opacity-60 {
     &:disabled {
       opacity: 60%;
+    }
+  }
+  .has-\[\:focus-visible\]\:ring-2 {
+    &:has(*:is(:focus-visible)) {
+      --tw-ring-shadow: var(--tw-ring-inset,) 0 0 0 calc(2px + var(--tw-ring-offset-width)) var(--tw-ring-color, currentcolor);
+      box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+    }
+  }
+  .has-\[\:focus-visible\]\:ring-primary {
+    &:has(*:is(:focus-visible)) {
+      --tw-ring-color: var(--color-primary);
     }
   }
   .has-\[select\:focus-visible\]\:outline-2 {

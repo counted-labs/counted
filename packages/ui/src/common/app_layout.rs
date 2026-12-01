@@ -1,7 +1,8 @@
 use crate::common::{
-    is_mobile, replay_queue, use_keyboard, use_overscroll, use_route_focus, use_sheet_drag, BottomDock, DeepLinkListener, Flash, KeyOfferSheet,
+    is_mobile, replay_queue, use_keyboard, use_overscroll, use_route_focus, use_sheet_drag, BottomDock, ChoiceSheetHost, DeepLinkListener, Flash, KeyOfferSheet,
     Landed, LocalStorageState, NavigationSync, PageTransition, Queue, SyncFailure, ToastHost,
 };
+use crate::common::queue_choice::{sendable, sendable_grew};
 use crate::common::queue_replay::{still_blocked, HeldKeys};
 use crate::demo::DemoBar;
 use crate::expenses::hooks::use_project_store::use_project_store;
@@ -38,6 +39,7 @@ pub fn AppLayout() -> Element {
             })));
         }
     });
+    crate::common::use_choice::use_choice_toast(pending_ops, flash);
     let auth = use_context::<Signal<Option<shared::Account>>>();
     let account_key = use_context::<Signal<Option<[u8; 32]>>>();
     let badges = use_context::<crate::badges::Badges>();
@@ -154,11 +156,11 @@ pub fn AppLayout() -> Element {
     });
 
     // A new write retries a blocked queue too: the web never sees a connectivity change, and every
-    // add, edit and delete goes through the queue.
-    let queued_len = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(pending_ops.peek().len())));
+    // add, edit and delete goes through the queue. So does a choice, which makes a parked entry
+    // sendable again.
+    let queued_len = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(sendable(&pending_ops.peek()))));
     use_effect(move || {
-        let len = pending_ops.read().len();
-        if len > queued_len.replace(len) && replay_blocked.peek().is_some() {
+        if sendable_grew(&queued_len, &pending_ops.read()) && replay_blocked.peek().is_some() {
             replay_blocked.set(None);
         }
     });
@@ -244,6 +246,7 @@ pub fn AppLayout() -> Element {
             BottomDock {}
         }
         KeyOfferSheet {}
+        ChoiceSheetHost {}
         ToastHost {}
     }
 }

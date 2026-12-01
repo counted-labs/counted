@@ -227,6 +227,65 @@ pub async fn read_clipboard() -> Option<String> {
     JsFuture::from(clipboard.read_text()).await.ok()?.as_string()
 }
 
+/// Whether this browser can read the clipboard at all (Firefox before 125 cannot).
+pub fn can_read_clipboard() -> bool {
+    clipboard_with("readText").is_some()
+}
+
+/// [`read_clipboard`], telling a refusal from an empty clipboard.
+pub async fn read_clipboard_text() -> crate::common::ClipboardRead {
+    use crate::common::ClipboardRead;
+    let Some(clipboard) = clipboard_with("readText") else {
+        return ClipboardRead::Denied;
+    };
+    match JsFuture::from(clipboard.read_text()).await.map(|v| v.as_string()) {
+        Ok(Some(text)) if !text.is_empty() => ClipboardRead::Text(text),
+        Ok(_) => ClipboardRead::Empty,
+        Err(_) => ClipboardRead::Denied,
+    }
+}
+
+pub enum PickedFile {
+    Cancelled,
+    Bytes(Vec<u8>),
+    Unreadable,
+}
+
+/// The browser's own picker, then at most `max` bytes of the chosen file through
+/// `Blob.slice().arrayBuffer()`: never the whole of a larger file, and nothing of it as text yet.
+pub async fn pick_file(accept: &str, max: usize) -> PickedFile {
+    let Some(doc) = document() else { return PickedFile::Unreadable };
+    let Some(body) = doc.body() else { return PickedFile::Unreadable };
+    let Some(input) = doc.create_element("input").ok().and_then(|e| e.dyn_into::<web_sys::HtmlInputElement>().ok()) else {
+        return PickedFile::Unreadable;
+    };
+    input.set_type("file");
+    input.set_accept(accept);
+    let _ = input.set_attribute("style", "position:fixed;left:-10000px;opacity:0");
+    let _ = body.append_child(&input);
+    let chosen = js_sys::Promise::new(&mut |resolve, _| {
+        let on_cancel = resolve.clone();
+        let changed = wasm_bindgen::closure::Closure::once_into_js(move || {
+            let _ = resolve.call1(&JsValue::NULL, &JsValue::TRUE);
+        });
+        let cancelled = wasm_bindgen::closure::Closure::once_into_js(move || {
+            let _ = on_cancel.call1(&JsValue::NULL, &JsValue::FALSE);
+        });
+        let _ = input.add_event_listener_with_callback("change", changed.unchecked_ref());
+        let _ = input.add_event_listener_with_callback("cancel", cancelled.unchecked_ref());
+    });
+    input.click();
+    let chosen = JsFuture::from(chosen).await.ok().and_then(|v| v.as_bool()).unwrap_or(false);
+    let file = input.files().and_then(|files| files.get(0));
+    input.remove();
+    let Some(file) = file.filter(|_| chosen) else { return PickedFile::Cancelled };
+    let Ok(part) = file.slice_with_f64_and_f64(0.0, max as f64) else { return PickedFile::Unreadable };
+    match JsFuture::from(part.array_buffer()).await {
+        Ok(buffer) => PickedFile::Bytes(js_sys::Uint8Array::new(&buffer).to_vec()),
+        Err(_) => PickedFile::Unreadable,
+    }
+}
+
 /// The navigator only when `navigator.share` is a function, checked through `Reflect` for the
 /// same reason as [`clipboard_with`]: Firefox on desktop and Chrome on Linux have no Web Share.
 fn navigator_with_share() -> Option<web_sys::Navigator> {

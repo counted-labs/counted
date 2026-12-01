@@ -46,10 +46,60 @@ queue-not-saved = Seda muudatust ei saanud selles seadmes salvestada. Midagi ei 
 unsent-title = Saatmata muudatused
 unsent-row-hint = Neid muudatusi ei saa praegu sellest seadmest saata. Need jäävad siia, kuni neid saab saata või kuni sa need hülgad.
 unsent-body = Puuduta muudatust, et see hüljata.
+unsent-body-choice = Puuduta muudatust, et seda vaadata või hüljata.
 unsent-unnamed = Nimetu muudatus
 unsent-discard-title = Kas hüljata see muudatus?
 unsent-discard-message = See kustutatakse sellest seadmest ja seda ei saadeta kunagi.
 unsent-discard-failed = Sellest muudatusest ei õnnestunud loobuda: selle seadme salvestusruum on täis.
+choice-toast = Sinu muudatust kirjes „{ $name }“ ei saanud saata: see ootab sinu valikut.
+choice-toast-unnamed = Üht muudatust ei saanud saata: see ootab sinu valikut.
+choice-badge = Vajab valikut
+choice-unsent-waiting = Ootab sinu valikut
+choice-unsent-discard-only = Saab ainult hüljata
+choice-kind-edit = Kulu muudatus
+choice-kind-delete = Kulu kustutamine
+choice-kind-add = Uus kulu
+choice-kind-project = Projekti muudatus
+choice-conflict-title = Mida tahad alles jätta?
+choice-conflict-body = Sama asja muudeti projektis enne, kui sinu muudatust sai saata. Vali iga osa kohta, mida alles jätad. Seni jääb sinu muudatus sellesse seadmesse.
+choice-part-money = Summa ja jaotus
+choice-part-project = Nimi ja kirjeldus
+choice-part-newer = Seda osa ei saa siin näidata. Valimiseks uuenda rakendust.
+choice-theirs = Praegu projektis
+choice-theirs-by = Muutis { $name }
+choice-mine = Sinu muudatus
+choice-keep-mine = Jäta minu oma
+choice-keep-theirs = Jäta projektis olev
+choice-keep-theirs-hint = Sinu muudatus selles osas hüljatakse.
+choice-pick-each = Vali iga osa kohta, mida alles jätad.
+choice-apply = Rakenda minu valikud
+choice-discard-mine = Hülga minu muudatus
+choice-changed-again = Seda kulu muudeti projektis pärast sinu valikut uuesti. Vali uuesti.
+choice-gone-title = See kulu on kustutatud
+choice-gone-body = See kustutati enne, kui sinu muudatust sai saata, ja jääb kustutatuks. Kui sul on seda veel vaja, kopeeri sisestatu või lisa uus kulu.
+choice-gone-new-title = Seda kulu ei saanud lisada
+choice-gone-new-body = Projekt on kustutatud või sa ei ole enam selles. Kui sul on seda kulu veel vaja, kopeeri sisestatu.
+choice-gone-project-title = See projekt on kustutatud
+choice-gone-project-body = See kustutati enne, kui sinu muudatust sai saata, ja jääb kustutatuks. Siin on projekt sellisena, nagu see seade seda nägi, koos sinu muudatusega.
+choice-entered = Mida sa sisestasid
+choice-copy-all = Kopeeri kõik
+choice-copy-value = Kopeeri see väärtus
+choice-discard = Hülga see muudatus
+choice-remove-title = Seda kulu on muudetud
+choice-remove-body = Seda muudeti projektis enne, kui sinu kustutamist sai saata. Siin on kulu sellisena, nagu see praegu on.
+choice-remove-keep = Jäta kulu alles
+choice-remove-anyway = Kustuta ikkagi
+choice-remove-confirm-title = Kas kustutada see kulu?
+choice-remove-confirm-body = See kustutamine ootab sinu kinnitust. Siin on kulu sellisena, nagu see praegu on.
+choice-move-body = Seda muudeti projektis enne, kui sinu teisaldamist sai saata. Midagi ei teisaldatud. Siin on kulu sellisena, nagu see praegu on. Kui teisaldad selle ikkagi, läheb see muudatus kaotsi.
+choice-move-cancel = Tühista teisaldamine
+choice-move-anyway = Teisalda ikkagi
+choice-moved-body = See kopeeriti projekti „{ $project }“ ja seejärel muudeti seda siin enne, kui see sai sellest projektist eemaldatud. Praegu on see mõlemas projektis. Siin on selle projekti kulu sellisena, nagu see praegu on. Kui teisaldad selle ikkagi, läheb see muudatus kaotsi.
+choice-part-status = Olek
+choice-on-device = Selles seadmes
+choice-unreadable-expense = Seda kulu ei saa praegu kontrollida. Proovi uuesti, kui oled võrgus.
+choice-unreadable-project = Seda projekti ei saa praegu kontrollida. Proovi uuesti, kui oled võrgus.
+choice-nothing-left = Polnud enam midagi hüljata: see muudatus oli juba saadetud või hüljatud.
 
 ### Errors
 
@@ -191,6 +241,9 @@ verify-email-request-waiting = E-post kinnitatud. Sind ootab jagamiskutse.
 verify-email-back-to-login = Tagasi sisselogimisse
 verify-email-intro = Sisesta oma parool, et kinnitada, et see aadress on sinu oma.
 verify-email-submit = Kinnita minu aadress
+verify-email-link-damaged = See link tundub poolik. Ava see uuesti kirjast või kopeeri see tervikuna oma brauserisse.
+verify-email-link-dead = See link enam ei tööta. See võib olla aegunud (lingid kehtivad 24 tundi) või asendatud uuema registreerimisega. Ava kõige uuem kiri või küsi allpool uus link.
+verify-email-new-link = Saa uus link
 
 ### Project status
 
@@ -367,6 +420,153 @@ import-tricount-link-label = Tricounti link või võti
 import-tricount-key-required = Sisesta Tricounti link või võti.
 import-tricount-encryption-failed = Krüpteerimine ebaõnnestus.
 import-tricount-unimportable = Midagi ei imporditud: selles Tricountis on Tricounti kontoga liikmeid või summasid, mis ei klapi (mõjutatud kirjeid: { $count }).
+import-tricount-income = Midagi ei imporditud: selles Tricountis on tulusid, mida Counted veel importida ei oska (mõjutatud kirjeid: { $count }).
+projects-import = Impordi projekt
+import-from-tricount = Tricountist
+import-from-file = .json-failist
+import-paste = Kleebi lõikelaualt
+import-privacy = Loetakse selles seadmes. Iga kulu krüpteeritakse enne saatmist: server ei saa seda lugeda.
+import-no-file = Faili veel pole?
+import-copy-prompt = Kopeeri juhis AI-assistendile
+import-guide = Vormingu juhend (inglise keeles)
+import-assistant-hint = Kleebi juhis vestlusesse, seejärel oma kulud. Assistent loeb kõike: asenda nimed soovi korral initsiaalidega.
+import-prompt-copied = Juhis kopeeritud
+import-check-title = Kontrolli importi
+import-new-project = { $currency } · uus projekt
+import-export-copy = { $currency } · Countedi ekspordi koopia
+import-participants = { $count ->
+    [one] 1 osaleja
+   *[other] { $count } osalejat
+}
+import-balances = Saldod pärast importi · { $count ->
+    [one] 1 osaleja
+   *[other] { $count } osalejat
+}
+import-see-all = Näita ülejäänud { $count }
+import-count-expense = { $count ->
+    [one] 1 kulu
+   *[other] { $count } kulu
+}
+import-count-transfer = { $count ->
+    [one] 1 ülekanne
+   *[other] { $count } ülekannet
+}
+import-count-gain = { $count ->
+    [one] 1 tulu
+   *[other] { $count } tulu
+}
+import-no-entries = Kulusid pole
+import-period = { $from } - { $to }
+import-converted = Teisendatud valuutadest { $currencies }
+import-inferred-categories = { $count ->
+    [one] 1 kulu saab nime järgi kategooria.
+   *[other] { $count } kulu saavad nime järgi kategooria.
+}
+import-cents-adjusted = { $count ->
+    [one] 1 jaotus kohandati ühe sendi võrra.
+   *[other] { $count } jaotust kohandati ühe sendi võrra.
+}
+import-legacy-negatives = { $count ->
+    [one] 1 kirje säilitab negatiivse summa, nagu Countedi vanem versioon selle kirjutas.
+   *[other] { $count } kirjet säilitavad negatiivse summa, nagu Countedi vanem versioon need kirjutas.
+}
+import-export-lost = Üle ei tule: korduvad kulud (juba loodud jäävad alles), kohandatud või ümbernimetatud kategooriad, emoji ja eelarved, kes millise osaleja endale võttis, kes iga kulu lisas. Server ei saa koopiat lugeda, vaid ainult oletada, et see kordab olemasolevat projekti.
+import-removed-unknown = See eksport on vanemast versioonist: eemaldatud osalejad tulevad tagasi osalejatena.
+import-compare = Võrdle oma arvestusega. Counted kontrollib, et iga kulu klapib, kuid ei saa teada, kas mõni summa on valesti loetud.
+import-clear-clipboard = Tühjenda lõikelaud pärast importi
+import-clear-clipboard-hint = Tühjendatakse ainult kopeeritud üksus, mitte klaviatuuri ajalugu.
+import-clipboard-not-cleared = Lõikelauda ei õnnestunud tühjendada.
+import-confirm = Impordi projekt
+import-confirm-empty = Loo projekt
+import-sending-title = Importimine
+import-sent-count = Saadetud kirjed: { $sent } / { $total }
+import-sending-hint = Kulud krüpteeritakse selles seadmes enne saatmist. Hoia Counted lõpuni avatuna.
+import-failed-title = Import ebaõnnestus
+import-failed-count = { $count ->
+    [one] 1 probleem.
+   *[other] { $count } probleemi.
+} Midagi ei loodud. Paranda ja proovi uuesti.
+import-entry = Kirje { $number }
+import-entry-named = Kirje { $number } „{ $name }“
+import-field-line = { $field }: { $message }
+import-more-problems = ja veel { $count }
+import-copy-problems = Kopeeri probleemid
+import-copy-problems-hint = Kui faili kirjutas AI-assistent, kleebi need samasse vestlusesse: see oskab faili parandada. Muul juhul saada need sellele, kes sulle faili andis.
+import-problems-copied = Probleemid kopeeritud
+import-pick-again = Vali teine fail
+import-paste-again = Kleebi uuesti
+import-pick-file = Vali fail
+import-field-project = Projekt
+import-field-participants = Osalejad
+import-field-name = Nimi
+import-field-date = Kuupäev
+import-field-amount = Summa
+import-field-paid-by = Maksis
+import-field-split = Kellele
+import-field-type = Tüüp
+import-field-currency = Valuuta
+import-field-rate = Kurss
+import-field-category = Kategooria
+import-field-description = Märkus
+import-problem-unknown-field = tundmatu väli „{ $key }“
+import-problem-unknown-field-unnamed = välja nimi ei kuulu vormingusse
+import-problem-missing-field = väli „{ $key }“ puudub
+import-problem-null-field = „{ $key }“ on null
+import-problem-duplicate-key = „{ $key }“ on samas objektis kirjas kaks korda
+import-problem-wrong-shape = sellel väärtusel on vale tüüp
+import-problem-shape-paid-by = peab olema nimi või nimede ja summadega objekt
+import-problem-shape-split = peab olema nimede loend, {"{"}"amounts": ...{"}"} või {"{"}"parts": ...{"}"}
+import-problem-not-a-participant = „{ $name }“ ei ole osaleja
+import-problem-appears-twice = „{ $name }“ esineb kaks korda
+import-problem-twins = „{ $first }“ ja „{ $second }“ võib omavahel segi ajada
+import-problem-hidden = sisaldab nähtamatut märki ({ $char })
+import-problem-too-many-marks = liiga palju diakriitilisi märke ühel tähel
+import-problem-empty = on tühi
+import-problem-too-long = pikem kui { $max } märki
+import-problem-not-positive = peab olema positiivne arv
+import-problem-amount-out-of-range = summa on lubatud vahemikust väljas
+import-problem-too-many-decimals = rohkem kui kaks kümnendkohta
+import-problem-bad-date = „{ $value }“ peab olema kujul AAAA-KK-PP
+import-problem-date-out-of-range = { $value } on lubatud vahemikust väljas
+import-problem-sum-mismatch = kogusumma ({ $total }) ei klapi summaga ({ $expected })
+import-problem-bad-parts = osad peavad olema positiivsed arvud
+import-problem-transfer-needs-split = ülekanne vajab välja „split“
+import-problem-sends-and-receives = „{ $name }“ nii saadab kui ka saab selle ülekande
+import-problem-currency-needs-rate = „currency“ vajab välja „rate“
+import-problem-same-currency = „{ $code }“ on projekti valuuta
+import-problem-unknown-currency = tundmatu valuuta „{ $code }“
+import-problem-bad-rate = kurss peab olema positiivne arv
+import-problem-converted-out-of-range = teisendatud summa on lubatud vahemikust väljas
+import-problem-conversion-mismatch = summa ei klapi algse summa ja kursi korrutisega
+import-problem-unknown-category = tundmatu kategooria „{ $id }“
+import-problem-unknown-type = tundmatu tüüp „{ $value }“
+import-problem-too-many-entries = liiga palju kirjeid: { $count }, kuni 5000
+import-problem-too-many-people = { $count } inimest, kuni 100
+import-problem-no-people = osalejaid pole
+import-problem-file-total = kirjete kogusumma ületab 10 000 000 000 000
+import-problem-row-unreadable = eksporditud andmetest ei saanud lugeda: ekspordi projekt uuesti seadmest, kus see avaneb
+import-refused-too-large = Fail või kopeeritud tekst on suurem kui 5 MB. Jaga see kaheks projektiks.
+import-refused-not-text = See ei ole tekst. Salvesta see uuesti .json-failina.
+import-refused-no-code = Lõikelaual pole impordikoodi. Kopeeri assistendi kogu vastus ja puuduta siis „Kleebi uuesti“.
+import-refused-prompt = Lõikelaual on juhis, mitte assistendi vastus. Kleebi juhis vestlusesse oma assistendiga, lisa oma kulud, kopeeri siis selle kogu vastus ja puuduta „Kleebi uuesti“.
+import-refused-problem-list = Lõikelaual on probleemide loend. Kleebi see vestlusesse assistendiga ja kopeeri siis selle parandatud vastus.
+import-refused-tricount = Lõikelaual on Tricounti link. Kasuta selle asemel valikut „Tricountist“.
+import-refused-cut-off = Vastus tundub katkenud. Palu assistendilt teksti asemel .json-faili.
+import-refused-malformed = Tekst on vigane real { $line }, veerus { $column }. Sageli puudub koma või jutumärk. Palu assistendilt fail uuesti.
+import-refused-too-complex = Tekst on liiga sügavalt pesastatud või liiga pikk real { $line }, veerus { $column }.
+import-refused-not-counted = See ei ole Countedi impordifail.
+import-refused-newer-version = See fail on uuemast versioonist: uuenda Countedit.
+import-refused-unreadable = Faili ei õnnestunud lugeda. Salvesta see uuesti .json-failina.
+import-clipboard-empty = Lõikelaual pole teksti. Kopeeri vastus uuesti. Paroolihaldurist kopeeritud parooli ei loeta kunagi.
+import-clipboard-denied = Counted ei saanud lõikelauda lugeda. Luba kleepimine, kui seda küsitakse, või vali fail.
+import-clipboard-denied-ios = Counted ei saanud lõikelauda lugeda. Luba see jaotises Seaded > Counted > Kleebi teistest rakendustest või vali fail.
+import-clipboard-blocked-web = Counted ei saanud lõikelauda lugeda. Luba lõikelaud selle saidi seadetes või vali fail.
+import-unfinished = Import pole lõpetatud. Saldod on puudulikud, kuni see lõpeb.
+import-resume = Jätka
+import-resume-wrong-file = See ei ole fail, millest see import algas. Vali sama fail uuesti või kopeeri sama tekst.
+import-elsewhere = Import käib teises seadmes. Saldod on puudulikud, kuni see lõpeb. Ava projekt hiljem uuesti.
+import-finish-anyway = Lõpeta ikkagi
+import-finish-anyway-warning = Mõned kirjed võivad puududa. Projekt näitab imporditud osa saldosid.
 
 ### Expenses
 
@@ -667,6 +867,9 @@ not-found-hint = Seda lehte pole olemas või see on teisaldatud.
 payers-title-paid-by = Maksis
 payers-title-sender = Saatja
 payers-title-contributors = Panustajad
+payers-title-received-by = Sai
+gain-rule-notice = Nüüdsest võlgneb see, kes saab tulu, teistele nende osa. Selle grupi saldod muutusid ja tasaarveldatud grupis võib jälle võlgu olla: tasu need ülekandega.
+gain-rule-notice-dismiss = Selge
 debtors-title-debtors = Võlgneb
 debtors-title-recipients = Saajad
 debtors-title-beneficiaries = Kasusaajad
@@ -728,6 +931,8 @@ help-minimal-transfers-a = Algoritm seob esmalt saldod, mis täpselt tasakaalust
 help-import-tricount-q = Kuidas projekti Tricountist importida?
 help-import-tricount-a = Puuduta avakuval all olevat nuppu „+“ ja seejärel
 help-import-tricount-b = Kleebi imporditava Tricounti jagamislink.
+help-import-json-q = Kuidas importida kulusid teisest rakendusest või arvutustabelist?
+help-import-json-a = Counted loeb oma impordivormingus JSON-faili ja AI-assistent oskab selle kirjutada peaaegu millest tahes. Puuduta „+“, seejärel „Impordi projekt“ ja „Kopeeri juhis AI-assistendile“ või vali fail, mis sul juba on.
 help-encryption-q = Kas minu andmed on krüpteeritud?
 help-encryption-a = Jah. Counted ühendab kaks tagatist:
 help-encryption-e2ee-term = Otsast otsani krüpteerimine
@@ -1094,6 +1299,10 @@ member-hide = Peida loenditest
 error-user-not-admin = See liige pole admin.
 error-creator-proof-invalid = See seade ei loonud seda projekti.
 error-project-has-admin = Sellel projektil on juba admin.
+error-stale-rev = Seda muudeti vahepeal teises seadmes. Proovi uuesti.
+error-rev-required = Selle muudatuse salvestamiseks on vaja rakenduse uuemat versiooni. Uuenda rakendust.
+participants-reloaded = Keegi muutis vahepeal osalejaid. Need laaditi uuesti: kontrolli neid ja salvesta uuesti.
+participants-reload-unreadable = Mõnda osalejat ei saa selles seadmes lugeda, seega osalejate muudatusi ei salvestatud. Ava projekt uuesti.
 error-not-project-admin = Seda saavad teha ainult projekti adminid.
 error-user-not-claimed = Sellel osalejal pole kontot, seega ei saa ta olla admin.
 error-project-key-rotated = Projekti võti muutus. Küsi mõnelt liikmelt uut linki.
