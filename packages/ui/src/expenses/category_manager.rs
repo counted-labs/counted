@@ -644,7 +644,7 @@ mod tests {
                 crate::common::test_fixtures::make_expense_with_category(&k, 2, "Taxi", "Transport"),
             ],
             payments: vec![],
-            version: None, gain_rule_pinned: false,
+            version: None,
         };
         let data = crate::expenses::helpers::project_data::build(Some(k), Some(&live), None);
         let (counts, referenced) = usage(Some(&data), Some(&RecurringData::default()));

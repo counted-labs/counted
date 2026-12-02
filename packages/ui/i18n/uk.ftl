@@ -48,60 +48,10 @@ queue-not-saved = Цю зміну не вдалося зберегти на ць
 unsent-title = Ненадіслані зміни
 unsent-row-hint = Ці зміни поки що не можна надіслати з цього пристрою. Вони залишаються тут, доки їх не вдасться надіслати або доки ти їх не відкинеш.
 unsent-body = Торкнися зміни, щоб відкинути її.
-unsent-body-choice = Торкнися зміни, щоб переглянути або відкинути її.
 unsent-unnamed = Зміна без назви
 unsent-discard-title = Відкинути цю зміну?
 unsent-discard-message = Її буде видалено з цього пристрою, і вона ніколи не буде надіслана.
 unsent-discard-failed = Цю зміну не вдалося відкинути: сховище цього пристрою заповнене.
-choice-toast = Твою зміну «{ $name }» не вдалося надіслати: вона чекає на твій вибір.
-choice-toast-unnamed = Одну зміну не вдалося надіслати: вона чекає на твій вибір.
-choice-badge = Чекає вибору
-choice-unsent-waiting = Чекає на твій вибір
-choice-unsent-discard-only = Можна лише відкинути
-choice-kind-edit = Зміна витрати
-choice-kind-delete = Видалення витрати
-choice-kind-add = Нова витрата
-choice-kind-project = Зміна проєкту
-choice-conflict-title = Що ти хочеш залишити?
-choice-conflict-body = Те саме змінили в проєкті ще до того, як твою зміну вдалося надіслати. Для кожної частини вибери, що залишаєш. Доти твоя зміна залишається на цьому пристрої.
-choice-part-money = Сума й розподіл
-choice-part-project = Назва й опис
-choice-part-newer = Цю частину тут не можна показати. Онови застосунок, щоб вибрати.
-choice-theirs = Зараз у проєкті
-choice-theirs-by = Автор зміни: { $name }
-choice-mine = Твоя зміна
-choice-keep-mine = Залишити мою
-choice-keep-theirs = Залишити те, що в проєкті
-choice-keep-theirs-hint = Твою зміну в цій частині буде відкинуто.
-choice-pick-each = Для кожної частини вибери, що залишаєш.
-choice-apply = Застосувати мій вибір
-choice-discard-mine = Відкинути мою зміну
-choice-changed-again = Цю витрату знову змінили в проєкті після твого вибору. Вибери ще раз.
-choice-gone-title = Цю витрату видалено
-choice-gone-body = Її видалили ще до того, як твою зміну вдалося надіслати, і вона залишиться видаленою. Якщо вона тобі ще потрібна, скопіюй введені дані або додай нову витрату.
-choice-gone-new-title = Не вдалося додати цю витрату
-choice-gone-new-body = Проєкт видалено, або ти більше не входиш до нього. Якщо витрата тобі ще потрібна, скопіюй введені дані.
-choice-gone-project-title = Цей проєкт видалено
-choice-gone-project-body = Його видалили ще до того, як твою зміну вдалося надіслати, і він залишиться видаленим. Ось проєкт, яким його бачив цей пристрій, із твоєю зміною.
-choice-entered = Введені дані
-choice-copy-all = Копіювати все
-choice-copy-value = Копіювати це значення
-choice-discard = Відкинути цю зміну
-choice-remove-title = Цю витрату змінено
-choice-remove-body = Її змінили в проєкті ще до того, як твоє видалення вдалося надіслати. Ось витрата, якою вона є зараз.
-choice-remove-keep = Залишити витрату
-choice-remove-anyway = Усе одно видалити
-choice-remove-confirm-title = Видалити цю витрату?
-choice-remove-confirm-body = Це видалення чекає на твоє підтвердження. Ось витрата, якою вона є зараз.
-choice-move-body = Її змінили в проєкті ще до того, як твоє переміщення вдалося надіслати. Нічого не переміщено. Ось витрата, якою вона є зараз. Якщо ти все одно її перемістиш, цю зміну буде втрачено.
-choice-move-cancel = Скасувати переміщення
-choice-move-anyway = Усе одно перемістити
-choice-moved-body = Її скопіювали до «{ $project }», а потім змінили тут, перш ніж вдалося прибрати її з цього проєкту. Поки що вона є в обох проєктах. Ось витрата цього проєкту, якою вона є зараз. Якщо ти все одно її перемістиш, цю зміну буде втрачено.
-choice-part-status = Статус
-choice-on-device = На цьому пристрої
-choice-unreadable-expense = Цю витрату зараз неможливо перевірити. Спробуй ще раз, коли будеш у мережі.
-choice-unreadable-project = Цей проєкт зараз неможливо перевірити. Спробуй ще раз, коли будеш у мережі.
-choice-nothing-left = Уже не було чого відкидати: цю зміну вже надіслано або відкинуто.
 
 ### Errors
 
@@ -243,9 +193,6 @@ verify-email-request-waiting = Адресу підтверджено. На те�
 verify-email-back-to-login = Назад до входу
 verify-email-intro = Введи свій пароль, щоб підтвердити, що ця адреса твоя.
 verify-email-submit = Підтвердити мою адресу
-verify-email-link-damaged = Це посилання виглядає неповним. Відкрий його знову з листа або скопіюй його повністю у браузер.
-verify-email-link-dead = Це посилання більше не працює. Можливо, воно застаріло (посилання діють 24 години) або його замінила новіша реєстрація. Відкрий найновіший лист або отримай нове посилання нижче.
-verify-email-new-link = Отримати нове посилання
 
 ### Project status
 
@@ -424,171 +371,6 @@ import-tricount-link-label = Посилання або ключ Tricount
 import-tricount-key-required = Введи посилання або ключ Tricount.
 import-tricount-encryption-failed = Шифрування не вдалося.
 import-tricount-unimportable = Нічого не імпортовано: цей Tricount має учасників з обліковим записом Tricount або суми, що не сходяться (зачеплені записи: { $count }).
-import-tricount-income = Нічого не імпортовано: цей Tricount має доходи, які Counted поки не може імпортувати (зачеплені записи: { $count }).
-projects-import = Імпортувати проєкт
-import-from-tricount = З Tricount
-import-from-file = З файлу .json
-import-paste = Вставити з буфера обміну
-import-privacy = Читається на цьому пристрої. Кожна витрата шифрується перед надсиланням: сервер не може її прочитати.
-import-no-file = Ще немає файлу?
-import-copy-prompt = Скопіювати промпт для ШІ-асистента
-import-guide = Довідник формату (англійською)
-import-assistant-hint = Встав промпт у розмову, а потім свої витрати. Асистент читає все: заміни імена ініціалами, якщо хочеш.
-import-prompt-copied = Промпт скопійовано
-import-check-title = Перевірити імпорт
-import-new-project = { $currency } · новий проєкт
-import-export-copy = { $currency } · копія експорту з Counted
-import-participants = { $count ->
-    [one] { $count } учасник
-    [few] { $count } учасники
-    [many] { $count } учасників
-   *[other] { $count } учасника
-}
-import-balances = Баланси після імпорту · { $count ->
-    [one] { $count } учасник
-    [few] { $count } учасники
-    [many] { $count } учасників
-   *[other] { $count } учасника
-}
-import-see-all = Показати решту ({ $count })
-import-count-expense = { $count ->
-    [one] { $count } витрата
-    [few] { $count } витрати
-    [many] { $count } витрат
-   *[other] { $count } витрати
-}
-import-count-transfer = { $count ->
-    [one] { $count } переказ
-    [few] { $count } перекази
-    [many] { $count } переказів
-   *[other] { $count } переказу
-}
-import-count-gain = { $count ->
-    [one] { $count } надходження
-    [few] { $count } надходження
-    [many] { $count } надходжень
-   *[other] { $count } надходження
-}
-import-no-entries = Немає витрат
-import-period = Від { $from } до { $to }
-import-converted = Конвертовано з { $currencies }
-import-inferred-categories = { $count ->
-    [one] { $count } витрата отримає категорію за своєю назвою.
-    [few] { $count } витрати отримають категорію за своєю назвою.
-    [many] { $count } витрат отримають категорію за своєю назвою.
-   *[other] { $count } витрати отримають категорію за своєю назвою.
-}
-import-cents-adjusted = { $count ->
-    [one] { $count } розподіл скориговано на один цент.
-    [few] { $count } розподіли скориговано на один цент.
-    [many] { $count } розподілів скориговано на один цент.
-   *[other] { $count } розподілу скориговано на один цент.
-}
-import-legacy-negatives = { $count ->
-    [one] { $count } запис зберігає від’ємну суму, як її записала старіша версія Counted.
-    [few] { $count } записи зберігають від’ємну суму, як їх записала старіша версія Counted.
-    [many] { $count } записів зберігають від’ємну суму, як їх записала старіша версія Counted.
-   *[other] { $count } запису зберігають від’ємну суму, як їх записала старіша версія Counted.
-}
-import-export-lost = Не переноситься: регулярні витрати (уже створені зберігаються), власні або перейменовані категорії, емодзі та бюджети, хто якого учасника обрав собі, хто додав кожну витрату. Сервер не може прочитати копію, лише здогадатися, що вона повторює наявний проєкт.
-import-removed-unknown = Цей експорт зі старішої версії: вилучені учасники повертаються як учасники.
-import-compare = Порівняй зі своїми підрахунками. Counted перевіряє, що кожна витрата сходиться, але не може знати, чи якусь суму прочитано неправильно.
-import-clear-clipboard = Очистити буфер обміну після імпорту
-import-clear-clipboard-hint = Очищується лише скопійований елемент, а не історія клавіатури.
-import-clipboard-not-cleared = Не вдалося очистити буфер обміну.
-import-confirm = Імпортувати проєкт
-import-confirm-empty = Створити проєкт
-import-sending-title = Імпортування
-import-sent-count = Надіслано записів: { $sent } / { $total }
-import-sending-hint = Витрати шифруються на цьому пристрої перед надсиланням. Тримай Counted відкритим до кінця.
-import-failed-title = Імпорт не вдався
-import-failed-count = { $count ->
-    [one] { $count } проблема.
-    [few] { $count } проблеми.
-    [many] { $count } проблем.
-   *[other] { $count } проблеми.
-} Нічого не створено. Виправ і спробуй ще раз.
-import-entry = Запис { $number }
-import-entry-named = Запис { $number } «{ $name }»
-import-field-line = { $field }: { $message }
-import-more-problems = і ще { $count }
-import-copy-problems = Скопіювати проблеми
-import-copy-problems-hint = Якщо файл написав ШІ-асистент, встав їх у ту саму розмову: він знатиме, як його виправити. Інакше надішли їх тому, хто дав тобі файл.
-import-problems-copied = Проблеми скопійовано
-import-pick-again = Вибрати інший файл
-import-paste-again = Вставити ще раз
-import-pick-file = Вибрати файл
-import-field-project = Проєкт
-import-field-participants = Учасники
-import-field-name = Назва
-import-field-date = Дата
-import-field-amount = Сума
-import-field-paid-by = Заплатив(ла)
-import-field-split = Для кого
-import-field-type = Тип
-import-field-currency = Валюта
-import-field-rate = Курс
-import-field-category = Категорія
-import-field-description = Нотатка
-import-problem-unknown-field = невідоме поле «{ $key }»
-import-problem-unknown-field-unnamed = назва поля не входить до формату
-import-problem-missing-field = бракує поля «{ $key }»
-import-problem-null-field = «{ $key }» має значення null
-import-problem-duplicate-key = «{ $key }» записано двічі в одному об’єкті
-import-problem-wrong-shape = це значення має неправильний тип
-import-problem-shape-paid-by = має бути ім’ям або об’єктом з іменами та сумами
-import-problem-shape-split = має бути списком імен, {"{"}"amounts": ...{"}"} або {"{"}"parts": ...{"}"}
-import-problem-not-a-participant = «{ $name }» не є учасником
-import-problem-appears-twice = «{ $name }» трапляється двічі
-import-problem-twins = «{ $first }» і «{ $second }» можна сплутати
-import-problem-hidden = містить невидимий символ ({ $char })
-import-problem-too-many-marks = забагато діакритичних знаків на одній літері
-import-problem-empty = порожнє
-import-problem-too-long = довше за { $max } символів
-import-problem-not-positive = має бути додатним числом
-import-problem-amount-out-of-range = сума поза допустимими межами
-import-problem-too-many-decimals = більше двох знаків після коми
-import-problem-bad-date = «{ $value }» має бути у форматі РРРР-ММ-ДД
-import-problem-date-out-of-range = { $value } поза допустимими межами
-import-problem-sum-mismatch = загальна сума ({ $total }) не збігається із сумою ({ $expected })
-import-problem-bad-parts = частки мають бути додатними числами
-import-problem-transfer-needs-split = для переказу потрібне «split»
-import-problem-sends-and-receives = «{ $name }» і надсилає, і отримує цей переказ
-import-problem-currency-needs-rate = для «currency» потрібне «rate»
-import-problem-same-currency = «{ $code }» - валюта проєкту
-import-problem-unknown-currency = невідома валюта «{ $code }»
-import-problem-bad-rate = курс має бути додатним числом
-import-problem-converted-out-of-range = конвертована сума поза допустимими межами
-import-problem-conversion-mismatch = сума не збігається з початковою сумою, помноженою на курс
-import-problem-unknown-category = невідома категорія «{ $id }»
-import-problem-unknown-type = невідомий тип «{ $value }»
-import-problem-too-many-entries = забагато записів: { $count }, щонайбільше 5000
-import-problem-too-many-people = осіб: { $count }, щонайбільше 100
-import-problem-no-people = немає учасників
-import-problem-file-total = загальна сума записів перевищує 10 000 000 000 000
-import-problem-row-unreadable = не вдалося прочитати в експорті: експортуй проєкт ще раз із пристрою, на якому він відкривається
-import-refused-too-large = Файл або скопійований текст більший за 5 МБ. Розділи його на два проєкти.
-import-refused-not-text = Це не текст. Збережи його ще раз як файл .json.
-import-refused-no-code = У буфері обміну немає коду імпорту. Скопіюй усю відповідь асистента, а потім торкнись «Вставити ще раз».
-import-refused-prompt = У буфері обміну промпт, а не відповідь асистента. Встав промпт у розмову зі своїм асистентом, додай свої витрати, потім скопіюй усю його відповідь і торкнись «Вставити ще раз».
-import-refused-problem-list = У буфері обміну список проблем. Встав його в розмову з асистентом, потім скопіюй його виправлену відповідь.
-import-refused-tricount = У буфері обміну посилання на Tricount. Натомість скористайся «З Tricount».
-import-refused-cut-off = Відповідь, схоже, обірвана. Попроси в асистента файл .json замість тексту.
-import-refused-malformed = Текст має помилку в рядку { $line }, стовпці { $column }. Часто бракує коми або лапки. Попроси асистента надіслати файл ще раз.
-import-refused-too-complex = Текст має забагато рівнів вкладення або задовгий у рядку { $line }, стовпці { $column }.
-import-refused-not-counted = Це не файл імпорту Counted.
-import-refused-newer-version = Цей файл із новішої версії: онови Counted.
-import-refused-unreadable = Не вдалося прочитати файл. Збережи його ще раз як файл .json.
-import-clipboard-empty = У буфері обміну немає тексту. Скопіюй відповідь ще раз. Пароль, скопійований із менеджера паролів, ніколи не читається.
-import-clipboard-denied = Counted не зміг прочитати буфер обміну. Дозволь вставлення, коли з’явиться запит, або вибери файл.
-import-clipboard-denied-ios = Counted не зміг прочитати буфер обміну. Дозволь це в Параметри > Counted > Вставлення з інших програм або вибери файл.
-import-clipboard-blocked-web = Counted не зміг прочитати буфер обміну. Дозволь буфер обміну в налаштуваннях цього сайту або вибери файл.
-import-unfinished = Імпорт не завершено. Баланси будуть неповними, доки він не закінчиться.
-import-resume = Продовжити
-import-resume-wrong-file = Це не той файл, з якого почався цей імпорт. Вибери той самий файл ще раз або скопіюй той самий текст.
-import-elsewhere = Імпорт триває на іншому пристрої. Баланси будуть неповними, доки він не закінчиться. Відкрий проєкт пізніше.
-import-finish-anyway = Усе одно завершити
-import-finish-anyway-warning = Деяких записів може бракувати. Проєкт показуватиме баланси того, що імпортовано.
 
 ### Expenses
 
@@ -897,9 +679,6 @@ not-found-hint = Цієї сторінки не існує, або її пере
 payers-title-paid-by = Заплатив(ла)
 payers-title-sender = Відправник
 payers-title-contributors = Внесли
-payers-title-received-by = Отримав(ла)
-gain-rule-notice = Відтепер той, хто отримує надходження, винен іншим їхню частку. Баланси в цій групі змінилися, і розрахована група може знову показувати борги: розрахуйся переказом.
-gain-rule-notice-dismiss = Зрозуміло
 debtors-title-debtors = Винні
 debtors-title-recipients = Отримувачі
 debtors-title-beneficiaries = Бенефіціари
@@ -963,8 +742,6 @@ help-minimal-transfers-a = Алгоритм спочатку поєднує ба
 help-import-tricount-q = Як імпортувати проєкт із Tricount?
 help-import-tricount-a = На головному екрані торкнись кнопки «+» внизу, а потім
 help-import-tricount-b = Встав посилання для спільного доступу до Tricount, який хочеш імпортувати.
-help-import-json-q = Як імпортувати витрати з іншого застосунку чи таблиці?
-help-import-json-a = Counted читає JSON-файл у своєму форматі імпорту, а ШІ-асистент може створити його майже з будь-чого. Торкнись «+», потім «Імпортувати проєкт» і «Скопіювати промпт для ШІ-асистента» або вибери файл, який уже маєш.
 help-encryption-q = Чи зашифровані мої дані?
 help-encryption-a = Так. Counted поєднує дві гарантії:
 help-encryption-e2ee-term = Наскрізне шифрування

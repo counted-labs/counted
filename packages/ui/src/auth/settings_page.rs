@@ -278,13 +278,6 @@ pub fn SettingsPage() -> Element {
 
             if show_unsent() && !unsent.is_empty() {
                 UnsentSheet {
-                    choices: crate::common::lists_choices(crate::common::offline_queue::BUILD),
-                    lines: crate::common::queue_choice::unsent_lines(&unsent, &crate::common::use_choice::GONE.read()),
-                    on_choose: move |entry: Entry| {
-                        if let Some(id) = entry.id {
-                            crate::common::use_choice::open_choice(id);
-                        }
-                    },
                     unsent: unsent.clone(),
                     on_discard: move |entry: Entry| {
                         discard(pending_ops, &entry);

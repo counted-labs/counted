@@ -37,8 +37,7 @@ use crate::projects::home_balances::{debts, glance, home_currency, totals, Debt,
 use crate::projects::personal::{personal_project, PersonalExpenseSheet};
 use crate::projects::project_row_sheet::ProjectRowSheet;
 use crate::projects::personal_cards::{is_personal_dto, PersonalCard, PersonalCreateCard, PersonalCreateSheet};
-use crate::projects::import_flow::use_json_import;
-use crate::projects::{AddProjectModal, ImportTricountModal, JoinProjectModal, JsonImportSheets};
+use crate::projects::{AddProjectModal, ImportTricountModal, JoinProjectModal};
 use crate::friends::friends_service::my_private_key;
 use crate::friends::{use_friends, use_requests_after_verification, InvitationsCard, NotificationsBell, NotificationsSheet};
 use crate::route::Route;
@@ -155,7 +154,6 @@ pub fn ProjectsPage() -> Element {
 
     let mut show_add_project = use_signal(|| false);
     let mut show_import_tricount = use_signal(|| false);
-    let json_import = use_json_import();
     let mut show_join_project = use_signal(|| false);
     let mut show_personal_expense = use_signal(|| false);
     let mut show_personal_create = use_signal(|| false);
@@ -596,10 +594,10 @@ pub fn ProjectsPage() -> Element {
             // FAB - fixed above the bottom dock, expands into import/join/create
             SpeedDialFab { id: "projects-fab", label: tid!("projects-add"),
                 SpeedDialAction {
-                    id: "import-action",
-                    label: tid!("projects-import"),
+                    id: "import-tricount-action",
+                    label: tid!("projects-import-tricount"),
                     icon: rsx! { ImportIcon {} },
-                    onclick: move |_| json_import.open(),
+                    onclick: move |_| show_import_tricount.set(true),
                 }
                 SpeedDialAction {
                     id: "join-project-action",
@@ -640,7 +638,6 @@ pub fn ProjectsPage() -> Element {
             if show_import_tricount() {
                 ImportTricountModal { on_close: move |_| show_import_tricount.set(false) }
             }
-            JsonImportSheets { import: json_import, on_tricount: move |_| show_import_tricount.set(true) }
             if show_join_project() {
                 JoinProjectModal { on_close: move |_| show_join_project.set(false) }
             }

@@ -47,60 +47,10 @@ queue-not-saved = Ova izmjena nije mogla biti sačuvana na ovom uređaju. Ništa
 unsent-title = Neposlane izmjene
 unsent-row-hint = Ove izmjene trenutno se ne mogu poslati s ovog uređaja. Ostaju ovdje dok ih ne bude moguće poslati ili dok ih ne odbaciš.
 unsent-body = Dodirni izmjenu da je odbaciš.
-unsent-body-choice = Dodirni izmjenu da je vidiš ili odbaciš.
 unsent-unnamed = Izmjena bez naziva
 unsent-discard-title = Odbaciti ovu izmjenu?
 unsent-discard-message = Bit će izbrisana s ovog uređaja i nikada neće biti poslana.
 unsent-discard-failed = Ova izmjena nije mogla biti odbačena: memorija ovog uređaja je puna.
-choice-toast = Tvoja izmjena „{ $name }” nije mogla biti poslana: čeka tvoj izbor.
-choice-toast-unnamed = Jedna izmjena nije mogla biti poslana: čeka tvoj izbor.
-choice-badge = Čeka izbor
-choice-unsent-waiting = Čeka tvoj izbor
-choice-unsent-discard-only = Može se samo odbaciti
-choice-kind-edit = Izmjena troška
-choice-kind-delete = Brisanje troška
-choice-kind-add = Novi trošak
-choice-kind-project = Izmjena projekta
-choice-conflict-title = Šta želiš zadržati?
-choice-conflict-body = Isto je promijenjeno u projektu prije nego što je tvoja izmjena mogla biti poslana. Za svaki dio izaberi šta zadržavaš. Do tada tvoja izmjena ostaje na ovom uređaju.
-choice-part-money = Iznos i podjela
-choice-part-project = Naziv i opis
-choice-part-newer = Ovaj dio se ne može prikazati ovdje. Ažuriraj aplikaciju da možeš birati.
-choice-theirs = Sada u projektu
-choice-theirs-by = Autor izmjene: { $name }
-choice-mine = Tvoja izmjena
-choice-keep-mine = Zadrži moju
-choice-keep-theirs = Zadrži ono iz projekta
-choice-keep-theirs-hint = Tvoja izmjena u ovom dijelu bit će odbačena.
-choice-pick-each = Za svaki dio izaberi šta zadržavaš.
-choice-apply = Primijeni moje izbore
-choice-discard-mine = Odbaci moju izmjenu
-choice-changed-again = Ovaj trošak je ponovo promijenjen u projektu nakon tvog izbora. Izaberi ponovo.
-choice-gone-title = Ovaj trošak je obrisan
-choice-gone-body = Obrisan je prije nego što je tvoja izmjena mogla biti poslana i ostaje obrisan. Ako ti još treba, kopiraj unesene podatke ili dodaj novi trošak.
-choice-gone-new-title = Ovaj trošak nije mogao biti dodan
-choice-gone-new-body = Projekat je obrisan ili više nisi dio njega. Ako ti trošak još treba, kopiraj unesene podatke.
-choice-gone-project-title = Ovaj projekat je obrisan
-choice-gone-project-body = Obrisan je prije nego što je tvoja izmjena mogla biti poslana i ostaje obrisan. Ovo je projekat kakav je ovaj uređaj vidio, s tvojom izmjenom.
-choice-entered = Uneseni podaci
-choice-copy-all = Kopiraj sve
-choice-copy-value = Kopiraj ovu vrijednost
-choice-discard = Odbaci ovu izmjenu
-choice-remove-title = Ovaj trošak je izmijenjen
-choice-remove-body = Izmijenjen je u projektu prije nego što je tvoje brisanje moglo biti poslano. Ovo je trošak kakav je sada.
-choice-remove-keep = Zadrži trošak
-choice-remove-anyway = Ipak obriši
-choice-remove-confirm-title = Obrisati ovaj trošak?
-choice-remove-confirm-body = Ovo brisanje čeka tvoju potvrdu. Ovo je trošak kakav je sada.
-choice-move-body = Izmijenjen je u projektu prije nego što je tvoje premještanje moglo biti poslano. Ništa nije premješteno. Ovo je trošak kakav je sada. Ako ga ipak premjestiš, ta izmjena će biti izgubljena.
-choice-move-cancel = Odustani od premještanja
-choice-move-anyway = Ipak premjesti
-choice-moved-body = Kopiran je u „{ $project }”, a zatim ovdje izmijenjen prije nego što je mogao biti uklonjen iz ovog projekta. Zasad je u oba projekta. Ovo je onaj iz ovog projekta kakav je sada. Ako ga ipak premjestiš, ta izmjena će biti izgubljena.
-choice-part-status = Status
-choice-on-device = Na ovom uređaju
-choice-unreadable-expense = Ovaj trošak se trenutno ne može provjeriti. Pokušaj ponovo kad budeš na mreži.
-choice-unreadable-project = Ovaj projekat se trenutno ne može provjeriti. Pokušaj ponovo kad budeš na mreži.
-choice-nothing-left = Više nije bilo ničega za odbaciti: ova izmjena je već poslana ili odbačena.
 
 ### Errors
 
@@ -242,9 +192,6 @@ verify-email-request-waiting = E-mail potvrđen. Čeka te zahtjev za dijeljenje.
 verify-email-back-to-login = Nazad na prijavu
 verify-email-intro = Unesi svoju lozinku da potvrdiš da je ova adresa tvoja.
 verify-email-submit = Potvrdi moju adresu
-verify-email-link-damaged = Ovaj link izgleda nepotpuno. Ponovo ga otvori iz e-maila ili ga cijelog kopiraj u preglednik.
-verify-email-link-dead = Ovaj link više ne radi. Možda je istekao (linkovi važe 24 sata) ili ga je zamijenila novija registracija. Otvori najnoviji e-mail ili zatraži novi link ispod.
-verify-email-new-link = Pošalji novi link
 
 ### Project status
 
@@ -422,162 +369,6 @@ import-tricount-link-label = Tricount link ili ključ
 import-tricount-key-required = Unesi Tricount link ili ključ.
 import-tricount-encryption-failed = Šifrovanje nije uspjelo.
 import-tricount-unimportable = Ništa nije uvezeno: ovaj Tricount ima članove s Tricount računom ili iznose koji se ne slažu (pogođeni unosi: { $count }).
-import-tricount-income = Ništa nije uvezeno: ovaj Tricount ima prihode, koje Counted još ne može uvesti (pogođeni unosi: { $count }).
-projects-import = Uvezi projekat
-import-from-tricount = Iz Tricounta
-import-from-file = Iz datoteke .json
-import-paste = Zalijepi iz međuspremnika
-import-privacy = Čita se na ovom uređaju. Svaki trošak se šifrira prije slanja: server ga ne može pročitati.
-import-no-file = Još nemaš datoteku?
-import-copy-prompt = Kopiraj upit za AI asistenta
-import-guide = Opis formata (na engleskom)
-import-assistant-hint = Zalijepi upit u razgovor, a zatim svoje troškove. Asistent čita sve: ako želiš, zamijeni imena inicijalima.
-import-prompt-copied = Upit kopiran
-import-check-title = Provjeri uvoz
-import-new-project = { $currency } · novi projekat
-import-export-copy = { $currency } · kopija izvoza iz Counteda
-import-participants = { $count ->
-    [one] { $count } učesnik
-    [few] { $count } učesnika
-   *[other] { $count } učesnika
-}
-import-balances = Stanje nakon uvoza · { $count ->
-    [one] { $count } učesnik
-    [few] { $count } učesnika
-   *[other] { $count } učesnika
-}
-import-see-all = Prikaži ostale ({ $count })
-import-count-expense = { $count ->
-    [one] { $count } trošak
-    [few] { $count } troška
-   *[other] { $count } troškova
-}
-import-count-transfer = { $count ->
-    [one] { $count } prijenos
-    [few] { $count } prijenosa
-   *[other] { $count } prijenosa
-}
-import-count-gain = { $count ->
-    [one] { $count } prihod
-    [few] { $count } prihoda
-   *[other] { $count } prihoda
-}
-import-no-entries = Nema troškova
-import-period = Od { $from } do { $to }
-import-converted = Preračunato iz { $currencies }
-import-inferred-categories = { $count ->
-    [one] { $count } trošak će dobiti kategoriju prema svom nazivu.
-    [few] { $count } troška će dobiti kategoriju prema svom nazivu.
-   *[other] { $count } troškova će dobiti kategoriju prema svom nazivu.
-}
-import-cents-adjusted = { $count ->
-    [one] { $count } raspodjela je ispravljena za jedan cent.
-    [few] { $count } raspodjele su ispravljene za jedan cent.
-   *[other] { $count } raspodjela je ispravljeno za jedan cent.
-}
-import-legacy-negatives = { $count ->
-    [one] { $count } unos zadržava negativan iznos, kako ga je zapisala starija verzija Counteda.
-    [few] { $count } unosa zadržavaju negativan iznos, kako ih je zapisala starija verzija Counteda.
-   *[other] { $count } unosa zadržava negativan iznos, kako ih je zapisala starija verzija Counteda.
-}
-import-export-lost = Ne prenosi se: ponavljajući troškovi (već kreirani ostaju), prilagođene ili preimenovane kategorije, emoji i budžeti, ko je preuzeo kojeg učesnika, ko je dodao koji trošak. Server ne može pročitati kopiju, samo pretpostaviti da ponavlja postojeći projekat.
-import-removed-unknown = Ovaj izvoz potiče iz starije verzije: uklonjeni učesnici se vraćaju kao učesnici.
-import-compare = Uporedi sa svojom vlastitom evidencijom. Counted provjerava da li se svaki trošak slaže, ali ne može znati da li je neki iznos pogrešno pročitan.
-import-clear-clipboard = Očisti međuspremnik nakon uvoza
-import-clear-clipboard-hint = Briše se samo kopirana stavka, ne i historija tastature.
-import-clipboard-not-cleared = Međuspremnik nije moguće očistiti.
-import-confirm = Uvezi projekat
-import-confirm-empty = Kreiraj projekat
-import-sending-title = Uvoz u toku
-import-sent-count = Poslani unosi: { $sent } / { $total }
-import-sending-hint = Troškovi se šifriraju na ovom uređaju prije slanja. Drži Counted otvoren do kraja.
-import-failed-title = Uvoz nije uspio
-import-failed-count = { $count ->
-    [one] { $count } problem.
-    [few] { $count } problema.
-   *[other] { $count } problema.
-} Ništa nije kreirano. Ispravi pa pokušaj ponovo.
-import-entry = Unos { $number }
-import-entry-named = Unos { $number } „{ $name }”
-import-field-line = { $field }: { $message }
-import-more-problems = i još { $count }
-import-copy-problems = Kopiraj probleme
-import-copy-problems-hint = Ako je datoteku napisao AI asistent, zalijepi ih u isti razgovor: znat će kako je ispraviti. Inače ih pošalji onome ko ti je dao datoteku.
-import-problems-copied = Problemi kopirani
-import-pick-again = Odaberi drugu datoteku
-import-paste-again = Zalijepi ponovo
-import-pick-file = Odaberi datoteku
-import-field-project = Projekat
-import-field-participants = Učesnici
-import-field-name = Naziv
-import-field-date = Datum
-import-field-amount = Iznos
-import-field-paid-by = Platio/la
-import-field-split = Za koga
-import-field-type = Vrsta
-import-field-currency = Valuta
-import-field-rate = Kurs
-import-field-category = Kategorija
-import-field-description = Bilješka
-import-problem-unknown-field = nepoznato polje „{ $key }”
-import-problem-unknown-field-unnamed = naziv polja nije dio formata
-import-problem-missing-field = nedostaje polje „{ $key }”
-import-problem-null-field = „{ $key }” je null
-import-problem-duplicate-key = „{ $key }” je dva puta zapisan u istom objektu
-import-problem-wrong-shape = ova vrijednost je pogrešnog tipa
-import-problem-shape-paid-by = mora biti ime ili objekt imena i iznosa
-import-problem-shape-split = mora biti spisak imena, {"{"}"amounts": ...{"}"} ili {"{"}"parts": ...{"}"}
-import-problem-not-a-participant = „{ $name }” nije učesnik
-import-problem-appears-twice = „{ $name }” se pojavljuje dva puta
-import-problem-twins = „{ $first }” i „{ $second }” bi se mogli zamijeniti
-import-problem-hidden = sadrži nevidljiv znak ({ $char })
-import-problem-too-many-marks = previše dijakritičkih znakova na jednom slovu
-import-problem-empty = polje je prazno
-import-problem-too-long = više od { $max } znakova
-import-problem-not-positive = mora biti pozitivan broj
-import-problem-amount-out-of-range = iznos je izvan opsega
-import-problem-too-many-decimals = više od dvije decimale
-import-problem-bad-date = „{ $value }” mora biti zapisan kao GGGG-MM-DD
-import-problem-date-out-of-range = { $value } je izvan opsega
-import-problem-sum-mismatch = zbir ({ $total }) ne odgovara iznosu ({ $expected })
-import-problem-bad-parts = udjeli moraju biti pozitivni brojevi
-import-problem-transfer-needs-split = prijenos treba „split”
-import-problem-sends-and-receives = „{ $name }” istovremeno šalje i prima ovaj prijenos
-import-problem-currency-needs-rate = „currency” treba „rate”
-import-problem-same-currency = „{ $code }” je valuta projekta
-import-problem-unknown-currency = nepoznata valuta „{ $code }”
-import-problem-bad-rate = kurs mora biti pozitivan broj
-import-problem-converted-out-of-range = preračunati iznos je izvan opsega
-import-problem-conversion-mismatch = iznos ne odgovara izvornom iznosu pomnoženom s kursom
-import-problem-unknown-category = nepoznata kategorija „{ $id }”
-import-problem-unknown-type = nepoznata vrsta „{ $value }”
-import-problem-too-many-entries = previše unosa: { $count }, najviše 5000
-import-problem-too-many-people = broj osoba: { $count }, najviše 100
-import-problem-no-people = nema učesnika
-import-problem-file-total = unosi ukupno premašuju 10.000.000.000.000
-import-problem-row-unreadable = nije ga moguće pročitati u izvozu: ponovo izvezi projekat s uređaja na kojem se otvara
-import-refused-too-large = Datoteka ili kopirani tekst je veći od 5 MB. Podijeli ga na dva projekta.
-import-refused-not-text = Ovo nije tekst. Ponovo ga sačuvaj kao datoteku .json.
-import-refused-no-code = Međuspremnik ne sadrži kod za uvoz. Kopiraj cijeli odgovor asistenta, a zatim dodirni „Zalijepi ponovo”.
-import-refused-prompt = Međuspremnik sadrži upit, a ne odgovor asistenta. Zalijepi upit u razgovor sa svojim asistentom, dodaj svoje troškove, zatim kopiraj cijeli njegov odgovor i dodirni „Zalijepi ponovo”.
-import-refused-problem-list = Međuspremnik sadrži spisak problema. Zalijepi ga u razgovor s asistentom, a zatim kopiraj njegov ispravljeni odgovor.
-import-refused-tricount = Međuspremnik sadrži link za Tricount. Umjesto toga koristi „Iz Tricounta”.
-import-refused-cut-off = Odgovor izgleda odsječeno. Zatraži od asistenta datoteku .json umjesto teksta.
-import-refused-malformed = Tekst je neispravan u redu { $line }, koloni { $column }. Često nedostaje zarez ili navodnik. Ponovo zatraži datoteku od asistenta.
-import-refused-too-complex = Tekst je preduboko ugniježđen ili predug u redu { $line }, koloni { $column }.
-import-refused-not-counted = Ovo nije Counted datoteka za uvoz.
-import-refused-newer-version = Ova datoteka potiče iz novije verzije: ažuriraj Counted.
-import-refused-unreadable = Datoteku nije moguće pročitati. Ponovo je sačuvaj kao datoteku .json.
-import-clipboard-empty = Međuspremnik ne sadrži tekst. Ponovo kopiraj odgovor. Lozinka kopirana iz menadžera lozinki se nikada ne čita.
-import-clipboard-denied = Counted ne može pročitati međuspremnik. Dozvoli lijepljenje kada se to zatraži ili odaberi datoteku.
-import-clipboard-denied-ios = Counted ne može pročitati međuspremnik. Dozvoli to u Postavke > Counted > Zalijepi iz drugih aplikacija ili odaberi datoteku.
-import-clipboard-blocked-web = Counted ne može pročitati međuspremnik. Dozvoli međuspremnik u postavkama ove stranice ili odaberi datoteku.
-import-unfinished = Uvoz nije završen. Stanje će biti nepotpuno dok se ne završi.
-import-resume = Nastavi
-import-resume-wrong-file = Ovo nije datoteka kojom je ovaj uvoz započeo. Ponovo odaberi istu datoteku ili kopiraj isti tekst.
-import-elsewhere = Uvoz je u toku na drugom uređaju. Stanje će biti nepotpuno dok se ne završi. Kasnije ponovo otvori projekat.
-import-finish-anyway = Ipak završi
-import-finish-anyway-warning = Neki unosi možda nedostaju. Projekat će prikazati stanje onoga što je uvezeno.
 
 ### Expenses
 
@@ -882,9 +673,6 @@ not-found-hint = Ova stranica ne postoji ili je premještena.
 payers-title-paid-by = Platio/la
 payers-title-sender = Pošiljalac
 payers-title-contributors = Učesnici
-payers-title-received-by = Primio/la
-gain-rule-notice = Od sada onaj ko primi prihod duguje ostalima njihov dio. Stanja u ovoj grupi su se promijenila, a izmirena grupa može ponovo pokazivati dugove: izmiri ih prijenosom.
-gain-rule-notice-dismiss = Razumijem
 debtors-title-debtors = Duguje
 debtors-title-recipients = Primaoci
 debtors-title-beneficiaries = Korisnici
@@ -947,8 +735,6 @@ help-minimal-transfers-a = Algoritam prvo uparuje stanja koja se tačno poništa
 help-import-tricount-q = Kako uvesti projekat iz Tricounta?
 help-import-tricount-a = Na početnom ekranu dodirni dugme „+” pri dnu, a zatim
 help-import-tricount-b = Zalijepi link za dijeljenje Tricounta koji želiš uvesti.
-help-import-json-q = Kako uvesti troškove iz druge aplikacije ili tabele?
-help-import-json-a = Counted čita JSON datoteku u svom formatu za uvoz, a AI asistent je može napisati iz gotovo bilo čega. Dodirni „+”, zatim „Uvezi projekat” i „Kopiraj upit za AI asistenta” ili odaberi datoteku koju već imaš.
 help-encryption-q = Jesu li moji podaci šifrovani?
 help-encryption-a = Da. Counted kombinuje dvije garancije:
 help-encryption-e2ee-term = Šifrovanje s kraja na kraj

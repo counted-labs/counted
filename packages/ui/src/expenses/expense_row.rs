@@ -163,9 +163,6 @@ pub struct ExpenseRowProps {
     /// Added offline and not yet sent: badged, and inert until the replay gives it a server id.
     #[props(default)]
     pub pending: bool,
-    /// A change to it waits for its user's choice (3.4.1): badged in place of "En attente".
-    #[props(default)]
-    pub choice: bool,
     pub can_edit: bool,
     pub can_delete: bool,
     /// A tap or Enter/Space - navigation is the parent's job, so this row needs no router.
@@ -224,9 +221,7 @@ pub fn ExpenseRow(props: ExpenseRowProps) -> Element {
                 if props.estimate {
                     span { class: "badge badge-warning badge-soft badge-xs mb-0.5", {tid!("estimate-badge")} }
                 }
-                if props.choice {
-                    span { class: "badge badge-warning badge-soft badge-xs mb-0.5", {tid!("choice-badge")} }
-                } else if props.pending {
+                if props.pending {
                     span { class: "badge badge-warning badge-soft badge-xs mb-0.5", {tid!("expense-pending")} }
                 }
                 p { class: "text-sm font-semibold tabular-nums", if props.income { {crate::common::signed_amount(props.amount, &props.currency)} } else { {crate::common::amount(props.amount, &props.currency)} } }
@@ -1158,43 +1153,6 @@ mod tests {
         row.send("pointermove", 60.0, 100.0);
         row.send("pointerup", 60.0, 100.0);
         assert_eq!(row.fired(), vec![Fired::Delete]);
-    }
-
-    #[component]
-    fn Badged(pending: bool, choice: bool) -> Element {
-        crate::i18n::use_test_i18n();
-        rsx! {
-            ExpenseRow {
-                expense_id: 1,
-                name: "Pizza".to_string(),
-                subtitle: String::new(),
-                emoji: "🍕".to_string(),
-                amount: 24.0,
-                currency: "EUR".to_string(),
-                inconsistent: false,
-                my_debt: None,
-                pending,
-                choice,
-                can_edit: true,
-                can_delete: true,
-                on_open: |_| {},
-                on_edit: |_| {},
-                on_delete: |_| {},
-            }
-        }
-    }
-
-    fn badges(pending: bool, choice: bool) -> Vec<String> {
-        let mut dom = VirtualDom::new_with_props(Badged, BadgedProps { pending, choice });
-        texts(&dom.rebuild_to_vec()).into_iter().filter(|t| t == "Pending" || t == "Needs your choice").collect()
-    }
-
-    #[test]
-    fn a_row_waiting_for_its_user_s_choice_is_badged_so_in_place_of_pending() {
-        assert_eq!(badges(false, false), Vec::<String>::new());
-        assert_eq!(badges(true, false), vec!["Pending"], "unchanged without a choice");
-        assert_eq!(badges(false, true), vec!["Needs your choice"]);
-        assert_eq!(badges(true, true), vec!["Needs your choice"]);
     }
 
     fn money_texts(my_debt: Option<f64>) -> Vec<String> {

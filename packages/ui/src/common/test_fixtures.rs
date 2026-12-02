@@ -150,7 +150,7 @@ pub(crate) fn make_payment(
 #[cfg(all(test, not(target_arch = "wasm32")))]
 pub(crate) fn with_data_dir<T>(suffix: &str, f: impl FnOnce(&std::path::Path) -> T) -> T {
     let _guard = super::env_lock();
-    let dir = std::env::temp_dir().join(format!("counted_test_{suffix}_{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("counted_test_{suffix}"));
     std::fs::remove_dir_all(&dir).ok();
     std::fs::create_dir_all(&dir).unwrap();
     std::env::set_var("COUNTED_DATA_DIR", dir.to_str().unwrap());

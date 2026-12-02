@@ -11,10 +11,8 @@ use uuid::Uuid;
 use api::recurring::recurring_controller::edit_recurring_expense;
 
 use crate::common::{
-    enqueue, format_date, fx_cache, Flash, ProjectKey, Queue, QueuedOp,
+    enqueue, format_date, fx_cache, Flash, OpKind, ProjectKey, Queue, QueuedOp,
 };
-use crate::common::offline_queue::BUILD;
-use crate::common::queue_intent::edit_of;
 use crate::expenses::hooks::use_project_store::ProjectStore;
 use crate::recurring::model::{RecurringPayload, Template};
 use crate::recurring::requests::{edit_request, history};
@@ -252,7 +250,7 @@ pub fn EditExpenseModal(props: EditExpenseModalProps) -> Element {
         // Online or not, the edit goes through the queue and the sheet closes now, the row showing
         // the edit as pending until the replay answers with the server's row.
         let local = local_edit(&props_expense, &payload);
-        if !enqueue(pending_ops, QueuedOp::new(Uuid::new_v4(), &name_val, edit_of(BUILD, payload, &props_expense))) {
+        if !enqueue(pending_ops, QueuedOp::new(Uuid::new_v4(), &name_val, OpKind::EditExpense(payload))) {
             return;
         }
         if foreign {

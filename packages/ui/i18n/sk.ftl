@@ -48,60 +48,10 @@ queue-not-saved = Túto zmenu sa v tomto zariadení nepodarilo uložiť. Nič sa
 unsent-title = Neodoslané zmeny
 unsent-row-hint = Tieto zmeny sa teraz z tohto zariadenia nedajú odoslať. Zostanú tu, kým ich nebude možné odoslať, alebo kým ich nezahodíš.
 unsent-body = Ťuknutím na zmenu ju zahodíš.
-unsent-body-choice = Ťuknutím na zmenu ju zobrazíš alebo zahodíš.
 unsent-unnamed = Zmena bez názvu
 unsent-discard-title = Zahodiť túto zmenu?
 unsent-discard-message = Odstráni sa z tohto zariadenia a nikdy sa neodošle.
 unsent-discard-failed = Túto zmenu sa nepodarilo zahodiť: úložisko tohto zariadenia je plné.
-choice-toast = Tvoju zmenu „{ $name }“ sa nepodarilo odoslať: čaká na tvoju voľbu.
-choice-toast-unnamed = Jednu zmenu sa nepodarilo odoslať: čaká na tvoju voľbu.
-choice-badge = Čaká na voľbu
-choice-unsent-waiting = Čaká na tvoju voľbu
-choice-unsent-discard-only = Dá sa len zahodiť
-choice-kind-edit = Úprava výdavku
-choice-kind-delete = Odstránenie výdavku
-choice-kind-add = Nový výdavok
-choice-kind-project = Úprava projektu
-choice-conflict-title = Čo si chceš ponechať?
-choice-conflict-body = To isté sa v projekte zmenilo skôr, než sa tvoju zmenu podarilo odoslať. Pri každej časti vyber, čo si ponecháš. Dovtedy tvoja zmena zostáva v tomto zariadení.
-choice-part-money = Suma a rozdelenie
-choice-part-project = Názov a popis
-choice-part-newer = Túto časť tu nemožno zobraziť. Na výber aktualizuj aplikáciu.
-choice-theirs = Teraz v projekte
-choice-theirs-by = Autor zmeny: { $name }
-choice-mine = Tvoja zmena
-choice-keep-mine = Ponechať moju
-choice-keep-theirs = Ponechať to z projektu
-choice-keep-theirs-hint = Tvoja zmena v tejto časti sa zahodí.
-choice-pick-each = Pri každej časti vyber, čo si ponecháš.
-choice-apply = Použiť moje voľby
-choice-discard-mine = Zahodiť moju zmenu
-choice-changed-again = Tento výdavok sa v projekte od tvojej voľby znova zmenil. Vyber znova.
-choice-gone-title = Tento výdavok bol odstránený
-choice-gone-body = Bol odstránený skôr, než sa tvoju zmenu podarilo odoslať, a odstránený zostane. Ak ho ešte potrebuješ, skopíruj zadané údaje alebo pridaj nový výdavok.
-choice-gone-new-title = Tento výdavok sa nepodarilo pridať
-choice-gone-new-body = Projekt bol odstránený alebo už doň nepatríš. Ak výdavok ešte potrebuješ, skopíruj zadané údaje.
-choice-gone-project-title = Tento projekt bol odstránený
-choice-gone-project-body = Bol odstránený skôr, než sa tvoju zmenu podarilo odoslať, a odstránený zostane. Tu je projekt tak, ako ho videlo toto zariadenie, s tvojou zmenou.
-choice-entered = Zadané údaje
-choice-copy-all = Skopírovať všetko
-choice-copy-value = Skopírovať túto hodnotu
-choice-discard = Zahodiť túto zmenu
-choice-remove-title = Tento výdavok bol zmenený
-choice-remove-body = V projekte sa zmenil skôr, než sa tvoje odstránenie podarilo odoslať. Tu je výdavok taký, aký je teraz.
-choice-remove-keep = Ponechať výdavok
-choice-remove-anyway = Aj tak odstrániť
-choice-remove-confirm-title = Odstrániť tento výdavok?
-choice-remove-confirm-body = Toto odstránenie čaká na tvoje potvrdenie. Tu je výdavok taký, aký je teraz.
-choice-move-body = V projekte sa zmenil skôr, než sa tvoj presun podarilo odoslať. Nič sa nepresunulo. Tu je výdavok taký, aký je teraz. Ak ho aj tak presunieš, táto zmena sa stratí.
-choice-move-cancel = Zrušiť presun
-choice-move-anyway = Aj tak presunúť
-choice-moved-body = Skopíroval sa do „{ $project }“ a potom sa tu zmenil skôr, než sa ho podarilo z tohto projektu odstrániť. Zatiaľ je v oboch projektoch. Tu je ten z tohto projektu taký, aký je teraz. Ak ho aj tak presunieš, táto zmena sa stratí.
-choice-part-status = Stav
-choice-on-device = V tomto zariadení
-choice-unreadable-expense = Tento výdavok sa teraz nedá overiť. Skús to znova, keď budeš online.
-choice-unreadable-project = Tento projekt sa teraz nedá overiť. Skús to znova, keď budeš online.
-choice-nothing-left = Už nebolo čo zahodiť: táto zmena už bola odoslaná alebo zahodená.
 
 ### Errors
 
@@ -243,9 +193,6 @@ verify-email-request-waiting = E-mail overený. Čaká na teba žiadosť o zdie�
 verify-email-back-to-login = Späť na prihlásenie
 verify-email-intro = Zadaj svoje heslo a potvrď, že táto adresa je tvoja.
 verify-email-submit = Overiť moju adresu
-verify-email-link-damaged = Tento odkaz vyzerá neúplne. Otvor ho znova z e-mailu alebo ho celý skopíruj do prehliadača.
-verify-email-link-dead = Tento odkaz už nefunguje. Možno vypršal (odkazy platia 24 hodín) alebo ho nahradila novšia registrácia. Otvor najnovší e-mail alebo si nižšie nechaj poslať nový odkaz.
-verify-email-new-link = Poslať nový odkaz
 
 ### Project status
 
@@ -424,171 +371,6 @@ import-tricount-link-label = Odkaz alebo kľúč Tricount
 import-tricount-key-required = Zadaj odkaz alebo kľúč Tricount.
 import-tricount-encryption-failed = Šifrovanie zlyhalo.
 import-tricount-unimportable = Nič sa neimportovalo: tento Tricount má členov s účtom Tricount alebo sumy, ktoré nesedia (dotknuté položky: { $count }).
-import-tricount-income = Nič sa neimportovalo: tento Tricount obsahuje príjmy, ktoré Counted zatiaľ nevie importovať (dotknuté položky: { $count }).
-projects-import = Importovať projekt
-import-from-tricount = Z Tricountu
-import-from-file = Zo súboru .json
-import-paste = Prilepiť zo schránky
-import-privacy = Číta sa v tomto zariadení. Každý výdavok sa pred odoslaním zašifruje: server ho nemôže prečítať.
-import-no-file = Ešte nemáš súbor?
-import-copy-prompt = Skopírovať zadanie pre AI asistenta
-import-guide = Popis formátu (v angličtine)
-import-assistant-hint = Prilep zadanie do konverzácie a potom svoje výdavky. Asistent prečíta všetko: ak chceš, nahraď mená iniciálami.
-import-prompt-copied = Zadanie skopírované
-import-check-title = Skontrolovať import
-import-new-project = { $currency } · nový projekt
-import-export-copy = { $currency } · kópia exportu z Counted
-import-participants = { $count ->
-    [one] { $count } účastník
-    [few] { $count } účastníci
-    [many] { $count } účastníka
-   *[other] { $count } účastníkov
-}
-import-balances = Bilancia po importe · { $count ->
-    [one] { $count } účastník
-    [few] { $count } účastníci
-    [many] { $count } účastníka
-   *[other] { $count } účastníkov
-}
-import-see-all = Zobraziť ďalšie ({ $count })
-import-count-expense = { $count ->
-    [one] { $count } výdavok
-    [few] { $count } výdavky
-    [many] { $count } výdavku
-   *[other] { $count } výdavkov
-}
-import-count-transfer = { $count ->
-    [one] { $count } prevod
-    [few] { $count } prevody
-    [many] { $count } prevodu
-   *[other] { $count } prevodov
-}
-import-count-gain = { $count ->
-    [one] { $count } príjem
-    [few] { $count } príjmy
-    [many] { $count } príjmu
-   *[other] { $count } príjmov
-}
-import-no-entries = Žiadne výdavky
-import-period = Od { $from } do { $to }
-import-converted = Prepočítané z { $currencies }
-import-inferred-categories = { $count ->
-    [one] { $count } výdavok dostane kategóriu podľa svojho názvu.
-    [few] { $count } výdavky dostanú kategóriu podľa svojho názvu.
-    [many] { $count } výdavku dostane kategóriu podľa svojho názvu.
-   *[other] { $count } výdavkov dostane kategóriu podľa svojho názvu.
-}
-import-cents-adjusted = { $count ->
-    [one] { $count } rozdelenie bolo upravené o cent.
-    [few] { $count } rozdelenia boli upravené o cent.
-    [many] { $count } rozdelenia bolo upravené o cent.
-   *[other] { $count } rozdelení bolo upravených o cent.
-}
-import-legacy-negatives = { $count ->
-    [one] { $count } položka si ponecháva zápornú sumu, ako ju zapísala staršia verzia Counted.
-    [few] { $count } položky si ponechávajú zápornú sumu, ako ich zapísala staršia verzia Counted.
-    [many] { $count } položky si ponecháva zápornú sumu, ako ich zapísala staršia verzia Counted.
-   *[other] { $count } položiek si ponecháva zápornú sumu, ako ich zapísala staršia verzia Counted.
-}
-import-export-lost = Neprenáša sa: opakované výdavky (tie už vytvorené zostanú), vlastné alebo premenované kategórie, emoji a rozpočty, kto si priradil ktorého účastníka, kto pridal ktorý výdavok. Server kópiu nemôže prečítať, môže len odhadnúť, že opakuje existujúci projekt.
-import-removed-unknown = Tento export pochádza zo staršej verzie: odstránení účastníci sa vrátia ako účastníci.
-import-compare = Porovnaj to so svojimi vlastnými záznamami. Counted kontroluje, či každý výdavok sedí, ale nemôže vedieť, či nebola nejaká suma zle prečítaná.
-import-clear-clipboard = Po importe vymazať schránku
-import-clear-clipboard-hint = Vymaže sa len skopírovaná položka, nie história klávesnice.
-import-clipboard-not-cleared = Schránku sa nepodarilo vymazať.
-import-confirm = Importovať projekt
-import-confirm-empty = Vytvoriť projekt
-import-sending-title = Importuje sa
-import-sent-count = Odoslané položky: { $sent } / { $total }
-import-sending-hint = Výdavky sa pred odoslaním zašifrujú v tomto zariadení. Nechaj Counted otvorený až do konca.
-import-failed-title = Import zlyhal
-import-failed-count = { $count ->
-    [one] { $count } problém.
-    [few] { $count } problémy.
-    [many] { $count } problému.
-   *[other] { $count } problémov.
-} Nič sa nevytvorilo. Oprav to a skús to znova.
-import-entry = Položka { $number }
-import-entry-named = Položka { $number } „{ $name }“
-import-field-line = { $field }: { $message }
-import-more-problems = a ďalšie { $count }
-import-copy-problems = Skopírovať problémy
-import-copy-problems-hint = Ak súbor napísal AI asistent, prilep ich do tej istej konverzácie: bude vedieť, ako ho opraviť. Inak ich pošli tomu, kto ti súbor dal.
-import-problems-copied = Problémy skopírované
-import-pick-again = Vybrať iný súbor
-import-paste-again = Prilepiť znova
-import-pick-file = Vybrať súbor
-import-field-project = Projekt
-import-field-participants = Účastníci
-import-field-name = Názov
-import-field-date = Dátum
-import-field-amount = Suma
-import-field-paid-by = Zaplatil(a)
-import-field-split = Pre koho
-import-field-type = Typ
-import-field-currency = Mena
-import-field-rate = Kurz
-import-field-category = Kategória
-import-field-description = Poznámka
-import-problem-unknown-field = neznáme pole „{ $key }“
-import-problem-unknown-field-unnamed = názov poľa nie je súčasťou formátu
-import-problem-missing-field = chýba pole „{ $key }“
-import-problem-null-field = „{ $key }“ je null
-import-problem-duplicate-key = „{ $key }“ je v tom istom objekte zapísané dvakrát
-import-problem-wrong-shape = táto hodnota má nesprávny typ
-import-problem-shape-paid-by = musí byť meno alebo objekt mien a súm
-import-problem-shape-split = musí byť zoznam mien, {"{"}"amounts": ...{"}"} alebo {"{"}"parts": ...{"}"}
-import-problem-not-a-participant = „{ $name }“ nie je účastník
-import-problem-appears-twice = „{ $name }“ sa vyskytuje dvakrát
-import-problem-twins = „{ $first }“ a „{ $second }“ sa dajú ľahko zameniť
-import-problem-hidden = obsahuje neviditeľný znak ({ $char })
-import-problem-too-many-marks = príliš veľa diakritických znamienok na jednom písmene
-import-problem-empty = pole je prázdne
-import-problem-too-long = viac ako { $max } znakov
-import-problem-not-positive = musí byť kladné číslo
-import-problem-amount-out-of-range = suma je mimo rozsahu
-import-problem-too-many-decimals = viac ako dve desatinné miesta
-import-problem-bad-date = „{ $value }“ musí byť v tvare RRRR-MM-DD
-import-problem-date-out-of-range = { $value } je mimo rozsahu
-import-problem-sum-mismatch = súčet ({ $total }) nezodpovedá sume ({ $expected })
-import-problem-bad-parts = podiely musia byť kladné čísla
-import-problem-transfer-needs-split = prevod potrebuje „split“
-import-problem-sends-and-receives = „{ $name }“ tento prevod zároveň posiela aj prijíma
-import-problem-currency-needs-rate = „currency“ potrebuje „rate“
-import-problem-same-currency = „{ $code }“ je mena projektu
-import-problem-unknown-currency = neznáma mena „{ $code }“
-import-problem-bad-rate = kurz musí byť kladné číslo
-import-problem-converted-out-of-range = prepočítaná suma je mimo rozsahu
-import-problem-conversion-mismatch = suma nezodpovedá pôvodnej sume vynásobenej kurzom
-import-problem-unknown-category = neznáma kategória „{ $id }“
-import-problem-unknown-type = neznámy typ „{ $value }“
-import-problem-too-many-entries = príliš veľa položiek: { $count }, najviac 5000
-import-problem-too-many-people = počet osôb: { $count }, najviac 100
-import-problem-no-people = žiadni účastníci
-import-problem-file-total = súčet položiek presahuje 10 000 000 000 000
-import-problem-row-unreadable = v exporte sa nedala prečítať: exportuj projekt znova zo zariadenia, kde sa otvára
-import-refused-too-large = Súbor alebo skopírovaný text je väčší ako 5 MB. Rozdeľ ho do dvoch projektov.
-import-refused-not-text = Toto nie je text. Ulož ho znova ako súbor .json.
-import-refused-no-code = Schránka neobsahuje kód importu. Skopíruj celú odpoveď asistenta a potom klepni na „Prilepiť znova“.
-import-refused-prompt = Schránka obsahuje zadanie, nie odpoveď asistenta. Prilep zadanie do konverzácie so svojím asistentom, pridaj svoje výdavky, potom skopíruj celú jeho odpoveď a klepni na „Prilepiť znova“.
-import-refused-problem-list = Schránka obsahuje zoznam problémov. Prilep ho do konverzácie s asistentom a potom skopíruj jeho opravenú odpoveď.
-import-refused-tricount = Schránka obsahuje odkaz na Tricount. Použi radšej „Z Tricountu“.
-import-refused-cut-off = Odpoveď vyzerá odseknutá. Požiadaj asistenta o súbor .json namiesto textu.
-import-refused-malformed = Text je chybný na riadku { $line }, v stĺpci { $column }. Často chýba čiarka alebo úvodzovka. Požiadaj asistenta o súbor znova.
-import-refused-too-complex = Text je príliš hlboko vnorený alebo príliš dlhý na riadku { $line }, v stĺpci { $column }.
-import-refused-not-counted = Toto nie je súbor importu Counted.
-import-refused-newer-version = Tento súbor pochádza z novšej verzie: aktualizuj Counted.
-import-refused-unreadable = Súbor sa nepodarilo prečítať. Ulož ho znova ako súbor .json.
-import-clipboard-empty = Schránka neobsahuje text. Skopíruj odpoveď znova. Heslo skopírované zo správcu hesiel sa nikdy nečíta.
-import-clipboard-denied = Counted nemôže prečítať schránku. Povoľ prilepenie, keď sa objaví otázka, alebo vyber súbor.
-import-clipboard-denied-ios = Counted nemôže prečítať schránku. Povoľ to v Nastavenia > Counted > Vložiť z iných aplikácií alebo vyber súbor.
-import-clipboard-blocked-web = Counted nemôže prečítať schránku. Povoľ schránku v nastaveniach tejto stránky alebo vyber súbor.
-import-unfinished = Import nie je dokončený. Bilancia bude neúplná, kým sa neskončí.
-import-resume = Pokračovať
-import-resume-wrong-file = Toto nie je súbor, ktorým sa tento import začal. Vyber znova ten istý súbor alebo skopíruj ten istý text.
-import-elsewhere = Import prebieha na inom zariadení. Bilancia bude neúplná, kým sa neskončí. Otvor projekt znova neskôr.
-import-finish-anyway = Aj tak dokončiť
-import-finish-anyway-warning = Niektoré položky môžu chýbať. Projekt zobrazí bilanciu toho, čo sa naimportovalo.
 
 ### Expenses
 
@@ -897,9 +679,6 @@ not-found-hint = Táto stránka neexistuje alebo sa presunula.
 payers-title-paid-by = Zaplatil(a)
 payers-title-sender = Odosielateľ
 payers-title-contributors = Prispievatelia
-payers-title-received-by = Prijal(a)
-gain-rule-notice = Odteraz kto dostane príjem, dlhuje ostatným ich podiel. Zostatky v tejto skupine sa zmenili a vyrovnaná skupina môže znova ukazovať dlhy: vyrovnaj ich prevodom.
-gain-rule-notice-dismiss = Rozumiem
 debtors-title-debtors = Dlhuje
 debtors-title-recipients = Príjemcovia
 debtors-title-beneficiaries = Príjemcovia
@@ -963,8 +742,6 @@ help-minimal-transfers-a = Algoritmus najprv spáruje bilancie, ktoré sa presne
 help-import-tricount-q = Ako importujem projekt z Tricountu?
 help-import-tricount-a = Na domovskej obrazovke klepni na tlačidlo „+“ dole a potom
 help-import-tricount-b = Prilep odkaz na zdieľanie Tricountu, ktorý chceš importovať.
-help-import-json-q = Ako importujem výdavky z inej aplikácie alebo tabuľky?
-help-import-json-a = Counted číta súbor JSON vo svojom formáte importu a AI asistent ho dokáže napísať takmer z čohokoľvek. Klepni na „+“, potom na „Importovať projekt“ a „Skopírovať zadanie pre AI asistenta“, alebo vyber súbor, ktorý už máš.
 help-encryption-q = Sú moje dáta šifrované?
 help-encryption-a = Áno. Counted kombinuje dve záruky:
 help-encryption-e2ee-term = End-to-end šifrovanie

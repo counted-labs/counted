@@ -1,17 +1,16 @@
-//! [`Rows`] and [`Creations`] over the server's routes (docs/plans/format-v2-f2a.md step 0a):
-//! `write_fresh` reads, writes and deletes through it and the queue's sender creates, every request
-//! under the token of `key`, the key its sealer seals under.
+//! [`Rows`] over the server's routes (docs/plans/format-v2-f2a.md step 0a): `write_fresh` reads,
+//! writes and deletes through it, every request under the token of `key`, the key its sealer
+//! seals under.
 
-use api::expenses::expenses_controller::{add_expense, delete_expense, edit_expense, get_expense_by_id};
+use api::expenses::expenses_controller::{delete_expense, edit_expense, get_expense_by_id};
 use api::projects::projects_controller::{get_project, update_project_by_id};
 use dioxus::fullstack::Json;
 use dioxus::prelude::ServerFnError;
 use shared::merge::Group;
-use shared::{errors, CreatableExpense, DeleteExpenseRequest, EditableExpense, EditableProject, ExpenseWithPayments, ProjectStatus};
+use shared::{errors, DeleteExpenseRequest, EditableExpense, EditableProject, ProjectStatus};
 use uuid::Uuid;
 
 use super::project_token::scope_key;
-use super::queue_send::{Created, Creations};
 use super::write_fresh::{Address, Answer, Deletion, Outgoing, Read, Rows, Served};
 
 pub struct ServerRows {
@@ -56,15 +55,8 @@ impl Rows for ServerRows {
     }
 }
 
-impl Creations for ServerRows {
-    async fn create(&mut self, request: CreatableExpense) -> Created {
-        scope_key(Some(&self.key));
-        created_answer(add_expense(Json(request)).await)
-    }
-}
-
 /// Shares in the payload, so the sides are empty and the server keeps no author column.
-pub(super) fn expense_edit(project_id: Uuid, row: i32, out: Outgoing) -> EditableExpense {
+fn expense_edit(project_id: Uuid, row: i32, out: Outgoing) -> EditableExpense {
     EditableExpense {
         id: row,
         project_id,
@@ -78,7 +70,7 @@ pub(super) fn expense_edit(project_id: Uuid, row: i32, out: Outgoing) -> Editabl
     }
 }
 
-pub(super) fn expense_delete(project_id: Uuid, row: i32, out: Deletion) -> DeleteExpenseRequest {
+fn expense_delete(project_id: Uuid, row: i32, out: Deletion) -> DeleteExpenseRequest {
     DeleteExpenseRequest { id: row, project_id, history: out.history, expected_rev: out.expected_rev, eid: out.eid }
 }
 
@@ -131,17 +123,6 @@ fn write_answer(at: Address, named_iv: bool, result: Result<Option<i64>, ServerF
         Err(Some((409, code))) if code == errors::STALE_REV || (named_iv && code == errors::PROJECT_STALE) => Answer::Stale,
         Err(Some((409, code))) if code == errors::PROJECT_ROTATING => Answer::Rotating,
         Err(Some((status, code))) => Answer::Refused { status, code },
-    }
-}
-
-fn created_answer(result: Result<ExpenseWithPayments, ServerFnError>) -> Created {
-    match result.map_err(refusal) {
-        Ok(landed) => Created::Landed(landed),
-        Err(None) => Created::Unreachable,
-        Err(Some((404, code))) if code == errors::PROJECT_NOT_FOUND => Created::Gone,
-        Err(Some((404, code))) if code == errors::EXPENSE_NOT_FOUND => Created::DeletedSince,
-        Err(Some((409, code))) if code == errors::PROJECT_ROTATING => Created::Rotating,
-        Err(Some((status, code))) => Created::Refused { status, code },
     }
 }
 

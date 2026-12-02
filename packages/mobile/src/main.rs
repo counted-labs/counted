@@ -12,6 +12,8 @@ use ui::common::push_deep_link;
 mod push;
 #[cfg(any(target_os = "android", target_os = "ios"))]
 mod store_key;
+#[cfg(all(target_os = "ios", debug_assertions))]
+mod scene_probe;
 
 /// Where `UpdateRequiredScreen` sends the user. `webbrowser` - what an anchor click in the WebView
 /// goes through - only opens http(s), so the link is the store's web page, which hands off to the
@@ -483,82 +485,30 @@ fn init_persistent_client() {
 }
 
 #[cfg(target_os = "android")]
-fn platform_read_clipboard() -> ui::common::ClipboardRead {
-    use jni::objects::{JObject, JValue};
-    use ui::common::{ClipboardRead, CLIPBOARD_MAX_CHARS};
-
-    /// `ClipDescription.getExtras` is API 24: where it is missing, the call throws and the flag
-    /// reads false.
-    fn sensitive(env: &mut jni::JNIEnv, desc: &JObject) -> bool {
-        let read = |env: &mut jni::JNIEnv| -> jni::errors::Result<bool> {
-            let extras = env.call_method(desc, "getExtras", "()Landroid/os/PersistableBundle;", &[])?.l()?;
-            if extras.is_null() {
-                return Ok(false);
-            }
-            let key = env.new_string("android.content.extra.IS_SENSITIVE")?;
-            env.call_method(&extras, "getBoolean", "(Ljava/lang/String;)Z", &[(&key).into()])?.z()
-        };
-        read(env).unwrap_or_else(|_| {
-            let _ = env.exception_clear();
-            false
-        })
-    }
-
-    fn inner(env: &mut jni::JNIEnv) -> jni::errors::Result<ClipboardRead> {
+fn platform_read_clipboard() -> Option<String> {
+    fn inner() -> jni::errors::Result<String> {
         let ctx = ndk_context::android_context();
-        let activity = unsafe { JObject::from_raw(ctx.context().cast()) };
+        let vm = unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) }?;
+        let mut env = vm.attach_current_thread()?;
+        let activity = unsafe { jni::objects::JObject::from_raw(ctx.context().cast()) };
         let service = env.new_string("clipboard")?;
         let clipboard = env.call_method(
             &activity, "getSystemService", "(Ljava/lang/String;)Ljava/lang/Object;",
             &[(&service).into()],
         )?.l()?;
-        if clipboard.is_null() {
-            return Ok(ClipboardRead::Empty);
-        }
-        let desc = env.call_method(&clipboard, "getPrimaryClipDescription", "()Landroid/content/ClipDescription;", &[])?.l()?;
-        if desc.is_null() || sensitive(env, &desc) {
-            return Ok(ClipboardRead::Empty);
-        }
-        let mime = env.new_string("text/*")?;
-        if !env.call_method(&desc, "hasMimeType", "(Ljava/lang/String;)Z", &[(&mime).into()])?.z()? {
-            return Ok(ClipboardRead::Empty);
-        }
-        let clip = env.call_method(&clipboard, "getPrimaryClip", "()Landroid/content/ClipData;", &[])?.l()?;
-        if clip.is_null() || env.call_method(&clip, "getItemCount", "()I", &[])?.i()? < 1 {
-            return Ok(ClipboardRead::Empty);
-        }
-        let item = env.call_method(&clip, "getItemAt", "(I)Landroid/content/ClipData$Item;", &[JValue::Int(0)])?.l()?;
-        if item.is_null() {
-            return Ok(ClipboardRead::Empty);
-        }
-        let mut text = env.call_method(&item, "getText", "()Ljava/lang/CharSequence;", &[])?.l()?;
-        if text.is_null() {
-            return Ok(ClipboardRead::Empty);
-        }
-        let max = i32::try_from(CLIPBOARD_MAX_CHARS).unwrap_or(i32::MAX);
-        if env.call_method(&text, "length", "()I", &[])?.i()? > max {
-            text = env.call_method(&text, "subSequence", "(II)Ljava/lang/CharSequence;", &[JValue::Int(0), JValue::Int(max)])?.l()?;
-        }
-        let s = env.call_method(&text, "toString", "()Ljava/lang/String;", &[])?.l()?;
+        let clip = env.call_method(
+            &clipboard, "getPrimaryClip", "()Landroid/content/ClipData;", &[],
+        )?.l()?;
+        let item = env.call_method(
+            &clip, "getItemAt", "(I)Landroid/content/ClipData$Item;",
+            &[jni::objects::JValue::Int(0)],
+        )?.l()?;
+        let cs = env.call_method(&item, "getText", "()Ljava/lang/CharSequence;", &[])?.l()?;
+        let s = env.call_method(&cs, "toString", "()Ljava/lang/String;", &[])?.l()?;
         let result: String = env.get_string(&jni::objects::JString::from(s))?.into();
-        Ok(if result.is_empty() { ClipboardRead::Empty } else { ClipboardRead::Text(result) })
+        Ok(result)
     }
-
-    let ctx = ndk_context::android_context();
-    let Ok(vm) = (unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) }) else {
-        return ClipboardRead::Denied;
-    };
-    let Ok(mut env) = vm.attach_current_thread() else {
-        return ClipboardRead::Denied;
-    };
-    match inner(&mut env) {
-        Ok(read) => read,
-        Err(e) => {
-            let _ = env.exception_clear();
-            tracing::warn!("could not read the clipboard: {e}");
-            ClipboardRead::Denied
-        }
-    }
+    inner().ok()
 }
 
 /// Reads the URL the activity started with and **consumes it**, so a later resume cannot replay it.
@@ -602,37 +552,35 @@ fn android_take_intent_url() -> Option<String> {
     }
 }
 
-/// `hasStrings` first: it asks for no permission, so an empty board never shows the paste prompt,
-/// and a `nil` string after it means the prompt was refused.
 #[cfg(target_os = "ios")]
-fn platform_read_clipboard() -> ui::common::ClipboardRead {
+fn platform_read_clipboard() -> Option<String> {
     use objc2::rc::autoreleasepool;
     use objc2_ui_kit::UIPasteboard;
-    use ui::common::{ClipboardRead, CLIPBOARD_MAX_CHARS};
-    unsafe {
-        autoreleasepool(|_| {
-            let board = UIPasteboard::generalPasteboard();
-            if !board.hasStrings() {
-                return ClipboardRead::Empty;
-            }
-            match board.string() {
-                Some(s) => {
-                    let text: String = s.to_string().chars().take(CLIPBOARD_MAX_CHARS).collect();
-                    if text.is_empty() { ClipboardRead::Empty } else { ClipboardRead::Text(text) }
-                }
-                None => ClipboardRead::Denied,
-            }
-        })
-    }
+    unsafe { autoreleasepool(|_| UIPasteboard::generalPasteboard().string().map(|s| s.to_string())) }
+}
+
+/// Through the connected window scene, as the scene life cycle requires; `UIApplication.keyWindow`
+/// only when no scene answers, which keeps a build without the scene manifest working
+/// (docs/plans/ios-uiscene.md R4).
+#[cfg(target_os = "ios")]
+#[allow(deprecated)]
+fn key_window(mtm: objc2::MainThreadMarker) -> Option<objc2::rc::Retained<objc2_ui_kit::UIWindow>> {
+    use objc2_ui_kit::{UIApplication, UIWindowScene};
+
+    let app = UIApplication::sharedApplication(mtm);
+    app.connectedScenes()
+        .iter()
+        .filter_map(|scene| scene.downcast::<UIWindowScene>().ok())
+        .find_map(|scene| scene.keyWindow())
+        .or_else(|| app.keyWindow())
 }
 
 /// The window's interface style, which the status bar, the keyboard and the WebView's
 /// `prefers-color-scheme` all follow. Unspecified hands it back to the system.
 #[cfg(target_os = "ios")]
-#[allow(deprecated)]
 fn apply_native_theme(theme: ui::common::Theme) {
     use objc2::MainThreadMarker;
-    use objc2_ui_kit::{UIApplication, UIUserInterfaceStyle};
+    use objc2_ui_kit::UIUserInterfaceStyle;
     use ui::common::Theme;
 
     let Some(mtm) = MainThreadMarker::new() else {
@@ -643,7 +591,7 @@ fn apply_native_theme(theme: ui::common::Theme) {
         Theme::Dark => UIUserInterfaceStyle::Dark,
         Theme::System => UIUserInterfaceStyle::Unspecified,
     };
-    if let Some(window) = UIApplication::sharedApplication(mtm).keyWindow() {
+    if let Some(window) = key_window(mtm) {
         window.setOverrideUserInterfaceStyle(style);
     }
 }
@@ -846,19 +794,15 @@ fn share_text(text: &str) -> bool {
 }
 
 #[cfg(target_os = "ios")]
-#[allow(deprecated)]
 fn present_share_sheet(item: objc2::rc::Retained<objc2::runtime::AnyObject>) -> bool {
     use objc2::{MainThreadMarker, MainThreadOnly};
     use objc2_foundation::NSArray;
-    use objc2_ui_kit::{UIActivityViewController, UIApplication};
+    use objc2_ui_kit::UIActivityViewController;
 
     let Some(mtm) = MainThreadMarker::new() else {
         return false;
     };
-    let Some(root) = UIApplication::sharedApplication(mtm)
-        .keyWindow()
-        .and_then(|w| w.rootViewController())
-    else {
+    let Some(root) = key_window(mtm).and_then(|w| w.rootViewController()) else {
         return false;
     };
     let items = NSArray::from_retained_slice(&[item]);
@@ -901,14 +845,11 @@ fn centre_popover(vc: &objc2_ui_kit::UIViewController, root: &objc2_ui_kit::UIVi
 /// Cancel with `None`; the shared `Option` makes the reply single-use. False when there is no
 /// window, and the HTML dialog renders instead.
 #[cfg(target_os = "ios")]
-#[allow(deprecated)]
 fn present_confirm(request: ui::common::ConfirmRequest, reply: ui::common::ConfirmReply) -> bool {
     use block2::RcBlock;
     use objc2::MainThreadMarker;
     use objc2_foundation::NSString;
-    use objc2_ui_kit::{
-        UIAlertAction, UIAlertActionStyle, UIAlertController, UIAlertControllerStyle, UIApplication,
-    };
+    use objc2_ui_kit::{UIAlertAction, UIAlertActionStyle, UIAlertController, UIAlertControllerStyle};
     use std::cell::RefCell;
     use std::ptr::NonNull;
     use std::rc::Rc;
@@ -916,10 +857,7 @@ fn present_confirm(request: ui::common::ConfirmRequest, reply: ui::common::Confi
     let Some(mtm) = MainThreadMarker::new() else {
         return false;
     };
-    let Some(mut top) = UIApplication::sharedApplication(mtm)
-        .keyWindow()
-        .and_then(|w| w.rootViewController())
-    else {
+    let Some(mut top) = key_window(mtm).and_then(|w| w.rootViewController()) else {
         return false;
     };
     while let Some(presented) = top.presentedViewController() {
@@ -1290,18 +1228,11 @@ fn arm_capture_purge() {
     }
 }
 
-/// Only entries that appeared during the pick, and only ones that look like an image or an import
-/// file, also inside a folder that appeared with them. That cannot touch anything WebKit still
-/// needs, and it needs no knowledge of WebKit's naming.
+/// Only entries that appeared during the pick, and only ones that look like an image. That cannot
+/// touch anything WebKit still needs, and it needs no knowledge of WebKit's naming.
 #[cfg(target_os = "ios")]
 fn purge_captures() {
-    const PICKED_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "heic", "heif", "json", "txt"];
-    let picked = |path: &std::path::Path| {
-        path.extension()
-            .and_then(|e| e.to_str())
-            .map(|e| e.to_ascii_lowercase())
-            .is_some_and(|e| PICKED_EXTENSIONS.contains(&e.as_str()))
-    };
+    const IMAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "heic", "heif"];
 
     let Some((dir, now)) = temp_dir_entries() else {
         return;
@@ -1312,14 +1243,12 @@ fn purge_captures() {
     };
     for name in now.difference(&before) {
         let path = dir.join(name);
-        if path.is_dir() {
-            for entry in std::fs::read_dir(&path).into_iter().flatten().flatten() {
-                if picked(&entry.path()) {
-                    let _ = std::fs::remove_file(entry.path());
-                }
-            }
-            let _ = std::fs::remove_dir(&path);
-        } else if picked(&path) {
+        let is_image = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_ascii_lowercase())
+            .is_some_and(|e| IMAGE_EXTENSIONS.contains(&e.as_str()));
+        if is_image {
             let _ = std::fs::remove_file(&path);
         }
     }
@@ -1394,6 +1323,8 @@ fn main() {
             .with_disable_context_menu(cfg!(not(debug_assertions)))
             .with_custom_event_handler(|event, _| {
                 use dioxus::mobile::tao::event::Event;
+                #[cfg(all(target_os = "ios", debug_assertions))]
+                scene_probe::count(event);
                 if ui::common::deep_link_listener_active() {
                     return;
                 }
@@ -1525,12 +1456,23 @@ fn UnlockedApp() -> Element {
             SplashScreen { logo: LOGO }
         }
         UpdateRequiredScreen { store_url: STORE_URL }
+        {scene_probe_slot()}
 
         main {
             class: "min-h-screen flex flex-col items-center",
             Router::<Route> {}
         }
     }
+}
+
+#[cfg(all(target_os = "ios", debug_assertions))]
+fn scene_probe_slot() -> Element {
+    rsx! { scene_probe::SceneProbe {} }
+}
+
+#[cfg(not(all(target_os = "ios", debug_assertions)))]
+fn scene_probe_slot() -> Element {
+    rsx! {}
 }
 
 /// `evaluateJavaScript:completionHandler:` from a UIKit callback, where no Dioxus runtime is current

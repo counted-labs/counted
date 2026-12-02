@@ -329,8 +329,7 @@ pub fn use_project_store() -> ProjectStore {
 
         // Only on change: `Signal::set` notifies even for an equal value, so an unguarded set
         // re-runs the whole decryption pass on every resource resolution.
-        let gain_rule_pinned = ls_ctx.peek().projects.iter().find(|p| p.project_id == id).is_some_and(|p| p.gains_debit_receiver);
-        let next = LiveData { project_id: id, project, users, expenses, payments, version, gain_rule_pinned };
+        let next = LiveData { project_id: id, project, users, expenses, payments, version };
         if live.peek().as_ref() != Some(&next) {
             live.set(Some(next));
         }

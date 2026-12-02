@@ -47,60 +47,10 @@ queue-not-saved = Această modificare nu a putut fi salvată pe acest dispozitiv
 unsent-title = Modificări netrimise
 unsent-row-hint = Aceste modificări nu pot fi trimise deocamdată de pe acest dispozitiv. Rămân aici până când pot fi trimise sau până când renunți la ele.
 unsent-body = Atinge o modificare ca să renunți la ea.
-unsent-body-choice = Atinge o modificare ca să o vezi sau să renunți la ea.
 unsent-unnamed = Modificare fără nume
 unsent-discard-title = Renunți la această modificare?
 unsent-discard-message = Va fi ștearsă de pe acest dispozitiv și nu va fi trimisă niciodată.
 unsent-discard-failed = Nu s-a putut renunța la această modificare: spațiul de stocare al acestui dispozitiv este plin.
-choice-toast = Modificarea ta pentru „{ $name }” nu a putut fi trimisă: așteaptă alegerea ta.
-choice-toast-unnamed = O modificare nu a putut fi trimisă: așteaptă alegerea ta.
-choice-badge = Trebuie să alegi
-choice-unsent-waiting = Așteaptă alegerea ta
-choice-unsent-discard-only = Poți doar să renunți la ea
-choice-kind-edit = Modificarea unei cheltuieli
-choice-kind-delete = Ștergerea unei cheltuieli
-choice-kind-add = Cheltuială nouă
-choice-kind-project = Modificarea proiectului
-choice-conflict-title = Ce vrei să păstrezi?
-choice-conflict-body = Același lucru a fost modificat în proiect înainte ca modificarea ta să poată fi trimisă. Pentru fiecare parte, alege ce păstrezi. Până atunci, modificarea ta rămâne pe acest dispozitiv.
-choice-part-money = Sumă și împărțire
-choice-part-project = Nume și descriere
-choice-part-newer = Această parte nu poate fi afișată aici. Actualizează aplicația ca să alegi.
-choice-theirs = Acum în proiect
-choice-theirs-by = Modificat de { $name }
-choice-mine = Modificarea ta
-choice-keep-mine = Păstrează-o pe a mea
-choice-keep-theirs = Păstrează ce e în proiect
-choice-keep-theirs-hint = Vei renunța la modificarea ta pentru această parte.
-choice-pick-each = Pentru fiecare parte, alege ce păstrezi.
-choice-apply = Aplică alegerile mele
-choice-discard-mine = Renunță la modificarea mea
-choice-changed-again = Această cheltuială a fost modificată din nou în proiect după alegerea ta. Alege din nou.
-choice-gone-title = Această cheltuială a fost ștearsă
-choice-gone-body = A fost ștearsă înainte ca modificarea ta să poată fi trimisă și rămâne ștearsă. Dacă încă ai nevoie de ea, copiază ce ai introdus sau adaugă o cheltuială nouă.
-choice-gone-new-title = Această cheltuială nu a putut fi adăugată
-choice-gone-new-body = Proiectul a fost șters sau nu mai faci parte din el. Dacă încă ai nevoie de cheltuială, copiază ce ai introdus.
-choice-gone-project-title = Acest proiect a fost șters
-choice-gone-project-body = A fost șters înainte ca modificarea ta să poată fi trimisă și rămâne șters. Iată proiectul așa cum l-a văzut acest dispozitiv, cu modificarea ta.
-choice-entered = Ce ai introdus
-choice-copy-all = Copiază tot
-choice-copy-value = Copiază această valoare
-choice-discard = Renunță la această modificare
-choice-remove-title = Această cheltuială a fost modificată
-choice-remove-body = A fost modificată în proiect înainte ca ștergerea ta să poată fi trimisă. Iată cheltuiala așa cum este acum.
-choice-remove-keep = Păstrează cheltuiala
-choice-remove-anyway = Șterge oricum
-choice-remove-confirm-title = Ștergi această cheltuială?
-choice-remove-confirm-body = Această ștergere așteaptă confirmarea ta. Iată cheltuiala așa cum este acum.
-choice-move-body = A fost modificată în proiect înainte ca mutarea ta să poată fi trimisă. Nu s-a mutat nimic. Iată cheltuiala așa cum este acum. Dacă o muți oricum, acea modificare se va pierde.
-choice-move-cancel = Anulează mutarea
-choice-move-anyway = Mută oricum
-choice-moved-body = A fost copiată în „{ $project }”, apoi modificată aici înainte să poată fi scoasă din acest proiect. Deocamdată este în ambele proiecte. Iat-o pe cea din acest proiect așa cum este acum. Dacă o muți oricum, acea modificare se va pierde.
-choice-part-status = Stare
-choice-on-device = Pe acest dispozitiv
-choice-unreadable-expense = Cheltuiala nu poate fi verificată acum. Încearcă din nou când ești conectat.
-choice-unreadable-project = Proiectul nu poate fi verificat acum. Încearcă din nou când ești conectat.
-choice-nothing-left = Nu mai era nimic la care să renunți: această modificare fusese deja trimisă, sau ai renunțat deja la ea.
 
 ### Errors
 
@@ -242,9 +192,6 @@ verify-email-request-waiting = E-mail verificat. O cerere de partajare te aștea
 verify-email-back-to-login = Înapoi la conectare
 verify-email-intro = Introdu parola ta pentru a confirma că această adresă îți aparține.
 verify-email-submit = Verifică adresa mea
-verify-email-link-damaged = Acest link pare incomplet. Deschide-l din nou din e-mail sau copiază-l întreg în browser.
-verify-email-link-dead = Acest link nu mai funcționează. Poate a expirat (linkurile sunt valabile 24 de ore) sau a fost înlocuit de o înregistrare mai recentă. Deschide cel mai recent e-mail sau primește un link nou mai jos.
-verify-email-new-link = Primește un link nou
 
 ### Project status
 
@@ -422,162 +369,6 @@ import-tricount-link-label = Link sau cheie Tricount
 import-tricount-key-required = Introdu un link sau o cheie Tricount.
 import-tricount-encryption-failed = Criptarea a eșuat.
 import-tricount-unimportable = Nu s-a importat nimic: acest Tricount are membri cu cont Tricount sau sume care nu se potrivesc (înregistrări afectate: { $count }).
-import-tricount-income = Nu s-a importat nimic: acest Tricount are venituri, pe care Counted nu le poate importa încă (înregistrări afectate: { $count }).
-projects-import = Importă un proiect
-import-from-tricount = Din Tricount
-import-from-file = Dintr-un fișier .json
-import-paste = Lipește din clipboard
-import-privacy = Citit pe acest dispozitiv. Fiecare cheltuială este criptată înainte de a fi trimisă: serverul nu o poate citi.
-import-no-file = Încă nu ai un fișier?
-import-copy-prompt = Copiază instrucțiunile pentru un asistent AI
-import-guide = Ghidul formatului (în engleză)
-import-assistant-hint = Lipește instrucțiunile în conversație, apoi cheltuielile tale. Asistentul citește tot: dacă preferi, înlocuiește numele cu inițiale.
-import-prompt-copied = Instrucțiuni copiate
-import-check-title = Verifică importul
-import-new-project = { $currency } · proiect nou
-import-export-copy = { $currency } · copie a unui export Counted
-import-participants = { $count ->
-    [one] 1 participant
-    [few] { $count } participanți
-   *[other] { $count } de participanți
-}
-import-balances = Solduri după import · { $count ->
-    [one] 1 participant
-    [few] { $count } participanți
-   *[other] { $count } de participanți
-}
-import-see-all = Vezi ceilalți { $count }
-import-count-expense = { $count ->
-    [one] 1 cheltuială
-    [few] { $count } cheltuieli
-   *[other] { $count } de cheltuieli
-}
-import-count-transfer = { $count ->
-    [one] 1 transfer
-    [few] { $count } transferuri
-   *[other] { $count } de transferuri
-}
-import-count-gain = { $count ->
-    [one] 1 încasare
-    [few] { $count } încasări
-   *[other] { $count } de încasări
-}
-import-no-entries = Nicio cheltuială
-import-period = De la { $from } la { $to }
-import-converted = Convertite din { $currencies }
-import-inferred-categories = { $count ->
-    [one] 1 cheltuială va primi o categorie după nume.
-    [few] { $count } cheltuieli vor primi o categorie după nume.
-   *[other] { $count } de cheltuieli vor primi o categorie după nume.
-}
-import-cents-adjusted = { $count ->
-    [one] 1 împărțire a fost ajustată cu un cent.
-    [few] { $count } împărțiri au fost ajustate cu un cent.
-   *[other] { $count } de împărțiri au fost ajustate cu un cent.
-}
-import-legacy-negatives = { $count ->
-    [one] 1 înregistrare păstrează o sumă negativă, așa cum o scria o versiune mai veche de Counted.
-    [few] { $count } înregistrări păstrează o sumă negativă, așa cum le scria o versiune mai veche de Counted.
-   *[other] { $count } de înregistrări păstrează o sumă negativă, așa cum le scria o versiune mai veche de Counted.
-}
-import-export-lost = Nu se preiau: cheltuielile recurente (cele deja create se păstrează), categoriile personalizate sau redenumite, emoji-ul și bugetele, cine a revendicat ce participant, cine a adăugat fiecare cheltuială. Serverul nu poate citi copia, poate doar ghici că repetă un proiect existent.
-import-removed-unknown = Acest export provine dintr-o versiune mai veche: participanții eliminați revin ca participanți.
-import-compare = Compară cu propriile tale socoteli. Counted verifică dacă fiecare cheltuială se adună corect, dar nu poate ști dacă o sumă a fost citită greșit.
-import-clear-clipboard = Golește clipboardul după import
-import-clear-clipboard-hint = Se șterge doar elementul copiat, nu și istoricul tastaturii.
-import-clipboard-not-cleared = Clipboardul nu a putut fi golit.
-import-confirm = Importă proiectul
-import-confirm-empty = Creează proiectul
-import-sending-title = Se importă
-import-sent-count = Înregistrări trimise: { $sent } / { $total }
-import-sending-hint = Cheltuielile sunt criptate pe acest dispozitiv înainte de a fi trimise. Ține Counted deschis până la final.
-import-failed-title = Importul a eșuat
-import-failed-count = { $count ->
-    [one] 1 problemă.
-    [few] { $count } probleme.
-   *[other] { $count } de probleme.
-} Nu s-a creat nimic. Corectează, apoi încearcă din nou.
-import-entry = Înregistrarea { $number }
-import-entry-named = Înregistrarea { $number } „{ $name }”
-import-field-line = { $field }: { $message }
-import-more-problems = și încă { $count }
-import-copy-problems = Copiază problemele
-import-copy-problems-hint = Dacă fișierul a fost scris de un asistent AI, lipește-le în aceeași conversație: va ști să-l corecteze. Altfel, trimite-le celui care ți-a dat fișierul.
-import-problems-copied = Probleme copiate
-import-pick-again = Alege alt fișier
-import-paste-again = Lipește din nou
-import-pick-file = Alege un fișier
-import-field-project = Proiect
-import-field-participants = Participanți
-import-field-name = Nume
-import-field-date = Dată
-import-field-amount = Sumă
-import-field-paid-by = Plătit de
-import-field-split = Pentru cine
-import-field-type = Tip
-import-field-currency = Monedă
-import-field-rate = Curs de schimb
-import-field-category = Categorie
-import-field-description = Notă
-import-problem-unknown-field = câmp necunoscut „{ $key }”
-import-problem-unknown-field-unnamed = un nume de câmp nu face parte din format
-import-problem-missing-field = lipsește câmpul „{ $key }”
-import-problem-null-field = „{ $key }” este null
-import-problem-duplicate-key = „{ $key }” este scris de două ori în același obiect
-import-problem-wrong-shape = această valoare are un tip greșit
-import-problem-shape-paid-by = trebuie să fie un nume sau un obiect cu nume și sume
-import-problem-shape-split = trebuie să fie o listă de nume, {"{"}"amounts": ...{"}"} sau {"{"}"parts": ...{"}"}
-import-problem-not-a-participant = „{ $name }” nu este participant
-import-problem-appears-twice = „{ $name }” apare de două ori
-import-problem-twins = „{ $first }” și „{ $second }” pot fi confundați
-import-problem-hidden = conține un caracter invizibil ({ $char })
-import-problem-too-many-marks = prea multe accente pe o singură literă
-import-problem-empty = este gol
-import-problem-too-long = are prea multe caractere (maximum { $max })
-import-problem-not-positive = trebuie să fie un număr pozitiv
-import-problem-amount-out-of-range = suma este în afara limitelor
-import-problem-too-many-decimals = mai mult de două zecimale
-import-problem-bad-date = „{ $value }” trebuie scris AAAA-LL-ZZ
-import-problem-date-out-of-range = { $value } este în afara limitelor
-import-problem-sum-mismatch = totalul ({ $total }) nu corespunde sumei ({ $expected })
-import-problem-bad-parts = părțile trebuie să fie numere pozitive
-import-problem-transfer-needs-split = un transfer are nevoie de un „split”
-import-problem-sends-and-receives = „{ $name }” și trimite, și primește acest transfer
-import-problem-currency-needs-rate = „currency” are nevoie de un „rate”
-import-problem-same-currency = „{ $code }” este moneda proiectului
-import-problem-unknown-currency = monedă necunoscută „{ $code }”
-import-problem-bad-rate = cursul de schimb trebuie să fie un număr pozitiv
-import-problem-converted-out-of-range = suma convertită este în afara limitelor
-import-problem-conversion-mismatch = suma nu corespunde sumei de origine înmulțite cu cursul de schimb
-import-problem-unknown-category = categorie necunoscută „{ $id }”
-import-problem-unknown-type = tip necunoscut „{ $value }”
-import-problem-too-many-entries = prea multe înregistrări: { $count }, cel mult 5000
-import-problem-too-many-people = prea multe persoane: { $count }, cel mult 100
-import-problem-no-people = niciun participant
-import-problem-file-total = înregistrările depășesc în total 10.000.000.000.000
-import-problem-row-unreadable = nu a putut fi citită în export: exportă din nou proiectul de pe un dispozitiv pe care se deschide
-import-refused-too-large = Fișierul sau textul copiat depășește 5 MB. Împarte-l în două proiecte.
-import-refused-not-text = Nu este text. Salvează-l din nou ca fișier .json.
-import-refused-no-code = Clipboardul nu conține niciun cod de import. Copiază tot răspunsul asistentului, apoi apasă „Lipește din nou”.
-import-refused-prompt = Clipboardul conține instrucțiunile, nu răspunsul asistentului. Lipește instrucțiunile în conversația cu asistentul tău, adaugă cheltuielile tale, apoi copiază tot răspunsul lui și apasă „Lipește din nou”.
-import-refused-problem-list = Clipboardul conține lista de probleme. Lipește-o în conversația asistentului, apoi copiază răspunsul lui corectat.
-import-refused-tricount = Clipboardul conține un link Tricount. Folosește în schimb „Din Tricount”.
-import-refused-cut-off = Răspunsul pare trunchiat. Cere-i asistentului un fișier .json în loc de text.
-import-refused-malformed = Textul este greșit format la linia { $line }, coloana { $column }. Adesea lipsește o virgulă sau ghilimelele. Cere-i din nou fișierul asistentului.
-import-refused-too-complex = Textul este prea imbricat sau prea lung la linia { $line }, coloana { $column }.
-import-refused-not-counted = Nu este un fișier de import Counted.
-import-refused-newer-version = Acest fișier provine dintr-o versiune mai nouă: actualizează Counted.
-import-refused-unreadable = Fișierul nu a putut fi citit. Salvează-l din nou ca fișier .json.
-import-clipboard-empty = Clipboardul nu conține text. Copiază din nou răspunsul. O parolă copiată dintr-un manager de parole nu este citită niciodată.
-import-clipboard-denied = Counted nu a putut citi clipboardul. Permite lipirea când ți se cere sau alege un fișier.
-import-clipboard-denied-ios = Counted nu a putut citi clipboardul. Permite-l în Configurări > Counted > Lipire din alte aplicații sau alege un fișier.
-import-clipboard-blocked-web = Counted nu a putut citi clipboardul. Permite clipboardul în setările acestui site sau alege un fișier.
-import-unfinished = Import neterminat. Soldurile vor fi incomplete până la final.
-import-resume = Reia
-import-resume-wrong-file = Acesta nu este fișierul cu care a început acest import. Alege din nou același fișier sau copiază același text.
-import-elsewhere = Import în curs pe alt dispozitiv. Soldurile vor fi incomplete până la final. Redeschide proiectul mai târziu.
-import-finish-anyway = Finalizează oricum
-import-finish-anyway-warning = Unele înregistrări pot lipsi. Proiectul va afișa soldurile pentru ce a fost importat.
 
 ### Expenses
 
@@ -882,9 +673,6 @@ not-found-hint = Această pagină nu există sau a fost mutată.
 payers-title-paid-by = Plătit de
 payers-title-sender = Expeditor
 payers-title-contributors = Contribuitori
-payers-title-received-by = Primit de
-gain-rule-notice = De acum, cine primește o încasare le datorează celorlalți partea lor. Soldurile din acest grup s-au schimbat, iar un grup decontat poate arăta din nou datorii: decontează-le printr-un transfer.
-gain-rule-notice-dismiss = Am înțeles
 debtors-title-debtors = Datorează
 debtors-title-recipients = Destinatari
 debtors-title-beneficiaries = Beneficiari
@@ -947,8 +735,6 @@ help-minimal-transfers-a = Algoritmul împerechează mai întâi soldurile care 
 help-import-tricount-q = Cum import un proiect din Tricount?
 help-import-tricount-a = Din ecranul principal, apasă butonul „+” de jos, apoi
 help-import-tricount-b = Lipește linkul de partajare al Tricount-ului pe care vrei să-l imporți.
-help-import-json-q = Cum import cheltuieli din altă aplicație sau dintr-o foaie de calcul?
-help-import-json-a = Counted citește un fișier JSON în formatul său de import, iar un asistent AI îl poate scrie pornind de la aproape orice. Apasă „+”, apoi „Importă un proiect” și „Copiază instrucțiunile pentru un asistent AI” sau alege un fișier pe care îl ai deja.
 help-encryption-q = Datele mele sunt criptate?
 help-encryption-a = Da. Counted combină două garanții:
 help-encryption-e2ee-term = Criptare end-to-end

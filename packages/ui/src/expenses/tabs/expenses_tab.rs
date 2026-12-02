@@ -16,7 +16,6 @@ use crate::expenses::helpers::delete_expense_action::{
 };
 use crate::categories::{ProjectCategories, ShownCategory};
 use crate::expenses::expense_search::{ExpenseSearchField, SearchToggle};
-use crate::common::offline_queue::BUILD;
 use crate::expenses::move_expense::move_delete;
 use crate::expenses::helpers::expense_query::{mark_segments_hit, ExpenseFilter, ExpenseQuery};
 use crate::expenses::budget_panel::{sheet_categories, BudgetPanel, BudgetSheet};
@@ -134,18 +133,17 @@ mod tests {
 
     #[test]
     fn payor_connector_expense_is_payee_par() {
-        assert_eq!(payor_connector(&ExpenseType::Expense, false), "expense-paid-by");
+        assert_eq!(payor_connector(&ExpenseType::Expense), "expense-paid-by");
     }
 
     #[test]
     fn payor_connector_gain_is_contribue_par() {
-        assert_eq!(payor_connector(&ExpenseType::Gain, false), "expense-contributed-by");
-        assert_eq!(payor_connector(&ExpenseType::Gain, true), "expense-received-by");
+        assert_eq!(payor_connector(&ExpenseType::Gain), "expense-contributed-by");
     }
 
     #[test]
     fn payor_connector_transfer_is_envoye_par() {
-        assert_eq!(payor_connector(&ExpenseType::Transfer, true), "expense-sent-by");
+        assert_eq!(payor_connector(&ExpenseType::Transfer), "expense-sent-by");
     }
 
     #[test]
@@ -213,7 +211,7 @@ mod tests {
             users: vec![],
             expenses,
             payments,
-            version: None, gain_rule_pinned: false,
+            version: None,
         }
     }
 
@@ -227,7 +225,7 @@ mod tests {
                 users: p.users.clone(),
                 expenses: p.expenses.clone(),
                 payments: p.payments.clone(),
-                version: None, gain_rule_pinned: false,
+                version: None,
             }),
             None,
         )
@@ -503,7 +501,7 @@ pub(crate) fn exercise_hostile(expenses: Vec<Expense>, payments: Vec<Payment>, u
     use crate::common::test_fixtures::{make_project, TEST_KEY};
     use crate::expenses::helpers::project_data;
 
-    let live = LiveData { project_id: Uuid::nil(), project: Some(make_project(&TEST_KEY, Uuid::nil(), "p", "EUR")), users, expenses, payments, version: None, gain_rule_pinned: false };
+    let live = LiveData { project_id: Uuid::nil(), project: Some(make_project(&TEST_KEY, Uuid::nil(), "p", "EUR")), users, expenses, payments, version: None };
     let data = project_data::build(Some(TEST_KEY), Some(&live), None);
     let _ = group_expenses(&data, &ExpenseQuery::default(), Some(me));
     let _ = inconsistent_expense_ids(&data.expenses.iter().map(|r| r.expense.clone()).collect::<Vec<_>>(), &data.payments);
@@ -515,7 +513,7 @@ pub(crate) fn exercise_hostile(expenses: Vec<Expense>, payments: Vec<Payment>, u
 
 /// Translation keys, not labels: the tests below assert on these without a Dioxus runtime, and
 /// the render site translates.
-pub(crate) fn expense_type_label(t: &ExpenseType) -> &'static str {
+fn expense_type_label(t: &ExpenseType) -> &'static str {
     match t {
         ExpenseType::Expense => "expense-type-expense",
         ExpenseType::Transfer => "expense-type-transfer",
@@ -523,13 +521,10 @@ pub(crate) fn expense_type_label(t: &ExpenseType) -> &'static str {
     }
 }
 
-/// `gain_rule`: the project counts a gain against whoever received it (SPEC 15.9.6), so its payer
-/// side reads as who received the money.
-pub(crate) fn payor_connector(t: &ExpenseType, gain_rule: bool) -> &'static str {
+fn payor_connector(t: &ExpenseType) -> &'static str {
     match t {
         ExpenseType::Expense => "expense-paid-by",
         ExpenseType::Transfer => "expense-sent-by",
-        ExpenseType::Gain if gain_rule => "expense-received-by",
         ExpenseType::Gain => "expense-contributed-by",
     }
 }
@@ -738,7 +733,6 @@ pub fn ExpensesTab(props: ExpensesTabProps) -> Element {
     let nav = use_navigator();
     let pending_ops = use_context::<Signal<Queue>>();
     let edit_queued = queued_edit_ids(&pending_ops.read(), props.project_id);
-    let choice_rows = crate::common::queue_choice::badged_rows(&pending_ops.read(), props.project_id);
     let flash = use_context::<Signal<Option<Flash>>>();
     let store = use_context::<ProjectStore>();
     let mut query = store.query;
@@ -825,11 +819,8 @@ pub fn ExpensesTab(props: ExpensesTabProps) -> Element {
         } else {
             let spent: f64 = selected
                 .iter()
-                .map(|r| match r.expense.expense_type {
-                    ExpenseType::Expense => r.expense.amount,
-                    ExpenseType::Gain if data.reversed_gains.contains(&r.expense.id) => -r.expense.amount,
-                    _ => 0.0,
-                })
+                .filter(|r| r.expense.expense_type == ExpenseType::Expense)
+                .map(|r| r.expense.amount)
                 .sum();
             tid!("expenses-search-summary", count: count, total: crate::common::amount(spent, &currency))
         }
@@ -1036,7 +1027,7 @@ pub fn ExpensesTab(props: ExpensesTabProps) -> Element {
                                                 key: "{expense_id}",
                                                 expense_id,
                                                 name: name.clone(),
-                                                subtitle: format!("{} {payer}", if etype == ExpenseType::Gain { tid!("expense-received-by") } else { tid!("expense-paid-by") }),
+                                                subtitle: format!("{} {payer}", tid!("expense-paid-by")),
                                                 group: Some(share.group.clone()),
                                                 note: Some(note),
                                                 highlight: words.clone(),
@@ -1062,16 +1053,15 @@ pub fn ExpensesTab(props: ExpensesTabProps) -> Element {
                                         }
                                     } else {
                                     let (connector, payor) = if personal {
-                                        let connector = if etype == ExpenseType::Gain { tid!("expense-received-by") } else { tid!(payor_connector(&etype, false)) };
+                                        let connector = if etype == ExpenseType::Gain { tid!("expense-received-by") } else { tid!(payor_connector(&etype)) };
                                         (connector, tid!("payer-you"))
                                     } else {
-                                        (tid!(payor_connector(&etype, data.has_reversed_gains())), data.payor_label(expense_id))
+                                        (tid!(payor_connector(&etype)), data.payor_label(expense_id))
                                     };
                                     let subtitle = format!("{} {connector} {payor}", tid!(expense_type_label(&etype)));
                                     let delete_name = name.clone();
                                     let my_debt = my_debts.get(&expense_id).copied();
                                     let pending = is_pending_expense(expense_id);
-                                    let choice = choice_rows.get(&expense_id).copied();
                                     rsx! {
                                         ExpenseRow {
                                             key: "{expense_id}",
@@ -1090,16 +1080,10 @@ pub fn ExpensesTab(props: ExpensesTabProps) -> Element {
                                             estimate: row.expense.estimate,
                                             income: row.expense.expense_type == ExpenseType::Gain,
                                             pending: pending || edit_queued.contains(&expense_id),
-                                            choice: choice.is_some(),
                                             can_edit: !pending && can_edit_expense(&project_status, read_only, &etype),
                                             can_delete: !pending && can_delete_expense(&project_status, read_only),
                                             on_open: move |_| {
                                                 if pending {
-                                                    return;
-                                                }
-                                                if let Some(entry) = choice {
-                                                    haptic(Haptic::Light);
-                                                    crate::common::use_choice::open_choice(entry);
                                                     return;
                                                 }
                                                 nav.push(Route::PaymentPage {
@@ -1145,7 +1129,7 @@ pub fn ExpensesTab(props: ExpensesTabProps) -> Element {
                 }
             }
 
-            if !read_only && project_status != ProjectStatus::Archived && data.importing_since.is_none() {
+            if !read_only && project_status != ProjectStatus::Archived {
                 // Same offsets as `SpeedDialFab` - `safe-bottom-fab` is what clears the bottom dock
                 // (and the OS navigation bar on mobile, where the class adds `var(--sab)`).
                 // One FAB shell, not two buttons in a row: the gradient, the shadow and the pill
@@ -1302,7 +1286,7 @@ pub fn ExpensesTab(props: ExpensesTabProps) -> Element {
                     },
                     move_delete: {
                         let draft = draft.clone();
-                        Some(Callback::new(move |add_op: Uuid| move_delete(BUILD, &draft, add_op)))
+                        Some(Callback::new(move |add_op: Uuid| move_delete(&draft, add_op)))
                     },
                     project_id: props.project_id,
                     users: pickable_users(key_ctx().as_ref(), &data.users, &[]),
@@ -1373,10 +1357,7 @@ pub fn ExpensesTab(props: ExpensesTabProps) -> Element {
                         );
                         let on_changed = props.on_expenses_changed;
                         let stored_user_id = props.stored_user_id;
-                        let served = props.live.read().as_ref()
-                            .filter(|l| l.project_id == props.project_id)
-                            .and_then(|l| l.expenses.iter().find(|e| e.id == del_id).cloned());
-                        run_delete_expense(req, served, del_name.clone(), pending_ops, move || {
+                        run_delete_expense(req, del_name.clone(), pending_ops, move || {
                             on_changed.call(ExpenseMutation::Deleted(del_id));
                             if let Some(rule) = rule {
                                 stop_rule(k, project_id, &rule, stored_user_id, flash, move || {

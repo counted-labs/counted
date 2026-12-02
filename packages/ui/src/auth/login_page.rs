@@ -116,7 +116,7 @@ fn LoginForm() -> Element {
         async move {
             resend_loading.set(true);
             resend_done.set(false);
-            match resend_verification(Json(ResendVerificationPayload { email: email_val, lang: crate::i18n::try_current_lang() })).await {
+            match resend_verification(Json(ResendVerificationPayload { email: email_val })).await {
                 Ok(()) => resend_done.set(true),
                 Err(e) => error_msg.set(Some(error_message(&e))),
             }

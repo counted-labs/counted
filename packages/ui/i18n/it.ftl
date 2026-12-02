@@ -45,60 +45,10 @@ queue-not-saved = Non è stato possibile salvare questa modifica su questo dispo
 unsent-title = Modifiche non inviate
 unsent-row-hint = Queste modifiche per ora non possono essere inviate da questo dispositivo. Restano qui finché non si potranno inviare o finché non le scarti.
 unsent-body = Tocca una modifica per scartarla.
-unsent-body-choice = Tocca una modifica per vederla o scartarla.
 unsent-unnamed = Modifica senza nome
 unsent-discard-title = Scartare questa modifica?
 unsent-discard-message = Verrà eliminata da questo dispositivo e non sarà mai inviata.
 unsent-discard-failed = Non è stato possibile scartare questa modifica: la memoria di questo dispositivo è piena.
-choice-toast = La tua modifica a «{ $name }» non è stata inviata: aspetta una tua scelta.
-choice-toast-unnamed = Una modifica non è stata inviata: aspetta una tua scelta.
-choice-badge = Scelta da fare
-choice-unsent-waiting = In attesa di una tua scelta
-choice-unsent-discard-only = Si può solo scartare
-choice-kind-edit = Modifica di una spesa
-choice-kind-delete = Eliminazione di una spesa
-choice-kind-add = Nuova spesa
-choice-kind-project = Modifica del progetto
-choice-conflict-title = Cosa vuoi tenere?
-choice-conflict-body = La stessa cosa è stata modificata nel progetto prima che la tua modifica potesse essere inviata. Per ogni parte, scegli cosa tenere. Fino ad allora, la tua modifica resta su questo dispositivo.
-choice-part-money = Importo e ripartizione
-choice-part-project = Nome e descrizione
-choice-part-newer = Questa parte non può essere mostrata qui. Aggiorna l'app per scegliere.
-choice-theirs = Ora nel progetto
-choice-theirs-by = Modificato da { $name }
-choice-mine = La tua modifica
-choice-keep-mine = Tieni la mia
-choice-keep-theirs = Tieni quella del progetto
-choice-keep-theirs-hint = La tua modifica a questa parte verrà scartata.
-choice-pick-each = Per ogni parte, scegli cosa tenere.
-choice-apply = Applica le mie scelte
-choice-discard-mine = Scarta la mia modifica
-choice-changed-again = Questa spesa è stata modificata di nuovo nel progetto dopo la tua scelta. Scegli di nuovo.
-choice-gone-title = Questa spesa è stata eliminata
-choice-gone-body = È stata eliminata prima che la tua modifica potesse essere inviata, e resta eliminata. Se ti serve ancora, copia quello che avevi inserito o aggiungi una nuova spesa.
-choice-gone-new-title = Non è stato possibile aggiungere questa spesa
-choice-gone-new-body = Il progetto è stato eliminato, oppure non ne fai più parte. Se la spesa ti serve ancora, copia quello che avevi inserito.
-choice-gone-project-title = Questo progetto è stato eliminato
-choice-gone-project-body = È stato eliminato prima che la tua modifica potesse essere inviata, e resta eliminato. Ecco il progetto come l'ha visto questo dispositivo, con la tua modifica.
-choice-entered = Quello che avevi inserito
-choice-copy-all = Copia tutto
-choice-copy-value = Copia questo valore
-choice-discard = Scarta questa modifica
-choice-remove-title = Questa spesa è stata modificata
-choice-remove-body = È stata modificata nel progetto prima che la tua eliminazione potesse essere inviata. Ecco la spesa com'è adesso.
-choice-remove-keep = Tieni la spesa
-choice-remove-anyway = Elimina comunque
-choice-remove-confirm-title = Eliminare questa spesa?
-choice-remove-confirm-body = Questa eliminazione aspetta la tua conferma. Ecco la spesa com'è adesso.
-choice-move-body = È stata modificata nel progetto prima che il tuo spostamento potesse essere inviato. Non è stato spostato nulla. Ecco la spesa com'è adesso. Se la sposti comunque, quella modifica andrà persa.
-choice-move-cancel = Annulla lo spostamento
-choice-move-anyway = Sposta comunque
-choice-moved-body = È stata copiata in «{ $project }», poi modificata qui prima di essere tolta da questo progetto. Per ora è in entrambi i progetti. Ecco quella di questo progetto com'è adesso. Se la sposti comunque, quella modifica andrà persa.
-choice-part-status = Stato
-choice-on-device = Su questo dispositivo
-choice-unreadable-expense = Al momento non è possibile verificare questa spesa. Riprova quando sei online.
-choice-unreadable-project = Al momento non è possibile verificare questo progetto. Riprova quando sei online.
-choice-nothing-left = Non c'era più niente da scartare: questa modifica era già stata inviata o scartata.
 
 ### Errors
 
@@ -224,9 +174,6 @@ verify-email-request-waiting = E-mail verificata. Una richiesta di condivisione 
 verify-email-back-to-login = Torna all'accesso
 verify-email-intro = Inserisci la tua password per confermare che questo indirizzo è tuo.
 verify-email-submit = Verifica il mio indirizzo
-verify-email-link-damaged = Questo link sembra incompleto. Aprilo di nuovo dall'e-mail o copialo per intero nel browser.
-verify-email-link-dead = Questo link non funziona più. Forse è scaduto (i link valgono 24 ore) o è stato sostituito da una registrazione più recente. Apri l'e-mail più recente o ricevi un nuovo link qui sotto.
-verify-email-new-link = Ricevi un nuovo link
 
 ### Project status
 
@@ -400,153 +347,6 @@ import-tricount-link-label = Link o chiave Tricount
 import-tricount-key-required = Inserisci un link o una chiave Tricount.
 import-tricount-encryption-failed = Errore di cifratura.
 import-tricount-unimportable = Non è stato importato nulla: questo Tricount ha membri con un account Tricount o importi che non tornano (voci interessate: { $count }).
-import-tricount-income = Non è stato importato nulla: questo Tricount ha delle entrate, che Counted non sa ancora importare (voci interessate: { $count }).
-projects-import = Importa un progetto
-import-from-tricount = Da Tricount
-import-from-file = Da un file .json
-import-paste = Incolla dagli appunti
-import-privacy = Letto su questo dispositivo. Ogni spesa viene cifrata prima dell'invio: il server non può leggerla.
-import-no-file = Non hai ancora un file?
-import-copy-prompt = Copia le istruzioni per un assistente IA
-import-guide = Guida al formato (in inglese)
-import-assistant-hint = Incolla le istruzioni nella conversazione, poi le tue spese. L'assistente legge tutto: se preferisci, sostituisci i nomi con le iniziali.
-import-prompt-copied = Istruzioni copiate
-import-check-title = Controlla l'importazione
-import-new-project = { $currency } · nuovo progetto
-import-export-copy = { $currency } · copia di un'esportazione Counted
-import-participants = { $count ->
-    [one] 1 partecipante
-   *[other] { $count } partecipanti
-}
-import-balances = Saldi dopo l'importazione · { $count ->
-    [one] 1 partecipante
-   *[other] { $count } partecipanti
-}
-import-see-all = Vedi gli altri { $count }
-import-count-expense = { $count ->
-    [one] 1 spesa
-   *[other] { $count } spese
-}
-import-count-transfer = { $count ->
-    [one] 1 trasferimento
-   *[other] { $count } trasferimenti
-}
-import-count-gain = { $count ->
-    [one] 1 entrata
-   *[other] { $count } entrate
-}
-import-no-entries = Nessuna spesa
-import-period = Dal { $from } al { $to }
-import-converted = Convertite da { $currencies }
-import-inferred-categories = { $count ->
-    [one] 1 spesa riceverà una categoria in base al nome.
-   *[other] { $count } spese riceveranno una categoria in base al nome.
-}
-import-cents-adjusted = { $count ->
-    [one] 1 ripartizione è stata corretta di un centesimo.
-   *[other] { $count } ripartizioni sono state corrette di un centesimo.
-}
-import-legacy-negatives = { $count ->
-    [one] 1 voce mantiene un importo negativo, come lo scriveva una vecchia versione di Counted.
-   *[other] { $count } voci mantengono un importo negativo, come le scriveva una vecchia versione di Counted.
-}
-import-export-lost = Non vengono riportati: le spese ricorrenti (quelle già create restano), le categorie personalizzate o rinominate, l'emoji e i budget, chi ha rivendicato quale partecipante, chi ha aggiunto ogni spesa. Il server non può leggere la copia, solo intuire che ripete un progetto esistente.
-import-removed-unknown = Questa esportazione viene da una versione precedente: i partecipanti rimossi tornano come partecipanti.
-import-compare = Confronta con i tuoi conti. Counted verifica che ogni spesa torni, ma non può sapere se un importo è stato letto male.
-import-clear-clipboard = Svuota gli appunti dopo l'importazione
-import-clear-clipboard-hint = Viene cancellato solo l'elemento copiato, non la cronologia della tastiera.
-import-clipboard-not-cleared = Non è stato possibile svuotare gli appunti.
-import-confirm = Importa il progetto
-import-confirm-empty = Crea il progetto
-import-sending-title = Importazione in corso
-import-sent-count = Voci inviate: { $sent } / { $total }
-import-sending-hint = Le spese vengono cifrate su questo dispositivo prima dell'invio. Tieni Counted aperto fino alla fine.
-import-failed-title = L'importazione non è riuscita
-import-failed-count = { $count ->
-    [one] 1 problema.
-   *[other] { $count } problemi.
-} Non è stato creato nulla. Correggi e riprova.
-import-entry = Voce { $number }
-import-entry-named = Voce { $number } «{ $name }»
-import-field-line = { $field }: { $message }
-import-more-problems = e altri { $count }
-import-copy-problems = Copia i problemi
-import-copy-problems-hint = Se il file l'ha scritto un assistente IA, incollali nella stessa conversazione: saprà correggerlo. Altrimenti, inviali a chi ti ha dato il file.
-import-problems-copied = Problemi copiati
-import-pick-again = Scegli un altro file
-import-paste-again = Incolla di nuovo
-import-pick-file = Scegli un file
-import-field-project = Progetto
-import-field-participants = Partecipanti
-import-field-name = Nome
-import-field-date = Data
-import-field-amount = Importo
-import-field-paid-by = Pagato da
-import-field-split = Per chi
-import-field-type = Tipo
-import-field-currency = Valuta
-import-field-rate = Tasso di cambio
-import-field-category = Categoria
-import-field-description = Nota
-import-problem-unknown-field = campo sconosciuto «{ $key }»
-import-problem-unknown-field-unnamed = un nome di campo non fa parte del formato
-import-problem-missing-field = campo «{ $key }» mancante
-import-problem-null-field = «{ $key }» è null
-import-problem-duplicate-key = «{ $key }» è scritto due volte nello stesso oggetto
-import-problem-wrong-shape = questo valore ha il tipo sbagliato
-import-problem-shape-paid-by = deve essere un nome o un oggetto di nomi e importi
-import-problem-shape-split = deve essere un elenco di nomi, {"{"}"amounts": ...{"}"} o {"{"}"parts": ...{"}"}
-import-problem-not-a-participant = «{ $name }» non è un partecipante
-import-problem-appears-twice = «{ $name }» compare due volte
-import-problem-twins = «{ $first }» e «{ $second }» possono essere confusi
-import-problem-hidden = contiene un carattere invisibile ({ $char })
-import-problem-too-many-marks = troppi accenti su una stessa lettera
-import-problem-empty = è vuoto
-import-problem-too-long = più di { $max } caratteri
-import-problem-not-positive = deve essere un numero positivo
-import-problem-amount-out-of-range = l'importo è fuori intervallo
-import-problem-too-many-decimals = più di due decimali
-import-problem-bad-date = «{ $value }» deve essere scritto AAAA-MM-GG
-import-problem-date-out-of-range = { $value } è fuori intervallo
-import-problem-sum-mismatch = il totale ({ $total }) non corrisponde all'importo ({ $expected })
-import-problem-bad-parts = le quote devono essere numeri positivi
-import-problem-transfer-needs-split = un trasferimento ha bisogno di uno «split»
-import-problem-sends-and-receives = «{ $name }» invia e riceve questo trasferimento
-import-problem-currency-needs-rate = «currency» ha bisogno di un «rate»
-import-problem-same-currency = «{ $code }» è la valuta del progetto
-import-problem-unknown-currency = valuta sconosciuta «{ $code }»
-import-problem-bad-rate = il tasso di cambio deve essere un numero positivo
-import-problem-converted-out-of-range = l'importo convertito è fuori intervallo
-import-problem-conversion-mismatch = l'importo non corrisponde all'importo di origine moltiplicato per il tasso di cambio
-import-problem-unknown-category = categoria sconosciuta «{ $id }»
-import-problem-unknown-type = tipo sconosciuto «{ $value }»
-import-problem-too-many-entries = troppe voci: { $count }, al massimo 5000
-import-problem-too-many-people = { $count } persone, al massimo 100
-import-problem-no-people = nessun partecipante
-import-problem-file-total = le voci superano in totale 10.000.000.000.000
-import-problem-row-unreadable = illeggibile nell'esportazione: esporta di nuovo il progetto da un dispositivo su cui si apre
-import-refused-too-large = Il file o il testo copiato supera i 5 MB. Dividilo in due progetti.
-import-refused-not-text = Non è testo. Salvalo di nuovo come file .json.
-import-refused-no-code = Gli appunti non contengono alcun codice di importazione. Copia tutta la risposta dell'assistente, poi tocca «Incolla di nuovo».
-import-refused-prompt = Gli appunti contengono le istruzioni, non la risposta dell'assistente. Incolla le istruzioni nella conversazione con il tuo assistente, aggiungi le tue spese, poi copia tutta la sua risposta e tocca «Incolla di nuovo».
-import-refused-problem-list = Gli appunti contengono l'elenco dei problemi. Incollalo nella conversazione dell'assistente, poi copia la sua risposta corretta.
-import-refused-tricount = Gli appunti contengono un link Tricount. Usa invece «Da Tricount».
-import-refused-cut-off = La risposta sembra troncata. Chiedi all'assistente un file .json invece del testo.
-import-refused-malformed = Il testo non è valido alla riga { $line }, colonna { $column }. Spesso manca una virgola o una virgoletta. Chiedi di nuovo il file all'assistente.
-import-refused-too-complex = Il testo è troppo annidato o troppo lungo alla riga { $line }, colonna { $column }.
-import-refused-not-counted = Non è un file di importazione Counted.
-import-refused-newer-version = Questo file viene da una versione più recente: aggiorna Counted.
-import-refused-unreadable = Non è stato possibile leggere il file. Salvalo di nuovo come file .json.
-import-clipboard-empty = Gli appunti non contengono testo. Copia di nuovo la risposta. Una password copiata da un gestore di password non viene mai letta.
-import-clipboard-denied = Counted non è riuscito a leggere gli appunti. Consenti di incollare quando ti viene chiesto, oppure scegli un file.
-import-clipboard-denied-ios = Counted non è riuscito a leggere gli appunti. Consentilo in Impostazioni > Counted > Incolla da altre app, oppure scegli un file.
-import-clipboard-blocked-web = Counted non è riuscito a leggere gli appunti. Consenti gli appunti nelle impostazioni di questo sito, oppure scegli un file.
-import-unfinished = Importazione non terminata. I saldi saranno incompleti fino alla fine.
-import-resume = Riprendi
-import-resume-wrong-file = Questo non è il file da cui è partita questa importazione. Scegli di nuovo lo stesso file o copia lo stesso testo.
-import-elsewhere = Importazione in corso su un altro dispositivo. I saldi saranno incompleti fino alla fine. Riapri il progetto più tardi.
-import-finish-anyway = Termina comunque
-import-finish-anyway-warning = Alcune voci potrebbero mancare. Il progetto mostrerà i saldi di ciò che è stato importato.
 
 ### Expenses
 
@@ -761,9 +561,6 @@ not-found-hint = Questa pagina non esiste o è stata spostata.
 payers-title-paid-by = Pagato da
 payers-title-sender = Mittente
 payers-title-contributors = Contributori
-payers-title-received-by = Incassato da
-gain-rule-notice = D'ora in poi chi riceve un'entrata deve agli altri la loro parte. I saldi di questo gruppo sono cambiati e un gruppo saldato può mostrare di nuovo dei debiti: saldali con un trasferimento.
-gain-rule-notice-dismiss = Ho capito
 debtors-title-debtors = Deve
 debtors-title-recipients = Destinatari
 debtors-title-beneficiaries = Beneficiari
@@ -825,8 +622,6 @@ help-minimal-transfers-a = L'algoritmo abbina prima i saldi che si compensano es
 help-import-tricount-q = Come importo un progetto da Tricount?
 help-import-tricount-a = Dalla schermata iniziale tocca il pulsante «+» in basso, poi
 help-import-tricount-b = Incolla il link di condivisione del Tricount da importare.
-help-import-json-q = Come importo spese da un'altra app o da un foglio di calcolo?
-help-import-json-a = Counted legge un file JSON nel suo formato di importazione, e un assistente IA può scriverlo partendo da quasi tutto. Tocca «+», poi «Importa un progetto» e «Copia le istruzioni per un assistente IA», oppure scegli un file che hai già.
 help-encryption-q = I miei dati sono cifrati?
 help-encryption-a = Sì. Counted unisce due garanzie:
 help-encryption-e2ee-term = Cifratura end-to-end

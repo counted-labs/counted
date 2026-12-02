@@ -1,25 +1,19 @@
 use api::expenses::expenses_controller::{add_expense, delete_expense, edit_expense};
 use shared::time::DateTime;
-use api::projects::projects_controller::{get_project, update_project_by_id};
-use dioxus::fullstack::{Json, RequestError};
+use api::projects::projects_controller::update_project_by_id;
+use dioxus::fullstack::Json;
 use dioxus::prelude::*;
-use shared::{ExpenseWithPayments, ProjectDto};
-use std::cell::RefCell;
+use shared::ExpenseWithPayments;
 use std::collections::{BTreeMap, HashSet};
 use uuid::Uuid;
 
-use super::error_utils::{
-    error_message, is_project_stale_error, is_rate_limited, is_rev_required_error, is_stale_rev_error, RATE_LIMIT_RETRY_MS, REQUEST_PACE_MS,
-};
+use super::error_utils::{error_message, is_rate_limited, RATE_LIMIT_RETRY_MS, REQUEST_PACE_MS};
 use super::sleep;
-use super::local_storage::{cached_project_row, key_of, previous_keys_of, read_from_ls, LocalStorageState};
-use super::offline_queue::{outgoing, read_queue, read_queue_as, Build, Entry, OpKind, Queue, QueuedOp, Status, BUILD};
+use super::local_storage::{key_of, previous_keys_of, read_from_ls, LocalStorageState};
+use super::offline_queue::{outgoing, read_queue, Entry, OpKind, Queue, QueuedOp, Status};
 use super::project_token::scope_key;
-use super::project_write::replay_project_edit;
-use super::queue_send::{before_attempt, park, parked_conversion, send, settle, summary, History, Recheck, Settled, Step};
+use super::project_write::update_project_fresh_legacy;
 use super::queue_store::{in_one_step, land, leave, move_old, next_to_send, tidy, Moved, Snapshot, Store, OLD_KEY};
-use super::write_fresh::{KeySealer, Later, Refusal};
-use super::write_fresh_rows::ServerRows;
 
 /// Why a replay could not finish, as data rather than a sentence.
 ///
@@ -182,7 +176,6 @@ pub async fn replay_queue(
 ) -> ReplayEnd {
     let mut refetch = false;
     let mut refused_now = HashSet::new();
-    let mut waited = false;
     let mut retried = false;
     loop {
         let end = {
@@ -190,10 +183,10 @@ pub async fn replay_queue(
                 return ReplayEnd { blocked: Some(held_keys(&read_from_ls())), refetch, transient: false };
             };
             sleep(0).await;
-            drain(BUILD, pending, conflict_msg, on_landed, &lock, &mut refetch, &mut refused_now, &mut waited).await
+            drain(pending, conflict_msg, on_landed, &lock, &mut refetch, &mut refused_now).await
         };
         match end {
-            Session::Done(blocked) => return done(blocked, refetch, waited),
+            Session::Done(blocked) => return ReplayEnd { blocked, refetch, transient: false },
             Session::Failed(blocked) => return ReplayEnd { blocked: Some(blocked), refetch, transient: true },
             Session::Yielded => {}
             Session::RateLimited(_) if !retried => {
@@ -208,20 +201,15 @@ pub async fn replay_queue(
     }
 }
 
-/// One session under the lock, storage read as `build` reads it. Each step reads storage, moves the
-/// old key (Q0) and tidies as one step, which on the phone is one write of the file. Under 3.4.1 an
-/// entry answered `STALE_REV` on every attempt waits with its project's entries behind it for the
-/// rest of the replay, unlisted, and `waited` asks for the replay to be tried again later.
-#[allow(clippy::too_many_arguments)]
+/// One session under the lock. Each step reads storage, moves the old key (Q0) and tidies as one
+/// step, which on the phone is one write of the file.
 async fn drain(
-    build: Build,
     mut pending: Signal<Queue>,
     mut conflict_msg: Signal<Option<SyncFailure>>,
     on_landed: Callback<Landed>,
     lock: &DrainLock,
     refetch: &mut bool,
     refused_now: &mut HashSet<Uuid>,
-    waited: &mut bool,
 ) -> Session {
     let mut first = true;
     loop {
@@ -234,9 +222,9 @@ async fn drain(
             return Session::Done(Some(held_keys(&state)));
         }
         let read = in_one_step(|store| {
-            let mut snap = Snapshot::read_as(build, store);
+            let mut snap = Snapshot::read(store);
             if move_old(store, &snap) != Moved::Nothing {
-                snap = Snapshot::read_as(build, store);
+                snap = Snapshot::read(store);
             }
             tidy(store, &snap);
             let mut shown = snap.queue();
@@ -269,79 +257,7 @@ async fn drain(
             return Session::Done((!shown.is_empty()).then(|| held_keys(&state)));
         };
         let marked = |mark: &dyn Fn(&mut dyn Store) -> bool| in_one_step(|store| mark(store)) == Some(true);
-        let parked = |op: Option<OpKind>| match op {
-            Some(op) => in_one_step(|store| park(store, build, entry, &op, Uuid::new_v4())).unwrap_or(Settled::Storage),
-            None => Settled::Kept,
-        };
-        if build == Build::V341 && matches!(sealed.op, OpKind::Write(_) | OpKind::Remove(_)) {
-            let history = History { actor: acting_as(&state, entry.project), summary };
-            let recheck = || in_one_step(|store| before_attempt(store, build, entry)).unwrap_or(Recheck::Moot);
-            let step = send(&mut ServerRows { key }, &KeySealer(&key), build, entry, &sealed, &history, recheck).await;
-            if step == Step::DeletedSince {
-                if !end_deleted_since(build, entry, id, refetch) {
-                    conflict_msg.set(Some(SyncFailure::Storage));
-                    return Session::Done(Some(held_keys(&state)));
-                }
-            } else {
-                match in_one_step(|store| settle(store, build, entry, &step, Uuid::new_v4())).unwrap_or(Settled::Storage) {
-                    Settled::Landed => {
-                        award_if_waited(&sealed);
-                        REFUSED.write().remove(&id);
-                        LANDED_HERE.with_borrow_mut(|l| l.insert(id));
-                        let removed = matches!(sealed.op, OpKind::Remove(_)).then(|| entry.row().and_then(|row| i32::try_from(row).ok())).flatten();
-                        match (step, removed) {
-                            (Step::Landed { created: Some(created), .. }, _) => on_landed.call(Landed::Added(created)),
-                            (_, Some(row)) => on_landed.call(Landed::Deleted(row)),
-                            _ => *refetch = true,
-                        }
-                    }
-                    settled @ (Settled::Parked | Settled::Moot | Settled::Storage | Settled::Rejected) => {
-                        if !settled_park(settled, id, refetch, refused_now) {
-                            conflict_msg.set(Some(SyncFailure::Storage));
-                            return Session::Done(Some(held_keys(&state)));
-                        }
-                    }
-                    Settled::Kept => match step {
-                        Step::Later(Later::Stale) => {
-                            refused_now.insert(id);
-                            *waited = true;
-                        }
-                        Step::Later(later) => {
-                            let e = later_error(later);
-                            if is_rate_limited(&e) {
-                                return Session::RateLimited(error_message(&e));
-                            }
-                            conflict_msg.set(Some(SyncFailure::Error(error_message(&e))));
-                            return Session::Failed(held_keys(&state));
-                        }
-                        Step::Refused(Refusal::Server { status, code }) => {
-                            let message = error_message(&ServerFnError::ServerError { message: code, code: status, details: None });
-                            conflict_msg.set(Some(SyncFailure::Error(message.clone())));
-                            refused_now.insert(id);
-                            REFUSED.write().insert(id, message);
-                        }
-                        Step::Refused(refusal) => refuse_here(id, &refusal, refused_now),
-                        _ => {}
-                    },
-                }
-            }
-            let shown = read_queue_as(build);
-            if *pending.peek() != shown {
-                pending.set(shown);
-            }
-            if lock.yields() {
-                return Session::Yielded;
-            }
-            continue;
-        }
         if is_legacy_overwrite(&sealed.op) {
-            if build == Build::V341 {
-                if !settled_park(parked(parked_conversion(entry, &sealed, None, &key)), id, refetch, refused_now) {
-                    conflict_msg.set(Some(SyncFailure::Storage));
-                    return Session::Done(Some(held_keys(&state)));
-                }
-                continue;
-            }
             conflict_msg.set(Some(SyncFailure::ConflictOther(sealed.label())));
             if !marked(&|store| leave(store, &snap, entry)) {
                 conflict_msg.set(Some(SyncFailure::Storage));
@@ -350,11 +266,12 @@ async fn drain(
             *refetch = true;
             continue;
         }
-        let seen = RefCell::new(None);
-        let result = replay(&sealed.op, key, build, &seen).await;
-        match answer(&sealed, result, build) {
+        let result = replay(&sealed.op, key).await;
+        match answer(&sealed, result) {
             Answer::Landed(landed) => {
-                award_if_waited(&sealed);
+                if sealed.queued_at.is_some_and(|at| DateTime::now_utc().unix_secs().saturating_sub(at) >= super::offline_queue::WAITED_SECS) {
+                    crate::badges::award(crate::badges::HORS_LIGNE);
+                }
                 let row = match &landed {
                     Some(Landed::Added(c)) => Some(i64::from(c.expense.id)),
                     _ => None,
@@ -390,178 +307,14 @@ async fn drain(
                 refused_now.insert(id);
                 REFUSED.write().insert(id, message);
             }
-            Answer::Parked { gone } => {
-                let cached = entry.project.and_then(|p| cached_project_row(&state, p));
-                let read = seen.borrow().clone();
-                let on = match park_on(&sealed.op, gone, read, cached) {
-                    ParkRow::Known(row) => ParkOn::Row(row),
-                    ParkRow::Read => {
-                        scope_key(Some(&key));
-                        after_read(get_project(sealed.op.project_id()).await, cached)
-                    }
-                };
-                match on {
-                    ParkOn::Row(row) => {
-                        if !settled_park(parked(parked_conversion(entry, &sealed, row.as_ref(), &key)), id, refetch, refused_now) {
-                            conflict_msg.set(Some(SyncFailure::Storage));
-                            return Session::Done(Some(held_keys(&state)));
-                        }
-                    }
-                    ParkOn::Later(e) if is_rate_limited(&e) => return Session::RateLimited(error_message(&e)),
-                    ParkOn::Later(e) => {
-                        conflict_msg.set(Some(SyncFailure::Error(error_message(&e))));
-                        return Session::Failed(held_keys(&state));
-                    }
-                    ParkOn::Refused(e) => {
-                        let message = error_message(&e);
-                        conflict_msg.set(Some(SyncFailure::Error(message.clone())));
-                        refused_now.insert(id);
-                        REFUSED.write().insert(id, message);
-                    }
-                }
-            }
-            Answer::Waits => {
-                refused_now.insert(id);
-                *waited = true;
-            }
-            Answer::DeletedSince => {
-                if !end_deleted_since(build, entry, id, refetch) {
-                    conflict_msg.set(Some(SyncFailure::Storage));
-                    return Session::Done(Some(held_keys(&state)));
-                }
-            }
         }
-        let shown = read_queue_as(build);
+        let shown = read_queue();
         if *pending.peek() != shown {
             pending.set(shown);
         }
         if lock.yields() {
             return Session::Yielded;
         }
-    }
-}
-
-/// A replay that ended with entries still queued is tried again after a while when one of them
-/// waits on `STALE_REV` (`waited`), as after a failure to reach the server.
-fn done(blocked: Option<HeldKeys>, refetch: bool, waited: bool) -> ReplayEnd {
-    ReplayEnd { transient: waited && blocked.is_some(), blocked, refetch }
-}
-
-fn award_if_waited(sent: &QueuedOp) {
-    if sent.queued_at.is_some_and(|at| DateTime::now_utc().unix_secs().saturating_sub(at) >= super::offline_queue::WAITED_SECS) {
-        crate::badges::award(crate::badges::HORS_LIGNE);
-    }
-}
-
-/// Whom this device acts as in the entry's project, for the history line built at send.
-fn acting_as(state: &LocalStorageState, project: Option<Uuid>) -> Option<i32> {
-    state.projects.iter().find(|p| Some(p.project_id) == project).and_then(|p| p.user_id)
-}
-
-/// Refused here, before anything was sent: listed (Q9), never sent, and no message is raised. The
-/// text kept is shown nowhere.
-fn refuse_here(id: Uuid, refusal: &Refusal, refused_now: &mut HashSet<Uuid>) {
-    refused_now.insert(id);
-    REFUSED.write().insert(id, format!("{refusal:?}"));
-}
-
-/// What the drain does with a park, of a 3.4.1 entry or of a type up to 3.4.0: false only when
-/// storage could not take it (Q2c). A conversion that could not be built, or a version that
-/// `write_version` never takes, is refused here: listed, and not picked again in this replay, so
-/// the drain does not send its request again and again; the next replay tries it once more.
-fn settled_park(settled: Settled, id: Uuid, refetch: &mut bool, refused_now: &mut HashSet<Uuid>) -> bool {
-    match settled {
-        Settled::Storage => return false,
-        Settled::Parked => {
-            REFUSED.write().remove(&id);
-            *refetch = true;
-        }
-        Settled::Kept | Settled::Rejected => refuse_here(id, &Refusal::EntryUnreadable, refused_now),
-        Settled::Landed | Settled::Moot => {}
-    }
-    true
-}
-
-/// What both arms of the drain do with a creation the server stored once and whose row was deleted
-/// since, a 3.4.1 `write` or a type up to 3.4.0: settled in storage, then ended quietly.
-fn end_deleted_since(build: Build, entry: &Entry, id: Uuid, refetch: &mut bool) -> bool {
-    let settled = in_one_step(|store| settle(store, build, entry, &Step::DeletedSince, Uuid::new_v4())).unwrap_or(Settled::Storage);
-    ended_quietly(settled, id, refetch)
-}
-
-/// A creation the server stored once and whose row was deleted since, once settled (owner's
-/// decision, 2026-11-26): landed here, no message, no badge and no row handed on, the project read
-/// again. False only when storage could not take it (Q2c).
-fn ended_quietly(settled: Settled, id: Uuid, refetch: &mut bool) -> bool {
-    match settled {
-        Settled::Storage => return false,
-        Settled::Landed => {
-            REFUSED.write().remove(&id);
-            LANDED_HERE.with_borrow_mut(|l| l.insert(id));
-            *refetch = true;
-        }
-        Settled::Parked | Settled::Moot | Settled::Rejected | Settled::Kept => {}
-    }
-    true
-}
-
-/// The project row a park of a type up to 3.4.0 is built on (SPEC 15.9.5), as far as the
-/// answer tells.
-#[derive(Debug)]
-enum ParkRow {
-    /// `None` for an expense, which keeps its own payload, or a project gone of which this device
-    /// keeps no copy, which then holds only the fields its entry edits.
-    Known(Option<ProjectDto>),
-    /// Refused with `REV_REQUIRED` before any row was read: read the project row now.
-    Read,
-}
-
-/// The project row a park is built on once [`ParkRow::Read`] has read it, or why it is not parked.
-#[derive(Debug)]
-enum ParkOn {
-    Row(Option<ProjectDto>),
-    /// That read failed on what Q4 does not refuse for good: kept for a later replay, not parked.
-    Later(ServerFnError),
-    /// That read was refused for good (Q4): the entry is refused and listed.
-    Refused(ServerFnError),
-}
-
-/// A project row gone (404) is parked on the copy this device keeps, never on a row read before
-/// the 404 (owner's decision, 2026-11-25); one refused with `REV_REQUIRED` on the row read at the
-/// refusal, read now when none was.
-fn park_on(op: &OpKind, gone: bool, read: Option<ProjectDto>, cached: Option<&ProjectDto>) -> ParkRow {
-    if !matches!(op, OpKind::UpdateProject(_) | OpKind::EditProject(_)) {
-        return ParkRow::Known(None);
-    }
-    match (gone, read) {
-        (true, _) => ParkRow::Known(cached.cloned()),
-        (false, Some(read)) => ParkRow::Known(Some(read)),
-        (false, None) => ParkRow::Read,
-    }
-}
-
-/// The row read for a park: a 404 parks it as gone; any other failure is classified as an answer
-/// to the entry's own request is (Q4).
-fn after_read(result: Result<ProjectDto, ServerFnError>, cached: Option<&ProjectDto>) -> ParkOn {
-    match result {
-        Ok(row) => ParkOn::Row(Some(row)),
-        Err(e) if is_conflict(&e) => ParkOn::Row(cached.cloned()),
-        Err(e) if refused_for_good(&e) => ParkOn::Refused(e),
-        Err(e) => ParkOn::Later(e),
-    }
-}
-
-/// The error a 3.4.0 replay would have met for the same answer, for its message. The one 426 the
-/// server sends carries `CLIENT_OUTDATED` (`api::app_version`).
-fn later_error(later: Later) -> ServerFnError {
-    let refused = |code: u16, message: &str| ServerFnError::ServerError { message: message.into(), code, details: None };
-    match later {
-        Later::Unreachable => ServerFnError::Request(RequestError::Request(String::new())),
-        Later::Rotating => refused(409, shared::errors::PROJECT_ROTATING),
-        Later::RevRequired => refused(409, shared::errors::REV_REQUIRED),
-        Later::Stale => refused(409, shared::errors::STALE_REV),
-        Later::Server(426) => refused(426, shared::errors::CLIENT_OUTDATED),
-        Later::Server(status) => refused(status, ""),
     }
 }
 
@@ -589,40 +342,23 @@ pub fn prepare(entry: &Entry, state: &LocalStorageState) -> Result<(QueuedOp, [u
 }
 
 /// Q9, exactly: held ones, those no key held here opens, those that wait on an id with no `e`, `v`,
-/// `l`, `x`, `s` or `i` key or in a cycle (`Stuck`), those the server or the sender refused for good,
-/// and, read as 3.4.1, those parked for their user, which a read as 3.4.0 holds instead; each with
-/// its name, what its user may discard: from 3.4.1 the one its row has on the project, as the row
-/// and the sheet show it, else the entry's own.
+/// `l`, `x`, `s` or `i` key or in a cycle (`Stuck`), and those the server refused for good; each with
+/// its name, what its user may discard.
 pub fn unsent(queue: &[Entry], state: &LocalStorageState, refused: &BTreeMap<Uuid, String>) -> Vec<(Entry, String)> {
     queue
         .iter()
-        .filter(|entry| listed(entry, state, refused))
-        .map(|entry| {
+        .filter_map(|entry| {
             let held = state.projects.iter().find(|p| Some(p.project_id) == entry.project);
             let keys: Vec<[u8; 32]> = held.and_then(key_of).into_iter().chain(held.map(previous_keys_of).unwrap_or_default()).collect();
-            (entry.clone(), super::queue_choice::row_name(entry, state).unwrap_or_else(|| entry.name_under(keys.iter())))
+            let listed = matches!(entry.status, Status::Held | Status::Stuck)
+                || entry.id.is_some_and(|id| refused.contains_key(&id))
+                || prepare(entry, state).is_err();
+            listed.then(|| (entry.clone(), entry.name_under(keys.iter())))
         })
         .collect()
 }
 
-/// The unsent list of a queue read as 3.4.1, whose hint says a change can also be seen.
-pub fn lists_choices(build: Build) -> bool {
-    build == Build::V341
-}
-
-/// How many entries [`unsent`] lists, none of them named.
-pub fn unsent_count(queue: &[Entry], state: &LocalStorageState, refused: &BTreeMap<Uuid, String>) -> usize {
-    queue.iter().filter(|entry| listed(entry, state, refused)).count()
-}
-
-fn listed(entry: &Entry, state: &LocalStorageState, refused: &BTreeMap<Uuid, String>) -> bool {
-    matches!(entry.status, Status::Held | Status::Stuck) || entry.parked() || entry.id.is_some_and(|id| refused.contains_key(&id)) || prepare(entry, state).is_err()
-}
-
-/// A type up to 3.4.0 sent as its build sent it, but for an `edit_project` replayed by 3.4.1, which
-/// names the `rev` of the row it is built on (owner's decision, 2026-11-25) and keeps that row in
-/// `seen`, the one a park applies it to.
-async fn replay(op: &OpKind, key: [u8; 32], build: Build, seen: &RefCell<Option<ProjectDto>>) -> Result<Option<Landed>, ServerFnError> {
+async fn replay(op: &OpKind, key: [u8; 32]) -> Result<Option<Landed>, ServerFnError> {
     match op.clone() {
         OpKind::AddExpense(p) => {
             scope_key(Some(&key));
@@ -643,10 +379,9 @@ async fn replay(op: &OpKind, key: [u8; 32], build: Build, seen: &RefCell<Option<
         }
         // Rebuilt on the payload the server holds now, so a field written meanwhile - by
         // another device or a newer build - survives the replay.
-        OpKind::EditProject(edit) => replay_project_edit(build, edit.project_id, key, seen, |stored| edit.apply(&key, stored)).await.map(|_| None),
-        // 3.4.0 holds them (Q1) and 3.4.1 sends them through `queue_send`, so the drain never
-        // reaches here; if it did, the entry would stay and be sent again later.
-        OpKind::Write(_) | OpKind::Remove(_) => Err(ServerFnError::new("a write or a remove is sent through queue_send")),
+        OpKind::EditProject(edit) => {
+            update_project_fresh_legacy(edit.project_id, key, |stored| edit.apply(&key, stored)).await.map(|_| None)
+        }
     }
 }
 
@@ -664,57 +399,30 @@ enum Answer {
     Retry(ServerFnError),
     /// Refused for good (Q4): kept, listed, and its project stops.
     Refused(ServerFnError),
-    /// From 3.4.1, a 404 (`gone`) for any type but a delete or a creation of a row deleted since,
-    /// or `REV_REQUIRED` for any type but a creation: parked for its user as SPEC 15.9.5 names it.
-    Parked { gone: bool },
-    /// From 3.4.1, a project edit answered stale on every attempt: it waits, unlisted, with its
-    /// project's entries behind it, and is sent again by a later replay.
-    Waits,
-    /// From 3.4.1, an `add_expense` answered 404 `EXPENSE_NOT_FOUND`: stored once, its row deleted
-    /// since (SPEC 15.9.1). It ends as landed and says nothing.
-    DeletedSince,
 }
 
 /// Q3, Q4 for the types up to 3.4.0. Refused for good is any refusal but a 404, a failure to reach
 /// the server, 5xx, 429 and 409 `PROJECT_ROTATING`; 426 is kept out of it too, since the update it
-/// asks for sends the entry. 3.4.1 parks what 3.4.0 drops on a 404 or refuses on `REV_REQUIRED`, but
-/// a creation, parked only for a 404 of its project and ended as landed for one of its own row,
-/// and keeps a stale project edit for a later replay.
-fn answer(queued: &QueuedOp, result: Result<Option<Landed>, ServerFnError>, build: Build) -> Answer {
+/// asks for sends the entry.
+fn answer(queued: &QueuedOp, result: Result<Option<Landed>, ServerFnError>) -> Answer {
     let err = match result {
         Ok(landed) => return Answer::Landed(landed),
         Err(err) => err,
     };
-    let v341 = build == Build::V341;
     match &err {
         _ if is_conflict(&err) => match &queued.op {
             OpKind::DeleteExpense(delete) => Answer::Landed(Some(Landed::Deleted(delete.id))),
-            OpKind::AddExpense(_) if v341 && is_deleted_since(&err) => Answer::DeletedSince,
-            _ if v341 => Answer::Parked { gone: true },
             OpKind::EditExpense(_) => Answer::Dropped(SyncFailure::ConflictEdit(queued.label())),
             _ => Answer::Dropped(SyncFailure::ConflictOther(queued.label())),
         },
-        _ if v341 && is_rev_required_error(&err) && !matches!(queued.op, OpKind::AddExpense(_)) => Answer::Parked { gone: false },
-        _ if v341 && (is_stale_rev_error(&err) || is_project_stale_error(&err)) => Answer::Waits,
-        _ if refused_for_good(&err) => Answer::Refused(err),
+        ServerFnError::ServerError { code, message, .. }
+            if *code >= 500 || *code == 429 || *code == 426 || (*code == 409 && message == shared::errors::PROJECT_ROTATING) =>
+        {
+            Answer::Retry(err)
+        }
+        ServerFnError::ServerError { .. } => Answer::Refused(err),
         _ => Answer::Retry(err),
     }
-}
-
-/// Q4: any refusal but a failure to reach the server, 5xx, 429, 426 and 409 `PROJECT_ROTATING`;
-/// the caller sorts out a 404 first.
-fn refused_for_good(err: &ServerFnError) -> bool {
-    match err {
-        ServerFnError::ServerError { code, message, .. } => {
-            !(*code >= 500 || *code == 429 || *code == 426 || (*code == 409 && message == shared::errors::PROJECT_ROTATING))
-        }
-        _ => false,
-    }
-}
-
-/// The 404 `add_expense` answers only for an id its project stored and deleted since (SPEC 15.9.1).
-fn is_deleted_since(err: &ServerFnError) -> bool {
-    matches!(err, ServerFnError::ServerError { message, code: 404, .. } if message == shared::errors::EXPENSE_NOT_FOUND)
 }
 
 /// Matched on the variant, never the text: `error_message` returns translated copy, which no

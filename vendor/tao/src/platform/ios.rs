@@ -13,6 +13,12 @@ use crate::{
   window::{Window, WindowBuilder},
 };
 
+/// How many times UIKit called `scene:openURLContexts:`, `sceneDidBecomeActive:` and
+/// `application:openURL:options:`.
+pub fn scene_callback_counts() -> [usize; 3] {
+  crate::platform_impl::scene_callback_counts()
+}
+
 /// Additional methods on [`EventLoop`] that are specific to iOS.
 pub trait EventLoopExtIOS {
   /// Returns the [`Idiom`] (phone/tablet/tv/etc) for the current device.

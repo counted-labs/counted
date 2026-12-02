@@ -1,6 +1,6 @@
 use dioxus::prelude::{Signal, WritableExt};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::Value;
 use shared::time::DateTime;
 use shared::{
     CreatableExpense, DeleteExpenseRequest, EditableExpense, EditableProject, EncryptedPair, Expense,
@@ -8,11 +8,11 @@ use shared::{
 };
 
 use crate::crypto::{decrypt_json, encrypt_json, encrypt_padded_json};
-use std::collections::{BTreeSet, HashSet};
+use std::collections::HashSet;
 use uuid::Uuid;
 
 use super::local_storage::{key_of, project_key, read_from_ls};
-use super::queue_store::{device_store, discard_live, erase_device, forget, in_one_step, leave, r0_allows, write_change_as, Snapshot, Store, OLD_KEY};
+use super::queue_store::{device_store, erase_device, forget, in_one_step, leave, write_change, Snapshot, Store, OLD_KEY};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct QueuedOp {
@@ -66,9 +66,6 @@ pub enum OpKind {
     /// dropped (`queue_replay::is_legacy_overwrite`), since the server refuses it without `expected_iv`.
     UpdateProject(EditableProject),
     EditProject(ProjectEdit),
-    /// From 3.4.1 (SPEC §15.9.5): what the user meant, built only when it is replayed.
-    Write(WriteOp),
-    Remove(RemoveOp),
 }
 
 impl OpKind {
@@ -79,8 +76,6 @@ impl OpKind {
             OpKind::DeleteExpense(p) => p.project_id,
             OpKind::UpdateProject(p) => p.id,
             OpKind::EditProject(e) => e.project_id,
-            OpKind::Write(w) => w.project_id,
-            OpKind::Remove(r) => r.project_id,
         }
     }
 
@@ -88,65 +83,10 @@ impl OpKind {
         match self {
             OpKind::EditExpense(p) => Some(p.id.into()),
             OpKind::DeleteExpense(p) => Some(p.id.into()),
-            OpKind::Write(w) if w.slot == Slot::Expense => w.row,
-            OpKind::Remove(r) => r.row,
             _ => None,
         }
     }
 }
-
-/// The builds a reader can stand for. Everything production runs reads as 3.4.0: 3.4.1's
-/// vocabulary is read by the tests and the model check only, until its replay exists.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Build {
-    V340,
-    V341,
-}
-
-pub const BUILD: Build = Build::V341;
-
-/// The key a value was read under (Q1): an `e` key holds generation 0, a `v` key 1 or more.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Under {
-    EntryKey,
-    VersionKey,
-    /// The old key, a received event, or an entry not stored yet.
-    Elsewhere,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Slot {
-    Expense,
-    Project,
-}
-
-/// `intent` is the payload the form produced, `base` the one it started from and `base_rev` its
-/// `rev`, null when it was served with none. A creation has no `row`, `base` or `base_rev`, and its
-/// `id` as `eid`; the project row has neither `eid` nor `row`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct WriteOp {
-    pub project_id: Uuid,
-    pub slot: Slot,
-    pub eid: Option<Uuid>,
-    pub row: Option<i64>,
-    pub base_rev: Option<i64>,
-    pub base: Option<EncryptedPair>,
-    pub intent: EncryptedPair,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct RemoveOp {
-    pub project_id: Uuid,
-    pub slot: Slot,
-    pub eid: Option<Uuid>,
-    pub row: Option<i64>,
-    pub base_rev: Option<i64>,
-    pub base: Option<EncryptedPair>,
-}
-
-/// The `state` of an entry its replay could not decide alone.
-pub const NEEDS_CHOICE: &str = "needs_choice";
 
 /// A project edit queued offline, kept as what the user changed rather than as a payload, so the
 /// replay applies it to whatever the project holds by then instead of overwriting it.
@@ -208,9 +148,6 @@ pub enum Status {
     Ready,
     /// Not readable by this build, or a version only 3.4.1 writes: kept, counted, never sent.
     Held,
-    /// From 3.4.1: replayed only once its user has chosen. Stops what a held entry stops (Q4), and
-    /// is listed by Q9 for its user.
-    Parked,
     /// Names in `after` an entry still live.
     Waits,
     /// Names in `after` an id of which nothing is stored, or sits in a cycle: listed (Q9).
@@ -233,19 +170,12 @@ pub struct Entry {
     /// Creates a row (Q4): an `add_expense`, or a 3.4.1 `write` of an expense with no `row` whose
     /// `eid` is its own `id`.
     creates: bool,
-    /// Replayed only once its user has chosen (3.4.1 only).
-    parked: bool,
-    /// `ends`, read by 3.4.1 only: the `l`, `x` and `s` keys of its own id that its writer read,
-    /// each named without the prefix.
-    ends: Option<BTreeSet<String>>,
     pub op: Option<QueuedOp>,
     /// The storage key of this version, its generation and its place in the queue.
     pub key: String,
     pub gen: i64,
     pub seq: i64,
     pub status: Status,
-    build: Build,
-    under: Under,
 }
 
 impl PartialEq for Entry {
@@ -261,63 +191,18 @@ impl Entry {
         Self::read(serde_json::to_value(&op).unwrap_or(Value::Null))
     }
 
-    /// As 3.4.0 reads it, whatever the key.
+    /// Held, `op` unset: an entry with a `state` (3.4.1 parks with `needs_choice`), of a type this
+    /// build does not replay (`write` and `remove` included), or a known type that does not parse,
+    /// has a number outside i64, a ciphertext that is not exactly `{ct, iv}`, a `seq` that is not
+    /// an integer or a `gen` other than 0. Without a readable `seq` it sorts last.
     pub fn read(raw: Value) -> Self {
-        Self::read_as(Build::V340, raw, Under::Elsewhere)
-    }
-
-    /// Q1. Held, `op` unset, under 3.4.0: an entry with a `state` (3.4.1 parks with
-    /// `needs_choice`), of a type this build does not replay (`write` and `remove` included), or a
-    /// known type that does not parse, has a number outside i64, a ciphertext that is not exactly
-    /// `{ct, iv}`, a `seq` that is not an integer or a `gen` other than 0. Without a readable `seq`
-    /// it sorts last.
-    ///
-    /// Under 3.4.1 a `state` is known on a `write` or a `remove` only, and `"needs_choice"` is its
-    /// one value; `gen` is 0 or absent under an `e` key and 1 or more under a `v` key, which holds a
-    /// `write` or a `remove` only. A `write` of a slot other than expense or project, a project
-    /// `write` that names an `eid` or a `row`, a `remove` of another slot than expense, an `eid` not
-    /// in the canonical form, a `base_rev` below 1 or without its `base`, a creation with a `base`,
-    /// and an expense entry with no `row` whose `eid` is neither its own `id` nor the one it names in
-    /// `after` are held. Every `write` or `remove` but a creation that has no `base` is parked.
-    /// `ends` is known on a `write` or a `remove` only: an array of names `<l|x|s>.<id>.<g>`, all of
-    /// the entry's own id, a creation's included. Anything else under `ends` holds the entry; 3.4.0
-    /// does not know the key (Q7).
-    pub fn read_as(build: Build, raw: Value, under: Under) -> Self {
         let in_op = |key: &str| raw.get("op").and_then(|op| op.get(key));
         let kind = in_op("type").and_then(Value::as_str);
-        let new_type = matches!(kind, Some("write" | "remove"));
-        let v341 = build == Build::V341;
-        let known_state = match raw.get("state") {
-            None => true,
-            Some(state) => v341 && new_type && state.as_str() == Some(NEEDS_CHOICE),
-        };
-        let known_gen = match (build, under) {
-            (Build::V341, Under::VersionKey) => raw.get("gen").and_then(Value::as_i64).is_some_and(|g| g >= 1),
-            _ => raw.get("gen").is_none_or(|g| g.as_i64() == Some(0)),
-        };
-        let known_type = match (build, under) {
-            (Build::V340, _) => !new_type,
-            (Build::V341, Under::VersionKey) => new_type,
-            (Build::V341, _) => true,
-        };
-        let ends = match raw.get("ends") {
-            None => Some(None),
-            Some(names) if v341 && new_type => read_ends(names).map(Some),
-            Some(_) if v341 => None,
-            Some(_) => Some(None),
-        };
-        let readable = known_state
-            && known_gen
-            && known_type
-            && ends.is_some()
+        let readable = raw.get("state").is_none()
             && raw.get("seq").is_none_or(Value::is_i64)
+            && raw.get("gen").is_none_or(|g| g.as_i64() == Some(0))
             && well_formed(&raw);
-        let ends = ends.flatten();
-        let op = readable
-            .then(|| serde_json::from_value::<QueuedOp>(raw.clone()).ok())
-            .flatten()
-            .filter(|queued| !v341 || (known_shape(&raw, queued) && ends_fit(ends.as_ref(), queued)));
-        let parked = op.as_ref().is_some_and(|queued| needs_choice(&raw, queued));
+        let op = readable.then(|| serde_json::from_value::<QueuedOp>(raw.clone()).ok()).flatten();
         let project_field = match kind {
             Some("add_expense" | "edit_expense" | "delete_expense") => "projectId",
             Some("update_project") => "id",
@@ -346,63 +231,13 @@ impl Entry {
             project: uuid_in(in_op(project_field)),
             row,
             creates,
-            parked,
-            ends: if op.is_some() { ends } else { None },
-            status: match (&op, parked) {
-                (None, _) => Status::Held,
-                (Some(_), true) => Status::Parked,
-                (Some(_), false) => Status::Ready,
-            },
+            status: if op.is_some() { Status::Ready } else { Status::Held },
             op,
             key: String::new(),
             gen: 0,
             seq: raw.get("seq").and_then(Value::as_i64).unwrap_or(i64::MAX),
             raw,
-            build,
-            under,
         }
-    }
-
-    pub fn parked(&self) -> bool {
-        self.parked
-    }
-
-    pub fn creates(&self) -> bool {
-        self.creates
-    }
-
-    /// The `l`, `x` and `s` keys of its own id its writer read, as `ends` names them.
-    pub fn ends(&self) -> Option<&BTreeSet<String>> {
-        self.ends.as_ref()
-    }
-
-    /// A parked creation, which only a 404 parks, its project gone: its one choice is its discard.
-    pub fn discard_only(&self) -> bool {
-        self.creates && self.parked
-    }
-
-    /// The content of this entry's next version (Q7): every key of the entry kept but `op`,
-    /// `state` and `ends`, and the keys of its `op` this build does not know kept beside the new
-    /// `op`. Null for an entry this build cannot read.
-    pub fn next_version(&self, op: &OpKind, state: Option<&str>, ends: Option<&BTreeSet<String>>) -> Value {
-        let (Some(queued), Value::Object(top)) = (&self.op, &self.raw) else { return Value::Null };
-        let (Ok(Value::Object(known)), Ok(Value::Object(new_op))) = (serde_json::to_value(&queued.op), serde_json::to_value(op)) else {
-            return Value::Null;
-        };
-        let mut merged: serde_json::Map<String, Value> =
-            top.get("op").and_then(Value::as_object).into_iter().flatten().filter(|(k, _)| !known.contains_key(*k)).map(|(k, v)| (k.clone(), v.clone())).collect();
-        merged.extend(new_op);
-        let mut fields = top.clone();
-        fields.insert("op".into(), Value::Object(merged));
-        match state {
-            Some(state) => fields.insert("state".into(), json!(state)),
-            None => fields.remove("state"),
-        };
-        match ends {
-            Some(ends) => fields.insert("ends".into(), json!(ends)),
-            None => fields.remove("ends"),
-        };
-        Value::Object(fields)
     }
 
     pub fn raw(&self) -> &Value {
@@ -438,59 +273,6 @@ impl Entry {
 
 fn uuid_in(value: Option<&Value>) -> Option<Uuid> {
     value.and_then(Value::as_str).and_then(|s| Uuid::parse_str(s).ok())
-}
-
-/// The values of a `write` or a `remove` 3.4.1 knows (SPEC §15.9.5); the older types as they parse.
-fn known_shape(raw: &Value, queued: &QueuedOp) -> bool {
-    let (write, slot, eid, row, base_rev, has_base) = match &queued.op {
-        OpKind::Write(w) => (true, w.slot, w.eid, w.row, w.base_rev, w.base.is_some()),
-        OpKind::Remove(r) => (false, r.slot, r.eid, r.row, r.base_rev, r.base.is_some()),
-        _ => return true,
-    };
-    let canonical = match raw.get("op").and_then(|op| op.get("eid")) {
-        None | Some(Value::Null) => true,
-        Some(Value::String(s)) => shared::entity::entity_id(s).is_some(),
-        Some(_) => false,
-    };
-    let creation = write && slot == Slot::Expense && row.is_none() && eid == Some(queued.id);
-    let addressed = match slot {
-        Slot::Project => write && eid.is_none() && row.is_none(),
-        Slot::Expense => row.is_some() || creation || (eid.is_some() && queued.after == eid),
-    };
-    canonical && addressed && base_rev.is_none_or(|rev| rev >= 1 && has_base) && !(creation && has_base)
-}
-
-/// How `ends` names the marker `counted_q.<kind>.<id>.<gen>`.
-pub fn end_name(kind: &str, id: Uuid, gen: i64) -> String {
-    format!("{kind}.{id}.{gen}")
-}
-
-fn end_parts(name: &str) -> Option<(&str, Uuid, i64)> {
-    let mut parts = name.split('.');
-    let (Some(kind @ ("l" | "x" | "s")), Some(id), Some(gen), None) = (parts.next(), parts.next(), parts.next(), parts.next()) else { return None };
-    let id = Uuid::parse_str(id).ok().filter(|u| u.to_string() == id)?;
-    let gen = gen.parse::<i64>().ok().filter(|g| *g >= 0 && g.to_string() == gen)?;
-    Some((kind, id, gen))
-}
-
-fn read_ends(names: &Value) -> Option<BTreeSet<String>> {
-    names.as_array()?.iter().map(|name| name.as_str().filter(|n| end_parts(n).is_some()).map(str::to_string)).collect()
-}
-
-/// `ends` names the keys of the entry's own id only.
-fn ends_fit(ends: Option<&BTreeSet<String>>, queued: &QueuedOp) -> bool {
-    ends.is_none_or(|ends| ends.iter().filter_map(|name| end_parts(name)).all(|(_, id, _)| id == queued.id))
-}
-
-/// Parked: `"state": "needs_choice"`, or a `write` or `remove` with no `base` that is not a
-/// creation, which the SPEC replays only once its user has chosen.
-fn needs_choice(raw: &Value, queued: &QueuedOp) -> bool {
-    let without_base = match &queued.op {
-        OpKind::Write(w) => w.base.is_none() && !(w.slot == Slot::Expense && w.row.is_none() && w.eid == Some(queued.id)),
-        OpKind::Remove(r) => r.base.is_none(),
-        _ => false,
-    };
-    raw.get("state").is_some() || without_base
 }
 
 fn well_formed(value: &Value) -> bool {
@@ -559,14 +341,12 @@ pub fn queued_expense(queue: &[Entry], op_id: Uuid, now: DateTime) -> Option<Exp
 }
 
 /// The rows of `project_id` whose queued edit has not landed yet: listed with the edit applied
-/// (the modal patches the store), flagged as pending until the replay answers. From 3.4.1 an edit
-/// is a `write` of the row.
+/// (the modal patches the store), flagged as pending until the replay answers.
 pub fn queued_edit_ids(queue: &[Entry], project_id: Uuid) -> HashSet<i32> {
     queue
         .iter()
         .filter_map(|entry| match entry.op.as_ref().map(|q| &q.op) {
             Some(OpKind::EditExpense(e)) if e.project_id == project_id => Some(e.id),
-            Some(OpKind::Write(w)) if w.slot == Slot::Expense && w.project_id == project_id => w.row.and_then(|row| i32::try_from(row).ok()),
             _ => None,
         })
         .collect()
@@ -580,19 +360,14 @@ pub fn outgoing(entry: &Entry, current: &[u8; 32], previous: &[[u8; 32]]) -> Opt
     if !crate::rotation::rekey_to_current(&mut value, current, previous) {
         return None;
     }
-    Entry::read_as(entry.build, value, entry.under).op
+    Entry::read(value).op
 }
 
 /// The queue to show, read from storage, the old key's entries not moved yet last. Writes nothing,
 /// so a render may call it.
 pub fn read_queue() -> Queue {
-    read_queue_as(BUILD)
-}
-
-/// [`read_queue`] as `build` reads it.
-pub fn read_queue_as(build: Build) -> Queue {
     let mut store = device_store();
-    let snap = Snapshot::read_as(build, &mut store);
+    let snap = Snapshot::read(&mut store);
     let mut queue = snap.queue();
     queue.extend(snap.not_moved(store.get(OLD_KEY), store.now_ms()));
     queue
@@ -605,44 +380,34 @@ enum Written {
     NoKey,
     /// The storage write itself failed.
     Failed,
-    /// R0 refuses these entries under 3.4.1: storage is not at fault, and nothing is tried again.
-    Refused,
 }
 
 /// Q3: an entry is made only while the stored device state holds its project's key, read in the
 /// same step as its write; the entries of one handler are written together, once it has moved the
-/// old key's entries it sees (Q2d), and under 3.4.1 only as R0 allows.
-fn write_ops(build: Build, ops: &[QueuedOp]) -> Written {
+/// old key's entries it sees (Q2d).
+fn write_ops(ops: &[QueuedOp]) -> Written {
     let state = read_from_ls();
     let held = |project: Uuid| state.projects.iter().any(|p| p.project_id == project && key_of(p).is_some());
     if !ops.iter().all(|op| held(op.op.project_id())) {
         return Written::NoKey;
     }
     let Ok(raws) = ops.iter().map(serde_json::to_value).collect::<Result<Vec<_>, _>>() else { return Written::Failed };
-    if !r0_allows(build, &raws) {
-        return Written::Refused;
-    }
-    match in_one_step(|store| write_change_as(build, store, &raws)) {
+    match in_one_step(|store| write_change(store, &raws)) {
         Some(true) => Written::Made,
         _ => Written::Failed,
     }
 }
 
 /// Q2c: in storage before this returns, or not made at all. A write that throws frees the caches
-/// the server can give back and is tried once more; a refusal for a missing key or by R0 frees
-/// nothing.
+/// the server can give back and is tried once more; a refusal for a missing key frees nothing.
 pub fn enqueue_ops(ops: &[QueuedOp]) -> bool {
-    enqueue_as(BUILD, ops)
-}
-
-fn enqueue_as(build: Build, ops: &[QueuedOp]) -> bool {
-    match write_ops(build, ops) {
+    match write_ops(ops) {
         Written::Made => true,
-        Written::NoKey | Written::Refused => false,
+        Written::NoKey => false,
         Written::Failed => {
             super::local_storage::free_caches();
             super::fx_cache::clear_fx();
-            write_ops(build, ops) == Written::Made
+            write_ops(ops) == Written::Made
         }
     }
 }
@@ -664,31 +429,17 @@ pub fn enqueue(pending: Signal<Queue>, op: QueuedOp) -> bool {
     enqueue_all(pending, vec![op])
 }
 
-/// 3.4.0 ends the generation it was shown; 3.4.1 the one storage holds live now (SPEC 15.9.5),
-/// and an entry of the old key no move has written yet as 3.4.0 does, at generation 0, which the
-/// move then skips (Q0).
-fn discard_stored(build: Build, entry: &Entry) -> bool {
+fn discard_stored(entry: &Entry) -> bool {
     in_one_step(|store| {
-        let live = match (build, entry.id) {
-            (Build::V341, Some(id)) => Some(discard_live(store, build, id)),
-            _ => None,
-        };
-        match live {
-            Some(true) => true,
-            Some(false) if entry.key != OLD_KEY => false,
-            _ => {
-                let snap = Snapshot::read_as(build, store);
-                leave(store, &snap, entry)
-            }
-        }
+        let snap = Snapshot::read(store);
+        leave(store, &snap, entry)
     }) == Some(true)
 }
 
-/// Its user's choice (Q3): the version they were shown gets its `x` key, under 3.4.1 the version
-/// live when it is written; what waits on it leaves by rule. A marker that cannot be written, or
-/// under 3.4.1 an entry with nothing live any more, discards nothing, and the user is told.
+/// Its user's choice (Q3): the version they were shown gets its `x` key; what waits on it leaves by
+/// rule. A marker that cannot be written discards nothing, and the user is told.
 pub fn discard(mut pending: Signal<Queue>, entry: &Entry) {
-    if !discard_stored(BUILD, entry) {
+    if !discard_stored(entry) {
         if let Some(mut flash) = dioxus::prelude::try_consume_context::<Signal<Option<super::Flash>>>() {
             flash.set(Some(super::Flash::err(crate::tid!("unsent-discard-failed"))));
         }
@@ -930,186 +681,6 @@ mod tests {
         assert_eq!((queue[13].id, queue[13].project), (None, None));
         assert_eq!(queue.iter().map(|e| e.raw.clone()).collect::<Vec<_>>(), stored, "each held as the same value");
         assert_eq!(queue[14].seq, 7);
-    }
-
-    /// Q1 under 3.4.1, on the stored values of the test above: the 3.4.1 shapes it knows read, a
-    /// remove with no `base` and an entry with `needs_choice` parked, every other value held as 3.4.0
-    /// holds it, and each value kept as it is.
-    #[test]
-    fn the_same_entries_read_by_3_4_1_hold_only_what_it_does_not_know() {
-        let p = P.to_string();
-        let stored: Vec<Value> = serde_json::from_str(&format!(
-            r#"[
-            {{"id":"00000000-0000-0000-0000-000000000001","label":"","op":{{"type":"delete_expense","id":3,"projectId":"{p}"}}}},
-            {{"id":"00000000-0000-0000-0000-000000000002","label":"","op":{{"type":"remove","project_id":"{p}","slot":"expense","eid":null,"row":4,"base_rev":null,"base":null}}}},
-            {{"id":"00000000-0000-0000-0000-000000000003","label":"","queued_at":1,"state":"needs_choice","op":{{"type":"write","project_id":"{p}","slot":"expense","eid":null,"row":9,"base_rev":null,"base":null,"intent":{{"ct":"c","iv":"i"}}}}}},
-            {{"id":"00000000-0000-0000-0000-000000000004","label":"","op":{{"type":"write","project_id":"{p}","slot":"project","eid":null,"row":null,"base_rev":2,"base":{{"ct":"a","iv":"b"}},"intent":{{"ct":"c","iv":"d"}}}}}},
-            {{"id":"00000000-0000-0000-0000-000000000005","label":"","op":{{"type":"split_bill","project_id":"{p}"}}}},
-            {{"id":"00000000-0000-0000-0000-000000000006","label":"","op":{{"type":"delete_expense","id":3.5,"projectId":"{p}"}}}},
-            {{"id":"00000000-0000-0000-0000-000000000007","label":"","op":{{"type":"delete_expense","id":3,"projectId":"{p}","history":{{"payload":{{"ct":"a","iv":"b","tag":"c"}}}}}}}},
-            {{"id":"00000000-0000-0000-0000-000000000008","label":"","state":"needs_choice","op":{{"type":"delete_expense","id":3,"projectId":"{p}"}}}},
-            {{"id":"00000000-0000-0000-0000-000000000009","label":"","op":{{"type":"edit_project","project_id":"{p}","status":"someday"}}}},
-            {{"id":"00000000-0000-0000-0000-00000000000a","label":"","op":{{"type":"delete_expense","id":9223372036854775808,"projectId":"{p}"}}}},
-            {{"id":"00000000-0000-0000-0000-00000000000c","label":"","seq":"soon","op":{{"type":"delete_expense","id":3,"projectId":"{p}"}}}},
-            {{"id":"00000000-0000-0000-0000-00000000000d","label":"","gen":1,"op":{{"type":"delete_expense","id":3,"projectId":"{p}"}}}},
-            {{"id":"00000000-0000-0000-0000-00000000000e","label":"","state":null,"op":{{"type":"delete_expense","id":3,"projectId":"{p}"}}}},
-            "not an entry",
-            {{"id":"00000000-0000-0000-0000-00000000000b","label":"","seq":7,"gen":0,"op":{{"type":"add_expense","projectId":"{p}","payload":{{"ct":"x","iv":"y"}}}}}}
-        ]"#
-        ))
-        .unwrap();
-        for under in [Under::EntryKey, Under::Elsewhere] {
-            let queue: Queue = stored.iter().cloned().map(|raw| Entry::read_as(Build::V341, raw, under)).collect();
-            let ready: Vec<(usize, Status)> = (0..queue.len()).filter(|&i| queue[i].op.is_some()).map(|i| (i, queue[i].status)).collect();
-            assert_eq!(ready, vec![(0, Status::Ready), (1, Status::Parked), (2, Status::Parked), (3, Status::Ready), (14, Status::Ready)]);
-            assert!(queue.iter().take(13).all(|e| e.project == Some(P)));
-            assert_eq!(queue.iter().map(|e| e.row).collect::<Vec<_>>()[..4], [Some(3), Some(4), Some(9), None]);
-            assert_eq!(queue.iter().map(|e| e.raw.clone()).collect::<Vec<_>>(), stored, "each held as the same value");
-        }
-    }
-
-    fn write_value(id: Uuid, op: Value) -> Value {
-        json!({ "id": id, "label": "", "op": op })
-    }
-
-    /// Q1 under 3.4.1: each value of a `write` or a `remove` it does not know holds the entry, a
-    /// `state` is known on those types only, and `gen` follows the key the value was read under.
-    #[test]
-    fn each_value_3_4_1_does_not_know_holds_its_entry() {
-        let (me, other) = (Uuid::from_u128(0x11), Uuid::from_u128(0x12));
-        let pair = json!({ "ct": "c", "iv": "i" });
-        let w = |fields: Value| {
-            let mut op = json!({ "type": "write", "project_id": P, "slot": "expense", "eid": null, "row": 4, "base_rev": 1, "base": pair, "intent": pair });
-            op.as_object_mut().unwrap().extend(fields.as_object().unwrap().clone());
-            op
-        };
-        let r = |fields: Value| {
-            let mut op = json!({ "type": "remove", "project_id": P, "slot": "expense", "eid": null, "row": 4, "base_rev": 1, "base": pair });
-            op.as_object_mut().unwrap().extend(fields.as_object().unwrap().clone());
-            op
-        };
-        let with = |raw: Value, extra: Value| {
-            let mut raw = raw;
-            raw.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
-            raw
-        };
-        let creation = w(json!({ "eid": me, "row": null, "base_rev": null, "base": null }));
-        type Case = (&'static str, Value, Under, Option<Status>);
-        let cases: Vec<Case> = vec![
-            ("an edit of a row", write_value(me, w(json!({}))), Under::EntryKey, Some(Status::Ready)),
-            ("a creation", write_value(me, creation.clone()), Under::EntryKey, Some(Status::Ready)),
-            ("a parked creation", with(write_value(me, creation.clone()), json!({ "state": "needs_choice" })), Under::EntryKey, Some(Status::Parked)),
-            ("a row with no base", write_value(me, w(json!({ "base_rev": null, "base": null }))), Under::EntryKey, Some(Status::Parked)),
-            ("a base without its base_rev", write_value(me, w(json!({ "base_rev": null }))), Under::EntryKey, Some(Status::Ready)),
-            ("a remove with a base and no base_rev", write_value(me, r(json!({ "base_rev": null }))), Under::EntryKey, Some(Status::Ready)),
-            ("the project row with a base and no base_rev", write_value(me, w(json!({ "slot": "project", "row": null, "base_rev": null }))), Under::EntryKey, Some(Status::Ready)),
-            ("a version with a base and no base_rev", with(write_value(me, w(json!({ "base_rev": null }))), json!({ "gen": 2 })), Under::VersionKey, Some(Status::Ready)),
-            ("an edit of a queued creation", with(write_value(me, w(json!({ "eid": other, "row": null }))), json!({ "after": other })), Under::EntryKey, Some(Status::Ready)),
-            ("the project row", write_value(me, w(json!({ "slot": "project", "row": null }))), Under::EntryKey, Some(Status::Ready)),
-            ("the project row with no base", write_value(me, w(json!({ "slot": "project", "row": null, "base": null, "base_rev": null }))), Under::EntryKey, Some(Status::Parked)),
-            ("a remove", write_value(me, r(json!({}))), Under::EntryKey, Some(Status::Ready)),
-            ("a version", with(write_value(me, w(json!({}))), json!({ "gen": 3 })), Under::VersionKey, Some(Status::Ready)),
-            ("a slot other than expense or project", write_value(me, w(json!({ "slot": "rule" }))), Under::EntryKey, None),
-            ("a project write that names an eid", write_value(me, w(json!({ "slot": "project", "row": null, "eid": other }))), Under::EntryKey, None),
-            ("a project write that names a row", write_value(me, w(json!({ "slot": "project" }))), Under::EntryKey, None),
-            ("a remove of the project row", write_value(me, r(json!({ "slot": "project", "row": null }))), Under::EntryKey, None),
-            ("a remove of a rule", write_value(me, r(json!({ "slot": "rule" }))), Under::EntryKey, None),
-            ("an unknown state", with(write_value(me, w(json!({}))), json!({ "state": "later" })), Under::EntryKey, None),
-            ("a null state", with(write_value(me, w(json!({}))), json!({ "state": null })), Under::EntryKey, None),
-            ("a state on an older type", json!({ "id": me, "label": "", "state": "needs_choice", "op": { "type": "delete_expense", "id": 3, "projectId": P } }), Under::EntryKey, None),
-            ("an eid in capitals", write_value(me, w(json!({ "eid": Uuid::from_u128(0xabcdef).to_string().to_uppercase() }))), Under::EntryKey, None),
-            ("the all-zero eid", write_value(me, w(json!({ "eid": Uuid::nil() }))), Under::EntryKey, None),
-            ("a base_rev of 0", write_value(me, w(json!({ "base_rev": 0 }))), Under::EntryKey, None),
-            ("a base_rev without its base", write_value(me, w(json!({ "base": null }))), Under::EntryKey, None),
-            ("a remove with a base_rev and no base", write_value(me, r(json!({ "base": null }))), Under::EntryKey, None),
-            ("a base_rev of 0 on a remove", write_value(me, r(json!({ "base_rev": 0 }))), Under::EntryKey, None),
-            ("a creation with a base", write_value(me, w(json!({ "eid": me, "row": null }))), Under::EntryKey, None),
-            ("a creation with a base and no base_rev", write_value(me, w(json!({ "eid": me, "row": null, "base_rev": null }))), Under::EntryKey, None),
-            ("no row and an eid it does not name in after", write_value(me, w(json!({ "eid": other, "row": null }))), Under::EntryKey, None),
-            ("no row and no eid", write_value(me, w(json!({ "row": null }))), Under::EntryKey, None),
-            ("a write with no intent", write_value(me, w(json!({ "intent": null }))), Under::EntryKey, None),
-            ("a gen of 1 under an e key", with(write_value(me, w(json!({}))), json!({ "gen": 1 })), Under::EntryKey, None),
-            ("no gen under a v key", write_value(me, w(json!({}))), Under::VersionKey, None),
-            ("a gen of 0 under a v key", with(write_value(me, w(json!({}))), json!({ "gen": 0 })), Under::VersionKey, None),
-            ("an older type under a v key", json!({ "id": me, "label": "", "gen": 1, "op": { "type": "delete_expense", "id": 3, "projectId": P } }), Under::VersionKey, None),
-        ];
-        for (name, raw, under, expected) in cases {
-            let read = Entry::read_as(Build::V341, raw.clone(), under);
-            assert_eq!(read.op.as_ref().map(|_| read.status), expected, "{name}");
-            assert_eq!(read.raw, raw, "{name}: kept as it is");
-            assert_eq!(read.project, Some(P), "{name}: its project read, held or not");
-            assert!(Entry::read_as(Build::V340, raw, under).op.is_none(), "{name}: 3.4.0 holds it");
-        }
-    }
-
-    /// Q7: a version keeps the entry's keys and the keys of its `op` the build does not know; it
-    /// carries none of the old type's own fields and sets or clears `state`.
-    #[test]
-    fn a_next_version_keeps_what_it_does_not_know() {
-        let mut raw = serde_json::to_value(add_expense_op("a")).unwrap();
-        raw["later"] = json!({ "n": 1 });
-        raw["op"]["also"] = json!(2);
-        let entry = Entry::read_as(Build::V341, raw.clone(), Under::EntryKey);
-        let write = OpKind::Write(WriteOp { project_id: Uuid::nil(), slot: Slot::Expense, eid: entry.id, row: None, base_rev: None, base: None, intent: ep() });
-        let next = entry.next_version(&write, Some(NEEDS_CHOICE), None);
-        assert_eq!((next["later"].clone(), next["op"]["also"].clone(), next["state"].clone()), (json!({ "n": 1 }), json!(2), json!(NEEDS_CHOICE)));
-        assert!(next["op"].get("payload").is_none() && next["op"].get("projectId").is_none(), "{next}");
-        assert_eq!((next["id"].clone(), next["sealed_label"].clone(), next["queued_at"].clone()), (raw["id"].clone(), raw["sealed_label"].clone(), raw["queued_at"].clone()));
-        let parked = Entry::read_as(Build::V341, next, Under::EntryKey);
-        assert_eq!(parked.status, Status::Parked);
-        let ends: BTreeSet<String> = [end_name("x", entry.id.unwrap(), 0)].into();
-        let chosen = parked.next_version(&write, None, Some(&ends));
-        assert!(chosen.get("state").is_none());
-        assert_eq!(chosen["ends"], json!([format!("x.{}.0", entry.id.unwrap())]));
-        let again = Entry::read_as(Build::V341, chosen, Under::EntryKey).next_version(&write, Some(NEEDS_CHOICE), None);
-        assert!(again.is_object() && again.get("ends").is_none(), "a version sets its own ends or none: {again}");
-        let held = Entry::read(write_value(Uuid::new_v4(), serde_json::to_value(&write).unwrap()));
-        assert_eq!(held.next_version(&write, None, None), Value::Null, "an entry the build cannot read has no next version");
-    }
-
-    /// Q1 under 3.4.1: `ends` names `l`, `x` and `s` keys of the entry's own id, for a version of
-    /// a row and for a creation alike, an empty one included; any other value under it holds the
-    /// entry. 3.4.0 holds every `write` with `ends` and keeps it as it is (Q7).
-    #[test]
-    fn ends_names_the_markers_of_one_entry_and_3_4_0_keeps_it_held() {
-        let (me, other) = (Uuid::from_u128(0xabcd_0011), Uuid::from_u128(0xabcd_0012));
-        let pair = json!({ "ct": "c", "iv": "i" });
-        let row = json!({ "type": "write", "project_id": P, "slot": "expense", "eid": null, "row": 4, "base_rev": 2, "base": pair, "intent": pair });
-        let creation = json!({ "type": "write", "project_id": P, "slot": "expense", "eid": me, "row": null, "base_rev": null, "base": null, "intent": pair });
-        let with_ends = |op: &Value, ends: Value| json!({ "id": me, "label": "", "op": op, "ends": ends });
-        let x = |id: Uuid, g: i64| end_name("x", id, g);
-        type Case = (&'static str, Value, Option<bool>);
-        let cases: Vec<Case> = vec![
-            ("a version, its own markers", with_ends(&row, json!([x(me, 0), end_name("s", me, 1), end_name("l", me, 2)])), Some(true)),
-            ("a version that read none", with_ends(&row, json!([])), Some(true)),
-            ("a creation, its own markers", with_ends(&creation, json!([x(me, 0), end_name("l", me, 1)])), Some(true)),
-            ("a creation that read none", with_ends(&creation, json!([])), Some(true)),
-            ("not an array", with_ends(&row, json!({ "x": [0] })), None),
-            ("not a string", with_ends(&row, json!([0])), None),
-            ("another kind of key", with_ends(&row, json!([format!("v.{me}.1")])), None),
-            ("an id in capitals", with_ends(&row, json!([format!("x.{}.0", me.to_string().to_uppercase())])), None),
-            ("a generation below 0", with_ends(&row, json!([format!("x.{me}.-1")])), None),
-            ("a generation not in canonical form", with_ends(&row, json!([format!("x.{me}.01")])), None),
-            ("a part more", with_ends(&row, json!([format!("x.{me}.0.1")])), None),
-            ("a version naming another id", with_ends(&row, json!([x(other, 0)])), None),
-            ("two ids", with_ends(&row, json!([x(me, 0), x(other, 0)])), None),
-            ("a creation naming another id", with_ends(&creation, json!([x(other, 0), end_name("s", other, 1)])), None),
-            ("a creation naming two ids", with_ends(&creation, json!([x(me, 0), x(other, 0)])), None),
-            ("an older type", json!({ "id": me, "label": "", "op": { "type": "delete_expense", "id": 3, "projectId": P }, "ends": [x(me, 0)] }), None),
-        ];
-        for (name, raw, read_with_ends) in cases {
-            let read = Entry::read_as(Build::V341, raw.clone(), Under::EntryKey);
-            assert_eq!(read.op.as_ref().map(|_| read.ends().is_some()), read_with_ends, "{name}");
-            assert_eq!(read.raw, raw, "{name}: kept as it is");
-            if raw["op"]["type"] == "write" {
-                let old = Entry::read(raw.clone());
-                assert!(old.op.is_none() && old.status == Status::Held, "{name}: 3.4.0 holds it");
-                assert_eq!(old.raw, raw, "{name}: 3.4.0 keeps it whole");
-            }
-        }
-        let old_type = json!({ "id": me, "label": "", "op": { "type": "delete_expense", "id": 3, "projectId": P }, "ends": ["anything"] });
-        assert_eq!(Entry::read(old_type.clone()).status, Status::Ready, "3.4.0 does not know the key on a type it replays (Q7)");
-        assert!(Entry::read(old_type).op.is_some_and(|q| serde_json::to_value(q).unwrap().get("ends").is_none()), "and never sends it");
     }
 
     /// Q7: keys this build does not know stay in what is stored and never go out.
@@ -1376,25 +947,6 @@ mod tests {
             });
         }
 
-        /// Review fix 3: entries R0 refuses under 3.4.1 are no storage failure: nothing is freed,
-        /// nothing is tried again, nothing is made.
-        #[test]
-        fn an_r0_refusal_frees_no_cache_and_is_not_tried_again() {
-            with_tmp_dir("r0_keeps_cache", || {
-                held_nil();
-                let mut state = crate::common::read_from_ls();
-                state.projects[0].cached_data_version = Some(3);
-                crate::common::write_to_ls(&state);
-                let add = add_expense_op("add");
-                let old = QueuedOp { after: Some(add.id), ..delete_expense_op() };
-                crate::common::queue_store::FILE_WRITES.with(|w| w.set(0));
-                assert!(!enqueue_as(Build::V341, &[old, add]));
-                assert_eq!(crate::common::read_from_ls().projects[0].cached_data_version, Some(3), "no cache freed");
-                assert_eq!(crate::common::queue_store::FILE_WRITES.with(|w| w.get()), 0, "nothing written, nothing tried again");
-                assert!(read_queue_as(Build::V341).is_empty());
-            });
-        }
-
         /// On the phone a change of several keys is one read and one write of the file, and an
         /// erase removes the file.
         #[test]
@@ -1421,7 +973,7 @@ mod tests {
                 }), 1, "the old key's two entries, their o keys");
                 assert_eq!(crate::common::persist::read_json::<Value>(OLD_KEY), json!([]));
                 assert_eq!(read_queue().len(), 9);
-                assert!(discard_stored(BUILD, &read_queue()[0]));
+                assert!(discard_stored(&read_queue()[0]));
                 assert_eq!(count(&|| assert!(forget_stored(Uuid::nil()))), 1, "a p key and an x key for each entry");
                 assert!(read_queue().is_empty());
                 assert_eq!(count(&erase_queue), 0);
@@ -1431,90 +983,6 @@ mod tests {
 
         fn push_all(ops: &[QueuedOp]) -> bool {
             enqueue_ops(ops)
-        }
-
-        /// SPEC 15.9.5: a discard of 3.4.1 ends the generation storage holds live when it is
-        /// written, not the one the list showed, and writes nothing once nothing is live; one of
-        /// 3.4.0 ends the generation shown, below a version it holds.
-        #[test]
-        fn a_discard_under_3_4_1_ends_the_generation_storage_holds_now() {
-            with_tmp_dir("discard_live", || {
-                use crate::common::queue_store::{write_entries, write_version};
-                let shown_then_parked = |id: Uuid| {
-                    let raw = json!({ "id": id, "label": "", "op": { "type": "write", "project_id": P, "slot": "expense", "eid": null, "row": 4, "base_rev": 1, "base": { "ct": "b", "iv": "i" }, "intent": { "ct": "m", "iv": "i" } } });
-                    in_one_step(|store| {
-                        assert!(write_entries(store, &[raw]));
-                        let shown = Snapshot::read_as(Build::V341, store).queue().remove(0);
-                        let snap = Snapshot::read_as(Build::V341, store);
-                        let own = shown.op.as_ref().unwrap().op.clone();
-                        assert!(write_version(store, &snap, &shown, &own, Some(NEEDS_CHOICE), Uuid::from_u128(1)));
-                        shown
-                    })
-                    .unwrap()
-                };
-                let markers = || in_one_step(|store| store.all().into_iter().map(|(k, _)| k).filter(|k| k.starts_with("counted_q.x.")).collect::<Vec<_>>()).unwrap();
-                let (new, old) = (Uuid::from_u128(0x41), Uuid::from_u128(0x42));
-                let shown = shown_then_parked(new);
-                assert_eq!(shown.gen, 0);
-                assert!(discard_stored(Build::V341, &shown));
-                assert_eq!(markers(), [format!("counted_q.x.{new}.1")]);
-                assert!(!discard_stored(Build::V341, &shown), "nothing live: nothing discarded");
-                assert_eq!(markers().len(), 1);
-
-                let shown = shown_then_parked(old);
-                assert!(discard_stored(Build::V340, &shown));
-                assert!(markers().contains(&format!("counted_q.x.{old}.0")));
-                let live = in_one_step(|store| Snapshot::read_as(Build::V341, store).queue().into_iter().filter(|e| e.id == Some(old)).map(|e| e.gen).collect::<Vec<_>>()).unwrap();
-                assert_eq!(live, [1], "the version above the one shown stays");
-            });
-        }
-
-        /// Q0, Q3: an entry of the old key listed before any move wrote it is discarded under
-        /// 3.4.1 as under 3.4.0, at generation 0: the move then skips it and it is never queued,
-        /// never sent. Not discarded, the same move queues it.
-        #[test]
-        fn a_discard_under_3_4_1_of_an_entry_not_moved_yet_is_never_queued() {
-            for (build, discarded) in [(Build::V341, true), (Build::V340, true), (Build::V341, false)] {
-                with_tmp_dir("discard_unmoved", || {
-                    use crate::common::queue_store::move_old;
-                    let id = Uuid::from_u128(0x43);
-                    let old = json!([{ "id": id, "label": "", "op": { "type": "delete_expense", "id": 3, "projectId": P } }]);
-                    assert!(crate::common::persist::write_json(OLD_KEY, "old", &old));
-                    let shown = in_one_step(|store| Snapshot::read_as(build, store).not_moved(store.get(OLD_KEY), store.now_ms())).unwrap();
-                    assert_eq!((shown.len(), shown[0].key.as_str()), (1, OLD_KEY));
-                    if discarded {
-                        assert!(discard_stored(build, &shown[0]), "{build:?}");
-                    }
-                    let moved = in_one_step(|store| {
-                        let snap = Snapshot::read_as(build, store);
-                        move_old(store, &snap)
-                    });
-                    assert_eq!(moved, Some(crate::common::queue_store::Moved::Whole), "{build:?}");
-                    let queued = in_one_step(|store| Snapshot::read_as(Build::V341, store).queue().iter().any(|e| e.id == Some(id))).unwrap();
-                    assert_eq!(queued, !discarded, "{build:?}, discarded {discarded}");
-                });
-            }
-        }
-
-        /// R0 on the device: a handler's entries go through `write_change_as` with its build. Under
-        /// 3.4.1 a move written as 3.4.0 writes it, its `delete_expense` naming the add, makes
-        /// nothing, and the one written as 3.4.1 writes it, its `remove` naming the add, is made;
-        /// under 3.4.0 the old one is made as before.
-        #[test]
-        fn a_handler_writes_its_entries_through_r0_with_its_build() {
-            with_tmp_dir("handler_r0", || {
-                held_nil();
-                let add = add_expense_op("add");
-                let old = QueuedOp { after: Some(add.id), ..delete_expense_op() };
-                let remove = OpKind::Remove(RemoveOp { project_id: Uuid::nil(), slot: Slot::Expense, eid: None, row: Some(7), base_rev: Some(1), base: Some(ep()) });
-                let new = QueuedOp { after: Some(add.id), ..queued(remove) };
-                assert_eq!(write_ops(Build::V341, &[old.clone(), add.clone()]), Written::Refused);
-                assert!(read_queue_as(Build::V341).is_empty(), "nothing made");
-                assert_eq!(write_ops(Build::V341, &[new, add.clone()]), Written::Made);
-                assert_eq!(read_queue_as(Build::V341).len(), 2);
-                let add = QueuedOp { id: Uuid::new_v4(), ..add };
-                assert_eq!(write_ops(Build::V340, &[QueuedOp { after: Some(add.id), id: Uuid::new_v4(), ..old }, add]), Written::Made);
-            });
         }
 
         /// Q2d: a handler moves the old key's entries it sees before it writes its own, so an older
@@ -1556,7 +1024,7 @@ mod tests {
         #[test]
         fn test_write_creates_missing_dir() {
             let _guard = env_lock();
-            let base = std::env::temp_dir().join(format!("counted_queue_missing_dir_{}", std::process::id()));
+            let base = std::env::temp_dir().join("counted_queue_missing_dir");
             std::fs::remove_dir_all(&base).ok();
             let nested = base.join("x").join("y");
             std::env::set_var("COUNTED_DATA_DIR", nested.to_str().unwrap());

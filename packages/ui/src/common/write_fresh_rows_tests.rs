@@ -121,49 +121,6 @@ fn every_answer_of_a_write_route_maps_to_its_outcome() {
     assert_eq!(write_answer(ROW, true, Ok(None)), Answer::Landed { rev: None }, "a server before 3.4.1");
 }
 
-/// Every answer of `add_expense` (`server/expenses/mod.rs`, `project_token.rs`, `utils.rs`,
-/// `projects_repository::require_project`), the app version gate's and nginx's: a 404 of the row
-/// or its project is gone, `PROJECT_ROTATING` asks for the same request later, and the rest is
-/// passed on for rule 8 to read.
-#[test]
-fn every_answer_of_add_expense_maps_to_its_outcome() {
-    let passed_on = [
-        (403, errors::PROJECT_KEY_REQUIRED.to_string()),
-        (403, errors::PROJECT_KEY_ROTATED.to_string()),
-        (400, errors::INVALID_PAYLOAD.to_string()),
-        (400, errors::PAYLOAD_TOO_LARGE.to_string()),
-        (400, errors::PARTICIPANT_NOT_IN_PROJECT.to_string()),
-        (400, errors::PAYERS_REQUIRED.to_string()),
-        (404, errors::USER_NOT_FOUND.to_string()),
-        (409, errors::STALE_REV.to_string()),
-        (409, errors::ID_TAKEN.to_string()),
-        (500, errors::INTERNAL.to_string()),
-        (500, errors::PROJECT_NOT_FOUND.to_string()),
-        (426, errors::CLIENT_OUTDATED.to_string()),
-        (429, "HTTP 429: <html></html>".to_string()),
-        (404, "HTTP 404: <html></html>".to_string()),
-    ];
-    for (status, code) in passed_on {
-        assert_eq!(created_answer(Err(server(status, &code))), Created::Refused { status, code: code.clone() }, "{status} {code}");
-    }
-    assert_eq!(created_answer(Err(server(404, errors::PROJECT_NOT_FOUND))), Created::Gone);
-    assert_eq!(created_answer(Err(server(404, errors::EXPENSE_NOT_FOUND))), Created::DeletedSince, "stored once, deleted since (SPEC 15.9.1)");
-    assert_eq!(created_answer(Err(server(409, errors::PROJECT_ROTATING))), Created::Rotating);
-    for unanswered in [
-        ServerFnError::Request(RequestError::Timeout("30 s".into())),
-        ServerFnError::Request(RequestError::Request("Failed to fetch".into())),
-        ServerFnError::StreamError("reset".into()),
-        ServerFnError::Deserialization("expected value at line 1".into()),
-    ] {
-        assert_eq!(created_answer(Err(unanswered)), Created::Unreachable);
-    }
-    let landed = shared::ExpenseWithPayments {
-        expense: shared::Expense { id: 7, author_id: None, project_id: PROJECT, created_at: shared::time::DateTime::from_unix_millis(0).unwrap(), payload: pair("row"), eid: Some(SERVED_EID), rev: Some(1) },
-        payments: Vec::new(),
-    };
-    assert_eq!(created_answer(Ok(landed.clone())), Created::Landed(landed));
-}
-
 /// `get_expense_by_id` and `get_project` answer 403 for the token, 404 for the row, 500; a read is
 /// never stale.
 #[test]

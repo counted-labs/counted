@@ -29,17 +29,6 @@ pub fn decoders(data: &[u8]) {
     crate::decrypted::decode_hostile(&String::from_utf8_lossy(data));
 }
 
-/// Whatever a file or a clipboard holds, through the JSON import's one door and, when accepted, the
-/// sealing of every entry (docs/plans/json-import-security.md).
-pub fn import(data: &[u8]) {
-    if let Ok(plan) = crate::projects::import_json::plan(data) {
-        let ids: Vec<i32> = (1..=plan.participants.len() as i32).collect();
-        assert_eq!(crate::projects::import_json::balances(&plan).iter().sum::<i64>(), 0, "balances add up to zero");
-        let _ = crate::projects::import_write::sealed_expenses(&TEST_KEY, Uuid::nil(), &plan, &ids, &TEST_KEY);
-        let _ = crate::projects::import_view::summary(&plan);
-    }
-}
-
 pub fn pages(data: &[u8]) {
     crate::crypto::forget_decrypted();
     let mut i = Input(data);
@@ -556,18 +545,6 @@ mod tests {
             let _installed = Installed;
             f()
         })
-    }
-
-    #[test]
-    fn the_import_seeds_run_through_the_target() {
-        for seed in [
-            &include_bytes!("../fuzz/seeds/import/export_small")[..],
-            &include_bytes!("../fuzz/seeds/import/export_group")[..],
-            &include_bytes!("../fuzz/seeds/import/counted_import")[..],
-        ] {
-            assert!(crate::projects::import_json::plan(seed).is_ok());
-            import(seed);
-        }
     }
 
     const SEEDS: [&[u8]; 7] = [

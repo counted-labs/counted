@@ -299,7 +299,6 @@ fn budget_status(
             expenses,
             payments: p.cached_payments.clone().unwrap_or_default(),
             version: None,
-            gain_rule_pinned: p.gains_debit_receiver,
         }),
         Some(personal),
     );

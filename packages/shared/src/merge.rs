@@ -106,7 +106,6 @@ const PROJECT: Table = &[
     ("budgets", &["budgets"]),
     ("budgetsCustom", &["budgetsCustom"]),
     ("categories", &["categories"]),
-    (crate::GAINS_DEBIT_RECEIVER, &[crate::GAINS_DEBIT_RECEIVER]),
 ];
 
 const MONEY: &str = "money";
@@ -584,7 +583,6 @@ mod tests {
                 ("budgets", vec!["budgets"]),
                 ("budgetsCustom", vec!["budgetsCustom"]),
                 ("categories", vec!["categories"]),
-                ("gainsDebitReceiver", vec!["gainsDebitReceiver"]),
             ]
         );
         let mut every_field = ProjectPayload {
@@ -599,7 +597,6 @@ mod tests {
         every_field.merge_budgets_custom(&["c-1".into()], &BTreeMap::from([("c-1".into(), 5.0)]));
         every_field.extra.insert("kind".into(), "personal".into());
         every_field.extra.insert("categories".into(), json!([]));
-        every_field.extra.insert("gainsDebitReceiver".into(), json!(true));
         assert_eq!(typed_keys(&every_field), table_keys(Kind::Project));
     }
 
@@ -1188,7 +1185,6 @@ mod tests {
             ),
             values("budgetsCustom", vec![json!({}), json!({"budgetsCustom": {"c-1": 5.0}})]),
             values("categories", vec![json!({}), json!({"categories": [{"id": "c-1", "name": "Ski pass"}]}), json!({"categories": []})]),
-            values("gainsDebitReceiver", vec![json!({}), json!({"gainsDebitReceiver": true})]),
         ];
         groups.extend(unknown_values());
         Pool { kind: Kind::Project, groups }

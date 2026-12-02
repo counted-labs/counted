@@ -5,8 +5,6 @@ use shared::{EditableProject, ProjectDto};
 use uuid::Uuid;
 
 use super::error_utils::{is_project_stale_error, is_stale_rev_error};
-use super::offline_queue::Build;
-use std::cell::RefCell;
 
 const ATTEMPTS: usize = 3;
 
@@ -39,35 +37,14 @@ pub async fn update_project_fresh_under(
     fresh(&Live { key: Some(key) }, project_id, Revision::Named, edit).await
 }
 
-/// The replay of an `edit_project` entry under `key`'s token, the row read last kept in `seen`:
-/// 3.4.1 names the `rev` of the row it is built on (owner's decision, 2026-11-25), 3.4.0 sends what
-/// it always sent, with none (SPEC 15.9.5).
-pub async fn replay_project_edit(
-    build: Build,
+/// [`update_project_fresh_under`] without `expected_rev`, for the replay of a 3.4.0 `edit_project`
+/// entry alone.
+pub async fn update_project_fresh_legacy(
     project_id: Uuid,
     key: [u8; 32],
-    seen: &RefCell<Option<ProjectDto>>,
     edit: impl Fn(&ProjectDto) -> Result<EditableProject, String>,
 ) -> Result<ProjectDto, ServerFnError> {
-    replayed(&Live { key: Some(key) }, build, project_id, seen, edit).await
-}
-
-async fn replayed<W: ProjectRow>(
-    w: &W,
-    build: Build,
-    project_id: Uuid,
-    seen: &RefCell<Option<ProjectDto>>,
-    edit: impl Fn(&ProjectDto) -> Result<EditableProject, String>,
-) -> Result<ProjectDto, ServerFnError> {
-    let revision = match build {
-        Build::V341 => Revision::Named,
-        Build::V340 => Revision::Legacy,
-    };
-    fresh(w, project_id, revision, |stored| {
-        seen.replace(Some(stored.clone()));
-        edit(stored)
-    })
-    .await
+    fresh(&Live { key: Some(key) }, project_id, Revision::Legacy, edit).await
 }
 
 trait ProjectRow {
@@ -282,23 +259,6 @@ mod tests {
         assert_eq!(w.named(), [(None, Some(iv.clone())), (None, Some(format!("{iv}+")))]);
         let sent = serde_json::to_value(&w.sent.borrow()[1]).unwrap();
         assert!(sent.get("expectedRev").is_none(), "{sent}");
-    }
-
-    /// The owner's decision of 2026-11-25 on the wire: a 3.4.0 replay of an `edit_project` sends
-    /// no `expected_rev`, a 3.4.1 one that of the row it read, rebuilt on a stale answer, and both
-    /// keep the row read last.
-    #[test]
-    fn a_replayed_project_edit_names_the_rev_under_3_4_1_only() {
-        for (build, named) in [(Build::V340, false), (Build::V341, true)] {
-            let w = Fake::new(Some(4)).refuse(&[shared::errors::PROJECT_STALE]);
-            let iv = w.row.borrow().payload.iv.clone();
-            let seen = RefCell::new(None);
-            now(replayed(&w, build, ID, &seen, renamed)).unwrap();
-            let revs: Vec<Option<i64>> = w.named().into_iter().map(|(rev, _)| rev).collect();
-            assert_eq!(revs, if named { vec![Some(4), Some(5)] } else { vec![None, None] }, "{build:?}");
-            assert_eq!(w.named()[0].1, Some(iv), "{build:?}");
-            assert_eq!(seen.borrow().as_ref().and_then(|row| row.rev), Some(5), "{build:?}: the row read last");
-        }
     }
 
     #[test]

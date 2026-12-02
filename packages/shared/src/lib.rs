@@ -333,17 +333,7 @@ pub type Unknown = serde_json::Map<String, serde_json::Value>;
 
 const BUDGETS_CUSTOM: &str = "budgetsCustom";
 
-/// SPEC 15.9.6: the project counts a gain against whoever received the money. Read from 3.4.1,
-/// written by the build after it.
-pub const GAINS_DEBIT_RECEIVER: &str = "gainsDebitReceiver";
-
 impl ProjectPayload {
-    /// Any value counts, `false` included, so a member can clear the rule only by removing the key
-    /// and a garbled value never fails the decrypt.
-    pub fn gains_debit_receiver(&self) -> bool {
-        self.extra.get(GAINS_DEBIT_RECEIVER).is_some_and(|v| !v.is_null())
-    }
-
     /// The account's own "Mes dépenses" project. Read from `extra` until the build that creates
     /// one makes `kind` a field: a string, so a kind added later never fails the decrypt.
     pub fn is_personal(&self) -> bool {
@@ -736,10 +726,6 @@ pub const EXPECTED_REV_FROM: &str = "3.4.1";
 #[serde(rename_all = "camelCase")]
 pub struct DeleteAccount {
     pub proof: Vec<u8>,
-    /// The interface language, one of [`UI_LANGS`]: picks the account mail's texts, never stored.
-    /// `default` so app builds predating the field still call; they read English.
-    #[serde(default)]
-    pub lang: Option<String>,
 }
 
 /// `PUT /auth/password` (docs/plans/key-lifecycle.md §4, §5). The proof is derived with the
@@ -759,10 +745,6 @@ pub struct ChangePassword {
     /// A compromise rotation's new recovery key: a replacement, effective 72 hours later.
     #[serde(default)]
     pub recovery: Option<RecoverySetup>,
-    /// The interface language, one of [`UI_LANGS`]: picks the account mail's texts, never stored.
-    /// `default` so app builds predating the field still call; they read English.
-    #[serde(default)]
-    pub lang: Option<String>,
 }
 
 /// Every account-key blob under a new master key. `escrow` and `friend_labels` must name exactly
@@ -828,10 +810,6 @@ pub struct SetRecoveryKey {
     pub rotation: Option<AccountRotation>,
     #[serde(default)]
     pub amk_wrap: Option<EncryptedPair>,
-    /// The interface language, one of [`UI_LANGS`]: picks the account mail's texts, never stored.
-    /// `default` so app builds predating the field still call; they read English.
-    #[serde(default)]
-    pub lang: Option<String>,
 }
 
 /// The auth secret derived from a recovery key: `HKDF-SHA256(key, salt = account id,
@@ -849,10 +827,6 @@ pub const RESET_TOKEN_LENGTH: usize = 64;
 #[serde(rename_all = "camelCase")]
 pub struct ForgotPassword {
     pub email: String,
-    /// The interface language, one of [`UI_LANGS`]: picks the account mail's texts, never stored.
-    /// `default` so app builds predating the field still call; they read English.
-    #[serde(default)]
-    pub lang: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -904,10 +878,6 @@ pub struct CompleteRecovery {
     pub expected_amk_epoch: i32,
     #[serde(default)]
     pub generation: Option<i32>,
-    /// The interface language, one of [`UI_LANGS`]: picks the account mail's texts, never stored.
-    /// `default` so app builds predating the field still call; they read English.
-    #[serde(default)]
-    pub lang: Option<String>,
 }
 
 /// `POST /auth/reset/request`: a fresh account under a new master key, applied 72 hours later
@@ -923,10 +893,6 @@ pub struct RequestReset {
     pub private_key: EncryptedPair,
     pub kem_private_key: EncryptedPair,
     pub keys: NewPublicKeys,
-    /// The interface language, one of [`UI_LANGS`]: picks the account mail's texts, never stored.
-    /// `default` so app builds predating the field still call; they read English.
-    #[serde(default)]
-    pub lang: Option<String>,
 }
 
 /// `POST /auth/reset/cancel`: the proof of the password, or the recovery key, in place when the
@@ -939,10 +905,6 @@ pub struct CancelReset {
     pub proof: Option<Vec<u8>>,
     #[serde(default)]
     pub recovery_auth: Option<Vec<u8>>,
-    /// The interface language, one of [`UI_LANGS`]: picks the account mail's texts, never stored.
-    /// `default` so app builds predating the field still call; they read English.
-    #[serde(default)]
-    pub lang: Option<String>,
 }
 
 /// A retired generation's password proof, for what that generation holds.
@@ -978,10 +940,6 @@ pub struct UndoReset {
     pub proof: Vec<u8>,
     pub generation: i32,
     pub amk_wrap: EncryptedPair,
-    /// The interface language, one of [`UI_LANGS`]: picks the account mail's texts, never stored.
-    /// `default` so app builds predating the field still call; they read English.
-    #[serde(default)]
-    pub lang: Option<String>,
 }
 
 /// `GET /auth/rotation-set`: the account's escrow rows and friend labels as stored, which a
@@ -1425,10 +1383,6 @@ pub struct VerifyEmailSaltPayload {
 #[serde(rename_all = "camelCase")]
 pub struct ResendVerificationPayload {
     pub email: String,
-    /// The interface language, one of [`UI_LANGS`]: picks the account mail's texts, never stored.
-    /// `default` so app builds predating the field still call; they read English.
-    #[serde(default)]
-    pub lang: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]

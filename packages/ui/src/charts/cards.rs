@@ -2,8 +2,8 @@ use dioxus::prelude::*;
 use shared::time::Date;
 
 use super::model::{
-    expenses_in_category, is_child, money, percent, signed_money, spent, Bucket, CategoryShare, ChartCategories,
-    CurrencyTotals, GainRule, Scope,
+    expenses_in_category, is_child, money, percent, signed_money, Bucket, CategoryShare, ChartCategories,
+    CurrencyTotals, Scope,
 };
 use super::primitives::{
     ChartCard, Column, ColumnChart, LineChart, Note, Segment, Segmented, Swatch,
@@ -88,8 +88,8 @@ pub fn CategoryShareCard(rows: Vec<CategoryShare>, currency: String) -> Element 
                 for row in rows {
                     {
                         let color = row.category.color();
-                        let track = if max > 0.0 { row.group.max(0.0) / max * 100.0 } else { 0.0 };
-                        let fill = if row.group > 0.0 { (row.mine / row.group * 100.0).clamp(0.0, 100.0) } else { 0.0 };
+                        let track = if max > 0.0 { row.group / max * 100.0 } else { 0.0 };
+                        let fill = if row.group > 0.0 { row.mine / row.group * 100.0 } else { 0.0 };
                         rsx! {
                             div { class: "grid grid-cols-[5.25rem_1fr_auto] items-center gap-2 text-xs",
                                 span { class: "flex items-center gap-1.5 min-w-0",
@@ -131,25 +131,21 @@ pub fn CategoryBreakdownCard(
     expenses: Vec<DecryptedExpense>,
     currency: String,
     lens: ChartCategories,
-    gain_rule: GainRule,
 ) -> Element {
     let mut selected: Signal<Option<ShownCategory>> = use_signal(|| None);
     let mut expanded = use_signal(|| false);
     let total: f64 = slices.iter().map(|(_, v)| v).sum();
-    let drawn: f64 = slices.iter().map(|(_, v)| v.max(0.0)).sum();
-    let shares_shown = slices.iter().all(|(_, v)| *v >= 0.0);
     let mut cumulative = 0.0;
     let arcs: Vec<(ShownCategory, String)> = slices
         .iter()
-        .filter(|(_, value)| *value > 0.0)
         .map(|(category, value)| {
             let start = cumulative;
-            cumulative += value / drawn.max(f64::MIN_POSITIVE);
+            cumulative += value / total.max(f64::MIN_POSITIVE);
             (category.clone(), donut_path(90.0, 84.0, 54.0, start, cumulative))
         })
         .collect();
     let chosen = selected().filter(|c| slices.iter().any(|(s, _)| s == c));
-    let drill = chosen.as_ref().map(|c| expenses_in_category(&expenses, c, &slices, &lens, &gain_rule)).unwrap_or_default();
+    let drill = chosen.as_ref().map(|c| expenses_in_category(&expenses, c, &slices, &lens)).unwrap_or_default();
     let shown = if expanded() { drill.len() } else { drill.len().min(DRILL_PREVIEW) };
     let mut toggle = move |category: ShownCategory| {
         expanded.set(false);
@@ -172,16 +168,12 @@ pub fn CategoryBreakdownCard(
                     }
                 }
                 match chosen.as_ref().and_then(|c| slices.iter().find(|(s, _)| s == c)) {
-                    Some((category, value)) if shares_shown => rsx! {
+                    Some((category, value)) => rsx! {
                         text { x: "90", y: "76", text_anchor: "middle", style: "font-size:10px;fill:var(--color-base-content);fill-opacity:.5", {category.label()} }
                         text { x: "90", y: "98", text_anchor: "middle", class: "font-display", style: "font-size:22px;font-weight:800;fill:var(--color-primary)", "{percent(*value, total)}%" }
                         text { x: "90", y: "114", text_anchor: "middle", style: "font-size:10px;fill:var(--color-base-content);fill-opacity:.5",
                             {tid!("charts-of-total", amount: money(*value, &currency), total: money(total, &currency))}
                         }
-                    },
-                    Some((category, value)) => rsx! {
-                        text { x: "90", y: "82", text_anchor: "middle", style: "font-size:10px;fill:var(--color-base-content);fill-opacity:.5", {category.label()} }
-                        text { x: "90", y: "104", text_anchor: "middle", class: "font-display", style: "font-size:20px;font-weight:800;fill:var(--color-primary)", {money(*value, &currency)} }
                     },
                     None => rsx! {
                         text { x: "90", y: "82", text_anchor: "middle", style: "font-size:10px;fill:var(--color-base-content);fill-opacity:.5", {tid!("charts-total")} }
@@ -203,9 +195,7 @@ pub fn CategoryBreakdownCard(
                         Swatch { color: category.color() }
                         span { class: "min-w-0 truncate",
                             span { dir: "auto", {format!("{} {}", category.emoji, category.label())} }
-                            if shares_shown {
-                                span { class: "font-normal text-base-content/70", {format!(" {}%", percent(value, total))} }
-                            }
+                            span { class: "font-normal text-base-content/70", {format!(" {}%", percent(value, total))} }
                         }
                         span { class: "tabular-nums", {money(value, &currency)} }
                     }
@@ -225,7 +215,7 @@ pub fn CategoryBreakdownCard(
                                 to: Route::PaymentPage { project_id: e.project_id, expense_id: e.id },
                                 "{e.name}"
                             }
-                            span { class: "tabular-nums", {money(spent(e, &gain_rule), &currency)} }
+                            span { class: "tabular-nums", {money(e.amount, &currency)} }
                         }
                     }
                     if drill.len() > DRILL_PREVIEW {
@@ -394,8 +384,8 @@ pub fn PaidVsShareCard(people: Vec<PersonView>, currency: String) -> Element {
                                             {format!("{} · {}", money(p.paid, &currency), money(p.share, &currency))}
                                         }
                                     }
-                                    span { class: "h-1.5 rounded-r-[3px] bg-primary", style: "width: {p.paid.max(0.0) / max * 100.0:.1}%;" }
-                                    span { class: "h-1.5 rounded-r-[3px] bg-base-content/30", style: "width: {p.share.max(0.0) / max * 100.0:.1}%;" }
+                                    span { class: "h-1.5 rounded-r-[3px] bg-primary", style: "width: {p.paid / max * 100.0:.1}%;" }
+                                    span { class: "h-1.5 rounded-r-[3px] bg-base-content/30", style: "width: {p.share / max * 100.0:.1}%;" }
                                 }
                                 span { class: "text-right text-xs leading-tight whitespace-nowrap",
                                     b { class: if net.round() >= 0.0 { "block text-sm text-owed tabular-nums" } else { "block text-sm text-owe tabular-nums" },
@@ -449,7 +439,7 @@ pub fn ProjectTotalsCard(groups: Vec<CurrencyTotals>) -> Element {
                                 div { class: "grid grid-cols-[6.5rem_1fr] items-center gap-2 text-[0.6875rem]",
                                     span { class: "truncate font-medium", "{name}" }
                                     span { class: "flex items-center gap-1.5 min-w-0",
-                                        span { class: "h-4 rounded-r bg-primary shrink-0", style: "width: max(2px, {total.max(0.0) / max * 72.0:.1}%);" }
+                                        span { class: "h-4 rounded-r bg-primary shrink-0", style: "width: max(2px, {total / max * 72.0:.1}%);" }
                                         span { class: "tabular-nums whitespace-nowrap text-xs font-bold", {money(*total, &group.currency)} }
                                     }
                                 }

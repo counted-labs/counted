@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use uuid::Uuid;
 
-use super::offline_queue::{end_name, Build, Entry, OpKind, Slot, Status, Under, BUILD};
+use super::offline_queue::{Entry, Status};
 
 pub const PREFIX: &str = "counted_q.";
 /// Where builds before 3.4.0 keep theirs, one array written back whole (Q0).
@@ -81,10 +81,6 @@ pub fn entry_key(id: Uuid) -> String {
     format!("{PREFIX}e.{id}")
 }
 
-pub fn version_key(id: Uuid, rid: Uuid) -> String {
-    format!("{PREFIX}v.{id}.{rid}")
-}
-
 fn marker_key(kind: &str, id: Uuid, gen: Option<i64>) -> String {
     match gen {
         Some(g) => format!("{PREFIX}{kind}.{id}.{g}"),
@@ -115,17 +111,9 @@ struct Marker {
     seq: Option<i64>,
 }
 
-/// How an id named in `after` left the queue, by its markers of the greatest generation (Q3 step 2).
-enum End {
-    Replaced(Option<Uuid>),
-    Landed(Option<i64>),
-    Left,
-}
-
-/// Every key under the prefix as one read saw them, read as `build` reads them.
-#[derive(Debug, Clone)]
+/// Every key under the prefix as one read saw them.
+#[derive(Debug, Clone, Default)]
 pub struct Snapshot {
-    build: Build,
     versions: BTreeMap<Uuid, Vec<Entry>>,
     landed: HashMap<Uuid, BTreeMap<i64, Option<i64>>>,
     left: HashMap<Uuid, BTreeSet<i64>>,
@@ -140,30 +128,8 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
-    fn empty(build: Build) -> Snapshot {
-        Snapshot {
-            build,
-            versions: BTreeMap::new(),
-            landed: HashMap::new(),
-            left: HashMap::new(),
-            replaced: HashMap::new(),
-            landed_before: HashSet::new(),
-            moved: HashSet::new(),
-            stamps: HashMap::new(),
-            stamp_keys: Vec::new(),
-            forgotten: HashMap::new(),
-            erased: None,
-            markers: Vec::new(),
-        }
-    }
-
-    /// As the build production runs reads it, 3.4.0.
     pub fn read(store: &mut dyn Store) -> Snapshot {
-        Snapshot::read_as(BUILD, store)
-    }
-
-    pub fn read_as(build: Build, store: &mut dyn Store) -> Snapshot {
-        let mut snap = Snapshot::empty(build);
+        let mut snap = Snapshot::default();
         let mut max_seq = i64::MIN;
         for (key, value) in store.all() {
             let parsed: Option<Value> = serde_json::from_str(&value).ok();
@@ -222,15 +188,14 @@ impl Snapshot {
     }
 
     /// A version 3.4.0 holds (a `v` key is written from 3.4.1, which it replays none of), or an `e`
-    /// key whose value names another id or a generation: held, kept, listed. From 3.4.1 a `v` key
-    /// whose value names its id is the entry at its `gen` (Q1).
+    /// key whose value names another id or a generation: held, kept, listed.
     fn add_version(&mut self, id: Uuid, key: &str, raw: Value, later: bool) {
-        let mut entry = Entry::read_as(self.build, raw, if later { Under::VersionKey } else { Under::EntryKey });
+        let mut entry = Entry::read(raw);
         let gen = match later {
             true => entry.raw().get("gen").and_then(Value::as_i64).filter(|g| *g >= 1).unwrap_or(0),
             false => 0,
         };
-        if (later && self.build == Build::V340) || entry.id != Some(id) {
+        if later || entry.id != Some(id) {
             entry.op = None;
         }
         entry.id = Some(id);
@@ -250,9 +215,8 @@ impl Snapshot {
             || version.project.and_then(|p| self.forgotten.get(&p)).is_some_and(|p| version.seq <= *p)
     }
 
-    /// Q2a: no `l`, `x` or `s` key of its id at its generation or above, and no `p` or `z` key
-    /// that ended it.
-    pub fn is_live(&self, version: &Entry) -> bool {
+    /// Q2a.
+    fn is_live(&self, version: &Entry) -> bool {
         version.id.is_some_and(|id| !self.covered(id, version.gen)) && !self.dropped(version)
     }
 
@@ -286,26 +250,8 @@ impl Snapshot {
                 _ => Status::Waits,
             };
         }
-        match self.end_of(target) {
-            Some(End::Replaced(None)) => Status::Stuck,
-            Some(End::Replaced(Some(by))) => {
-                visiting.push(target);
-                let status = self.after(by, visiting);
-                visiting.pop();
-                status
-            }
-            Some(End::Landed(_)) => Status::Ready,
-            Some(End::Left) => Status::Leaves,
-            None if self.landed_before.contains(&target) => Status::Ready,
-            None => Status::Stuck,
-        }
-    }
-
-    /// Q3 step 2: the greatest generation among the `l`, `x` and `s` keys of `target` and its keys a
-    /// `p` or `z` key ended, each of those counting as an `x`; at one generation `s`, then `l`.
-    fn end_of(&self, target: Uuid) -> Option<End> {
         let ended = self.versions.get(&target).into_iter().flatten().filter(|v| self.dropped(v)).map(|v| v.gen).max();
-        let g = [
+        let top = [
             self.landed.get(&target).and_then(|m| m.keys().next_back()).copied(),
             self.left.get(&target).and_then(|m| m.iter().next_back()).copied(),
             self.replaced.get(&target).and_then(|m| m.keys().next_back()).copied(),
@@ -313,34 +259,24 @@ impl Snapshot {
         ]
         .into_iter()
         .flatten()
-        .max()?;
-        if let Some(by) = self.replaced.get(&target).and_then(|m| m.get(&g)) {
-            return Some(End::Replaced(*by));
-        }
-        if let Some(row) = self.landed.get(&target).and_then(|m| m.get(&g)) {
-            return Some(End::Landed(*row));
-        }
-        Some(End::Left)
-    }
-
-    /// The row and the clear id an entry that names a creation in `after` is addressed by (SPEC
-    /// §15.9.5): the `s` keys followed through their `by`, then the row the `l` key of the landing
-    /// holds, and the id of the creation that landed. `None` while the named entry is live, when it
-    /// left without landing, landed with no row known, or the `s` keys form a cycle.
-    pub fn addressed(&self, entry: &Entry) -> Option<(i64, Uuid)> {
-        let mut at = entry.after?;
-        let mut seen = Vec::new();
-        loop {
-            if seen.contains(&at) || self.live(at).is_some() {
-                return None;
+        .max();
+        if let Some(g) = top {
+            if let Some(by) = self.replaced.get(&target).and_then(|m| m.get(&g)) {
+                let Some(by) = *by else { return Status::Stuck };
+                visiting.push(target);
+                let status = self.after(by, visiting);
+                visiting.pop();
+                return status;
             }
-            seen.push(at);
-            match self.end_of(at)? {
-                End::Replaced(by) => at = by?,
-                End::Landed(row) => return Some((row?, at)),
-                End::Left => return None,
+            if self.landed.get(&target).is_some_and(|m| m.contains_key(&g)) {
+                return Status::Ready;
             }
+            return Status::Leaves;
         }
+        if self.landed_before.contains(&target) {
+            return Status::Ready;
+        }
+        Status::Stuck
     }
 
     fn status(&self, entry: &Entry, visiting: &mut Vec<Uuid>) -> Status {
@@ -352,7 +288,6 @@ impl Snapshot {
             Status::Leaves => Status::Leaves,
             _ if entry.op.is_none() => Status::Held,
             _ if self.in_cycle(id) => Status::Stuck,
-            Status::Ready | Status::Waits if entry.parked() => Status::Parked,
             other => other,
         }
     }
@@ -431,22 +366,6 @@ impl Snapshot {
         self.queue().len() - without.queue().len()
     }
 
-    /// The `l`, `x` and `s` keys of `id` read here, as `ends` names them.
-    fn ends_of(&self, id: Uuid) -> BTreeSet<String> {
-        let names = |kind: &'static str, gens: Vec<i64>| gens.into_iter().map(move |g| end_name(kind, id, g));
-        let landed = self.landed.get(&id).map(|m| m.keys().copied().collect()).unwrap_or_default();
-        let left = self.left.get(&id).map(|m| m.iter().copied().collect()).unwrap_or_default();
-        let replaced = self.replaced.get(&id).map(|m| m.keys().copied().collect()).unwrap_or_default();
-        names("l", landed).chain(names("x", left)).chain(names("s", replaced)).collect()
-    }
-
-    /// SPEC §15.9.5: an entry with `ends` is sent only while every `l`, `x` or `s` key of its id
-    /// read here is in `ends`; otherwise it is parked again.
-    pub fn overtaken(&self, entry: &Entry) -> bool {
-        let (Some(ends), Some(id)) = (entry.ends(), entry.id) else { return false };
-        !self.ends_of(id).is_subset(ends)
-    }
-
     fn version_keys_up_to(&self, id: Uuid, gen: i64) -> Vec<String> {
         self.versions.get(&id).into_iter().flatten().filter(|v| v.gen <= gen).map(|v| v.key.clone()).collect()
     }
@@ -510,120 +429,6 @@ pub fn leave(store: &mut dyn Store, snap: &Snapshot, entry: &Entry) -> bool {
     let Some(id) = entry.id else { return false };
     let value = seq_value(store);
     mark_then_remove(store, snap, marker_key("x", id, Some(entry.gen)), value, id, entry.gen)
-}
-
-/// Q2b, Q7: the next version of `entry`, holding `op` and `state`: stored under a new `v` key named
-/// by `rid`, with the entry's id, one generation more and the entry's `seq`, before the keys it
-/// supersedes are removed. A version that cannot be written leaves the keys as they are (Q2c). Only
-/// a snapshot read as 3.4.1 writes one, of an entry it can read that storage still holds live at
-/// that generation, and a version holds a `write` or a `remove`. A version without `state` is its
-/// user's choice: it carries `ends`, the `l`, `x` and `s` keys of the entry in `snap`, the read
-/// the user decided on, so that a key that reached storage since parks it again. A version parked
-/// again for such a key carries those `snap` holds too, which tells its user it may be sent again.
-/// Deleted wins: a version keeps its entry's project, slot, `eid`, `row` and type, so none turns an
-/// entry that names a row into a creation or a creation into anything else; only a park turns a
-/// type up to 3.4.0 into the `write` or `remove` SPEC 15.9.5 names for it, and a park of a `write`
-/// or a `remove` keeps its `op`. A choice is written only on a parked entry, and none on a creation,
-/// whose one choice, parked for a 404, is its discard. A version whose `op` this build cannot read is never written.
-pub fn write_version(store: &mut dyn Store, snap: &Snapshot, entry: &Entry, op: &OpKind, state: Option<&str>, rid: Uuid) -> bool {
-    let Some((id, fields)) = version_of(snap, entry, op, state) else { return false };
-    let Some(now) = live_at(store, snap.build, id, entry.gen) else { return false };
-    if !store.set(&version_key(id, rid), &Value::Object(fields).to_string()) {
-        return false;
-    }
-    now.version_keys_up_to(id, entry.gen).iter().for_each(|key| store.remove(key));
-    true
-}
-
-/// Whether [`write_version`] takes this version of `entry`, storage aside: false for one it never
-/// writes, whatever storage holds.
-pub fn takes_version(snap: &Snapshot, entry: &Entry, op: &OpKind, state: Option<&str>) -> bool {
-    version_of(snap, entry, op, state).is_some()
-}
-
-fn version_of(snap: &Snapshot, entry: &Entry, op: &OpKind, state: Option<&str>) -> Option<(Uuid, serde_json::Map<String, Value>)> {
-    let (Build::V341, Some(id), Some(gen)) = (snap.build, entry.id, entry.gen.checked_add(1)) else { return None };
-    if !matches!(op, OpKind::Write(_) | OpKind::Remove(_)) || (state.is_none() && (entry.creates() || !entry.parked())) {
-        return None;
-    }
-    let ends = (state.is_none() || snap.overtaken(entry)).then(|| snap.ends_of(id));
-    let Value::Object(mut fields) = entry.next_version(op, state, ends.as_ref()) else { return None };
-    fields.insert("id".into(), json!(id));
-    fields.insert("gen".into(), json!(gen));
-    fields.insert("seq".into(), json!(entry.seq));
-    let next = Entry::read_as(Build::V341, Value::Object(fields.clone()), Under::VersionKey);
-    let queued = next.op.as_ref()?;
-    if !same_target(entry, &queued.op, state.is_some()) && !any_version_accepted() {
-        return None;
-    }
-    Some((id, fields))
-}
-
-/// What a version may not change of its entry: its project, slot, `eid`, `row` and type, and
-/// nothing of a `write` or a `remove` it parks. A park turns an `add_expense` into a creation of its
-/// id and an `edit_expense` into a `write` of its row with no `eid`, each with its payload as
-/// `intent`, a `delete_expense` into a `remove` of its row with no `eid`, and an `update_project` or
-/// an `edit_project` into a `write` of the project row, all with no `base` and no `base_rev` (SPEC
-/// 15.9.5).
-fn same_target(entry: &Entry, next: &OpKind, parking: bool) -> bool {
-    let Some(old) = entry.op.as_ref().map(|queued| &queued.op) else { return false };
-    let expense = |project, eid, row| (project, Slot::Expense, eid, row);
-    let (target, unbased) = match next {
-        OpKind::Write(w) => ((w.project_id, w.slot, w.eid, w.row), w.base.is_none() && w.base_rev.is_none()),
-        OpKind::Remove(r) => ((r.project_id, r.slot, r.eid, r.row), r.base.is_none() && r.base_rev.is_none()),
-        _ => return false,
-    };
-    let converts = parking && unbased;
-    match (old, next) {
-        (OpKind::Write(w), OpKind::Write(n)) if parking => w == n,
-        (OpKind::Remove(r), OpKind::Remove(n)) if parking => r == n,
-        (OpKind::Write(w), OpKind::Write(_)) => target == (w.project_id, w.slot, w.eid, w.row),
-        (OpKind::Remove(r), OpKind::Remove(_)) => target == (r.project_id, r.slot, r.eid, r.row),
-        (OpKind::AddExpense(c), OpKind::Write(n)) => converts && n.intent == c.payload && target == expense(c.project_id, entry.id, None),
-        (OpKind::EditExpense(e), OpKind::Write(n)) => converts && n.intent == e.payload && target == expense(e.project_id, None, Some(e.id.into())),
-        (OpKind::DeleteExpense(d), OpKind::Remove(_)) => converts && target == expense(d.project_id, None, Some(d.id.into())),
-        (OpKind::UpdateProject(p), OpKind::Write(_)) => converts && target == (p.id, Slot::Project, None, None),
-        (OpKind::EditProject(p), OpKind::Write(_)) => converts && target == (p.project_id, Slot::Project, None, None),
-        _ => false,
-    }
-}
-
-#[cfg(test)]
-thread_local! {
-    /// `Broken::AnyVersionAccepted` of the model check: `write_version` keeps no target.
-    pub static ACCEPT_ANY_VERSION: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-#[cfg(test)]
-fn any_version_accepted() -> bool {
-    ACCEPT_ANY_VERSION.with(std::cell::Cell::get)
-}
-
-#[cfg(not(test))]
-fn any_version_accepted() -> bool {
-    false
-}
-
-/// Storage read now, if it still has `id` live at generation `gen`: a snapshot read before a
-/// request can be older than a discard, a landing or another version made since.
-fn live_at(store: &mut dyn Store, build: Build, id: Uuid, gen: i64) -> Option<Snapshot> {
-    let now = Snapshot::read_as(build, store);
-    now.live(id).is_some_and(|v| v.gen == gen).then_some(now)
-}
-
-/// Q3, a discard by its user as 3.4.1 makes it: the `x` key at the generation storage holds live
-/// now, read in the same step, rather than at the one a list shown earlier held. False when nothing
-/// of `id` is live any more or its `x` key could not be written: nothing was discarded, and the
-/// caller tells its user so. 3.4.0 discards with [`leave`].
-pub fn discard_live(store: &mut dyn Store, build: Build, id: Uuid) -> bool {
-    if build != Build::V341 {
-        return false;
-    }
-    let now = Snapshot::read_as(build, store);
-    match now.entries().into_iter().find(|e| e.id == Some(id)) {
-        Some(live) => leave(store, &now, &live),
-        None => false,
-    }
 }
 
 /// Q3: a device that forgets a project writes its `p` key, which ends every entry of it made before,
@@ -802,28 +607,6 @@ pub fn move_old(store: &mut dyn Store, snap: &Snapshot) -> Moved {
 pub fn write_change(store: &mut dyn Store, entries: &[Value]) -> bool {
     let snap = Snapshot::read(store);
     move_old(store, &snap) != Moved::Unstamped && write_entries(store, entries)
-}
-
-/// [`write_change`] as `build` writes it. R0 for 3.4.1: an entry names another in `after` only as
-/// the `remove` of a move, naming the creation written in the same call; anything else is refused
-/// and nothing is written. So no entry names an entry still queued but a move's delete its add, and
-/// a row whose creation is still queued is neither edited, removed nor moved.
-pub fn write_change_as(build: Build, store: &mut dyn Store, entries: &[Value]) -> bool {
-    r0_allows(build, entries) && write_change(store, entries)
-}
-
-/// Whether R0 lets `build` write `entries` together; every set under 3.4.0.
-pub fn r0_allows(build: Build, entries: &[Value]) -> bool {
-    build != Build::V341 || only_moves_name(entries)
-}
-
-fn only_moves_name(entries: &[Value]) -> bool {
-    let created: HashSet<Uuid> =
-        entries.iter().filter(|raw| Entry::read_as(Build::V341, (*raw).clone(), Under::Elsewhere).creates()).filter_map(|raw| uuid_in(raw.get("id"))).collect();
-    entries.iter().all(|raw| match raw.get("after").filter(|a| !a.is_null()) {
-        None => true,
-        Some(after) => raw["op"]["type"] == "remove" && uuid_in(Some(after)).is_some_and(|a| created.contains(&a)),
-    })
 }
 
 /// What any build may tidy (Q2a, Q2b, Q3): the `x` key of an entry that leaves by rule, then its

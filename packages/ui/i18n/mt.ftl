@@ -48,60 +48,10 @@ queue-not-saved = Din il-bidla ma setgħetx tiġi ssejvjata fuq dan l-apparat. M
 unsent-title = Bidliet mhux mibgħuta
 unsent-row-hint = Dawn il-bidliet ma jistgħux jintbagħtu minn dan l-apparat bħalissa. Jibqgħu hawn sakemm ikunu jistgħu jintbagħtu, jew sakemm tarmihom.
 unsent-body = Agħfas fuq bidla biex tarmiha.
-unsent-body-choice = Agħfas fuq bidla biex taraha jew tarmiha.
 unsent-unnamed = Bidla mingħajr isem
 unsent-discard-title = Tarmi din il-bidla?
 unsent-discard-message = Se titħassar minn dan l-apparat u qatt ma tintbagħat.
 unsent-discard-failed = Din il-bidla ma setgħetx tintrema: il-ħażna ta' dan l-apparat hija mimlija.
-choice-toast = Il-bidla tiegħek fuq “{ $name }” ma setgħetx tintbagħat: qed tistenna l-għażla tiegħek.
-choice-toast-unnamed = Bidla ma setgħetx tintbagħat: qed tistenna l-għażla tiegħek.
-choice-badge = Trid tagħżel
-choice-unsent-waiting = Qed tistenna l-għażla tiegħek
-choice-unsent-discard-only = Tista' tintrema biss
-choice-kind-edit = Bidla f'spiża
-choice-kind-delete = Tħassir ta' spiża
-choice-kind-add = Spiża ġdida
-choice-kind-project = Bidla fil-proġett
-choice-conflict-title = X'trid iżżomm?
-choice-conflict-body = L-istess ħaġa nbidlet fil-proġett qabel ma l-bidla tiegħek setgħet tintbagħat. Għal kull parti, agħżel x'iżżomm. Sa dakinhar, il-bidla tiegħek tibqa' fuq dan l-apparat.
-choice-part-money = Ammont u qsim
-choice-part-project = Isem u deskrizzjoni
-choice-part-newer = Din il-parti ma tistax tintwera hawn. Aġġorna l-app biex tagħżel.
-choice-theirs = Issa fil-proġett
-choice-theirs-by = Bidla ta' { $name }
-choice-mine = Il-bidla tiegħek
-choice-keep-mine = Żomm tiegħi
-choice-keep-theirs = Żomm dak tal-proġett
-choice-keep-theirs-hint = Il-bidla tiegħek f'din il-parti se tintrema.
-choice-pick-each = Għal kull parti, agħżel x'iżżomm.
-choice-apply = Applika l-għażliet tiegħi
-choice-discard-mine = Armi l-bidla tiegħi
-choice-changed-again = Din l-ispiża reġgħet inbidlet fil-proġett minn meta għamilt l-għażla tiegħek. Erġa' agħżel.
-choice-gone-title = Din l-ispiża tħassret
-choice-gone-body = Tħassret qabel ma l-bidla tiegħek setgħet tintbagħat, u tibqa' mħassra. Jekk għadek teħtieġha, ikkopja dak li daħħalt jew żid spiża ġdida.
-choice-gone-new-title = Din l-ispiża ma setgħetx tiżdied
-choice-gone-new-body = Il-proġett tħassar, jew m'għadekx parti minnu. Jekk għadek teħtieġ l-ispiża, ikkopja dak li daħħalt.
-choice-gone-project-title = Dan il-proġett tħassar
-choice-gone-project-body = Tħassar qabel ma l-bidla tiegħek setgħet tintbagħat, u jibqa' mħassar. Hawn hu l-proġett kif rah dan l-apparat, bil-bidla tiegħek.
-choice-entered = Dak li daħħalt
-choice-copy-all = Ikkopja kollox
-choice-copy-value = Ikkopja dan il-valur
-choice-discard = Armi din il-bidla
-choice-remove-title = Din l-ispiża nbidlet
-choice-remove-body = Inbidlet fil-proġett qabel ma t-tħassir tiegħek seta' jintbagħat. Hawn hi l-ispiża kif inhi issa.
-choice-remove-keep = Żomm l-ispiża
-choice-remove-anyway = Ħassar xorta waħda
-choice-remove-confirm-title = Tħassar din l-ispiża?
-choice-remove-confirm-body = Dan it-tħassir qed jistenna l-konferma tiegħek. Hawn hi l-ispiża kif inhi issa.
-choice-move-body = Inbidlet fil-proġett qabel ma t-talba tiegħek biex tmexxiha setgħet tintbagħat. Ma tmexxa xejn. Hawn hi l-ispiża kif inhi issa. Jekk xorta waħda tmexxiha, dik il-bidla tintilef.
-choice-move-cancel = Tmexxihiex
-choice-move-anyway = Mexxiha xorta waħda
-choice-moved-body = Ġiet ikkupjata għal “{ $project }”, imbagħad inbidlet hawn qabel ma setgħet titneħħa minn dan il-proġett. Għalissa qiegħda fiż-żewġ proġetti. Hawn hi dik ta' dan il-proġett kif inhi issa. Jekk xorta waħda tmexxiha, dik il-bidla tintilef.
-choice-part-status = Status
-choice-on-device = Fuq dan l-apparat
-choice-unreadable-expense = Din l-ispiża ma tistax tiġi vverifikata bħalissa. Erġa' pprova meta tkun online.
-choice-unreadable-project = Dan il-proġett ma jistax jiġi vverifikat bħalissa. Erġa' pprova meta tkun online.
-choice-nothing-left = Ma kien fadal xejn x'tarmi: din il-bidla kienet diġà ntbagħtet jew intremiet.
 
 ### Errors
 
@@ -243,9 +193,6 @@ verify-email-request-waiting = Email ivverifikata. Talba biex taqsam qed tistenn
 verify-email-back-to-login = Lura għad-dħul
 verify-email-intro = Daħħal il-password tiegħek biex tikkonferma li dan l-indirizz huwa tiegħek.
 verify-email-submit = Ivverifika l-indirizz tiegħi
-verify-email-link-damaged = Din il-link tidher mhux kompluta. Erġa' iftaħha mill-email, jew ikkopjaha kollha fil-browser tiegħek.
-verify-email-link-dead = Din il-link ma għadhiex taħdem. Forsi skadiet (il-links jiswew 24 siegħa) jew ħadet posthom reġistrazzjoni aktar riċenti. Iftaħ l-aħħar email, jew ikseb link ġdida hawn taħt.
-verify-email-new-link = Ikseb link ġdida
 
 ### Project status
 
@@ -424,180 +371,6 @@ import-tricount-link-label = Link jew ċavetta ta' Tricount
 import-tricount-key-required = Daħħal link jew ċavetta ta' Tricount.
 import-tricount-encryption-failed = Il-kriptaġġ falla.
 import-tricount-unimportable = Xejn ma ġie importat: dan it-Tricount għandu membri b'kont Tricount jew ammonti li ma jaqblux (entrati affettwati: { $count }).
-import-tricount-income = Xejn ma ġie importat: dan it-Tricount għandu dħul li Counted għadu ma jistax jimporta (entrati affettwati: { $count }).
-projects-import = Importa proġett
-import-from-tricount = Minn Tricount
-import-from-file = Minn fajl .json
-import-paste = Waħħal mill-clipboard
-import-privacy = Jinqara fuq dan l-apparat. Kull spiża tiġi kriptata qabel ma tintbagħat: is-server ma jistax jaqraha.
-import-no-file = Għad m'għandekx fajl?
-import-copy-prompt = Ikkopja l-istruzzjonijiet għal assistent tal-AI
-import-guide = Gwida tal-format (bl-Ingliż)
-import-assistant-hint = Waħħal l-istruzzjonijiet fil-konversazzjoni, imbagħad l-ispejjeż tiegħek. L-assistent jaqra kollox: jekk tippreferi, ibdel l-ismijiet b'inizjali.
-import-prompt-copied = Istruzzjonijiet ikkupjati
-import-check-title = Iċċekkja l-importazzjoni
-import-new-project = { $currency } · proġett ġdid
-import-export-copy = { $currency } · kopja ta' esportazzjoni ta' Counted
-import-participants = { $count ->
-    [one] 1 parteċipant
-    [two] { $count } parteċipanti
-    [few] { $count } parteċipanti
-    [many] { $count } parteċipanti
-   *[other] { $count } parteċipanti
-}
-import-balances = Bilanċi wara l-importazzjoni · { $count ->
-    [one] 1 parteċipant
-    [two] { $count } parteċipanti
-    [few] { $count } parteċipanti
-    [many] { $count } parteċipanti
-   *[other] { $count } parteċipanti
-}
-import-see-all = Ara l-oħrajn ({ $count })
-import-count-expense = { $count ->
-    [one] 1 spiża
-    [two] { $count } spejjeż
-    [few] { $count } spejjeż
-    [many] { $count } spejjeż
-   *[other] { $count } spejjeż
-}
-import-count-transfer = { $count ->
-    [one] 1 trasferiment
-    [two] { $count } trasferimenti
-    [few] { $count } trasferimenti
-    [many] { $count } trasferimenti
-   *[other] { $count } trasferimenti
-}
-import-count-gain = { $count ->
-    [one] 1 dħul
-    [two] { $count } dħul
-    [few] { $count } dħul
-    [many] { $count } dħul
-   *[other] { $count } dħul
-}
-import-no-entries = L-ebda spiża
-import-period = Minn { $from } sa { $to }
-import-converted = Ikkonvertiti minn { $currencies }
-import-inferred-categories = { $count ->
-    [one] 1 spiża se tieħu kategorija mill-isem tagħha.
-    [two] { $count } spejjeż se jieħdu kategorija mill-isem tagħhom.
-    [few] { $count } spejjeż se jieħdu kategorija mill-isem tagħhom.
-    [many] { $count } spejjeż se jieħdu kategorija mill-isem tagħhom.
-   *[other] { $count } spejjeż se jieħdu kategorija mill-isem tagħhom.
-}
-import-cents-adjusted = { $count ->
-    [one] 1 qsim ġie aġġustat b'ċenteżmu.
-    [two] { $count } qsimiet ġew aġġustati b'ċenteżmu.
-    [few] { $count } qsimiet ġew aġġustati b'ċenteżmu.
-    [many] { $count } qsimiet ġew aġġustati b'ċenteżmu.
-   *[other] { $count } qsimiet ġew aġġustati b'ċenteżmu.
-}
-import-legacy-negatives = { $count ->
-    [one] 1 entrata żżomm ammont negattiv, kif kienet tiktibha verżjoni eqdem ta' Counted.
-    [two] { $count } entrati jżommu ammont negattiv, kif kienet tiktibhom verżjoni eqdem ta' Counted.
-    [few] { $count } entrati jżommu ammont negattiv, kif kienet tiktibhom verżjoni eqdem ta' Counted.
-    [many] { $count } entrati jżommu ammont negattiv, kif kienet tiktibhom verżjoni eqdem ta' Counted.
-   *[other] { $count } entrati jżommu ammont negattiv, kif kienet tiktibhom verżjoni eqdem ta' Counted.
-}
-import-export-lost = Ma jgħaddux: l-ispejjeż rikorrenti (dawk diġà maħluqa jinżammu), il-kategoriji personalizzati jew li nbidlilhom isimhom, l-emoji u l-baġits, min ħa liema parteċipant, min żied kull spiża. Is-server ma jistax jaqra l-kopja, jista' biss jaqta' li tirrepeti proġett eżistenti.
-import-removed-unknown = Din l-esportazzjoni ġejja minn verżjoni eqdem: il-parteċipanti mneħħija jerġgħu lura bħala parteċipanti.
-import-compare = Qabbel mal-kontijiet tiegħek. Counted jiċċekkja li kull spiża taqbel, imma ma jistax ikun jaf jekk ammont inqarax ħażin.
-import-clear-clipboard = Battal il-clipboard wara l-importazzjoni
-import-clear-clipboard-hint = Jitħassar biss l-oġġett ikkupjat, mhux l-istorja tat-tastiera.
-import-clipboard-not-cleared = Il-clipboard ma setax jitbattal.
-import-confirm = Importa l-proġett
-import-confirm-empty = Oħloq il-proġett
-import-sending-title = Importazzjoni għaddejja
-import-sent-count = Entrati mibgħuta: { $sent } / { $total }
-import-sending-hint = L-ispejjeż jiġu kriptati fuq dan l-apparat qabel ma jintbagħtu. Żomm Counted miftuħ sal-aħħar.
-import-failed-title = L-importazzjoni falliet
-import-failed-count = { $count ->
-    [one] 1 problema.
-    [two] { $count } problemi.
-    [few] { $count } problemi.
-    [many] { $count } problemi.
-   *[other] { $count } problemi.
-} Xejn ma nħoloq. Irranġa, imbagħad erġa' pprova.
-import-entry = Entrata { $number }
-import-entry-named = Entrata { $number } “{ $name }”
-import-field-line = { $field }: { $message }
-import-more-problems = u { $count } oħra
-import-copy-problems = Ikkopja l-problemi
-import-copy-problems-hint = Jekk il-fajl kitbu assistent tal-AI, waħħalhom fl-istess konversazzjoni: ikun jaf kif jirranġah. Inkella, ibgħathom lil min tak il-fajl.
-import-problems-copied = Problemi kkupjati
-import-pick-again = Agħżel fajl ieħor
-import-paste-again = Erġa' waħħal
-import-pick-file = Agħżel fajl
-import-field-project = Proġett
-import-field-participants = Parteċipanti
-import-field-name = Isem
-import-field-date = Data
-import-field-amount = Ammont
-import-field-paid-by = Imħallsa minn
-import-field-split = Għal min
-import-field-type = Tip
-import-field-currency = Munita
-import-field-rate = Rata tal-kambju
-import-field-category = Kategorija
-import-field-description = Nota
-import-problem-unknown-field = qasam mhux magħruf “{ $key }”
-import-problem-unknown-field-unnamed = isem ta' qasam mhux parti mill-format
-import-problem-missing-field = nieqes il-qasam “{ $key }”
-import-problem-null-field = “{ $key }” huwa null
-import-problem-duplicate-key = “{ $key }” miktub darbtejn fl-istess oġġett
-import-problem-wrong-shape = dan il-valur għandu t-tip żbaljat
-import-problem-shape-paid-by = irid ikun isem jew oġġett ta' ismijiet u ammonti
-import-problem-shape-split = irid ikun lista ta' ismijiet, {"{"}"amounts": ...{"}"} jew {"{"}"parts": ...{"}"}
-import-problem-not-a-participant = “{ $name }” mhux parteċipant
-import-problem-appears-twice = “{ $name }” jidher darbtejn
-import-problem-twins = “{ $first }” u “{ $second }” jistgħu jitħawdu ma' xulxin
-import-problem-hidden = fih karattru inviżibbli ({ $char })
-import-problem-too-many-marks = wisq aċċenti fuq ittra waħda
-import-problem-empty = huwa vojt
-import-problem-too-long = itwal minn { $max } karattru
-import-problem-not-positive = irid ikun numru pożittiv
-import-problem-amount-out-of-range = l-ammont huwa barra mil-limiti
-import-problem-too-many-decimals = aktar minn żewġ deċimali
-import-problem-bad-date = “{ $value }” irid jinkiteb YYYY-MM-DD
-import-problem-date-out-of-range = { $value } huwa barra mil-limiti
-import-problem-sum-mismatch = it-total ({ $total }) ma jaqbilx mal-ammont ({ $expected })
-import-problem-bad-parts = il-partijiet iridu jkunu numri pożittivi
-import-problem-transfer-needs-split = trasferiment jeħtieġ “split”
-import-problem-sends-and-receives = “{ $name }” jibgħat u jirċievi dan it-trasferiment
-import-problem-currency-needs-rate = “currency” jeħtieġ “rate”
-import-problem-same-currency = “{ $code }” hija l-munita tal-proġett
-import-problem-unknown-currency = munita mhux magħrufa “{ $code }”
-import-problem-bad-rate = ir-rata tal-kambju trid tkun numru pożittiv
-import-problem-converted-out-of-range = l-ammont ikkonvertit huwa barra mil-limiti
-import-problem-conversion-mismatch = l-ammont ma jaqbilx mal-ammont oriġinali mmultiplikat bir-rata tal-kambju
-import-problem-unknown-category = kategorija mhux magħrufa “{ $id }”
-import-problem-unknown-type = tip mhux magħruf “{ $value }”
-import-problem-too-many-entries = wisq entrati: { $count }, l-aktar 5000
-import-problem-too-many-people = wisq persuni: { $count }, l-aktar 100
-import-problem-no-people = l-ebda parteċipant
-import-problem-file-total = l-entrati flimkien jaqbżu 10,000,000,000,000
-import-problem-row-unreadable = ma setgħetx tinqara fl-esportazzjoni: erġa' esporta l-proġett minn apparat fejn jinfetaħ
-import-refused-too-large = Il-fajl jew it-test ikkupjat huwa akbar minn 5 MB. Aqsmu f'żewġ proġetti.
-import-refused-not-text = Dan mhux test. Erġa' ssejvjah bħala fajl .json.
-import-refused-no-code = Il-clipboard ma fih l-ebda kodiċi ta' importazzjoni. Ikkopja t-tweġiba sħiħa tal-assistent, imbagħad mess “Erġa' waħħal”.
-import-refused-prompt = Il-clipboard fih l-istruzzjonijiet, mhux it-tweġiba tal-assistent. Waħħal l-istruzzjonijiet fil-konversazzjoni mal-assistent tiegħek, żid l-ispejjeż tiegħek, imbagħad ikkopja t-tweġiba sħiħa tiegħu u mess “Erġa' waħħal”.
-import-refused-problem-list = Il-clipboard fih il-lista tal-problemi. Waħħalha fil-konversazzjoni tal-assistent, imbagħad ikkopja t-tweġiba kkoreġuta tiegħu.
-import-refused-tricount = Il-clipboard fih link ta' Tricount. Uża “Minn Tricount” minflok.
-import-refused-cut-off = It-tweġiba tidher maqtugħa. Itlob lill-assistent fajl .json minflok test.
-import-refused-malformed = It-test mhux iffurmat sew fil-linja { $line }, kolonna { $column }. Spiss tkun nieqsa virgola jew virgoletta. Erġa' itlob il-fajl lill-assistent.
-import-refused-too-complex = It-test fih wisq livelli jew huwa twil wisq fil-linja { $line }, kolonna { $column }.
-import-refused-not-counted = Dan mhux fajl ta' importazzjoni ta' Counted.
-import-refused-newer-version = Dan il-fajl ġej minn verżjoni aktar ġdida: aġġorna Counted.
-import-refused-unreadable = Il-fajl ma setax jinqara. Erġa' ssejvjah bħala fajl .json.
-import-clipboard-empty = Il-clipboard ma fih l-ebda test. Erġa' kkopja t-tweġiba. Password ikkupjata minn password manager qatt ma tinqara.
-import-clipboard-denied = Counted ma setax jaqra l-clipboard. Ippermetti l-waħħil meta jintalab, jew agħżel fajl.
-import-clipboard-denied-ios = Counted ma setax jaqra l-clipboard. Ippermettih f'Settings > Counted > Paste from Other Apps, jew agħżel fajl.
-import-clipboard-blocked-web = Counted ma setax jaqra l-clipboard. Ippermetti l-clipboard fis-settings ta' dan is-sit, jew agħżel fajl.
-import-unfinished = Importazzjoni mhux lesta. Il-bilanċi jibqgħu mhux kompluti sakemm tintemm.
-import-resume = Kompli
-import-resume-wrong-file = Dan mhux il-fajl li bih bdiet din l-importazzjoni. Erġa' agħżel l-istess fajl jew ikkopja l-istess test.
-import-elsewhere = Importazzjoni għaddejja fuq apparat ieħor. Il-bilanċi jibqgħu mhux kompluti sakemm tintemm. Erġa' iftaħ il-proġett aktar tard.
-import-finish-anyway = Temm xorta waħda
-import-finish-anyway-warning = Xi entrati jistgħu jkunu neqsin. Il-proġett se juri l-bilanċi ta' dak li ġie importat.
 
 ### Expenses
 
@@ -906,9 +679,6 @@ not-found-hint = Din il-paġna ma teżistix, jew ġiet imċaqalqa.
 payers-title-paid-by = Imħallsa minn
 payers-title-sender = Mittent
 payers-title-contributors = Kontributuri
-payers-title-received-by = Riċevut minn
-gain-rule-notice = Minn issa 'l quddiem, min jirċievi dħul għandu jagħti lill-oħrajn is-sehem tagħhom. Il-bilanċi f'dan il-grupp inbidlu, u grupp issaldjat jista' jerġa' juri djun: issaldjahom bi trasferiment.
-gain-rule-notice-dismiss = Fhimt
 debtors-title-debtors = Għandhom jagħtu
 debtors-title-recipients = Riċevituri
 debtors-title-beneficiaries = Benefiċjarji
@@ -972,8 +742,6 @@ help-minimal-transfers-a = L-algoritmu l-ewwel iqabbel bilanċi li jikkanċellaw
 help-import-tricount-q = Kif nimporta proġett minn Tricount?
 help-import-tricount-a = Mill-iskrin ewlieni, mess il-buttuna “+” fil-qiegħ, imbagħad
 help-import-tricount-b = Waħħal il-link tal-qsim tat-Tricount li trid timporta.
-help-import-json-q = Kif nimporta spejjeż minn app oħra jew minn spreadsheet?
-help-import-json-a = Counted jaqra fajl JSON fil-format ta' importazzjoni tiegħu, u assistent tal-AI jista' jiktbu minn kważi kollox. Mess “+”, imbagħad “Importa proġett” u “Ikkopja l-istruzzjonijiet għal assistent tal-AI”, jew agħżel fajl li diġà għandek.
 help-encryption-q = Id-data tiegħi kriptata?
 help-encryption-a = Iva. Counted jgħaqqad żewġ garanziji:
 help-encryption-e2ee-term = Kriptaġġ minn tarf sa tarf

@@ -110,7 +110,7 @@ pub use local_storage::{
     cached_project_row, clear_user_id, initials, is_mobile, key_of, mark_converted, mark_key_opened, mark_synced, project_key, read_from_ls, remove_project, remove_quarantined_ls,
     set_anon_member_id, set_cached_projects_list, set_project_cache, update_ls,
     update_ls_if_changed, upsert_project, upsert_project_key, use_device_cache, write_to_ls,
-    ImportResume, LocalStorageProject, LocalStorageState, PendingCreation,
+    LocalStorageProject, LocalStorageState, PendingCreation,
 };
 
 mod haptics;
@@ -222,26 +222,19 @@ pub use sheet_bar::{SheetBar, SHEET_TITLE};
 pub use sheet_footer::SheetFooter;
 
 pub mod offline_queue;
-pub mod text_rules;
 pub use offline_queue::{
     enqueue, enqueue_all, is_pending_expense, queued_edit_ids, queued_expense, queued_expenses, read_queue, Entry, OpKind, ProjectEdit,
     Queue, QueuedOp,
 };
 pub mod queue_store;
-pub mod queue_intent;
 #[cfg(test)]
 mod queue_model;
 
 mod queue_replay;
-pub use queue_replay::{lists_choices, replay_queue, unsent, unsent_count, Landed, SyncFailure, REFUSED};
-pub mod queue_send;
-pub mod queue_choice;
-pub mod use_choice;
-mod choice_sheet;
-pub use choice_sheet::ChoiceSheetHost;
+pub use queue_replay::{replay_queue, unsent, Landed, SyncFailure, REFUSED};
 
 mod project_write;
-pub use project_write::{update_project_fresh, update_project_fresh_under};
+pub use project_write::update_project_fresh;
 pub mod write_fresh;
 pub mod write_fresh_rows;
 
@@ -292,22 +285,10 @@ pub(crate) mod test_fixtures;
 #[cfg(test)]
 pub(crate) mod hostile;
 
-#[derive(Debug, Clone, PartialEq)]
-pub enum ClipboardRead {
-    Text(String),
-    /// Nothing, something that is not text, or a clip the system marks sensitive.
-    Empty,
-    Denied,
-}
-
-/// A reader copies at most this many characters: a longer clip comes back cut, still over the
-/// import's 5 MB, so it is refused for its size without being copied whole.
-pub const CLIPBOARD_MAX_CHARS: usize = 5 * 1024 * 1024 + 1;
-
-pub type NativeClipboardReader = std::sync::Arc<dyn Fn() -> ClipboardRead + Send + Sync + 'static>;
+pub type NativeClipboardReader = std::sync::Arc<dyn Fn() -> Option<String> + Send + Sync + 'static>;
 
 mod scan;
 pub use scan::{
-    arm_pick_purge, capture_and_scan, purge_picked, scan_error_key, scanner_available, set_native_scan, NativeScan, ScanError,
+    capture_and_scan, scan_error_key, scanner_available, set_native_scan, NativeScan, ScanError,
     ScanFields, ScanSource,
 };

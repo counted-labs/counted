@@ -14,7 +14,7 @@ use super::cards::{
 use super::model::{
     aggregate_by_category, auto_bucket, average, balance_by_bucket, bucket_count, bucket_starts, category_shares, currencies, expense_count, filter_by_date_range, fold_categories,
     in_projects, paid_vs_share, per_person, running_total, sum_by_bucket, sum_by_expense, sum_over,
-    total_spend, totals_by_project, with_my_share, Bucket, ChartCategories, GainRule, ProjectInfo, Scope, MAX_BUCKETS, OTHER,
+    total_spend, totals_by_project, with_my_share, Bucket, ChartCategories, ProjectInfo, Scope, MAX_BUCKETS, OTHER,
 };
 use super::primitives::{Column, EmptyState, Segment, Segmented};
 use super::svg::label_every;
@@ -71,7 +71,6 @@ struct ChartData {
     my_share: HashMap<i32, f64>,
     my_paid: HashMap<i32, f64>,
     categories: HashMap<Uuid, ProjectCategories>,
-    gain_rule: GainRule,
     /// Projects whose payments could not be read, or where I am nobody: their expenses are
     /// loaded but carry no share, so the headline says it is short.
     left_out: usize,
@@ -196,26 +195,16 @@ fn cached_charts(ls: &LocalStorageState) -> Option<(Vec<ProjectInfo>, ChartData)
         let dto = p.cached_project.as_ref()?;
         let rows = p.cached_expenses.clone().zip(p.cached_payments.clone())?;
         infos.extend(project_info(p, dto));
-        add_project(&mut data, p, rows, Some(dto), ls.personal_project);
+        add_project(&mut data, p, rows, Some(dto));
     }
     (!infos.is_empty()).then_some((infos, data))
 }
 
-/// `personal` is the account's "Mes dépenses", whose gains are income and never come off spending.
-fn add_project(
-    data: &mut ChartData,
-    p: &LocalStorageProject,
-    (expenses, payments): (Vec<Expense>, Vec<Payment>),
-    project: Option<&ProjectDto>,
-    personal: Option<Uuid>,
-) {
+fn add_project(data: &mut ChartData, p: &LocalStorageProject, (expenses, payments): (Vec<Expense>, Vec<Payment>), project: Option<&ProjectDto>) {
     let Some(key) = key_of(p) else { return };
     let (decrypted_expenses, decrypted): (_, Vec<DecryptedPayment>) = decrypt_ledger(&key, &expenses, &payments);
     let payload = project.and_then(|d| decrypt_json::<ProjectPayload>(&key, &d.payload).ok());
     data.categories.insert(p.project_id, payload.as_ref().map(ProjectCategories::from_payload).unwrap_or_default());
-    if personal != Some(p.project_id) && crate::expenses::helpers::gain_rule::applies(payload.as_ref(), p.gains_debit_receiver) {
-        data.gain_rule.insert(p.project_id);
-    }
     data.expenses.extend(decrypted_expenses);
     match p.user_id {
         Some(user_id) => {
@@ -263,7 +252,7 @@ async fn load_data(project_filter: Option<Uuid>) -> ChartData {
         let Some(rows) = synced_rows(sync.clone(), p) else {
             continue;
         };
-        add_project(&mut data, p, rows, sync.project.as_ref(), ls.personal_project);
+        add_project(&mut data, p, rows, sync.project.as_ref());
     }
     data
 }
@@ -463,9 +452,8 @@ pub fn ChartsPage() -> Element {
             match data.read().as_ref().or(cached.read().as_ref().map(|c| &c.1)) {
                 Some(d) => {
                     let group = in_projects(&filter_by_date_range(&d.expenses, date_from(), date_to()), &scoped_ids);
-                    let rule = &d.gain_rule;
-                    let group_total = total_spend(&group, rule);
-                    let mine = with_my_share(&group, &d.my_share, rule);
+                    let group_total = total_spend(&group);
+                    let mine = with_my_share(&group, &d.my_share);
                     let chart_expenses = if effective_scope == Scope::Me { mine.clone() } else { group.clone() };
                     let lens = ChartCategories { projects: d.categories.clone(), roll_up: all_mode };
                     let users = users.read().as_ref().cloned().unwrap_or_default();
@@ -483,8 +471,8 @@ pub fn ChartsPage() -> Element {
                             group_total,
                             count: expense_count(&group),
                             per_person: per_person(group_total, users.len()),
-                            my_share: total_spend(&mine, rule),
-                            my_paid: sum_over(&group, &d.my_paid, rule),
+                            my_share: total_spend(&mine),
+                            my_paid: sum_over(&group, &d.my_paid),
                         }
                         if all_mode && d.left_out > 0 {
                             p { class: "text-xs text-base-content/70 px-1", {tid!("charts-my-share-skipped", count: d.left_out as i64)} }
@@ -522,22 +510,22 @@ pub fn ChartsPage() -> Element {
                             } else {
                                 match active_tab() {
                                     Tab::Categories => {
-                                        let slices = fold_categories(&aggregate_by_category(&chart_expenses, &lens, rule), &lens);
+                                        let slices = fold_categories(&aggregate_by_category(&chart_expenses, &lens), &lens.other());
                                         rsx! {
                                             if effective_scope == Scope::Me {
-                                                CategoryShareCard { rows: category_shares(&group, &d.my_share, &lens, rule), currency: currency.clone() }
+                                                CategoryShareCard { rows: category_shares(&group, &d.my_share, &lens), currency: currency.clone() }
                                             }
-                                            CategoryBreakdownCard { slices, expenses: chart_expenses.clone(), currency: currency.clone(), lens: lens.clone(), gain_rule: rule.clone() }
+                                            CategoryBreakdownCard { slices, expenses: chart_expenses.clone(), currency: currency.clone(), lens: lens.clone() }
                                         }
                                     }
                                     Tab::People if all_mode => {
-                                        let everything = with_my_share(&filter_by_date_range(&d.expenses, date_from(), date_to()), &d.my_share, rule);
+                                        let everything = with_my_share(&filter_by_date_range(&d.expenses, date_from(), date_to()), &d.my_share);
                                         rsx! {
-                                            ProjectTotalsCard { groups: totals_by_project(&everything, &projects_list, rule) }
+                                            ProjectTotalsCard { groups: totals_by_project(&everything, &projects_list) }
                                         }
                                     }
                                     Tab::People => {
-                                        let people: Vec<PersonView> = paid_vs_share(&group, &d.payments, rule)
+                                        let people: Vec<PersonView> = paid_vs_share(&group, &d.payments)
                                             .into_iter()
                                             .map(|r| {
                                                 let name = users.iter().find(|u| u.id == r.user_id).map(|u| u.name.clone()).unwrap_or_default();
@@ -556,7 +544,7 @@ pub fn ChartsPage() -> Element {
                                             PaidVsShareCard { people, currency: currency.clone() }
                                             if let Some(uid) = my_user_id {
                                                 BalanceCard {
-                                                    values: balance_by_bucket(&d.expenses, &d.payments, uid, &starts, auto, rule),
+                                                    values: balance_by_bucket(&d.expenses, &d.payments, uid, &starts, auto),
                                                     labels: axis_labels(&starts, auto),
                                                     currency: currency.clone(),
                                                     range: range.clone(),
@@ -566,9 +554,9 @@ pub fn ChartsPage() -> Element {
                                     }
                                     Tab::Time => {
                                         let spend_starts = bucket_starts(from, to, spend_bucket);
-                                        let spend = sum_by_bucket(&chart_expenses, &spend_starts, spend_bucket, rule);
+                                        let spend = sum_by_bucket(&chart_expenses, &spend_starts, spend_bucket);
                                         let spend_labels = axis_labels(&spend_starts, spend_bucket);
-                                        let categories: Vec<ShownCategory> = aggregate_by_category(&chart_expenses, &lens, rule).into_iter().map(|(c, _)| c).collect();
+                                        let categories: Vec<ShownCategory> = aggregate_by_category(&chart_expenses, &lens).into_iter().map(|(c, _)| c).collect();
                                         let category = trend_category()
                                             .filter(|c| categories.contains(c))
                                             .or_else(|| categories.iter().find(|c| c.id != OTHER).cloned())
@@ -576,8 +564,8 @@ pub fn ChartsPage() -> Element {
                                         let starts = bucket_starts(from, to, auto);
                                         let labels = axis_labels(&starts, auto);
                                         let in_category: Vec<DecryptedExpense> = chart_expenses.iter().filter(|e| lens.of(e) == category).cloned().collect();
-                                        let category_values = sum_by_bucket(&in_category, &starts, auto, rule);
-                                        let totals = sum_by_bucket(&chart_expenses, &starts, auto, rule);
+                                        let category_values = sum_by_bucket(&in_category, &starts, auto);
+                                        let totals = sum_by_bucket(&chart_expenses, &starts, auto);
                                         rsx! {
                                             SpendOverTimeCard {
                                                 columns: columns(&spend, &spend_labels, peak(&spend), &currency),
@@ -630,32 +618,30 @@ pub(crate) fn exercise_hostile(expenses: Vec<Expense>, payments: Vec<shared::Pay
     let group = in_projects(&filter_by_date_range(&expenses, from, to), &HashSet::from([Uuid::nil()]));
     let my_share = sum_by_expense(&payments, me, true);
     let my_paid = sum_by_expense(&payments, me, false);
+    let mine = with_my_share(&group, &my_share);
     let from = from.or_else(|| earliest_date(&group)).unwrap_or(today);
     let to = to.unwrap_or(today).max(from);
-    for rule in [GainRule::new(), GainRule::from([Uuid::nil()])] {
-    let rule = &rule;
-    let mine = with_my_share(&group, &my_share, rule);
 
-    let total = total_spend(&group, rule);
-    let _ = (expense_count(&group), per_person(total, users.len()), sum_over(&group, &my_paid, rule), percent(total_spend(&mine, rule), total));
+    let total = total_spend(&group);
+    let _ = (expense_count(&group), per_person(total, users.len()), sum_over(&group, &my_paid), percent(total_spend(&mine), total));
     let auto = auto_bucket(from, to);
     for bucket in [Bucket::Day, Bucket::Week, Bucket::Month] {
         let _ = bucket_count(from, to, bucket);
         let starts = bucket_starts(from, to, bucket);
         assert!(starts.len() <= MAX_BUCKETS);
-        let spend = sum_by_bucket(&group, &starts, bucket, rule);
+        let spend = sum_by_bucket(&group, &starts, bucket);
         let _ = (label_every(starts.len(), 12), peak(&spend));
         let _ = (running_total(&spend), average(&spend));
-        let _ = balance_by_bucket(&expenses, &payments, me, &starts, auto, rule);
+        let _ = balance_by_bucket(&expenses, &payments, me, &starts, auto);
     }
     let categories = HashMap::from([(Uuid::nil(), ProjectCategories::from_payload(&project))]);
     for roll_up in [false, true] {
         let lens = ChartCategories { projects: categories.clone(), roll_up };
         for set in [&group, &mine] {
-            let slices = fold_categories(&aggregate_by_category(set, &lens, rule), &lens);
-            assert!(slices.len() <= if roll_up { crate::categories::CHART_CATEGORIES.len() } else { super::model::TOP_CATEGORIES + 1 });
+            let slices = fold_categories(&aggregate_by_category(set, &lens), &lens.other());
+            assert!(slices.len() <= super::model::TOP_CATEGORIES + 1);
             for (category, _) in &slices {
-                let _ = (expenses_in_category(set, category, &slices, &lens, rule), category.color(), super::model::is_child(category, &slices));
+                let _ = (expenses_in_category(set, category, &slices, &lens), category.color(), super::model::is_child(category, &slices));
                 assert!(category.name.as_ref().is_none_or(|n| n.chars().count() <= crate::categories::custom::MAX_NAME_CHARS));
                 assert!(shared::emoji::is_allowed_emoji(&category.emoji));
             }
@@ -663,14 +649,13 @@ pub(crate) fn exercise_hostile(expenses: Vec<Expense>, payments: Vec<shared::Pay
                 let _ = folded_category(e, &slices, &lens);
             }
         }
-        let _ = category_shares(&group, &my_share, &lens, rule);
+        let _ = category_shares(&group, &my_share, &lens);
     }
     let lens = ChartCategories { projects: categories, roll_up: false };
-    let _ = paid_vs_share(&group, &payments, rule);
+    let _ = paid_vs_share(&group, &payments);
     let project = ProjectInfo { id: Uuid::nil(), name: "p".into(), currency: "EUR".into(), my_user_id: Some(me) };
-    let _ = totals_by_project(&mine, &[project], rule);
+    let _ = totals_by_project(&mine, &[project]);
     let _ = export_csv_string(&group, &users, &lens);
-    }
 }
 
 #[cfg(test)]
@@ -734,38 +719,6 @@ mod tests {
         let truncated = LocalStorageProject { project_id: Uuid::from_u128(4), ..held(None) };
         let short = LocalStorageState { projects: vec![held(Some(7)), truncated], ..Default::default() };
         assert!(cached_charts(&short).is_none(), "a truncated project would chart a short total");
-    }
-
-    #[test]
-    fn a_custom_category_counts_in_its_parent_across_projects() {
-        let key = test_key();
-        let id = Uuid::from_u128(5);
-        let mut project = ProjectPayload { name: "A".into(), currency: "USD".into(), description: None, status: None, extra: Default::default() };
-        let books = crate::categories::custom::CategoryEdit::Create { id: "c-0000000b".into(), name: "Books".into(), emoji: None, parent: "Services" };
-        crate::categories::custom::apply_edit(&mut project.extra, &books, None).unwrap();
-        let dto = ProjectDto { payload: crate::crypto::encrypt_json(&key, &project).unwrap(), ..crate::common::test_fixtures::make_project(&key, id, "A", "USD") };
-        let mut row = crate::common::test_fixtures::make_expense_with_category(&key, 1, "Dune", "c-0000000b");
-        row.project_id = id;
-        let payments = vec![make_payment(&key, 1, 1, 1, false, 10.0), make_payment(&key, 2, 1, 1, true, 5.0), make_payment(&key, 3, 1, 2, true, 5.0)];
-        let local = LocalStorageProject { project_id: id, user_id: Some(1), encryption_key: Some(crate::crypto::key_to_fragment(&key)), ..Default::default() };
-        let mut data = ChartData::default();
-        add_project(&mut data, &local, (vec![row], payments), Some(&dto), None);
-
-        let lens = ChartCategories { projects: data.categories.clone(), roll_up: true };
-        let mine = with_my_share(&data.expenses, &data.my_share, &data.gain_rule);
-        let slices = fold_categories(&aggregate_by_category(&mine, &lens, &data.gain_rule), &lens);
-        assert_eq!(slices, vec![(ShownCategory::builtin("Services"), 5.0)]);
-
-        let other = Uuid::from_u128(6);
-        let bigger = ["Nourriture", "Transport", "Hébergement", "Loisirs", "Shopping"].iter().enumerate().map(|(i, c)| DecryptedExpense {
-            id: 10 + i as i32,
-            project_id: other,
-            category: Some(c.to_string()),
-            ..make_expense("x", 50.0 - i as f64, ExpenseType::Expense, Some(1))
-        });
-        let everything: Vec<DecryptedExpense> = mine.into_iter().chain(bigger).collect();
-        let slices = fold_categories(&aggregate_by_category(&everything, &lens, &data.gain_rule), &lens);
-        assert!(slices.contains(&(ShownCategory::builtin("Services"), 5.0)), "{slices:?}");
     }
 
     #[test]
@@ -839,7 +792,7 @@ mod tests {
             make_expense("transfer", 100.0, ExpenseType::Transfer, Some(1)),
             make_expense("refund", 50.0, ExpenseType::Gain, Some(1)),
         ];
-        assert_eq!(aggregate_by_category(&expenses, &ChartCategories::default(), &GainRule::new()), vec![(ShownCategory::builtin("Nourriture"), 50.0)]);
+        assert_eq!(aggregate_by_category(&expenses, &ChartCategories::default()), vec![(ShownCategory::builtin("Nourriture"), 50.0)]);
     }
 
     #[test]

@@ -42,13 +42,6 @@ test = false
 doc = false
 bench = false
 
-[[bin]]
-name = "import"
-path = "fuzz_targets/import.rs"
-test = false
-doc = false
-bench = false
-
 [workspace]
 
 [patch.crates-io]

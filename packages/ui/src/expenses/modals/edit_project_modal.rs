@@ -7,11 +7,9 @@ use uuid::Uuid;
 
 use crate::common::{
     error_message, haptic, identity_locked, project_initial, update_ls, update_project_fresh, enqueue, Queue,
-    Avatar, DiscardConfirm, EmojiGrid, Flash, Haptic, SheetBar, SheetFooter, SHEET_TITLE, InviteRetry, LocalStorageState, ProjectEdit, ProjectKey, ProjectTile,
+    Avatar, DiscardConfirm, EmojiGrid, Flash, Haptic, SheetBar, SheetFooter, SHEET_TITLE, InviteRetry, LocalStorageState, OpKind, ProjectEdit, ProjectKey, ProjectTile,
     QueuedOp, SizeClass,
 };
-use crate::common::offline_queue::BUILD;
-use crate::common::queue_intent::{name_description_of, project_fields_of};
 use std::collections::HashSet;
 use crate::crypto::{decrypt_json, encrypt_json, encrypt_padded_json};
 use crate::decrypted::{decrypt_user, DecryptedUser};
@@ -98,8 +96,7 @@ pub fn EditProjectModal(props: EditProjectModalProps) -> Element {
     let mut loading = use_signal(|| false);
     let mut error_msg: Signal<Option<String>> = use_signal(|| None);
     let mut notice: Signal<Option<String>> = use_signal(|| None);
-    let opened_row = props.project.clone();
-    let mut saved = use_signal(move || ProjectSaved { shown: Opened { name: initial_name.clone(), description: initial_description.clone(), emoji: initial_emoji.clone() }, row: opened_row });
+    let mut baseline = use_signal(|| Opened { name: initial_name.clone(), description: initial_description.clone(), emoji: initial_emoji.clone() });
     let mut history_written = use_signal(|| false);
 
     let original_user_ids: Vec<i32> =
@@ -170,8 +167,7 @@ pub fn EditProjectModal(props: EditProjectModalProps) -> Element {
         let desc_val = description();
         let desc: Option<String> =
             if desc_val.trim().is_empty() { None } else { Some(desc_val.trim().to_string()) };
-        let saved_now = saved.peek().clone();
-        let base = saved_now.shown.clone();
+        let base = baseline.peek().clone();
         let change = project_change(&base, &name_val, desc.clone(), &emoji());
 
         let current_existing = existing_users();
@@ -249,11 +245,25 @@ pub fn EditProjectModal(props: EditProjectModalProps) -> Element {
 
         if !is_online() {
             if let Some(change) = &change {
-                let op = match saved_now.queued(BUILD, &key, project_id, change, history) {
-                    Ok(op) => op,
+                let sealed = match change.name_description.as_ref().map(|nd| encrypt_json(&key, nd)).transpose() {
+                    Ok(v) => v,
                     Err(e) => { error_msg.set(Some(e)); loading.set(false); return; }
                 };
-                let queued = enqueue(pending_ops, QueuedOp::new(Uuid::new_v4(), &name_val, op));
+                let sealed_emoji = match change.emoji.as_ref().map(|e| encrypt_json(&key, e)).transpose() {
+                    Ok(v) => v,
+                    Err(e) => { error_msg.set(Some(e)); loading.set(false); return; }
+                };
+                let queued = enqueue(pending_ops, QueuedOp::new(
+                    Uuid::new_v4(),
+                    &name_val,
+                    OpKind::EditProject(ProjectEdit {
+                        project_id,
+                        name_description: sealed,
+                        status: None,
+                        history,
+                        emoji: sealed_emoji,
+                    }),
+                ));
                 if !queued {
                     return;
                 }
@@ -298,15 +308,15 @@ pub fn EditProjectModal(props: EditProjectModalProps) -> Element {
                         expected_rev: None,
                     })
                 };
-                match update_project_fresh(project_id, edit).await {
-                    Ok(landed) => saved.set(saved_now.after(&write, landed)),
-                    Err(e) => {
-                        error_msg.set(Some(error_message(&e)));
-                        loading.set(false);
-                        return;
-                    }
+                if let Err(e) = update_project_fresh(project_id, edit).await {
+                    error_msg.set(Some(error_message(&e)));
+                    loading.set(false);
+                    return;
                 }
                 history_written.set(true);
+                if let ProjectWrite::Lay(change) = &write {
+                    baseline.set(base.after(change));
+                }
             }
 
             let mut created_users: Vec<User> = Vec::new();
@@ -947,41 +957,6 @@ impl Opened {
     }
 }
 
-/// What this sheet holds as saved: the fields it showed as saved, and the project row they stand
-/// on, the one it opened or the one the server answered its last write with. A change queued
-/// offline is built on that row (SPEC 15.9.5 `base`), so the change, its `base` and its `intent`
-/// start from what the server last confirmed to this sheet.
-#[derive(Clone, Debug, PartialEq)]
-struct ProjectSaved {
-    shown: Opened,
-    row: ProjectDto,
-}
-
-impl ProjectSaved {
-    fn after(&self, write: &ProjectWrite, landed: ProjectDto) -> ProjectSaved {
-        let shown = match write {
-            ProjectWrite::Lay(change) => self.shown.after(change),
-            _ => self.shown.clone(),
-        };
-        ProjectSaved { shown, row: landed }
-    }
-
-    /// The entry for `change` to `project_id`, made offline, as `build` queues it. From 3.4.1 its `intent` is the
-    /// row with only what the user changed since the sheet showed it laid over: of the name and the
-    /// description, which travel together, the one left alone keeps the row's value.
-    fn queued(&self, build: crate::common::offline_queue::Build, key: &[u8; 32], project_id: Uuid, change: &ProjectChange, history: Option<shared::HistoryContext>) -> Result<crate::common::OpKind, String> {
-        let pair = change
-            .name_description
-            .clone()
-            .map(|pair| name_description_of(build, pair, (&self.shown.name, &self.shown.description), &self.row, key))
-            .transpose()?;
-        let name_description = pair.as_ref().map(|nd| encrypt_json(key, nd)).transpose()?;
-        let emoji = change.emoji.as_ref().map(|e| encrypt_json(key, e)).transpose()?;
-        let edit = ProjectEdit { project_id, name_description, status: None, history, emoji };
-        project_fields_of(build, edit, &self.row, key)
-    }
-}
-
 /// `None` when the save changes nothing on the project row.
 fn project_change(opened: &Opened, name: &str, description: Option<String>, emoji: &Option<String>) -> Option<ProjectChange> {
     let touched = name != opened.name || description.as_deref().unwrap_or("") != opened.description;
@@ -1133,77 +1108,6 @@ mod tests {
     fn the_opening_values_are_the_baseline_not_the_refreshed_row() {
         let opened = &Opened { name: "Vacances".into(), description: "".into(), emoji: None };
         assert_eq!(project_change(opened, "Vacances", None, &None), None);
-    }
-
-    #[test]
-    fn a_value_typed_back_offline_after_an_online_save_is_queued_on_the_row_that_save_landed() {
-        use crate::common::offline_queue::{Build, OpKind};
-        let key = test_key();
-        let row = |name: &str, rev: i64| ProjectDto { rev: Some(rev), ..crate::common::test_fixtures::make_project(&key, Uuid::from_u128(0xc0), name, "EUR") };
-        let opened = ProjectSaved { shown: Opened { name: "Corse".into(), description: String::new(), emoji: None }, row: row("Corse", 1) };
-        let renamed = project_change(&opened.shown, "Corsica", None, &None).unwrap();
-        let landed = row("Corsica", 2);
-        let saved = opened.after(&ProjectWrite::Lay(renamed), landed.clone());
-        let back = project_change(&saved.shown, "Corse", None, &None).unwrap();
-        let OpKind::Write(w) = saved.queued(Build::V341, &key, Uuid::from_u128(0xc0), &back, None).unwrap() else { panic!("not a write") };
-        assert_eq!((w.base.as_ref(), w.base_rev), (Some(&landed.payload), Some(2)), "built on the row the save landed");
-        let name = |pair: &shared::EncryptedPair| decrypt_json::<ProjectPayload>(&key, pair).unwrap().name;
-        assert_eq!((name(w.base.as_ref().unwrap()), name(&w.intent)), ("Corsica".to_string(), "Corse".to_string()), "the value typed back is a change");
-        assert!(matches!(saved.queued(Build::V340, &key, Uuid::from_u128(0xc0), &back, None).unwrap(), OpKind::EditProject(e) if e.status.is_none() && e.name_description.is_some()));
-        let touched = saved.after(&ProjectWrite::Touch, row("Corsica", 3));
-        assert_eq!((touched.shown, touched.row.rev), (saved.shown.clone(), Some(3)), "a write of the row alone moves its rev");
-    }
-
-    /// Review round two: the intent is the row last confirmed with only what the user changed laid
-    /// over it. Another device changes the description to "hiver"; this sheet saves an emoji online,
-    /// which lands on the "hiver" row; a rename offline keeps "hiver", the half of the pair the user
-    /// left alone, and an emoji change offline keeps the name and the description of that row. 3.4.0
-    /// queues the form's pair as before.
-    #[test]
-    fn a_field_the_user_left_alone_keeps_the_confirmed_row_s_value_offline() {
-        use crate::common::offline_queue::{Build, OpKind};
-        let key = test_key();
-        let row = |description: &str, emoji: Option<&str>, rev: i64| {
-            let mut payload = ProjectPayload { name: "Corse".into(), currency: "EUR".into(), description: Some(description.into()), status: None, extra: Default::default() };
-            payload.set_emoji(emoji);
-            ProjectDto { payload: encrypt_json(&key, &payload).unwrap(), rev: Some(rev), ..crate::common::test_fixtures::make_project(&key, Uuid::from_u128(0xc0), "Corse", "EUR") }
-        };
-        let opened = ProjectSaved { shown: Opened { name: "Corse".into(), description: "ete".into(), emoji: None }, row: row("ete", None, 1) };
-        let emoji = project_change(&opened.shown, "Corse", Some("ete".into()), &Some("🏝️".into())).unwrap();
-        let saved = opened.after(&ProjectWrite::Lay(emoji), row("hiver", Some("🏝️"), 3));
-        let read = |pair: &shared::EncryptedPair| decrypt_json::<ProjectPayload>(&key, pair).unwrap();
-
-        let rename = project_change(&saved.shown, "Corsica", Some("ete".into()), &Some("🏝️".into())).unwrap();
-        let OpKind::Write(w) = saved.queued(Build::V341, &key, Uuid::from_u128(0xc0), &rename, None).unwrap() else { panic!("not a write") };
-        let (base, intent) = (read(w.base.as_ref().unwrap()), read(&w.intent));
-        assert_eq!((base.description.as_deref(), intent.description.as_deref()), (Some("hiver"), Some("hiver")), "the description the user left alone");
-        assert_eq!((intent.name.as_str(), intent.emoji().as_deref()), ("Corsica", Some("🏝️")));
-
-        let cleared = project_change(&saved.shown, "Corse", Some("ete".into()), &None).unwrap();
-        let OpKind::Write(w) = saved.queued(Build::V341, &key, Uuid::from_u128(0xc0), &cleared, None).unwrap() else { panic!("not a write") };
-        let intent = read(&w.intent);
-        assert_eq!((intent.name.as_str(), intent.description.as_deref(), intent.emoji()), ("Corse", Some("hiver"), None), "an emoji change alone");
-
-        let described = project_change(&saved.shown, "Corse", Some("printemps".into()), &Some("🏝️".into())).unwrap();
-        let OpKind::Write(w) = saved.queued(Build::V341, &key, Uuid::from_u128(0xc0), &described, None).unwrap() else { panic!("not a write") };
-        assert_eq!(read(&w.intent).description.as_deref(), Some("printemps"), "a description the user changed");
-
-        let OpKind::EditProject(old) = saved.queued(Build::V340, &key, Uuid::from_u128(0xc0), &rename, None).unwrap() else { panic!("not the type 3.4.0 queues") };
-        let pair: (String, Option<String>) = decrypt_json(&key, old.name_description.as_ref().unwrap()).unwrap();
-        assert_eq!(pair, ("Corsica".to_string(), Some("ete".to_string())), "3.4.0 queues the form's pair");
-    }
-
-    /// Review round two, LOW: the entry names the project the sheet's props name at the save, as
-    /// 3.4.0 built it, not the id of the row the sheet mounted with.
-    #[test]
-    fn the_entry_names_the_project_of_the_props() {
-        use crate::common::offline_queue::{Build, OpKind};
-        let key = test_key();
-        let mounted = ProjectSaved { shown: Opened { name: "Corse".into(), description: String::new(), emoji: None }, row: crate::common::test_fixtures::make_project(&key, Uuid::from_u128(0xc0), "Corse", "EUR") };
-        let rename = project_change(&mounted.shown, "Corsica", None, &None).unwrap();
-        let props = Uuid::from_u128(0xc1);
-        let OpKind::EditProject(edit) = mounted.queued(Build::V340, &key, props, &rename, None).unwrap() else { panic!("not the type 3.4.0 queues") };
-        assert_eq!(edit.project_id, props);
     }
 
     #[test]

@@ -137,7 +137,7 @@ pub fn JoinProjectModal(props: JoinProjectModalProps) -> Element {
                                     onclick: move |_| {
                                         match &clipboard_ctx {
                                             Some(reader) => {
-                                                if let crate::common::ClipboardRead::Text(text) = reader() {
+                                                if let Some(text) = reader() {
                                                     let text = text.trim().to_string();
                                                     if !text.is_empty() {
                                                         link.set(text);

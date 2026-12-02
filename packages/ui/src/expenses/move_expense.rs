@@ -3,13 +3,11 @@
 //! so a failure in between leaves the expense in both projects and never in neither.
 
 use dioxus::prelude::*;
-use shared::{Expense, ExpensePayload, ExpenseType, ProjectDto, ProjectPayload, ProjectStatus};
+use shared::{ExpensePayload, ExpenseType, ProjectDto, ProjectPayload, ProjectStatus};
 use uuid::Uuid;
 
-use crate::common::offline_queue::Build;
-use crate::common::queue_intent::removal_of;
 use crate::common::{
-    key_of, LocalStorageState, ProjectTile, QueuedOp, SheetBar, SHEET_TITLE,
+    key_of, LocalStorageState, OpKind, ProjectTile, QueuedOp, SheetBar, SHEET_TITLE,
 };
 use crate::categories::ProjectCategories;
 use crate::crypto::decrypt_json;
@@ -32,8 +30,6 @@ pub struct MoveDraft {
     pub to_personal: bool,
     /// Description, estimate and fields from newer builds - kept, as an edit keeps them.
     pub payload: ExpensePayload,
-    /// The row as the source's page listed it, which its delete here names (SPEC 15.9.5).
-    pub served: Expense,
     /// What the amount was typed in: the original when the expense was entered in another
     /// currency, so the destination converts from what was paid rather than from a conversion.
     pub amount: f64,
@@ -219,9 +215,8 @@ fn destination_detail(d: &Destination, from_currency: &str) -> String {
 
 /// The delete here, with this project's key and identity, of the expense the destination adds as
 /// `add_op`. It names the add in `after` and is written with it, first (SPEC §15.9.5 Q2d), so the
-/// replay sends it only once the add landed, and an add that leaves takes the delete with it. From
-/// 3.4.1 it is the `remove` of the row the source listed, R0's one entry that names another.
-pub fn move_delete(build: Build, draft: &MoveDraft, add_op: Uuid) -> QueuedOp {
+/// replay sends it only once the add landed, and an add that leaves takes the delete with it.
+pub fn move_delete(draft: &MoveDraft, add_op: Uuid) -> QueuedOp {
     let req = delete_expense_request(
         &draft.from_key,
         draft.expense_id,
@@ -229,7 +224,7 @@ pub fn move_delete(build: Build, draft: &MoveDraft, add_op: Uuid) -> QueuedOp {
         tid!("history-expense-moved", name: draft.payload.name.clone()),
         draft.from_user_id.unwrap_or(0),
     );
-    QueuedOp { after: Some(add_op), ..QueuedOp::new(Uuid::new_v4(), &draft.payload.name, removal_of(build, req, Some(&draft.served))) }
+    QueuedOp { after: Some(add_op), ..QueuedOp::new(Uuid::new_v4(), &draft.payload.name, OpKind::DeleteExpense(req)) }
 }
 
 #[cfg(test)]
@@ -356,7 +351,6 @@ mod tests {
             to_name: "B".into(),
             to_personal: false,
             payload: ExpensePayload { expense_type: "gain".into(), ..payload(10.0) },
-            served: listed(),
             amount: 10.0,
             currency: "EUR".into(),
             category_parent: "Autres",
@@ -376,7 +370,6 @@ mod tests {
             to_name: "B".into(),
             to_personal: false,
             payload: ExpensePayload { category: category.map(String::from), ..payload(10.0) },
-            served: listed(),
             amount: 10.0,
             currency: "EUR".into(),
             category_parent: "Nourriture",
@@ -387,52 +380,5 @@ mod tests {
         assert_eq!(draft(Some("c-0000000a")).category_for(&has).as_deref(), Some("c-0000000a"));
         assert_eq!(draft(Some("Transport")).category_for(&empty).as_deref(), Some("Transport"));
         assert_eq!(draft(None).category_for(&empty), None);
-    }
-
-    fn listed() -> Expense {
-        Expense { rev: Some(2), eid: Some(Uuid::from_u128(0xe1d)), ..crate::common::test_fixtures::make_expense(&test_key(), 7, "Hotel", 92.0, ExpenseType::Expense, "2026-10-11") }
-    }
-
-    /// `move_delete` itself, `tid!` and all, inside a scope under the i18n provider: under 3.4.0 the
-    /// entry b929b072 wrote, a `delete_expense` of the row naming the add, its history sealed under
-    /// the source's key; from 3.4.1 the `remove` of the row the source listed, naming the add.
-    #[test]
-    fn a_move_s_delete_is_the_one_3_4_0_wrote_and_from_3_4_1_a_remove_of_the_row_listed() {
-        use crate::common::offline_queue::OpKind;
-        use dioxus::dioxus_core::{ScopeId, VirtualDom};
-        let mut dom = VirtualDom::new(|| {
-            crate::i18n::use_test_i18n();
-            rsx! {}
-        });
-        dom.rebuild_in_place();
-        let draft = MoveDraft {
-            from_project: Uuid::from_u128(0xf0),
-            from_name: "A".into(),
-            from_key: test_key(),
-            from_user_id: Some(3),
-            expense_id: 7,
-            to_project: Uuid::from_u128(0xf1),
-            to_name: "B".into(),
-            to_personal: false,
-            payload: payload(92.0),
-            served: listed(),
-            amount: 92.0,
-            currency: "EUR".into(),
-            category_parent: "Autres",
-        };
-        let add = Uuid::from_u128(0xadd);
-        let (old, new) = dom.in_scope(ScopeId::APP, || (move_delete(Build::V340, &draft, add), move_delete(Build::V341, &draft, add)));
-        let mut wrote = serde_json::to_value(&old).unwrap();
-        let OpKind::DeleteExpense(req) = &old.op else { panic!("not the type 3.4.0 wrote") };
-        let history: shared::HistoryPayload = crate::crypto::decrypt_json(&test_key(), &req.history.as_ref().unwrap().payload).unwrap();
-        assert_eq!((history.summary.as_str(), history.actor_user_id, history.entity_id), ("Expense moved to another project: \u{2068}Hotel\u{2069}", Some(3), Some(7)));
-        for drawn in ["id", "sealed_label", "queued_at"] {
-            wrote.as_object_mut().unwrap().remove(drawn);
-        }
-        wrote["op"].as_object_mut().unwrap().remove("history");
-        assert_eq!(wrote, serde_json::json!({ "label": "", "after": add, "op": { "type": "delete_expense", "id": 7, "projectId": draft.from_project } }));
-        assert_eq!(new.after, Some(add));
-        let OpKind::Remove(remove) = &new.op else { panic!("not a remove") };
-        assert_eq!((remove.project_id, remove.row, remove.eid, remove.base_rev, remove.base.as_ref()), (draft.from_project, Some(7), Some(Uuid::from_u128(0xe1d)), Some(2), Some(&draft.served.payload)));
     }
 }

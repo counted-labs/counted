@@ -45,60 +45,10 @@ queue-not-saved = Diese Änderung konnte auf diesem Gerät nicht gespeichert wer
 unsent-title = Nicht gesendete Änderungen
 unsent-row-hint = Diese Änderungen können von diesem Gerät gerade nicht gesendet werden. Sie bleiben hier, bis sie gesendet werden können oder bis du sie verwirfst.
 unsent-body = Tippe auf eine Änderung, um sie zu verwerfen.
-unsent-body-choice = Tippe auf eine Änderung, um sie anzusehen oder zu verwerfen.
 unsent-unnamed = Änderung ohne Namen
 unsent-discard-title = Diese Änderung verwerfen?
 unsent-discard-message = Sie wird von diesem Gerät gelöscht und nie gesendet.
 unsent-discard-failed = Diese Änderung konnte nicht verworfen werden: Der Speicher dieses Geräts ist voll.
-choice-toast = Deine Änderung an „{ $name }“ konnte nicht gesendet werden: Sie wartet auf deine Entscheidung.
-choice-toast-unnamed = Eine Änderung konnte nicht gesendet werden: Sie wartet auf deine Entscheidung.
-choice-badge = Entscheidung nötig
-choice-unsent-waiting = Wartet auf deine Entscheidung
-choice-unsent-discard-only = Kann nur verworfen werden
-choice-kind-edit = Änderung einer Ausgabe
-choice-kind-delete = Löschung einer Ausgabe
-choice-kind-add = Neue Ausgabe
-choice-kind-project = Änderung am Projekt
-choice-conflict-title = Was möchtest du behalten?
-choice-conflict-body = Dasselbe wurde im Projekt geändert, bevor deine Änderung gesendet werden konnte. Wähle für jeden Teil, was du behältst. Bis dahin bleibt deine Änderung auf diesem Gerät.
-choice-part-money = Betrag und Aufteilung
-choice-part-project = Name und Beschreibung
-choice-part-newer = Dieser Teil kann hier nicht angezeigt werden. Aktualisiere die App, um zu wählen.
-choice-theirs = Jetzt im Projekt
-choice-theirs-by = Geändert von { $name }
-choice-mine = Deine Änderung
-choice-keep-mine = Meine behalten
-choice-keep-theirs = Stand im Projekt behalten
-choice-keep-theirs-hint = Deine Änderung an diesem Teil wird verworfen.
-choice-pick-each = Wähle für jeden Teil, was du behältst.
-choice-apply = Auswahl übernehmen
-choice-discard-mine = Meine Änderung verwerfen
-choice-changed-again = Diese Ausgabe wurde seit deiner Auswahl im Projekt erneut geändert. Wähle noch einmal.
-choice-gone-title = Diese Ausgabe wurde gelöscht
-choice-gone-body = Sie wurde gelöscht, bevor deine Änderung gesendet werden konnte, und bleibt gelöscht. Wenn du sie noch brauchst, kopiere deine Eingaben oder füge eine neue Ausgabe hinzu.
-choice-gone-new-title = Diese Ausgabe konnte nicht hinzugefügt werden
-choice-gone-new-body = Das Projekt wurde gelöscht, oder du gehörst nicht mehr dazu. Wenn du die Ausgabe noch brauchst, kopiere deine Eingaben.
-choice-gone-project-title = Dieses Projekt wurde gelöscht
-choice-gone-project-body = Es wurde gelöscht, bevor deine Änderung gesendet werden konnte, und bleibt gelöscht. Hier ist das Projekt, wie dieses Gerät es gesehen hat, mit deiner Änderung.
-choice-entered = Deine Eingaben
-choice-copy-all = Alles kopieren
-choice-copy-value = Diesen Wert kopieren
-choice-discard = Diese Änderung verwerfen
-choice-remove-title = Diese Ausgabe wurde geändert
-choice-remove-body = Sie wurde im Projekt geändert, bevor deine Löschung gesendet werden konnte. Hier ist die Ausgabe, wie sie jetzt ist.
-choice-remove-keep = Ausgabe behalten
-choice-remove-anyway = Trotzdem löschen
-choice-remove-confirm-title = Diese Ausgabe löschen?
-choice-remove-confirm-body = Diese Löschung wartet auf deine Bestätigung. Hier ist die Ausgabe, wie sie jetzt ist.
-choice-move-body = Sie wurde im Projekt geändert, bevor dein Verschieben gesendet werden konnte. Nichts wurde verschoben. Hier ist die Ausgabe, wie sie jetzt ist. Wenn du sie trotzdem verschiebst, geht diese Änderung verloren.
-choice-move-cancel = Verschieben abbrechen
-choice-move-anyway = Trotzdem verschieben
-choice-moved-body = Sie wurde nach „{ $project }“ kopiert und dann hier geändert, bevor sie aus diesem Projekt entfernt werden konnte. Im Moment ist sie in beiden Projekten. Hier ist die Ausgabe dieses Projekts, wie sie jetzt ist. Wenn du sie trotzdem verschiebst, geht diese Änderung verloren.
-choice-part-status = Status
-choice-on-device = Auf diesem Gerät
-choice-unreadable-expense = Diese Ausgabe kann gerade nicht geprüft werden. Versuch es erneut, sobald du online bist.
-choice-unreadable-project = Dieses Projekt kann gerade nicht geprüft werden. Versuch es erneut, sobald du online bist.
-choice-nothing-left = Es gab nichts mehr zu verwerfen: Diese Änderung wurde schon gesendet oder verworfen.
 
 ### Errors
 
@@ -224,9 +174,6 @@ verify-email-request-waiting = E-Mail bestätigt. Eine Anfrage zum Teilen wartet
 verify-email-back-to-login = Zurück zur Anmeldung
 verify-email-intro = Gib dein Passwort ein, um zu bestätigen, dass diese Adresse dir gehört.
 verify-email-submit = Meine Adresse bestätigen
-verify-email-link-damaged = Dieser Link scheint unvollständig zu sein. Öffne ihn erneut aus der E-Mail oder kopiere ihn vollständig in deinen Browser.
-verify-email-link-dead = Dieser Link funktioniert nicht mehr. Er ist vielleicht abgelaufen (Links gelten 24 Stunden) oder wurde durch eine neuere Registrierung ersetzt. Öffne die neueste E-Mail oder fordere unten einen neuen Link an.
-verify-email-new-link = Neuen Link erhalten
 
 ### Project status
 
@@ -400,153 +347,6 @@ import-tricount-link-label = Tricount-Link oder -Schlüssel
 import-tricount-key-required = Gib einen Tricount-Link oder -Schlüssel ein.
 import-tricount-encryption-failed = Verschlüsselung fehlgeschlagen.
 import-tricount-unimportable = Nichts wurde importiert: Dieser Tricount enthält Mitglieder mit Tricount-Konto oder Beträge, die nicht aufgehen (betroffene Einträge: { $count }).
-import-tricount-income = Nichts wurde importiert: Dieser Tricount enthält Einnahmen, die Counted noch nicht importieren kann (betroffene Einträge: { $count }).
-projects-import = Projekt importieren
-import-from-tricount = Aus Tricount
-import-from-file = Aus einer .json-Datei
-import-paste = Aus der Zwischenablage einfügen
-import-privacy = Wird auf diesem Gerät gelesen. Jede Ausgabe wird vor dem Senden verschlüsselt: Der Server kann sie nicht lesen.
-import-no-file = Noch keine Datei?
-import-copy-prompt = Prompt für einen KI-Assistenten kopieren
-import-guide = Formatanleitung (auf Englisch)
-import-assistant-hint = Füge den Prompt in die Unterhaltung ein, danach deine Ausgaben. Der Assistent liest alles: Ersetze die Namen durch Initialen, wenn dir das lieber ist.
-import-prompt-copied = Prompt kopiert
-import-check-title = Import prüfen
-import-new-project = { $currency } · neues Projekt
-import-export-copy = { $currency } · Kopie eines Counted-Exports
-import-participants = { $count ->
-    [one] 1 beteiligte Person
-   *[other] { $count } Beteiligte
-}
-import-balances = Salden nach dem Import · { $count ->
-    [one] 1 beteiligte Person
-   *[other] { $count } Beteiligte
-}
-import-see-all = Die { $count } anderen ansehen
-import-count-expense = { $count ->
-    [one] 1 Ausgabe
-   *[other] { $count } Ausgaben
-}
-import-count-transfer = { $count ->
-    [one] 1 Überweisung
-   *[other] { $count } Überweisungen
-}
-import-count-gain = { $count ->
-    [one] 1 Einnahme
-   *[other] { $count } Einnahmen
-}
-import-no-entries = Keine Ausgaben
-import-period = { $from } bis { $to }
-import-converted = Umgerechnet aus { $currencies }
-import-inferred-categories = { $count ->
-    [one] 1 Ausgabe erhält eine Kategorie anhand ihres Namens.
-   *[other] { $count } Ausgaben erhalten eine Kategorie anhand ihres Namens.
-}
-import-cents-adjusted = { $count ->
-    [one] 1 Aufteilung wurde um einen Cent angepasst.
-   *[other] { $count } Aufteilungen wurden um einen Cent angepasst.
-}
-import-legacy-negatives = { $count ->
-    [one] 1 Eintrag behält einen negativen Betrag, so wie eine ältere Version von Counted ihn geschrieben hat.
-   *[other] { $count } Einträge behalten einen negativen Betrag, so wie eine ältere Version von Counted sie geschrieben hat.
-}
-import-export-lost = Nicht übernommen: wiederkehrende Ausgaben (die bereits erstellten bleiben erhalten), eigene oder umbenannte Kategorien, das Emoji und die Budgets, wer welchen Teilnehmer übernommen hat, wer jede Ausgabe hinzugefügt hat. Der Server kann die Kopie nicht lesen, nur vermuten, dass sie ein bestehendes Projekt wiederholt.
-import-removed-unknown = Dieser Export stammt aus einer älteren Version: Entfernte Beteiligte kommen als Beteiligte zurück.
-import-compare = Vergleiche mit deinen eigenen Aufzeichnungen. Counted prüft, dass jede Ausgabe aufgeht, kann aber nicht wissen, ob ein Betrag falsch gelesen wurde.
-import-clear-clipboard = Zwischenablage nach dem Import leeren
-import-clear-clipboard-hint = Nur das kopierte Element wird gelöscht, nicht der Verlauf der Tastatur.
-import-clipboard-not-cleared = Die Zwischenablage konnte nicht geleert werden.
-import-confirm = Projekt importieren
-import-confirm-empty = Projekt erstellen
-import-sending-title = Import läuft
-import-sent-count = Gesendete Einträge: { $sent } / { $total }
-import-sending-hint = Die Ausgaben werden auf diesem Gerät verschlüsselt, bevor sie gesendet werden. Lass Counted bis zum Ende geöffnet.
-import-failed-title = Der Import ist fehlgeschlagen
-import-failed-count = { $count ->
-    [one] 1 Problem.
-   *[other] { $count } Probleme.
-} Es wurde nichts erstellt. Behebe es und versuche es dann noch einmal.
-import-entry = Eintrag { $number }
-import-entry-named = Eintrag { $number } „{ $name }“
-import-field-line = { $field }: { $message }
-import-more-problems = und { $count } weitere
-import-copy-problems = Probleme kopieren
-import-copy-problems-hint = Wenn ein KI-Assistent die Datei geschrieben hat, füge sie in dieselbe Unterhaltung ein: Er weiß, wie er sie korrigiert. Sonst schick sie der Person, die dir die Datei gegeben hat.
-import-problems-copied = Probleme kopiert
-import-pick-again = Andere Datei wählen
-import-paste-again = Erneut einfügen
-import-pick-file = Datei wählen
-import-field-project = Projekt
-import-field-participants = Beteiligte
-import-field-name = Name
-import-field-date = Datum
-import-field-amount = Betrag
-import-field-paid-by = Bezahlt von
-import-field-split = Für wen
-import-field-type = Typ
-import-field-currency = Währung
-import-field-rate = Kurs
-import-field-category = Kategorie
-import-field-description = Notiz
-import-problem-unknown-field = unbekanntes Feld „{ $key }“
-import-problem-unknown-field-unnamed = ein Feldname gehört nicht zum Format
-import-problem-missing-field = Feld „{ $key }“ fehlt
-import-problem-null-field = „{ $key }“ ist null
-import-problem-duplicate-key = „{ $key }“ steht zweimal im selben Objekt
-import-problem-wrong-shape = dieser Wert hat den falschen Typ
-import-problem-shape-paid-by = muss ein Name oder ein Objekt aus Namen und Beträgen sein
-import-problem-shape-split = muss eine Liste von Namen, {"{"}"amounts": ...{"}"} oder {"{"}"parts": ...{"}"} sein
-import-problem-not-a-participant = „{ $name }“ gehört nicht zu den Beteiligten
-import-problem-appears-twice = „{ $name }“ kommt zweimal vor
-import-problem-twins = „{ $first }“ und „{ $second }“ können verwechselt werden
-import-problem-hidden = enthält ein unsichtbares Zeichen ({ $char })
-import-problem-too-many-marks = zu viele Akzente auf einem Buchstaben
-import-problem-empty = ist leer
-import-problem-too-long = länger als { $max } Zeichen
-import-problem-not-positive = muss eine positive Zahl sein
-import-problem-amount-out-of-range = der Betrag liegt außerhalb des zulässigen Bereichs
-import-problem-too-many-decimals = mehr als zwei Nachkommastellen
-import-problem-bad-date = „{ $value }“ muss als JJJJ-MM-TT geschrieben werden
-import-problem-date-out-of-range = { $value } liegt außerhalb des zulässigen Bereichs
-import-problem-sum-mismatch = die Summe ({ $total }) passt nicht zum Betrag ({ $expected })
-import-problem-bad-parts = Anteile müssen positive Zahlen sein
-import-problem-transfer-needs-split = eine Überweisung braucht ein „split“
-import-problem-sends-and-receives = „{ $name }“ sendet und empfängt diese Überweisung zugleich
-import-problem-currency-needs-rate = „currency“ braucht ein „rate“
-import-problem-same-currency = „{ $code }“ ist die Währung des Projekts
-import-problem-unknown-currency = unbekannte Währung „{ $code }“
-import-problem-bad-rate = der Kurs muss eine positive Zahl sein
-import-problem-converted-out-of-range = der umgerechnete Betrag liegt außerhalb des zulässigen Bereichs
-import-problem-conversion-mismatch = der Betrag entspricht nicht dem Ausgangsbetrag mal dem Kurs
-import-problem-unknown-category = unbekannte Kategorie „{ $id }“
-import-problem-unknown-type = unbekannter Typ „{ $value }“
-import-problem-too-many-entries = zu viele Einträge: { $count }, höchstens 5000
-import-problem-too-many-people = { $count } Personen, höchstens 100
-import-problem-no-people = keine Beteiligten
-import-problem-file-total = die Einträge ergeben zusammen mehr als 10.000.000.000.000
-import-problem-row-unreadable = konnte im Export nicht gelesen werden: Exportiere das Projekt erneut von einem Gerät, auf dem es sich öffnet
-import-refused-too-large = Die Datei oder der kopierte Text ist größer als 5 MB. Teile sie auf zwei Projekte auf.
-import-refused-not-text = Das ist kein Text. Speichere es erneut als .json-Datei.
-import-refused-no-code = Die Zwischenablage enthält keinen Importcode. Kopiere die ganze Antwort des Assistenten und tippe dann auf „Erneut einfügen“.
-import-refused-prompt = Die Zwischenablage enthält den Prompt, nicht die Antwort des Assistenten. Füge den Prompt in die Unterhaltung mit deinem Assistenten ein, füge deine Ausgaben hinzu, kopiere dann seine ganze Antwort und tippe auf „Erneut einfügen“.
-import-refused-problem-list = Die Zwischenablage enthält die Liste der Probleme. Füge sie in die Unterhaltung mit dem Assistenten ein und kopiere dann seine korrigierte Antwort.
-import-refused-tricount = Die Zwischenablage enthält einen Tricount-Link. Nutze stattdessen „Aus Tricount“.
-import-refused-cut-off = Die Antwort scheint abgeschnitten zu sein. Bitte den Assistenten um eine .json-Datei statt Text.
-import-refused-malformed = Der Text ist in Zeile { $line }, Spalte { $column } fehlerhaft. Oft fehlt ein Komma oder ein Anführungszeichen. Bitte den Assistenten erneut um die Datei.
-import-refused-too-complex = Der Text ist in Zeile { $line }, Spalte { $column } zu tief verschachtelt oder zu lang.
-import-refused-not-counted = Keine Counted-Importdatei.
-import-refused-newer-version = Diese Datei stammt aus einer neueren Version: Aktualisiere Counted.
-import-refused-unreadable = Die Datei konnte nicht gelesen werden. Speichere sie erneut als .json-Datei.
-import-clipboard-empty = Die Zwischenablage enthält keinen Text. Kopiere die Antwort erneut. Ein aus einem Passwortmanager kopiertes Passwort wird nie gelesen.
-import-clipboard-denied = Counted konnte die Zwischenablage nicht lesen. Erlaube das Einfügen, wenn du gefragt wirst, oder wähle eine Datei.
-import-clipboard-denied-ios = Counted konnte die Zwischenablage nicht lesen. Erlaube es unter Einstellungen > Counted > Aus anderen Apps einsetzen, oder wähle eine Datei.
-import-clipboard-blocked-web = Counted konnte die Zwischenablage nicht lesen. Erlaube die Zwischenablage in den Einstellungen dieser Website, oder wähle eine Datei.
-import-unfinished = Import nicht abgeschlossen. Die Salden bleiben unvollständig, bis er fertig ist.
-import-resume = Fortsetzen
-import-resume-wrong-file = Das ist nicht die Datei, mit der dieser Import begonnen hat. Wähle dieselbe Datei erneut oder kopiere denselben Text.
-import-elsewhere = Import läuft auf einem anderen Gerät. Die Salden bleiben unvollständig, bis er fertig ist. Öffne das Projekt später erneut.
-import-finish-anyway = Trotzdem abschließen
-import-finish-anyway-warning = Einige Einträge können fehlen. Das Projekt zeigt die Salden dessen, was importiert wurde.
 
 ### Expenses
 
@@ -761,9 +561,6 @@ not-found-hint = Diese Seite gibt es nicht, oder sie ist umgezogen.
 payers-title-paid-by = Bezahlt von
 payers-title-sender = Absender
 payers-title-contributors = Beitragende
-payers-title-received-by = Empfänger
-gain-rule-notice = Ab jetzt schuldet, wer eine Einnahme erhält, den anderen ihren Anteil. Die Salden in dieser Gruppe haben sich geändert, und eine ausgeglichene Gruppe kann wieder Schulden zeigen: Gleiche sie mit einer Überweisung aus.
-gain-rule-notice-dismiss = Verstanden
 debtors-title-debtors = Schuldet
 debtors-title-recipients = Empfänger
 debtors-title-beneficiaries = Begünstigte
@@ -825,8 +622,6 @@ help-minimal-transfers-a = Der Algorithmus paart zuerst Salden, die sich exakt a
 help-import-tricount-q = Wie importiere ich ein Projekt aus Tricount?
 help-import-tricount-a = Tippe auf dem Startbildschirm unten auf „+“ und dann auf
 help-import-tricount-b = Füge den Freigabelink des Tricounts ein, den du importieren willst.
-help-import-json-q = Wie importiere ich Ausgaben aus einer anderen App oder einer Tabelle?
-help-import-json-a = Counted liest eine JSON-Datei in seinem Importformat, und ein KI-Assistent kann sie aus fast allem erstellen. Tippe auf „+“, dann auf „Projekt importieren“ und „Prompt für einen KI-Assistenten kopieren“, oder wähle eine Datei, die du schon hast.
 help-encryption-q = Sind meine Daten verschlüsselt?
 help-encryption-a = Ja. Counted kombiniert zwei Zusagen:
 help-encryption-e2ee-term = Ende-zu-Ende-Verschlüsselung

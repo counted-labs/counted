@@ -93,7 +93,7 @@ pub async fn delete_with_password(email: String, password: &str) -> Result<(), S
     let mut last = ServerFnError::new(errors::INVALID_CREDENTIALS);
     for form in password_forms(password) {
         let proof = login_proof(salt.auth_version, &form, salt.salt.clone()).await?;
-        match delete_account_with_proof(Json(DeleteAccount { proof, lang: crate::i18n::try_current_lang() })).await {
+        match delete_account_with_proof(Json(DeleteAccount { proof })).await {
             Ok(()) => return Ok(()),
             Err(e) if is_invalid_credentials(&e) => last = e,
             Err(e) => return Err(e),

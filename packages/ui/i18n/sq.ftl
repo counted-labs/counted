@@ -46,60 +46,10 @@ queue-not-saved = Ky ndryshim nuk u ruajt dot në këtë pajisje. Asgjë nuk ndr
 unsent-title = Ndryshime të padërguara
 unsent-row-hint = Këto ndryshime nuk mund të dërgohen tani nga kjo pajisje. Mbeten këtu derisa të mund të dërgohen ose derisa t'i hedhësh poshtë.
 unsent-body = Prek një ndryshim për ta hedhur poshtë.
-unsent-body-choice = Prek një ndryshim për ta parë ose për ta hedhur poshtë.
 unsent-unnamed = Ndryshim pa emër
 unsent-discard-title = Ta hedhësh poshtë këtë ndryshim?
 unsent-discard-message = Do të fshihet nga kjo pajisje dhe nuk do të dërgohet kurrë.
 unsent-discard-failed = Ky ndryshim nuk u hodh dot poshtë: hapësira e kësaj pajisjeje është plot.
-choice-toast = Ndryshimi yt te „{ $name }” nuk u dërgua dot: pret zgjedhjen tënde.
-choice-toast-unnamed = Një ndryshim nuk u dërgua dot: pret zgjedhjen tënde.
-choice-badge = Pret zgjedhjen
-choice-unsent-waiting = Pret zgjedhjen tënde
-choice-unsent-discard-only = Mund vetëm të hidhet poshtë
-choice-kind-edit = Ndryshim i një shpenzimi
-choice-kind-delete = Fshirje e një shpenzimi
-choice-kind-add = Shpenzim i ri
-choice-kind-project = Ndryshim i projektit
-choice-conflict-title = Çfarë do të mbash?
-choice-conflict-body = E njëjta gjë u ndryshua në projekt para se të dërgohej ndryshimi yt. Për çdo pjesë, zgjidh çfarë mban. Deri atëherë, ndryshimi yt mbetet në këtë pajisje.
-choice-part-money = Shuma dhe ndarja
-choice-part-project = Emri dhe përshkrimi
-choice-part-newer = Kjo pjesë nuk mund të shfaqet këtu. Përditëso aplikacionin për të zgjedhur.
-choice-theirs = Tani në projekt
-choice-theirs-by = Ndryshuar nga { $name }
-choice-mine = Ndryshimi yt
-choice-keep-mine = Mbaj timin
-choice-keep-theirs = Mbaj atë të projektit
-choice-keep-theirs-hint = Ndryshimi yt në këtë pjesë do të hidhet poshtë.
-choice-pick-each = Për çdo pjesë, zgjidh çfarë mban.
-choice-apply = Zbato zgjedhjet e mia
-choice-discard-mine = Hidhe poshtë ndryshimin tim
-choice-changed-again = Ky shpenzim u ndryshua sërish në projekt pas zgjedhjes sate. Zgjidh sërish.
-choice-gone-title = Ky shpenzim u fshi
-choice-gone-body = U fshi para se të dërgohej ndryshimi yt dhe mbetet i fshirë. Nëse të duhet ende, kopjo atë që fute ose shto një shpenzim të ri.
-choice-gone-new-title = Ky shpenzim nuk u shtua dot
-choice-gone-new-body = Projekti u fshi ose nuk je më pjesë e tij. Nëse shpenzimi të duhet ende, kopjo atë që fute.
-choice-gone-project-title = Ky projekt u fshi
-choice-gone-project-body = U fshi para se të dërgohej ndryshimi yt dhe mbetet i fshirë. Ja projekti siç e pa kjo pajisje, me ndryshimin tënd.
-choice-entered = Ajo që fute
-choice-copy-all = Kopjo të gjitha
-choice-copy-value = Kopjo këtë vlerë
-choice-discard = Hidhe poshtë këtë ndryshim
-choice-remove-title = Ky shpenzim u ndryshua
-choice-remove-body = U ndryshua në projekt para se të dërgohej fshirja jote. Ja shpenzimi siç është tani.
-choice-remove-keep = Mbaje shpenzimin
-choice-remove-anyway = Fshije gjithsesi
-choice-remove-confirm-title = Të fshihet ky shpenzim?
-choice-remove-confirm-body = Kjo fshirje pret konfirmimin tënd. Ja shpenzimi siç është tani.
-choice-move-body = U ndryshua në projekt para se të dërgohej zhvendosja jote. Asgjë nuk u zhvendos. Ja shpenzimi siç është tani. Nëse e zhvendos gjithsesi, ai ndryshim do të humbasë.
-choice-move-cancel = Anulo zhvendosjen
-choice-move-anyway = Zhvendose gjithsesi
-choice-moved-body = U kopjua te „{ $project }”, pastaj u ndryshua këtu para se të hiqej nga ky projekt. Tani për tani është në të dy projektet. Ja ai i këtij projekti siç është tani. Nëse e zhvendos gjithsesi, ai ndryshim do të humbasë.
-choice-part-status = Gjendja
-choice-on-device = Në këtë pajisje
-choice-unreadable-expense = Ky shpenzim nuk mund të verifikohet tani. Provo sërish kur të jesh në linjë.
-choice-unreadable-project = Ky projekt nuk mund të verifikohet tani. Provo sërish kur të jesh në linjë.
-choice-nothing-left = Nuk kishte mbetur asgjë për t'u hedhur poshtë: ky ndryshim ishte dërguar ose hedhur poshtë tashmë.
 
 ### Errors
 
@@ -241,9 +191,6 @@ verify-email-request-waiting = Emaili u verifikua. Një kërkesë për ndarje t�
 verify-email-back-to-login = Kthehu te identifikimi
 verify-email-intro = Fut fjalëkalimin tënd për të konfirmuar që kjo adresë është e jotja.
 verify-email-submit = Verifiko adresën time
-verify-email-link-damaged = Kjo lidhje duket e paplotë. Hape përsëri nga emaili ose kopjoje të plotë në shfletuesin tënd.
-verify-email-link-dead = Kjo lidhje nuk funksionon më. Mund të ketë skaduar (lidhjet vlejnë 24 orë) ose të jetë zëvendësuar nga një regjistrim më i ri. Hap emailin më të fundit ose merr një lidhje të re më poshtë.
-verify-email-new-link = Merr një lidhje të re
 
 ### Project status
 
@@ -420,153 +367,6 @@ import-tricount-link-label = Lidhja ose çelësi Tricount
 import-tricount-key-required = Fut një lidhje ose çelës Tricount.
 import-tricount-encryption-failed = Enkriptimi dështoi.
 import-tricount-unimportable = Asgjë nuk u importua: ky Tricount ka anëtarë me llogari Tricount ose shuma që nuk përputhen (hyrje të prekura: { $count }).
-import-tricount-income = Asgjë nuk u importua: ky Tricount ka të ardhura, që Counted nuk mund t'i importojë ende (hyrje të prekura: { $count }).
-projects-import = Importo një projekt
-import-from-tricount = Nga Tricount
-import-from-file = Nga një skedar .json
-import-paste = Ngjit nga kujtesa e fragmenteve
-import-privacy = Lexohet në këtë pajisje. Çdo shpenzim enkriptohet para se të dërgohet: serveri nuk mund ta lexojë.
-import-no-file = Nuk ke ende skedar?
-import-copy-prompt = Kopjo udhëzimet për një asistent IA
-import-guide = Udhëzues i formatit (në anglisht)
-import-assistant-hint = Ngjit udhëzimet në bisedë, pastaj shpenzimet e tua. Asistenti i lexon të gjitha: nëse preferon, zëvendëso emrat me inicialet.
-import-prompt-copied = Udhëzimet u kopjuan
-import-check-title = Kontrollo importimin
-import-new-project = { $currency } · projekt i ri
-import-export-copy = { $currency } · kopje e një eksporti të Counted
-import-participants = { $count ->
-    [one] 1 pjesëmarrës
-   *[other] { $count } pjesëmarrës
-}
-import-balances = Bilancet pas importimit · { $count ->
-    [one] 1 pjesëmarrës
-   *[other] { $count } pjesëmarrës
-}
-import-see-all = Shiko { $count } të tjerët
-import-count-expense = { $count ->
-    [one] 1 shpenzim
-   *[other] { $count } shpenzime
-}
-import-count-transfer = { $count ->
-    [one] 1 transfertë
-   *[other] { $count } transferta
-}
-import-count-gain = { $count ->
-    [one] 1 fitim
-   *[other] { $count } fitime
-}
-import-no-entries = Asnjë shpenzim
-import-period = Nga { $from } deri më { $to }
-import-converted = Konvertuar nga { $currencies }
-import-inferred-categories = { $count ->
-    [one] 1 shpenzim do të marrë një kategori sipas emrit të tij.
-   *[other] { $count } shpenzime do të marrin një kategori sipas emrit të tyre.
-}
-import-cents-adjusted = { $count ->
-    [one] 1 ndarje u rregullua me një cent.
-   *[other] { $count } ndarje u rregulluan me një cent.
-}
-import-legacy-negatives = { $count ->
-    [one] 1 hyrje ruan një shumë negative, siç e shkruante një version i vjetër i Counted.
-   *[other] { $count } hyrje ruajnë një shumë negative, siç i shkruante një version i vjetër i Counted.
-}
-import-export-lost = Nuk barten: shpenzimet e përsëritura (ato të krijuara tashmë ruhen), kategoritë e personalizuara ose të riemërtuara, emoji dhe buxhetet, kush mori cilin pjesëmarrës, kush shtoi çdo shpenzim. Serveri nuk mund ta lexojë kopjen, vetëm të hamendësojë se ajo përsërit një projekt ekzistues.
-import-removed-unknown = Ky eksport vjen nga një version i vjetër: pjesëmarrësit e hequr kthehen si pjesëmarrës.
-import-compare = Krahasoje me llogaritë e tua. Counted kontrollon që çdo shpenzim të dalë saktë, por nuk mund ta dijë nëse një shumë është lexuar gabim.
-import-clear-clipboard = Pastro kujtesën e fragmenteve pas importimit
-import-clear-clipboard-hint = Fshihet vetëm elementi i kopjuar, jo historiku i tastierës.
-import-clipboard-not-cleared = Kujtesa e fragmenteve nuk u pastrua dot.
-import-confirm = Importo projektin
-import-confirm-empty = Krijo projektin
-import-sending-title = Duke importuar
-import-sent-count = Hyrje të dërguara: { $sent } / { $total }
-import-sending-hint = Shpenzimet enkriptohen në këtë pajisje para se të dërgohen. Mbaje Counted të hapur deri në fund.
-import-failed-title = Importimi dështoi
-import-failed-count = { $count ->
-    [one] 1 problem.
-   *[other] { $count } probleme.
-} Nuk u krijua asgjë. Rregulloje, pastaj provo përsëri.
-import-entry = Hyrja { $number }
-import-entry-named = Hyrja { $number } „{ $name }”
-import-field-line = { $field }: { $message }
-import-more-problems = dhe { $count } të tjera
-import-copy-problems = Kopjo problemet
-import-copy-problems-hint = Nëse skedarin e shkroi një asistent IA, ngjiti në të njëjtën bisedë: do të dijë si ta rregullojë. Përndryshe, dërgoja atij që ta dha skedarin.
-import-problems-copied = Problemet u kopjuan
-import-pick-again = Zgjidh një skedar tjetër
-import-paste-again = Ngjit përsëri
-import-pick-file = Zgjidh një skedar
-import-field-project = Projekti
-import-field-participants = Pjesëmarrësit
-import-field-name = Emri
-import-field-date = Data
-import-field-amount = Shuma
-import-field-paid-by = Paguar nga
-import-field-split = Për kë
-import-field-type = Lloji
-import-field-currency = Monedha
-import-field-rate = Kursi i këmbimit
-import-field-category = Kategoria
-import-field-description = Shënim
-import-problem-unknown-field = fushë e panjohur „{ $key }”
-import-problem-unknown-field-unnamed = një emër fushe nuk është pjesë e formatit
-import-problem-missing-field = mungon fusha „{ $key }”
-import-problem-null-field = „{ $key }” është null
-import-problem-duplicate-key = „{ $key }” është shkruar dy herë në të njëjtin objekt
-import-problem-wrong-shape = kjo vlerë ka llojin e gabuar
-import-problem-shape-paid-by = duhet të jetë një emër ose një objekt me emra dhe shuma
-import-problem-shape-split = duhet të jetë një listë emrash, {"{"}"amounts": ...{"}"} ose {"{"}"parts": ...{"}"}
-import-problem-not-a-participant = „{ $name }” nuk është pjesëmarrës
-import-problem-appears-twice = „{ $name }” shfaqet dy herë
-import-problem-twins = „{ $first }” dhe „{ $second }” mund të ngatërrohen me njëri-tjetrin
-import-problem-hidden = përmban një karakter të padukshëm ({ $char })
-import-problem-too-many-marks = shumë shenja diakritike mbi një shkronjë
-import-problem-empty = është bosh
-import-problem-too-long = më i gjatë se { $max } karaktere
-import-problem-not-positive = duhet të jetë numër pozitiv
-import-problem-amount-out-of-range = shuma është jashtë kufijve
-import-problem-too-many-decimals = më shumë se dy shifra dhjetore
-import-problem-bad-date = „{ $value }” duhet shkruar VVVV-MM-DD
-import-problem-date-out-of-range = { $value } është jashtë kufijve
-import-problem-sum-mismatch = totali ({ $total }) nuk përputhet me shumën ({ $expected })
-import-problem-bad-parts = pjesët duhet të jenë numra pozitivë
-import-problem-transfer-needs-split = një transfertë ka nevojë për një „split”
-import-problem-sends-and-receives = „{ $name }” edhe dërgon, edhe merr këtë transfertë
-import-problem-currency-needs-rate = „currency” ka nevojë për një „rate”
-import-problem-same-currency = „{ $code }” është monedha e projektit
-import-problem-unknown-currency = monedhë e panjohur „{ $code }”
-import-problem-bad-rate = kursi i këmbimit duhet të jetë numër pozitiv
-import-problem-converted-out-of-range = shuma e konvertuar është jashtë kufijve
-import-problem-conversion-mismatch = shuma nuk përputhet me shumën fillestare shumëzuar me kursin e këmbimit
-import-problem-unknown-category = kategori e panjohur „{ $id }”
-import-problem-unknown-type = lloj i panjohur „{ $value }”
-import-problem-too-many-entries = shumë hyrje: { $count }, të shumtën 5000
-import-problem-too-many-people = { $count } persona, të shumtën 100
-import-problem-no-people = asnjë pjesëmarrës
-import-problem-file-total = hyrjet kalojnë gjithsej 10 000 000 000 000
-import-problem-row-unreadable = nuk u lexua dot në eksport: eksporto sërish projektin nga një pajisje ku hapet
-import-refused-too-large = Skedari ose teksti i kopjuar është më i madh se 5 MB. Ndaje në dy projekte.
-import-refused-not-text = Ky nuk është tekst. Ruaje sërish si skedar .json.
-import-refused-no-code = Kujtesa e fragmenteve nuk përmban asnjë kod importimi. Kopjo të gjithë përgjigjen e asistentit, pastaj prek „Ngjit përsëri”.
-import-refused-prompt = Kujtesa e fragmenteve përmban udhëzimet, jo përgjigjen e asistentit. Ngjit udhëzimet në bisedën me asistentin tënd, shto shpenzimet e tua, pastaj kopjo të gjithë përgjigjen e tij dhe prek „Ngjit përsëri”.
-import-refused-problem-list = Kujtesa e fragmenteve përmban listën e problemeve. Ngjite në bisedën e asistentit, pastaj kopjo përgjigjen e tij të korrigjuar.
-import-refused-tricount = Kujtesa e fragmenteve përmban një lidhje Tricount. Përdor më mirë „Nga Tricount”.
-import-refused-cut-off = Përgjigjja duket e prerë. Kërkoji asistentit një skedar .json në vend të tekstit.
-import-refused-malformed = Teksti është i formuar gabim në rreshtin { $line }, kolonën { $column }. Shpesh mungon një presje ose një thonjëz. Kërkoji sërish skedarin asistentit.
-import-refused-too-complex = Teksti ka shumë nivele të futura ose është shumë i gjatë në rreshtin { $line }, kolonën { $column }.
-import-refused-not-counted = Ky nuk është skedar importimi i Counted.
-import-refused-newer-version = Ky skedar vjen nga një version më i ri: përditëso Counted.
-import-refused-unreadable = Skedari nuk u lexua dot. Ruaje sërish si skedar .json.
-import-clipboard-empty = Kujtesa e fragmenteve nuk përmban tekst. Kopjo sërish përgjigjen. Një fjalëkalim i kopjuar nga një menaxher fjalëkalimesh nuk lexohet kurrë.
-import-clipboard-denied = Counted nuk mundi të lexonte kujtesën e fragmenteve. Lejo ngjitjen kur të kërkohet, ose zgjidh një skedar.
-import-clipboard-denied-ios = Counted nuk mundi të lexonte kujtesën e fragmenteve. Lejoje te Settings > Counted > Paste from Other Apps, ose zgjidh një skedar.
-import-clipboard-blocked-web = Counted nuk mundi të lexonte kujtesën e fragmenteve. Lejo kujtesën e fragmenteve te cilësimet e këtij sajti, ose zgjidh një skedar.
-import-unfinished = Importimi nuk ka përfunduar. Bilancet do të jenë të paplota deri në fund.
-import-resume = Vazhdo
-import-resume-wrong-file = Ky nuk është skedari me të cilin nisi ky import. Zgjidh sërish të njëjtin skedar ose kopjo të njëjtin tekst.
-import-elsewhere = Importim në vazhdim në një pajisje tjetër. Bilancet do të jenë të paplota deri në fund. Hape sërish projektin më vonë.
-import-finish-anyway = Përfundo gjithsesi
-import-finish-anyway-warning = Mund të mungojnë disa hyrje. Projekti do të shfaqë bilancet e asaj që u importua.
 
 ### Expenses
 
@@ -867,9 +667,6 @@ not-found-hint = Kjo faqe nuk ekziston, ose është zhvendosur.
 payers-title-paid-by = Paguar nga
 payers-title-sender = Dërguesi
 payers-title-contributors = Kontribuesit
-payers-title-received-by = Marrësi
-gain-rule-notice = Tani e tutje, kush merr një fitim u detyrohet të tjerëve pjesën e tyre. Bilancet në këtë grup kanë ndryshuar dhe një grup i shlyer mund të tregojë sërish borxhe: shlyeji me një transfertë.
-gain-rule-notice-dismiss = E kuptova
 debtors-title-debtors = Kanë borxh
 debtors-title-recipients = Marrësit
 debtors-title-beneficiaries = Përfituesit
@@ -931,8 +728,6 @@ help-minimal-transfers-a = Algoritmi fillimisht çifton bilancet që anulojnë n
 help-import-tricount-q = Si të importoj një projekt nga Tricount?
 help-import-tricount-a = Nga ekrani kryesor, prek butonin „+” poshtë, pastaj
 help-import-tricount-b = Ngjit lidhjen e ndarjes së Tricount-it që dëshiron të importosh.
-help-import-json-q = Si të importoj shpenzime nga një aplikacion tjetër ose nga një fletëllogaritëse?
-help-import-json-a = Counted lexon një skedar JSON në formatin e tij të importimit, dhe një asistent IA mund ta shkruajë nga pothuajse çdo gjë. Prek „+”, pastaj „Importo një projekt” dhe „Kopjo udhëzimet për një asistent IA”, ose zgjidh një skedar që e ke tashmë.
 help-encryption-q = A janë të dhënat e mia të enkriptuara?
 help-encryption-a = Po. Counted kombinon dy garanci:
 help-encryption-e2ee-term = Enkriptim nga skaji në skaj

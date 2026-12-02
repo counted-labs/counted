@@ -155,7 +155,10 @@ mod ios {
                     let key = ui::crypto::generate_key();
                     match (add(&key), read()) {
                         (status, Ok(back)) if status == errSecSuccess && back == key => StoreKey::Ready { key, created: true },
-                        _ => StoreKey::Locked,
+                        (added, back) => {
+                            tracing::error!("counted: store key keychain add failed: add {added}, read back {:?}", back.map(|bytes| bytes.len()));
+                            StoreKey::Locked
+                        }
                     }
                 }
                 Err(status) if status == errSecItemNotFound => StoreKey::Lost,

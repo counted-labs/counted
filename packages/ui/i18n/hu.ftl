@@ -46,60 +46,10 @@ queue-not-saved = Ezt a módosítást nem sikerült menteni ezen az eszközön. 
 unsent-title = El nem küldött módosítások
 unsent-row-hint = Ezeket a módosításokat most nem lehet elküldeni erről az eszközről. Itt maradnak, amíg el nem küldhetők, vagy amíg el nem veted őket.
 unsent-body = Koppints egy módosításra az elvetéséhez.
-unsent-body-choice = Koppints egy módosításra a megtekintéséhez vagy elvetéséhez.
 unsent-unnamed = Név nélküli módosítás
 unsent-discard-title = Elveted ezt a módosítást?
 unsent-discard-message = Törlődik erről az eszközről, és soha nem lesz elküldve.
 unsent-discard-failed = Ezt a módosítást nem sikerült elvetni: az eszköz tárhelye megtelt.
-choice-toast = A(z) „{ $name }” módosításodat nem sikerült elküldeni: a döntésedre vár.
-choice-toast-unnamed = Egy módosítást nem sikerült elküldeni: a döntésedre vár.
-choice-badge = Döntésre vár
-choice-unsent-waiting = A döntésedre vár
-choice-unsent-discard-only = Csak elvethető
-choice-kind-edit = Kiadás módosítása
-choice-kind-delete = Kiadás törlése
-choice-kind-add = Új kiadás
-choice-kind-project = Projekt módosítása
-choice-conflict-title = Mit szeretnél megtartani?
-choice-conflict-body = Ugyanezt módosították a projektben, mielőtt a módosításodat el lehetett volna küldeni. Minden résznél válaszd ki, mit tartasz meg. Addig a módosításod ezen az eszközön marad.
-choice-part-money = Összeg és felosztás
-choice-part-project = Név és leírás
-choice-part-newer = Ez a rész itt nem jeleníthető meg. Frissítsd az alkalmazást, hogy választhass.
-choice-theirs = Most a projektben
-choice-theirs-by = Módosította: { $name }
-choice-mine = A te módosításod
-choice-keep-mine = Az enyém megtartása
-choice-keep-theirs = A projektben lévő megtartása
-choice-keep-theirs-hint = Az erre a részre vonatkozó módosításod elvetésre kerül.
-choice-pick-each = Minden résznél válaszd ki, mit tartasz meg.
-choice-apply = Választásaim alkalmazása
-choice-discard-mine = Módosításom elvetése
-choice-changed-again = Ezt a kiadást a választásod óta újra módosították a projektben. Válassz újra.
-choice-gone-title = Ezt a kiadást törölték
-choice-gone-body = Törölték, mielőtt a módosításodat el lehetett volna küldeni, és törölve is marad. Ha még szükséged van rá, másold ki, amit beírtál, vagy adj hozzá egy új kiadást.
-choice-gone-new-title = Ezt a kiadást nem sikerült hozzáadni
-choice-gone-new-body = A projektet törölték, vagy már nem vagy a tagja. Ha még szükséged van a kiadásra, másold ki, amit beírtál.
-choice-gone-project-title = Ezt a projektet törölték
-choice-gone-project-body = Törölték, mielőtt a módosításodat el lehetett volna küldeni, és törölve is marad. Itt a projekt úgy, ahogy ez az eszköz látta, a módosításoddal.
-choice-entered = Amit beírtál
-choice-copy-all = Összes másolása
-choice-copy-value = Érték másolása
-choice-discard = Módosítás elvetése
-choice-remove-title = Ezt a kiadást módosították
-choice-remove-body = A projektben módosították, mielőtt a törlésedet el lehetett volna küldeni. Itt a kiadás úgy, ahogy most van.
-choice-remove-keep = Kiadás megtartása
-choice-remove-anyway = Törlés mégis
-choice-remove-confirm-title = Törlöd ezt a kiadást?
-choice-remove-confirm-body = Ez a törlés a megerősítésedre vár. Itt a kiadás úgy, ahogy most van.
-choice-move-body = A projektben módosították, mielőtt az áthelyezésedet el lehetett volna küldeni. Semmi sem lett áthelyezve. Itt a kiadás úgy, ahogy most van. Ha mégis áthelyezed, az a módosítás elvész.
-choice-move-cancel = Áthelyezés visszavonása
-choice-move-anyway = Áthelyezés mégis
-choice-moved-body = Átmásoltuk ide: „{ $project }”, majd itt módosították, mielőtt ebből a projektből el lehetett volna távolítani. Egyelőre mindkét projektben szerepel. Itt az ebben a projektben lévő kiadás úgy, ahogy most van. Ha mégis áthelyezed, az a módosítás elvész.
-choice-part-status = Állapot
-choice-on-device = Ezen az eszközön
-choice-unreadable-expense = Ezt a kiadást most nem lehet ellenőrizni. Próbáld újra, ha online leszel.
-choice-unreadable-project = Ezt a projektet most nem lehet ellenőrizni. Próbáld újra, ha online leszel.
-choice-nothing-left = Már nem volt mit elvetni: ezt a módosítást már elküldték vagy elvetették.
 
 ### Errors
 
@@ -241,9 +191,6 @@ verify-email-request-waiting = E-mail megerősítve. Megosztási kérelem vár r
 verify-email-back-to-login = Vissza a bejelentkezéshez
 verify-email-intro = Add meg a jelszavad, hogy megerősítsd: ez a cím a tiéd.
 verify-email-submit = Címem megerősítése
-verify-email-link-damaged = Ez a link hiányosnak tűnik. Nyisd meg újra az e-mailből, vagy másold be teljes egészében a böngésződbe.
-verify-email-link-dead = Ez a link már nem működik. Lehet, hogy lejárt (a linkek 24 óráig érvényesek), vagy egy újabb regisztráció váltotta fel. Nyisd meg a legfrissebb e-mailt, vagy kérj új linket lent.
-verify-email-new-link = Új link kérése
 
 ### Project status
 
@@ -420,153 +367,6 @@ import-tricount-link-label = Tricount link vagy kulcs
 import-tricount-key-required = Adj meg egy Tricount linket vagy kulcsot.
 import-tricount-encryption-failed = A titkosítás nem sikerült.
 import-tricount-unimportable = Semmi sem lett importálva: ebben a Tricountban Tricount-fiókkal rendelkező tagok vagy nem egyező összegek vannak (érintett tételek: { $count }).
-import-tricount-income = Semmi sem lett importálva: ebben a Tricountban bevételek vannak, amelyeket a Counted még nem tud importálni (érintett tételek: { $count }).
-projects-import = Projekt importálása
-import-from-tricount = Tricountból
-import-from-file = .json fájlból
-import-paste = Beillesztés a vágólapról
-import-privacy = Beolvasás ezen az eszközön. Minden kiadást titkosítunk küldés előtt: a szerver nem tudja elolvasni.
-import-no-file = Még nincs fájlod?
-import-copy-prompt = Prompt másolása MI-asszisztensnek
-import-guide = Formátumleírás (angolul)
-import-assistant-hint = Illeszd be a promptot a beszélgetésbe, utána a kiadásaidat. Az asszisztens mindent elolvas: ha szeretnéd, cseréld a neveket monogramra.
-import-prompt-copied = Prompt másolva
-import-check-title = Import ellenőrzése
-import-new-project = { $currency } · új projekt
-import-export-copy = { $currency } · Counted-export másolata
-import-participants = { $count ->
-    [one] 1 résztvevő
-   *[other] { $count } résztvevő
-}
-import-balances = Egyenlegek az import után · { $count ->
-    [one] 1 résztvevő
-   *[other] { $count } résztvevő
-}
-import-see-all = A többi { $count } megtekintése
-import-count-expense = { $count ->
-    [one] 1 kiadás
-   *[other] { $count } kiadás
-}
-import-count-transfer = { $count ->
-    [one] 1 átutalás
-   *[other] { $count } átutalás
-}
-import-count-gain = { $count ->
-    [one] 1 bevétel
-   *[other] { $count } bevétel
-}
-import-no-entries = Nincsenek kiadások
-import-period = { $from } - { $to }
-import-converted = Átváltva innen: { $currencies }
-import-inferred-categories = { $count ->
-    [one] 1 kiadás a neve alapján kap kategóriát.
-   *[other] { $count } kiadás a neve alapján kap kategóriát.
-}
-import-cents-adjusted = { $count ->
-    [one] 1 felosztás egy centtel módosult.
-   *[other] { $count } felosztás egy centtel módosult.
-}
-import-legacy-negatives = { $count ->
-    [one] 1 tétel negatív összeget tart meg, ahogy a Counted egy régebbi verziója írta.
-   *[other] { $count } tétel negatív összeget tart meg, ahogy a Counted egy régebbi verziója írta őket.
-}
-import-export-lost = Nem kerül át: az ismétlődő kiadások (a már létrehozottak megmaradnak), az egyéni vagy átnevezett kategóriák, az emoji és a költségkeretek, hogy ki melyik résztvevőt jelölte meg, hogy ki adta hozzá az egyes kiadásokat. A szerver nem tudja elolvasni a másolatot, csak sejtheti, hogy egy meglévő projektet ismétel.
-import-removed-unknown = Ez az export egy régebbi verzióból származik: az eltávolított résztvevők résztvevőként térnek vissza.
-import-compare = Vesd össze a saját nyilvántartásoddal. A Counted ellenőrzi, hogy minden kiadás stimmel-e, de nem tudhatja, hogy egy összeget rosszul olvastak-e be.
-import-clear-clipboard = Vágólap törlése az import után
-import-clear-clipboard-hint = Csak a másolt elem törlődik, a billentyűzet előzményei nem.
-import-clipboard-not-cleared = A vágólapot nem sikerült törölni.
-import-confirm = Projekt importálása
-import-confirm-empty = Projekt létrehozása
-import-sending-title = Importálás
-import-sent-count = Elküldött tételek: { $sent } / { $total }
-import-sending-hint = A kiadásokat ezen az eszközön titkosítjuk küldés előtt. Hagyd nyitva a Countedet a végéig.
-import-failed-title = Az importálás nem sikerült
-import-failed-count = { $count ->
-    [one] 1 probléma.
-   *[other] { $count } probléma.
-} Semmi sem jött létre. Javítsd, majd próbáld újra.
-import-entry = { $number }. tétel
-import-entry-named = { $number }. tétel „{ $name }”
-import-field-line = { $field }: { $message }
-import-more-problems = és még { $count }
-import-copy-problems = Problémák másolása
-import-copy-problems-hint = Ha a fájlt egy MI-asszisztens írta, illeszd be őket ugyanabba a beszélgetésbe: tudni fogja, hogyan javítsa. Különben küldd el őket annak, aki a fájlt adta.
-import-problems-copied = Problémák másolva
-import-pick-again = Másik fájl választása
-import-paste-again = Beillesztés újra
-import-pick-file = Fájl választása
-import-field-project = Projekt
-import-field-participants = Résztvevők
-import-field-name = Név
-import-field-date = Dátum
-import-field-amount = Összeg
-import-field-paid-by = Fizette
-import-field-split = Kinek
-import-field-type = Típus
-import-field-currency = Pénznem
-import-field-rate = Árfolyam
-import-field-category = Kategória
-import-field-description = Megjegyzés
-import-problem-unknown-field = ismeretlen mező: „{ $key }”
-import-problem-unknown-field-unnamed = egy mezőnév nem része a formátumnak
-import-problem-missing-field = hiányzó mező: „{ $key }”
-import-problem-null-field = „{ $key }” értéke null
-import-problem-duplicate-key = „{ $key }” kétszer szerepel ugyanabban az objektumban
-import-problem-wrong-shape = ennek az értéknek rossz a típusa
-import-problem-shape-paid-by = csak név vagy nevekből és összegekből álló objektum lehet
-import-problem-shape-split = csak nevek listája, {"{"}"amounts": ...{"}"} vagy {"{"}"parts": ...{"}"} lehet
-import-problem-not-a-participant = „{ $name }” nem résztvevő
-import-problem-appears-twice = „{ $name }” kétszer szerepel
-import-problem-twins = „{ $first }” és „{ $second }” összetéveszthető
-import-problem-hidden = láthatatlan karaktert tartalmaz ({ $char })
-import-problem-too-many-marks = túl sok ékezet egy betűn
-import-problem-empty = üres
-import-problem-too-long = hosszabb { $max } karakternél
-import-problem-not-positive = pozitív számnak kell lennie
-import-problem-amount-out-of-range = az összeg a megengedett tartományon kívül esik
-import-problem-too-many-decimals = kettőnél több tizedesjegy
-import-problem-bad-date = „{ $value }” helyes formája: ÉÉÉÉ-HH-NN
-import-problem-date-out-of-range = { $value } a megengedett tartományon kívül esik
-import-problem-sum-mismatch = a végösszeg ({ $total }) nem egyezik az összeggel ({ $expected })
-import-problem-bad-parts = a részarányoknak pozitív számoknak kell lenniük
-import-problem-transfer-needs-split = az átutaláshoz „split” kell
-import-problem-sends-and-receives = „{ $name }” egyszerre küldi és kapja ezt az átutalást
-import-problem-currency-needs-rate = a „currency” mellé „rate” kell
-import-problem-same-currency = „{ $code }” a projekt pénzneme
-import-problem-unknown-currency = ismeretlen pénznem: „{ $code }”
-import-problem-bad-rate = az árfolyamnak pozitív számnak kell lennie
-import-problem-converted-out-of-range = az átváltott összeg a megengedett tartományon kívül esik
-import-problem-conversion-mismatch = az összeg nem egyezik az eredeti összeg és az árfolyam szorzatával
-import-problem-unknown-category = ismeretlen kategória: „{ $id }”
-import-problem-unknown-type = ismeretlen típus: „{ $value }”
-import-problem-too-many-entries = túl sok tétel: { $count }, legfeljebb 5000
-import-problem-too-many-people = { $count } személy, legfeljebb 100
-import-problem-no-people = nincsenek résztvevők
-import-problem-file-total = a tételek összege meghaladja a 10 000 000 000 000-t
-import-problem-row-unreadable = nem sikerült beolvasni az exportból: exportáld újra a projektet egy olyan eszközről, ahol megnyílik
-import-refused-too-large = A fájl vagy a másolt szöveg nagyobb 5 MB-nál. Oszd két projektre.
-import-refused-not-text = Ez nem szöveg. Mentsd el újra .json fájlként.
-import-refused-no-code = A vágólapon nincs importkód. Másold ki az asszisztens teljes válaszát, majd koppints a „Beillesztés újra” gombra.
-import-refused-prompt = A vágólapon a prompt van, nem az asszisztens válasza. Illeszd be a promptot az asszisztenssel folytatott beszélgetésbe, add hozzá a kiadásaidat, majd másold ki a teljes válaszát, és koppints a „Beillesztés újra” gombra.
-import-refused-problem-list = A vágólapon a problémák listája van. Illeszd be az asszisztenssel folytatott beszélgetésbe, majd másold ki a javított válaszát.
-import-refused-tricount = A vágólapon egy Tricount link van. Használd inkább a „Tricountból” lehetőséget.
-import-refused-cut-off = Úgy tűnik, a válasz megszakadt. Kérj az asszisztenstől .json fájlt szöveg helyett.
-import-refused-malformed = A szöveg hibás a(z) { $line }. sor { $column }. oszlopában. Gyakran egy vessző vagy idézőjel hiányzik. Kérd el újra a fájlt az asszisztenstől.
-import-refused-too-complex = A szöveg túl mélyen egymásba ágyazott vagy túl hosszú a(z) { $line }. sor { $column }. oszlopában.
-import-refused-not-counted = Ez nem Counted-importfájl.
-import-refused-newer-version = Ez a fájl egy újabb verzióból származik: frissítsd a Countedet.
-import-refused-unreadable = A fájlt nem sikerült beolvasni. Mentsd el újra .json fájlként.
-import-clipboard-empty = A vágólapon nincs szöveg. Másold ki újra a választ. A jelszókezelőből másolt jelszót soha nem olvassuk be.
-import-clipboard-denied = A Counted nem tudta beolvasni a vágólapot. Engedélyezd a beillesztést, amikor kéri, vagy válassz fájlt.
-import-clipboard-denied-ios = A Counted nem tudta beolvasni a vágólapot. Engedélyezd itt: Beállítások > Counted > Beillesztés más appokból, vagy válassz fájlt.
-import-clipboard-blocked-web = A Counted nem tudta beolvasni a vágólapot. Engedélyezd a vágólapot az oldal beállításaiban, vagy válassz fájlt.
-import-unfinished = Az importálás nem fejeződött be. Az egyenlegek hiányosak lesznek, amíg be nem fejeződik.
-import-resume = Folytatás
-import-resume-wrong-file = Ez nem az a fájl, amellyel ez az importálás kezdődött. Válaszd ki újra ugyanazt a fájlt, vagy másold ki ugyanazt a szöveget.
-import-elsewhere = Egy másik eszközön importálás van folyamatban. Az egyenlegek hiányosak lesznek, amíg be nem fejeződik. Később nyisd meg újra a projektet.
-import-finish-anyway = Befejezés mégis
-import-finish-anyway-warning = Hiányozhatnak tételek. A projekt az importált rész egyenlegeit mutatja.
 
 ### Expenses
 
@@ -867,9 +667,6 @@ not-found-hint = Ez az oldal nem létezik, vagy elköltözött.
 payers-title-paid-by = Fizette
 payers-title-sender = Küldő
 payers-title-contributors = Hozzájárulók
-payers-title-received-by = Kapta
-gain-rule-notice = Mostantól aki bevételt kap, a többieknek tartozik a részükkel. A csoport egyenlegei megváltoztak, és egy rendezett csoport újra tartozást mutathat: rendezd átutalással.
-gain-rule-notice-dismiss = Értem
 debtors-title-debtors = Tartozik
 debtors-title-recipients = Címzettek
 debtors-title-beneficiaries = Kedvezményezettek
@@ -931,8 +728,6 @@ help-minimal-transfers-a = Az algoritmus először a pontosan kioltó egyenlegek
 help-import-tricount-q = Hogyan importálok projektet Tricountból?
 help-import-tricount-a = A kezdőképernyőn koppints az alsó „+” gombra, majd
 help-import-tricount-b = Illeszd be az importálni kívánt Tricount megosztási linkjét.
-help-import-json-q = Hogyan importálok kiadásokat egy másik alkalmazásból vagy táblázatból?
-help-import-json-a = A Counted beolvas egy JSON-fájlt a saját importformátumában, és egy MI-asszisztens szinte bármiből meg tudja írni. Koppints a „+” gombra, majd a „Projekt importálása” és a „Prompt másolása MI-asszisztensnek” pontra, vagy válassz egy meglévő fájlt.
 help-encryption-q = Titkosítva vannak az adataim?
 help-encryption-a = Igen. A Counted két garanciát egyesít:
 help-encryption-e2ee-term = Végpontok közötti titkosítás

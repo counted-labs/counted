@@ -24,9 +24,8 @@
 use std::collections::BTreeSet;
 use std::future::Future;
 
-use hkdf::Hkdf;
 use serde_json::Value;
-use sha2::Sha256;
+use sha2::{Digest, Sha256};
 use shared::entity::{self, EID, SLOT};
 use shared::merge::{self, Choice, Group, Kind, Payload, Side};
 use shared::time::Date;
@@ -131,10 +130,8 @@ pub trait Rows {
     fn delete(&mut self, at: Address, out: Deletion) -> impl Future<Output = Answer>;
 }
 
-/// `open` gives the plaintext of a pair under the project's current key only: it opens the served
-/// row too, and a row under a previous key is no row of the project now. The previous keys are for
-/// queue entries, whose pairs `queue_replay::prepare` reseals under the current key before they are
-/// sent (Q5). `seal` seals under the current key, padded.
+/// `open` gives the plaintext of a pair under the project's current key or one of its previous
+/// ones (Q5); `seal` seals under the current key, padded.
 pub trait Sealer {
     fn open(&self, pair: &EncryptedPair) -> Result<String, String>;
     fn seal(&self, payload: &Payload) -> Result<EncryptedPair, String>;
@@ -193,15 +190,12 @@ pub enum Outcome {
 pub enum Park {
     /// The row and the user changed one group differently, or the merge failed the form's check.
     Conflict(Box<Pending>),
-    /// A write whose row is gone: deleted wins, so its one choice is its discard, the sheet showing
-    /// `mine`, the values its user entered. No build adds the row back.
+    /// A write whose row is gone: "Add back with my changes" (a creation with a new id) or discard.
     Gone { mine: Payload },
     /// A remove whose row changed since the user deleted it: delete anyway ([`adopt`]) or keep.
     ChangedSinceRemoved(Seen),
-    /// An entry with a row and no `base` (a 3.4.0 entry parked by 3.4.1), or a write with no
-    /// `base_rev` whose `base` or row is of the old format and not as its user saw it: the whole row
-    /// against `mine`. `mine` is `None` for a remove, which is also parked so over an old-format
-    /// row holding the payload of `base` but not as seen, when the entry or the read has no `rev`.
+    /// An entry with a row and no `base` (a 3.4.0 entry parked by 3.4.1): the whole row against
+    /// `mine`, which is `None` for a remove.
     NoBase { seen: Seen, mine: Option<Payload> },
 }
 
@@ -261,27 +255,22 @@ pub enum Looked {
     Now(Outcome),
 }
 
-pub const HISTORY_LABEL: &[u8] = b"counted.write_fresh.history.v2";
-
-/// The history entry's id for an edit or a remove at its generation (SPEC 15.9.1): 16 bytes of
-/// HKDF-SHA256 with the entry's 16 id bytes as input keying material, no salt, info
-/// [`HISTORY_LABEL`] || gen as 8 bytes big-endian, in the UUID v4 layout. No key goes in, so one
-/// entry and one generation give one id on every attempt, before and after any switch of project
-/// key, and a retry whose first attempt landed is left out by the server; a new generation is a
-/// new write and a new id. Only an entry whose id is never sent may derive one: `None` for an
-/// expense with no row, a creation among them, and for an entry whose `eid` is its own id, since
-/// a creation's id is sent as its row's and its history id is drawn at random at each send.
-pub fn history_id(entry: &Entry) -> Option<Uuid> {
-    if entry.eid == Some(entry.id) || (entry.slot == Slot::Expense && entry.row.is_none()) {
-        return None;
-    }
-    let mut info = HISTORY_LABEL.to_vec();
-    info.extend_from_slice(&entry.gen.to_be_bytes());
+/// The history entry's id for `entry` at `gen`: the first 16 bytes of
+/// SHA-256("counted.write_fresh.history.v1" || entry id || gen as 8 bytes big-endian), in the
+/// UUID v4 layout. One entry, one generation, one id on every attempt, so a retry whose first
+/// attempt landed is left out by the server (SPEC 15.9.1); a new generation is a new write and a
+/// new id. The entry id of a write or a remove is never sent, so the server cannot link the two.
+pub fn history_id(entry: Uuid, gen: u64) -> Uuid {
+    let mut hasher = Sha256::new();
+    hasher.update(b"counted.write_fresh.history.v1");
+    hasher.update(entry.as_bytes());
+    hasher.update(gen.to_be_bytes());
+    let digest = hasher.finalize();
     let mut bytes = [0u8; 16];
-    Hkdf::<Sha256>::new(None, entry.id.as_bytes()).expand(&info, &mut bytes).expect("16 bytes is a valid HKDF-SHA256 length");
+    bytes.copy_from_slice(&digest[..16]);
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    Some(Uuid::from_bytes(bytes))
+    Uuid::from_bytes(bytes)
 }
 
 /// Applies `entry` onto the row as it is now, rules 1 to 10 of item 0a.
@@ -306,8 +295,7 @@ pub async fn write_fresh<R: Rows, S: Sealer>(
                     Ok(sealed) => sealed,
                     Err(e) => return Outcome::Refused(Refusal::Seal(e)),
                 };
-                let Some(id) = entry_history_id(entry) else { return Outcome::Refused(Refusal::Creation) };
-                let landing = Landing { id, at: opened.at, before: &seen.payload, after: Some(&payload), changed: &changed };
+                let landing = Landing { id: entry_history_id(entry), at: opened.at, before: &seen.payload, after: Some(&payload), changed: &changed };
                 let history = match sealed_history(sealer, &mut history, landing) {
                     Ok(history) => history,
                     Err(e) => return Outcome::Refused(Refusal::Seal(e)),
@@ -321,8 +309,7 @@ pub async fn write_fresh<R: Rows, S: Sealer>(
                 }
             }
             Step::Delete(seen) => {
-                let Some(id) = entry_history_id(entry) else { return Outcome::Refused(Refusal::Creation) };
-                let landing = Landing { id, at: opened.at, before: &seen.payload, after: None, changed: &[] };
+                let landing = Landing { id: entry_history_id(entry), at: opened.at, before: &seen.payload, after: None, changed: &[] };
                 let history = match sealed_history(sealer, &mut history, landing) {
                     Ok(history) => history,
                     Err(e) => return Outcome::Refused(Refusal::Seal(e)),
@@ -557,15 +544,12 @@ fn merged(entry: &Entry, kind: Kind, base: &Payload, seen: Seen, mine: &Payload,
 }
 
 /// A legacy row's money is in its `payments` rows, which no comparison of payloads sees. So the
-/// intent is sent whole, unmerged, only onto the row exactly as its user saw it ([`as_seen`]). An
-/// intent that is legacy too would make the server drop those rows. A row not as seen is refused at
-/// a `base_rev`, and with none waits for its user as an entry with no `base` does.
+/// intent is sent whole, unmerged, only onto the row exactly as its user saw it and at the `rev`
+/// they saw, which the server enforces, since every write of an expense moves `rev`. An intent
+/// that is legacy too would make the server drop those rows.
 fn onto_legacy(entry: &Entry, kind: Kind, base: &Payload, seen: Seen, mine: &Payload, check: &impl Fn(&Payload) -> Vec<Group>) -> Step {
-    if legacy(mine) {
+    if !as_seen(entry, base, &seen) || legacy(mine) {
         return Step::Done(Outcome::Refused(Refusal::Legacy));
-    }
-    if !as_seen(entry, base, &seen) {
-        return Step::Done(not_as_seen(entry, seen, Some(mine)));
     }
     let refused = check(mine);
     if !refused.is_empty() {
@@ -575,42 +559,23 @@ fn onto_legacy(entry: &Entry, kind: Kind, base: &Payload, seen: Seen, mine: &Pay
     Step::Write { seen, payload: mine.clone(), changed }
 }
 
-/// The row exactly as its user saw it: the same payload, and either the pair the entry holds as
-/// `base`, byte for byte, or the `rev` it names. The server changes an expense's `payments` only
-/// with a write of its payload, which every client seals anew under a random iv, and which moves
-/// `rev`; a key change reseals the payload, which only makes the pair differ.
 fn as_seen(entry: &Entry, base: &Payload, seen: &Seen) -> bool {
-    let same_pair = entry.base.as_ref() == Some(&seen.pair);
-    let same_rev = matches!((entry.base_rev, seen.rev), (Some(a), Some(b)) if a == b);
-    differing_keys(base, &seen.payload).is_empty() && (same_pair || same_rev)
+    differing_keys(base, &seen.payload).is_empty() && entry.base_rev.is_some() && entry.base_rev == seen.rev
 }
 
-fn not_as_seen(entry: &Entry, seen: Seen, mine: Option<&Payload>) -> Outcome {
-    match entry.base_rev {
-        Some(_) => Outcome::Refused(Refusal::Legacy),
-        None => Outcome::Parked(Park::NoBase { seen, mine: mine.cloned() }),
-    }
-}
-
-/// Rule 5: deleted only as the user saw it. An `eid` or `slot` present on both sides with two
-/// values names another entity, refused; one added or dropped since is a change like any other. A
-/// legacy row with the payload of `base` but not as seen ([`as_seen`]) is never refused for a
-/// remove: with both revisions known they differ, so a write landed since and it is asked as
-/// changed; with one unknown it is confirmed like an entry with no `base`.
+/// Rule 5: deleted only as the user saw it, a legacy row only as [`onto_legacy`] writes one. An
+/// `eid` or `slot` present on both sides with two values names another entity; one added or
+/// dropped since is a change like any other.
 fn removed(entry: &Entry, base: &Payload, seen: Seen) -> Step {
+    if (legacy(base) || legacy(&seen.payload)) && !as_seen(entry, base, &seen) {
+        return Step::Done(Outcome::Refused(Refusal::Legacy));
+    }
     let differing = differing_keys(base, &seen.payload);
-    let other_entity = [EID, SLOT].into_iter().any(|k| differing.contains(k) && base.contains_key(k) && seen.payload.contains_key(k));
-    if other_entity {
+    if [EID, SLOT].into_iter().any(|k| differing.contains(k) && base.contains_key(k) && seen.payload.contains_key(k)) {
         return Step::Done(Outcome::Refused(Refusal::OtherRow));
     }
     if !differing.is_empty() {
         return Step::Done(Outcome::Parked(Park::ChangedSinceRemoved(seen)));
-    }
-    if legacy(&seen.payload) && !as_seen(entry, base, &seen) {
-        return Step::Done(Outcome::Parked(match (entry.base_rev, seen.rev) {
-            (Some(_), Some(_)) => Park::ChangedSinceRemoved(seen),
-            _ => Park::NoBase { seen, mine: None },
-        }));
     }
     Step::Delete(seen)
 }
@@ -630,7 +595,7 @@ fn gone(opened: &Opened) -> Outcome {
 }
 
 /// Rule 8, and SPEC 15.9.5 Q4's "refused for good".
-pub(crate) fn refused_or_later(status: u16, code: String) -> Outcome {
+fn refused_or_later(status: u16, code: String) -> Outcome {
     match status >= 500 || status == 426 || status == 429 {
         true => Outcome::RetryLater(Later::Server(status)),
         false => Outcome::Refused(Refusal::Server { status, code }),
@@ -657,10 +622,10 @@ fn changed_groups(kind: Kind, from: &Payload, to: &Payload) -> Vec<Group> {
     known.chain(differing.iter().filter(|k| !named(k)).cloned().map(Group::Unknown)).collect()
 }
 
-fn entry_history_id(entry: &Entry) -> Option<Uuid> {
+fn entry_history_id(entry: &Entry) -> Uuid {
     match flawed(Flaw::FreshHistoryId) {
-        true => Some(Uuid::new_v4()),
-        false => history_id(entry),
+        true => Uuid::new_v4(),
+        false => history_id(entry.id, entry.gen),
     }
 }
 

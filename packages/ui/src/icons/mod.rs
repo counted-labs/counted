@@ -1067,16 +1067,6 @@ pub fn AwardIcon(#[props(default = ICON_ACTION)] size: u32) -> Element {
 }
 
 #[component]
-pub fn CopyIcon(#[props(default = ICON_ACTION)] size: u32) -> Element {
-    rsx! {
-        svg { xmlns: "http://www.w3.org/2000/svg", "aria-hidden": "true", width: rem(size), height: rem(size), view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "1.75", stroke_linecap: "round", stroke_linejoin: "round",
-            rect { x: "9", y: "9", width: "13", height: "13", rx: "2" }
-            path { d: "M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" }
-        }
-    }
-}
-
-#[component]
 pub fn RefreshIcon(#[props(default = ICON_ACTION)] size: u32) -> Element {
     rsx! {
         svg { xmlns: "http://www.w3.org/2000/svg", "aria-hidden": "true", width: rem(size), height: rem(size), view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "1.75", stroke_linecap: "round", stroke_linejoin: "round",

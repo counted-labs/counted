@@ -1,5 +1,1 @@
-• Import a project from a .json file, read and encrypted on your device
-• Offline: if someone changed the same expense meanwhile, you choose what to keep and nothing is overwritten
-• Charts: every category keeps its own slice
-• Sign-up: an expired or incomplete verification link is flagged, with a new link one tap away
 • Small fixes and improvements

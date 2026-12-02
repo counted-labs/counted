@@ -47,60 +47,10 @@ queue-not-saved = Šīs izmaiņas neizdevās saglabāt šajā ierīcē. Nekas ne
 unsent-title = Nenosūtītās izmaiņas
 unsent-row-hint = Šīs izmaiņas pagaidām nevar nosūtīt no šīs ierīces. Tās paliek šeit, līdz tās varēs nosūtīt vai līdz tu tās atmet.
 unsent-body = Pieskaries izmaiņām, lai tās atmestu.
-unsent-body-choice = Pieskaries izmaiņām, lai tās apskatītu vai atmestu.
 unsent-unnamed = Izmaiņas bez nosaukuma
 unsent-discard-title = Atmest šīs izmaiņas?
 unsent-discard-message = Tās tiks izdzēstas no šīs ierīces un nekad netiks nosūtītas.
 unsent-discard-failed = Šīs izmaiņas neizdevās atmest: šīs ierīces krātuve ir pilna.
-choice-toast = Tavas izmaiņas „{ $name }” neizdevās nosūtīt: tās gaida tavu izvēli.
-choice-toast-unnamed = Izmaiņas neizdevās nosūtīt: tās gaida tavu izvēli.
-choice-badge = Gaida izvēli
-choice-unsent-waiting = Gaida tavu izvēli
-choice-unsent-discard-only = Var tikai atmest
-choice-kind-edit = Izdevuma izmaiņas
-choice-kind-delete = Izdevuma dzēšana
-choice-kind-add = Jauns izdevums
-choice-kind-project = Projekta izmaiņas
-choice-conflict-title = Ko tu gribi paturēt?
-choice-conflict-body = Tas pats projektā tika mainīts, pirms tavas izmaiņas izdevās nosūtīt. Katrai daļai izvēlies, ko paturi. Līdz tam tavas izmaiņas paliek šajā ierīcē.
-choice-part-money = Summa un sadalījums
-choice-part-project = Nosaukums un apraksts
-choice-part-newer = Šo daļu šeit nevar parādīt. Atjaunini lietotni, lai varētu izvēlēties.
-choice-theirs = Tagad projektā
-choice-theirs-by = Mainīja { $name }
-choice-mine = Tavas izmaiņas
-choice-keep-mine = Paturēt manējās
-choice-keep-theirs = Paturēt to, kas ir projektā
-choice-keep-theirs-hint = Tavas izmaiņas šajā daļā tiks atmestas.
-choice-pick-each = Katrai daļai izvēlies, ko paturi.
-choice-apply = Lietot manas izvēles
-choice-discard-mine = Atmest manas izmaiņas
-choice-changed-again = Šis izdevums projektā atkal tika mainīts pēc tavas izvēles. Izvēlies vēlreiz.
-choice-gone-title = Šis izdevums tika izdzēsts
-choice-gone-body = Tas tika izdzēsts, pirms tavas izmaiņas izdevās nosūtīt, un paliks izdzēsts. Ja tev tas vēl vajadzīgs, nokopē ievadītos datus vai pievieno jaunu izdevumu.
-choice-gone-new-title = Šo izdevumu neizdevās pievienot
-choice-gone-new-body = Projekts tika izdzēsts, vai arī tu vairs neesi projektā. Ja tev izdevums vēl vajadzīgs, nokopē ievadītos datus.
-choice-gone-project-title = Šis projekts tika izdzēsts
-choice-gone-project-body = Tas tika izdzēsts, pirms tavas izmaiņas izdevās nosūtīt, un paliks izdzēsts. Lūk, projekts, kādu to redzēja šī ierīce, ar tavām izmaiņām.
-choice-entered = Ievadītie dati
-choice-copy-all = Kopēt visu
-choice-copy-value = Kopēt šo vērtību
-choice-discard = Atmest šīs izmaiņas
-choice-remove-title = Šis izdevums tika mainīts
-choice-remove-body = Tas projektā tika mainīts, pirms tavu dzēšanu izdevās nosūtīt. Lūk, izdevums, kāds tas ir tagad.
-choice-remove-keep = Paturēt izdevumu
-choice-remove-anyway = Tomēr dzēst
-choice-remove-confirm-title = Dzēst šo izdevumu?
-choice-remove-confirm-body = Šī dzēšana gaida tavu apstiprinājumu. Lūk, izdevums, kāds tas ir tagad.
-choice-move-body = Tas projektā tika mainīts, pirms tavu pārvietošanu izdevās nosūtīt. Nekas netika pārvietots. Lūk, izdevums, kāds tas ir tagad. Ja tomēr to pārvietosi, šīs izmaiņas tiks zaudētas.
-choice-move-cancel = Atcelt pārvietošanu
-choice-move-anyway = Tomēr pārvietot
-choice-moved-body = Tas tika nokopēts uz „{ $project }” un pēc tam šeit mainīts, pirms to izdevās noņemt no šī projekta. Pagaidām tas ir abos projektos. Lūk, šī projekta izdevums, kāds tas ir tagad. Ja tomēr to pārvietosi, šīs izmaiņas tiks zaudētas.
-choice-part-status = Statuss
-choice-on-device = Šajā ierīcē
-choice-unreadable-expense = Šo izdevumu pašlaik nevar pārbaudīt. Mēģini vēlreiz, kad būsi tiešsaistē.
-choice-unreadable-project = Šo projektu pašlaik nevar pārbaudīt. Mēģini vēlreiz, kad būsi tiešsaistē.
-choice-nothing-left = Vairs nebija ko atmest: šīs izmaiņas jau bija nosūtītas vai atmestas.
 
 ### Errors
 
@@ -242,9 +192,6 @@ verify-email-request-waiting = E-pasts apstiprināts. Tevi gaida kopīgošanas p
 verify-email-back-to-login = Atpakaļ uz pieteikšanos
 verify-email-intro = Ievadi savu paroli, lai apstiprinātu, ka šī adrese ir tava.
 verify-email-submit = Apstiprināt manu adresi
-verify-email-link-damaged = Šī saite šķiet nepilnīga. Atver to vēlreiz no e-pasta vai iekopē to pilnībā savā pārlūkā.
-verify-email-link-dead = Šī saite vairs nedarbojas. Tā, iespējams, ir beigusies (saites ir derīgas 24 stundas) vai aizstāta ar jaunāku reģistrāciju. Atver jaunāko e-pastu vai saņem jaunu saiti zemāk.
-verify-email-new-link = Saņemt jaunu saiti
 
 ### Project status
 
@@ -422,162 +369,6 @@ import-tricount-link-label = Tricount saite vai atslēga
 import-tricount-key-required = Ievadi Tricount saiti vai atslēgu.
 import-tricount-encryption-failed = Šifrēšana neizdevās.
 import-tricount-unimportable = Nekas netika importēts: šajā Tricount ir dalībnieki ar Tricount kontu vai summas, kas nesakrīt (ietekmētie ieraksti: { $count }).
-import-tricount-income = Nekas netika importēts: šajā Tricount ir ienākumi, kurus Counted vēl nevar importēt (ietekmētie ieraksti: { $count }).
-projects-import = Importēt projektu
-import-from-tricount = No Tricount
-import-from-file = No .json faila
-import-paste = Ielīmēt no starpliktuves
-import-privacy = Nolasīts šajā ierīcē. Katrs izdevums tiek šifrēts pirms nosūtīšanas: serveris to nevar izlasīt.
-import-no-file = Vēl nav faila?
-import-copy-prompt = Kopēt uzvedni MI asistentam
-import-guide = Formāta ceļvedis (angļu valodā)
-import-assistant-hint = Ielīmē uzvedni sarunā un pēc tam savus izdevumus. Asistents izlasa visu: ja vēlies, aizstāj vārdus ar iniciāļiem.
-import-prompt-copied = Uzvedne nokopēta
-import-check-title = Pārbaudīt importu
-import-new-project = { $currency } · jauns projekts
-import-export-copy = { $currency } · Counted eksporta kopija
-import-participants = { $count ->
-    [zero] { $count } dalībnieku
-    [one] { $count } dalībnieks
-   *[other] { $count } dalībnieki
-}
-import-balances = Bilances pēc importa · { $count ->
-    [zero] { $count } dalībnieku
-    [one] { $count } dalībnieks
-   *[other] { $count } dalībnieki
-}
-import-see-all = Rādīt vēl { $count }
-import-count-expense = { $count ->
-    [zero] { $count } izdevumu
-    [one] { $count } izdevums
-   *[other] { $count } izdevumi
-}
-import-count-transfer = { $count ->
-    [zero] { $count } pārskaitījumu
-    [one] { $count } pārskaitījums
-   *[other] { $count } pārskaitījumi
-}
-import-count-gain = { $count ->
-    [zero] { $count } ieņēmumu
-    [one] { $count } ieņēmums
-   *[other] { $count } ieņēmumi
-}
-import-no-entries = Nav izdevumu
-import-period = { $from } - { $to }
-import-converted = Konvertēts no { $currencies }
-import-inferred-categories = { $count ->
-    [zero] { $count } izdevumu saņems kategoriju pēc nosaukuma.
-    [one] { $count } izdevums saņems kategoriju pēc nosaukuma.
-   *[other] { $count } izdevumi saņems kategoriju pēc nosaukuma.
-}
-import-cents-adjusted = { $count ->
-    [zero] { $count } sadalījumu tika koriģēti par vienu centu.
-    [one] { $count } sadalījums tika koriģēts par vienu centu.
-   *[other] { $count } sadalījumi tika koriģēti par vienu centu.
-}
-import-legacy-negatives = { $count ->
-    [zero] { $count } ierakstiem saglabājas negatīva summa, kā tos rakstīja vecāka Counted versija.
-    [one] { $count } ierakstam saglabājas negatīva summa, kā to rakstīja vecāka Counted versija.
-   *[other] { $count } ierakstiem saglabājas negatīva summa, kā tos rakstīja vecāka Counted versija.
-}
-import-export-lost = Netiek pārnests: regulārie izdevumi (jau izveidotie paliek), pielāgotās vai pārdēvētās kategorijas, emocijzīme un budžeti, kurš piesavinājās kuru dalībnieku, kurš pievienoja katru izdevumu. Serveris nevar izlasīt kopiju, tikai nojaust, ka tā atkārto esošu projektu.
-import-removed-unknown = Šis eksports ir no vecākas versijas: noņemtie dalībnieki atgriežas kā dalībnieki.
-import-compare = Salīdzini ar savu uzskaiti. Counted pārbauda, vai katrs izdevums sakrīt, bet nevar zināt, vai kāda summa nav nolasīta nepareizi.
-import-clear-clipboard = Notīrīt starpliktuvi pēc importa
-import-clear-clipboard-hint = Tiek notīrīts tikai nokopētais vienums, nevis tastatūras vēsture.
-import-clipboard-not-cleared = Starpliktuvi neizdevās notīrīt.
-import-confirm = Importēt projektu
-import-confirm-empty = Izveidot projektu
-import-sending-title = Importē
-import-sent-count = Nosūtītie ieraksti: { $sent } / { $total }
-import-sending-hint = Izdevumi tiek šifrēti šajā ierīcē pirms nosūtīšanas. Turi Counted atvērtu līdz beigām.
-import-failed-title = Imports neizdevās
-import-failed-count = { $count ->
-    [zero] { $count } problēmu.
-    [one] { $count } problēma.
-   *[other] { $count } problēmas.
-} Nekas netika izveidots. Izlabo un mēģini vēlreiz.
-import-entry = Ieraksts { $number }
-import-entry-named = Ieraksts { $number } „{ $name }”
-import-field-line = { $field }: { $message }
-import-more-problems = un vēl { $count }
-import-copy-problems = Kopēt problēmas
-import-copy-problems-hint = Ja failu uzrakstīja MI asistents, ielīmē tās tajā pašā sarunā: tas zinās, kā to izlabot. Citādi nosūti tās tam, kas tev iedeva failu.
-import-problems-copied = Problēmas nokopētas
-import-pick-again = Izvēlēties citu failu
-import-paste-again = Ielīmēt vēlreiz
-import-pick-file = Izvēlēties failu
-import-field-project = Projekts
-import-field-participants = Dalībnieki
-import-field-name = Nosaukums
-import-field-date = Datums
-import-field-amount = Summa
-import-field-paid-by = Maksāja
-import-field-split = Kam
-import-field-type = Veids
-import-field-currency = Valūta
-import-field-rate = Kurss
-import-field-category = Kategorija
-import-field-description = Piezīme
-import-problem-unknown-field = nezināms lauks „{ $key }”
-import-problem-unknown-field-unnamed = lauka nosaukums neietilpst formātā
-import-problem-missing-field = trūkst lauka „{ $key }”
-import-problem-null-field = „{ $key }” ir null
-import-problem-duplicate-key = „{ $key }” vienā objektā ierakstīts divreiz
-import-problem-wrong-shape = šai vērtībai ir nepareizs tips
-import-problem-shape-paid-by = jābūt vārdam vai vārdu un summu objektam
-import-problem-shape-split = jābūt vārdu sarakstam, {"{"}"amounts": ...{"}"} vai {"{"}"parts": ...{"}"}
-import-problem-not-a-participant = „{ $name }” nav dalībnieks
-import-problem-appears-twice = „{ $name }” parādās divreiz
-import-problem-twins = „{ $first }” un „{ $second }” var sajaukt vienu ar otru
-import-problem-hidden = satur neredzamu rakstzīmi ({ $char })
-import-problem-too-many-marks = pārāk daudz diakritisko zīmju uz viena burta
-import-problem-empty = ir tukšs
-import-problem-too-long = garāks par { $max } rakstzīmēm
-import-problem-not-positive = jābūt pozitīvam skaitlim
-import-problem-amount-out-of-range = summa ir ārpus pieļaujamā diapazona
-import-problem-too-many-decimals = vairāk nekā divi cipari aiz komata
-import-problem-bad-date = „{ $value }” jāraksta formātā GGGG-MM-DD
-import-problem-date-out-of-range = { $value } ir ārpus pieļaujamā diapazona
-import-problem-sum-mismatch = kopsumma ({ $total }) nesakrīt ar summu ({ $expected })
-import-problem-bad-parts = daļām jābūt pozitīviem skaitļiem
-import-problem-transfer-needs-split = pārskaitījumam vajag „split”
-import-problem-sends-and-receives = „{ $name }” gan sūta, gan saņem šo pārskaitījumu
-import-problem-currency-needs-rate = laukam „currency” vajag „rate”
-import-problem-same-currency = „{ $code }” ir projekta valūta
-import-problem-unknown-currency = nezināma valūta „{ $code }”
-import-problem-bad-rate = kursam jābūt pozitīvam skaitlim
-import-problem-converted-out-of-range = konvertētā summa ir ārpus pieļaujamā diapazona
-import-problem-conversion-mismatch = summa nesakrīt ar sākotnējo summu, kas reizināta ar kursu
-import-problem-unknown-category = nezināma kategorija „{ $id }”
-import-problem-unknown-type = nezināms veids „{ $value }”
-import-problem-too-many-entries = pārāk daudz ierakstu: { $count }, ne vairāk kā 5000
-import-problem-too-many-people = cilvēku skaits: { $count }, ne vairāk kā 100
-import-problem-no-people = nav dalībnieku
-import-problem-file-total = ierakstu kopsumma pārsniedz 10 000 000 000 000
-import-problem-row-unreadable = eksportā nevarēja nolasīt: eksportē projektu vēlreiz no ierīces, kurā tas atveras
-import-refused-too-large = Fails vai nokopētais teksts ir lielāks par 5 MB. Sadali to divos projektos.
-import-refused-not-text = Tas nav teksts. Saglabā to vēlreiz kā .json failu.
-import-refused-no-code = Starpliktuvē nav importa koda. Nokopē visu asistenta atbildi, tad pieskaries „Ielīmēt vēlreiz”.
-import-refused-prompt = Starpliktuvē ir uzvedne, nevis asistenta atbilde. Ielīmē uzvedni sarunā ar savu asistentu, pievieno savus izdevumus, tad nokopē visu tā atbildi un pieskaries „Ielīmēt vēlreiz”.
-import-refused-problem-list = Starpliktuvē ir problēmu saraksts. Ielīmē to sarunā ar asistentu, tad nokopē tā izlaboto atbildi.
-import-refused-tricount = Starpliktuvē ir Tricount saite. Tā vietā izmanto „No Tricount”.
-import-refused-cut-off = Šķiet, ka atbilde ir nogriezta. Palūdz asistentam .json failu teksta vietā.
-import-refused-malformed = Teksts ir nepareizi veidots { $line }. rindā, { $column }. kolonnā. Bieži trūkst komata vai pēdiņas. Palūdz asistentam failu vēlreiz.
-import-refused-too-complex = Teksts ir pārāk dziļi ligzdots vai pārāk garš { $line }. rindā, { $column }. kolonnā.
-import-refused-not-counted = Tas nav Counted importa fails.
-import-refused-newer-version = Šis fails ir no jaunākas versijas: atjaunini Counted.
-import-refused-unreadable = Failu neizdevās nolasīt. Saglabā to vēlreiz kā .json failu.
-import-clipboard-empty = Starpliktuvē nav teksta. Nokopē atbildi vēlreiz. Parole, kas nokopēta no paroļu pārvaldnieka, nekad netiek nolasīta.
-import-clipboard-denied = Counted nevarēja nolasīt starpliktuvi. Atļauj ielīmēšanu, kad tas tiek jautāts, vai izvēlies failu.
-import-clipboard-denied-ios = Counted nevarēja nolasīt starpliktuvi. Atļauj to sadaļā Iestatījumi > Counted > Ielīmēt no citām lietotnēm vai izvēlies failu.
-import-clipboard-blocked-web = Counted nevarēja nolasīt starpliktuvi. Atļauj starpliktuvi šīs vietnes iestatījumos vai izvēlies failu.
-import-unfinished = Imports nav pabeigts. Bilances būs nepilnīgas, līdz tas beigsies.
-import-resume = Atsākt
-import-resume-wrong-file = Šis nav fails, ar kuru sākās šis imports. Vēlreiz izvēlies to pašu failu vai nokopē to pašu tekstu.
-import-elsewhere = Imports notiek citā ierīcē. Bilances būs nepilnīgas, līdz tas beigsies. Atver projektu vēlreiz vēlāk.
-import-finish-anyway = Tomēr pabeigt
-import-finish-anyway-warning = Var trūkt dažu ierakstu. Projekts rādīs importētās daļas bilances.
 
 ### Expenses
 
@@ -882,9 +673,6 @@ not-found-hint = Šī lapa nepastāv vai ir pārvietota.
 payers-title-paid-by = Maksāja
 payers-title-sender = Sūtītājs
 payers-title-contributors = Ieguldītāji
-payers-title-received-by = Saņēma
-gain-rule-notice = Turpmāk tas, kurš saņem ieņēmumu, ir parādā pārējiem viņu daļu. Šīs grupas atlikumi ir mainījušies, un nokārtotā grupā atkal var parādīties parādi: nokārto tos ar pārskaitījumu.
-gain-rule-notice-dismiss = Sapratu
 debtors-title-debtors = Parādā
 debtors-title-recipients = Saņēmēji
 debtors-title-beneficiaries = Labuma guvēji
@@ -947,8 +735,6 @@ help-minimal-transfers-a = Algoritms vispirms savieno bilances, kas precīzi izl
 help-import-tricount-q = Kā importēt projektu no Tricount?
 help-import-tricount-a = Sākuma ekrānā pieskaries pogai „+” apakšā un tad
 help-import-tricount-b = Ielīmē importējamā Tricount kopīgošanas saiti.
-help-import-json-q = Kā importēt izdevumus no citas lietotnes vai izklājlapas?
-help-import-json-a = Counted nolasa JSON failu savā importa formātā, un MI asistents to var uzrakstīt gandrīz no jebkā. Pieskaries „+”, tad „Importēt projektu” un „Kopēt uzvedni MI asistentam” vai izvēlies failu, kas tev jau ir.
 help-encryption-q = Vai mani dati ir šifrēti?
 help-encryption-a = Jā. Counted apvieno divas garantijas:
 help-encryption-e2ee-term = Pilnīga šifrēšana

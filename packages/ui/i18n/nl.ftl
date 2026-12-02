@@ -45,60 +45,10 @@ queue-not-saved = Deze wijziging kon niet op dit apparaat worden opgeslagen. Er 
 unsent-title = Niet verzonden wijzigingen
 unsent-row-hint = Deze wijzigingen kunnen voorlopig niet vanaf dit apparaat worden verzonden. Ze blijven hier tot ze verzonden kunnen worden of tot je ze weggooit.
 unsent-body = Tik op een wijziging om die weg te gooien.
-unsent-body-choice = Tik op een wijziging om die te bekijken of weg te gooien.
 unsent-unnamed = Wijziging zonder naam
 unsent-discard-title = Deze wijziging weggooien?
 unsent-discard-message = Ze wordt van dit apparaat verwijderd en nooit verzonden.
 unsent-discard-failed = Deze wijziging kon niet worden weggegooid: de opslag van dit apparaat is vol.
-choice-toast = Je wijziging aan ‘{ $name }’ kon niet worden verzonden: ze wacht op je keuze.
-choice-toast-unnamed = Een wijziging kon niet worden verzonden: ze wacht op je keuze.
-choice-badge = Jouw keuze nodig
-choice-unsent-waiting = Wacht op je keuze
-choice-unsent-discard-only = Kan alleen worden weggegooid
-choice-kind-edit = Wijziging van een uitgave
-choice-kind-delete = Verwijdering van een uitgave
-choice-kind-add = Nieuwe uitgave
-choice-kind-project = Wijziging van het project
-choice-conflict-title = Wat wil je houden?
-choice-conflict-body = Hetzelfde is in het project gewijzigd voordat je wijziging kon worden verzonden. Kies per onderdeel wat je houdt. Tot dan blijft je wijziging op dit apparaat.
-choice-part-money = Bedrag en verdeling
-choice-part-project = Naam en beschrijving
-choice-part-newer = Dit onderdeel kan hier niet worden getoond. Werk de app bij om te kiezen.
-choice-theirs = Nu in het project
-choice-theirs-by = Gewijzigd door { $name }
-choice-mine = Jouw wijziging
-choice-keep-mine = Mijn wijziging houden
-choice-keep-theirs = Houden wat in het project staat
-choice-keep-theirs-hint = Je wijziging aan dit onderdeel wordt weggegooid.
-choice-pick-each = Kies per onderdeel wat je houdt.
-choice-apply = Mijn keuzes toepassen
-choice-discard-mine = Mijn wijziging weggooien
-choice-changed-again = Deze uitgave is sinds je keuze opnieuw gewijzigd in het project. Kies opnieuw.
-choice-gone-title = Deze uitgave is verwijderd
-choice-gone-body = Ze is verwijderd voordat je wijziging kon worden verzonden, en dat blijft zo. Heb je ze nog nodig? Kopieer wat je had ingevuld of voeg een nieuwe uitgave toe.
-choice-gone-new-title = Deze uitgave kon niet worden toegevoegd
-choice-gone-new-body = Het project is verwijderd, of je hoort er niet meer bij. Heb je de uitgave nog nodig? Kopieer wat je had ingevuld.
-choice-gone-project-title = Dit project is verwijderd
-choice-gone-project-body = Het is verwijderd voordat je wijziging kon worden verzonden, en dat blijft zo. Dit is het project zoals dit apparaat het zag, met je wijziging.
-choice-entered = Wat je had ingevuld
-choice-copy-all = Alles kopiëren
-choice-copy-value = Deze waarde kopiëren
-choice-discard = Deze wijziging weggooien
-choice-remove-title = Deze uitgave is gewijzigd
-choice-remove-body = Ze is in het project gewijzigd voordat je verwijdering kon worden verzonden. Dit is de uitgave zoals ze nu is.
-choice-remove-keep = Uitgave houden
-choice-remove-anyway = Toch verwijderen
-choice-remove-confirm-title = Deze uitgave verwijderen?
-choice-remove-confirm-body = Deze verwijdering wacht op je bevestiging. Dit is de uitgave zoals ze nu is.
-choice-move-body = Ze is in het project gewijzigd voordat je verplaatsing kon worden verzonden. Er is niets verplaatst. Dit is de uitgave zoals ze nu is. Als je ze toch verplaatst, gaat die wijziging verloren.
-choice-move-cancel = Verplaatsen annuleren
-choice-move-anyway = Toch verplaatsen
-choice-moved-body = Ze is naar ‘{ $project }’ gekopieerd en daarna hier gewijzigd voordat ze uit dit project kon worden verwijderd. Voorlopig staat ze in beide projecten. Dit is die van dit project zoals ze nu is. Als je ze toch verplaatst, gaat die wijziging verloren.
-choice-part-status = Status
-choice-on-device = Op dit apparaat
-choice-unreadable-expense = Deze uitgave kan nu niet worden gecontroleerd. Probeer het opnieuw zodra je online bent.
-choice-unreadable-project = Dit project kan nu niet worden gecontroleerd. Probeer het opnieuw zodra je online bent.
-choice-nothing-left = Er was niets meer om weg te gooien: deze wijziging was al verzonden of weggegooid.
 
 ### Errors
 
@@ -224,9 +174,6 @@ verify-email-request-waiting = E-mailadres geverifieerd. Er wacht een deelverzoe
 verify-email-back-to-login = Terug naar inloggen
 verify-email-intro = Voer je wachtwoord in om te bevestigen dat dit adres van jou is.
 verify-email-submit = Mijn adres bevestigen
-verify-email-link-damaged = Deze link lijkt onvolledig. Open hem opnieuw vanuit de e-mail, of kopieer hem in zijn geheel naar je browser.
-verify-email-link-dead = Deze link werkt niet meer. Hij is misschien verlopen (links zijn 24 uur geldig) of vervangen door een nieuwere registratie. Open de meest recente e-mail, of vraag hieronder een nieuwe link aan.
-verify-email-new-link = Nieuwe link ontvangen
 
 ### Project status
 
@@ -400,153 +347,6 @@ import-tricount-link-label = Tricount-link of -sleutel
 import-tricount-key-required = Voer een Tricount-link of -sleutel in.
 import-tricount-encryption-failed = Versleuteling mislukt.
 import-tricount-unimportable = Er is niets geïmporteerd: deze Tricount heeft leden met een Tricount-account of bedragen die niet kloppen (betrokken posten: { $count }).
-import-tricount-income = Er is niets geïmporteerd: deze Tricount heeft inkomsten, die Counted nog niet kan importeren (betrokken posten: { $count }).
-projects-import = Project importeren
-import-from-tricount = Uit Tricount
-import-from-file = Uit een .json-bestand
-import-paste = Plakken van het klembord
-import-privacy = Gelezen op dit apparaat. Elke uitgave wordt versleuteld voordat ze wordt verzonden: de server kan haar niet lezen.
-import-no-file = Nog geen bestand?
-import-copy-prompt = Prompt voor een AI-assistent kopiëren
-import-guide = Formaatgids (in het Engels)
-import-assistant-hint = Plak de prompt in het gesprek, daarna je uitgaven. De assistent leest alles: vervang namen door initialen als je dat liever hebt.
-import-prompt-copied = Prompt gekopieerd
-import-check-title = Import controleren
-import-new-project = { $currency } · nieuw project
-import-export-copy = { $currency } · kopie van een Counted-export
-import-participants = { $count ->
-    [one] 1 deelnemer
-   *[other] { $count } deelnemers
-}
-import-balances = Saldi na de import · { $count ->
-    [one] 1 deelnemer
-   *[other] { $count } deelnemers
-}
-import-see-all = De { $count } anderen bekijken
-import-count-expense = { $count ->
-    [one] 1 uitgave
-   *[other] { $count } uitgaven
-}
-import-count-transfer = { $count ->
-    [one] 1 overboeking
-   *[other] { $count } overboekingen
-}
-import-count-gain = { $count ->
-    [one] 1 inkomst
-   *[other] { $count } inkomsten
-}
-import-no-entries = Geen uitgaven
-import-period = { $from } tot { $to }
-import-converted = Omgerekend uit { $currencies }
-import-inferred-categories = { $count ->
-    [one] 1 uitgave krijgt een categorie op basis van haar naam.
-   *[other] { $count } uitgaven krijgen een categorie op basis van hun naam.
-}
-import-cents-adjusted = { $count ->
-    [one] 1 verdeling is met een cent aangepast.
-   *[other] { $count } verdelingen zijn met een cent aangepast.
-}
-import-legacy-negatives = { $count ->
-    [one] 1 post houdt een negatief bedrag, zoals een oudere versie van Counted het schreef.
-   *[other] { $count } posten houden een negatief bedrag, zoals een oudere versie van Counted ze schreef.
-}
-import-export-lost = Niet overgenomen: terugkerende uitgaven (de al aangemaakte blijven bewaard), eigen of hernoemde categorieën, de emoji en budgetten, wie welke deelnemer heeft geclaimd, wie elke uitgave heeft toegevoegd. De server kan de kopie niet lezen, alleen raden dat ze een bestaand project herhaalt.
-import-removed-unknown = Deze export komt uit een oudere versie: verwijderde deelnemers komen terug als deelnemers.
-import-compare = Vergelijk met je eigen administratie. Counted controleert of elke uitgave klopt, maar kan niet weten of een bedrag verkeerd is gelezen.
-import-clear-clipboard = Klembord wissen na de import
-import-clear-clipboard-hint = Alleen het gekopieerde item wordt gewist, niet de geschiedenis van het toetsenbord.
-import-clipboard-not-cleared = Het klembord kon niet worden gewist.
-import-confirm = Project importeren
-import-confirm-empty = Project aanmaken
-import-sending-title = Bezig met importeren
-import-sent-count = Verzonden posten: { $sent } / { $total }
-import-sending-hint = De uitgaven worden op dit apparaat versleuteld voordat ze worden verzonden. Houd Counted open tot het einde.
-import-failed-title = De import is mislukt
-import-failed-count = { $count ->
-    [one] 1 probleem.
-   *[other] { $count } problemen.
-} Er is niets aangemaakt. Los het op en probeer het opnieuw.
-import-entry = Post { $number }
-import-entry-named = Post { $number } ‘{ $name }’
-import-field-line = { $field }: { $message }
-import-more-problems = en nog { $count }
-import-copy-problems = Problemen kopiëren
-import-copy-problems-hint = Als een AI-assistent het bestand heeft geschreven, plak ze dan in hetzelfde gesprek: hij weet hoe hij het moet verbeteren. Stuur ze anders naar degene die je het bestand heeft gegeven.
-import-problems-copied = Problemen gekopieerd
-import-pick-again = Ander bestand kiezen
-import-paste-again = Opnieuw plakken
-import-pick-file = Bestand kiezen
-import-field-project = Project
-import-field-participants = Deelnemers
-import-field-name = Naam
-import-field-date = Datum
-import-field-amount = Bedrag
-import-field-paid-by = Betaald door
-import-field-split = Voor wie
-import-field-type = Type
-import-field-currency = Valuta
-import-field-rate = Koers
-import-field-category = Categorie
-import-field-description = Notitie
-import-problem-unknown-field = onbekend veld ‘{ $key }’
-import-problem-unknown-field-unnamed = een veldnaam hoort niet bij het formaat
-import-problem-missing-field = veld ‘{ $key }’ ontbreekt
-import-problem-null-field = ‘{ $key }’ is null
-import-problem-duplicate-key = ‘{ $key }’ staat twee keer in hetzelfde object
-import-problem-wrong-shape = deze waarde heeft het verkeerde type
-import-problem-shape-paid-by = moet een naam zijn of een object met namen en bedragen
-import-problem-shape-split = moet een lijst met namen, {"{"}"amounts": ...{"}"} of {"{"}"parts": ...{"}"} zijn
-import-problem-not-a-participant = ‘{ $name }’ is geen deelnemer
-import-problem-appears-twice = ‘{ $name }’ komt twee keer voor
-import-problem-twins = ‘{ $first }’ en ‘{ $second }’ kunnen met elkaar worden verward
-import-problem-hidden = bevat een onzichtbaar teken ({ $char })
-import-problem-too-many-marks = te veel accenten op één letter
-import-problem-empty = is leeg
-import-problem-too-long = langer dan { $max } tekens
-import-problem-not-positive = moet een positief getal zijn
-import-problem-amount-out-of-range = het bedrag valt buiten het bereik
-import-problem-too-many-decimals = meer dan twee decimalen
-import-problem-bad-date = ‘{ $value }’ moet als JJJJ-MM-DD worden geschreven
-import-problem-date-out-of-range = { $value } valt buiten het bereik
-import-problem-sum-mismatch = het totaal ({ $total }) komt niet overeen met het bedrag ({ $expected })
-import-problem-bad-parts = delen moeten positieve getallen zijn
-import-problem-transfer-needs-split = een overboeking heeft een ‘split’ nodig
-import-problem-sends-and-receives = ‘{ $name }’ verstuurt en ontvangt deze overboeking allebei
-import-problem-currency-needs-rate = ‘currency’ heeft een ‘rate’ nodig
-import-problem-same-currency = ‘{ $code }’ is de valuta van het project
-import-problem-unknown-currency = onbekende valuta ‘{ $code }’
-import-problem-bad-rate = de koers moet een positief getal zijn
-import-problem-converted-out-of-range = het omgerekende bedrag valt buiten het bereik
-import-problem-conversion-mismatch = het bedrag komt niet overeen met het oorspronkelijke bedrag maal de koers
-import-problem-unknown-category = onbekende categorie ‘{ $id }’
-import-problem-unknown-type = onbekend type ‘{ $value }’
-import-problem-too-many-entries = te veel posten: { $count }, maximaal 5000
-import-problem-too-many-people = { $count } personen, maximaal 100
-import-problem-no-people = geen deelnemers
-import-problem-file-total = de posten tellen op tot meer dan 10.000.000.000.000
-import-problem-row-unreadable = kon niet worden gelezen in de export: exporteer het project opnieuw vanaf een apparaat waarop het opent
-import-refused-too-large = Het bestand of de gekopieerde tekst is groter dan 5 MB. Splits het op in twee projecten.
-import-refused-not-text = Dit is geen tekst. Sla het opnieuw op als .json-bestand.
-import-refused-no-code = Het klembord bevat geen importcode. Kopieer het hele antwoord van de assistent en tik daarna op ‘Opnieuw plakken’.
-import-refused-prompt = Het klembord bevat de prompt, niet het antwoord van de assistent. Plak de prompt in het gesprek met je assistent, voeg je uitgaven toe, kopieer daarna het hele antwoord en tik op ‘Opnieuw plakken’.
-import-refused-problem-list = Het klembord bevat de lijst met problemen. Plak die in het gesprek met de assistent en kopieer daarna het verbeterde antwoord.
-import-refused-tricount = Het klembord bevat een Tricount-link. Gebruik in plaats daarvan ‘Uit Tricount’.
-import-refused-cut-off = Het antwoord lijkt afgebroken. Vraag de assistent om een .json-bestand in plaats van tekst.
-import-refused-malformed = De tekst is ongeldig op regel { $line }, kolom { $column }. Vaak ontbreekt er een komma of aanhalingsteken. Vraag de assistent opnieuw om het bestand.
-import-refused-too-complex = De tekst is te diep genest of te lang op regel { $line }, kolom { $column }.
-import-refused-not-counted = Geen importbestand van Counted.
-import-refused-newer-version = Dit bestand komt uit een nieuwere versie: werk Counted bij.
-import-refused-unreadable = Het bestand kon niet worden gelezen. Sla het opnieuw op als .json-bestand.
-import-clipboard-empty = Het klembord bevat geen tekst. Kopieer het antwoord opnieuw. Een wachtwoord dat uit een wachtwoordmanager is gekopieerd, wordt nooit gelezen.
-import-clipboard-denied = Counted kon het klembord niet lezen. Sta plakken toe als daarom wordt gevraagd, of kies een bestand.
-import-clipboard-denied-ios = Counted kon het klembord niet lezen. Sta het toe in Instellingen > Counted > Plak vanuit andere apps, of kies een bestand.
-import-clipboard-blocked-web = Counted kon het klembord niet lezen. Sta het klembord toe in de instellingen van deze site, of kies een bestand.
-import-unfinished = Import niet voltooid. De saldi blijven onvolledig tot hij klaar is.
-import-resume = Hervatten
-import-resume-wrong-file = Dit is niet het bestand waarmee deze import begon. Kies hetzelfde bestand opnieuw of kopieer dezelfde tekst.
-import-elsewhere = Import bezig op een ander apparaat. De saldi blijven onvolledig tot hij klaar is. Open het project later opnieuw.
-import-finish-anyway = Toch afronden
-import-finish-anyway-warning = Er kunnen posten ontbreken. Het project toont de saldi van wat is geïmporteerd.
 
 ### Expenses
 
@@ -761,9 +561,6 @@ not-found-hint = Deze pagina bestaat niet of is verplaatst.
 payers-title-paid-by = Betaald door
 payers-title-sender = Afzender
 payers-title-contributors = Bijdragers
-payers-title-received-by = Ontvangen door
-gain-rule-notice = Voortaan is wie inkomsten ontvangt de anderen hun deel verschuldigd. De saldi in deze groep zijn veranderd en een verrekende groep kan weer schulden tonen: verreken ze met een overboeking.
-gain-rule-notice-dismiss = Begrepen
 debtors-title-debtors = Verschuldigd
 debtors-title-recipients = Ontvangers
 debtors-title-beneficiaries = Begunstigden
@@ -825,8 +622,6 @@ help-minimal-transfers-a = Het algoritme koppelt eerst saldi die elkaar precies 
 help-import-tricount-q = Hoe importeer ik een project uit Tricount?
 help-import-tricount-a = Tik op het startscherm onderaan op ‘+’ en daarna op
 help-import-tricount-b = Plak de deellink van de Tricount die je wilt importeren.
-help-import-json-q = Hoe importeer ik uitgaven uit een andere app of een spreadsheet?
-help-import-json-a = Counted leest een JSON-bestand in zijn importformaat, en een AI-assistent kan er een schrijven op basis van bijna alles. Tik op ‘+’, dan op ‘Project importeren’ en ‘Prompt voor een AI-assistent kopiëren’, of kies een bestand dat je al hebt.
 help-encryption-q = Zijn mijn gegevens versleuteld?
 help-encryption-a = Ja. Counted combineert twee garanties:
 help-encryption-e2ee-term = End-to-end-versleuteling

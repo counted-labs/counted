@@ -349,12 +349,12 @@ fn a_clean_disjoint_merge_lands_with_one_history_entry() {
     assert_eq!((out.expected_rev, out.eid, &out.read_iv), (Some(4), Some(id(A)), &read_iv));
     assert_eq!(out.changed, vec![Group::Known("money")]);
     assert_eq!(fake.payload(), edit(&mine, json!({"name": "Train"})));
-    assert_eq!(fake.history, vec![hid(0)]);
+    assert_eq!(fake.history, vec![history_id(ENTRY, 0)]);
 
     let entry = out.history.as_ref().unwrap();
-    assert_eq!(entry.eid, Some(hid(0)));
+    assert_eq!(entry.eid, Some(history_id(ENTRY, 0)));
     let plain = decrypt(&TEST_KEY, &entry.payload).unwrap();
-    assert_eq!(entity::read(&plain, entity::Slot::History), Ok(Some(hid(0))));
+    assert_eq!(entity::read(&plain, entity::Slot::History), Ok(Some(history_id(ENTRY, 0))));
     assert_eq!(plain.len(), 256, "padded");
 }
 
@@ -380,7 +380,7 @@ fn a_replay_after_a_lost_answer_sends_nothing_and_writes_no_second_history_entry
     assert_eq!(fake.rev(), 4, "the first attempt landed");
     assert_eq!(run(&mut fake, &entry), Outcome::Landed { rev: Some(4), sent: false });
     assert_eq!(fake.writes.len(), 1);
-    assert_eq!(fake.history, vec![hid(0)]);
+    assert_eq!(fake.history, vec![history_id(ENTRY, 0)]);
     assert_eq!(fake.payload(), mine);
 }
 
@@ -392,101 +392,25 @@ fn every_attempt_of_one_generation_carries_the_same_history_id_and_a_new_generat
     fake.answers.push_back(Forced::Answer(Answer::Stale));
     assert_eq!(run(&mut fake, &entry), Outcome::Landed { rev: Some(4), sent: true });
     let ids: Vec<_> = fake.writes.iter().map(|w| w.history.as_ref().unwrap().eid).collect();
-    assert_eq!(ids, vec![Some(hid(0)); 2]);
+    assert_eq!(ids, vec![Some(history_id(ENTRY, 0)); 2]);
 
     let later = Entry { gen: 1, ..write_entry(&fake.payload(), 4, &edit(&base, json!({"name": "Bus", "category": "Food"}))) };
     assert_eq!(run(&mut fake, &later), Outcome::Landed { rev: Some(5), sent: true });
-    assert_eq!(fake.history, vec![hid(0), hid(1)]);
-}
-
-fn hid(gen: u64) -> Uuid {
-    history_id(&Entry { gen, ..remove_entry(&taxi(), 3) }).unwrap()
+    assert_eq!(fake.history, vec![history_id(ENTRY, 0), history_id(ENTRY, 1)]);
 }
 
 #[test]
-fn a_history_id_is_derived_from_the_entry_id_and_its_generation_in_the_v4_layout() {
-    let first = hid(0);
-    assert_eq!(first, hid(0));
-    assert_ne!(first, hid(1));
-    assert_ne!(first, history_id(&Entry { id: Uuid::from_u128(1), ..remove_entry(&taxi(), 3) }).unwrap());
-    let other_pairs = Entry { base: Some(encrypt_padded_json(&OTHER_KEY, &taxi()).unwrap()), op: Op::Write { intent: encrypt_padded_json(&OTHER_KEY, &taxi()).unwrap() }, ..write_entry(&taxi(), 3, &taxi()) };
-    assert_eq!(history_id(&other_pairs), Some(first), "no key goes in");
+fn a_history_id_is_derived_from_the_entry_and_its_generation_in_the_v4_layout() {
+    let first = history_id(ENTRY, 0);
+    assert_eq!(first, history_id(ENTRY, 0));
+    assert_ne!(first, history_id(ENTRY, 1));
+    assert_ne!(first, history_id(Uuid::from_u128(1), 0));
     for gen in [0, 1, u64::MAX] {
-        let id = hid(gen);
+        let id = history_id(ENTRY, gen);
         assert_eq!(id.get_version_num(), 4);
         assert_eq!(id.get_variant(), uuid::Variant::RFC4122);
         assert_eq!(entity::entity_id(&id.hyphenated().to_string()), Some(id));
     }
-}
-
-/// The derivation pinned, also computed with Node's
-/// `crypto.hkdfSync("sha256", id, "", info, 16)`, the version 4 bits then set: entry
-/// `00000000-0000-0000-0000-000000001001`, generation 1.
-#[test]
-fn the_history_id_is_unchanged() {
-    assert_eq!(HISTORY_LABEL, b"counted.write_fresh.history.v2");
-    let entry = Entry { id: Uuid::from_u128(0x1001), gen: 1, ..remove_entry(&taxi(), 3) };
-    assert_eq!(history_id(&entry).unwrap().to_string(), "6f2d7f03-8bfc-4dbf-8e55-7f167b80716b");
-}
-
-/// A creation's id is sent as its row's, so no history id is derived from it: `history_id`
-/// refuses an expense with no row and an entry whose `eid` is its own id, and derives one for an
-/// edit or a remove of a row and for the project row.
-#[test]
-fn no_history_id_is_derived_for_an_entry_whose_id_is_sent() {
-    let base = taxi();
-    let creation = Entry { eid: Some(ENTRY), row: None, base: None, base_rev: None, ..write_entry(&base, 3, &base) };
-    let unaddressed = Entry { row: None, ..write_entry(&base, 3, &base) };
-    let own_id_with_a_row = Entry { eid: Some(ENTRY), ..write_entry(&base, 3, &base) };
-    let project = Entry { slot: Slot::Project, eid: None, row: None, ..write_entry(&base, 3, &base) };
-    assert_eq!([&creation, &unaddressed, &own_id_with_a_row].map(history_id), [None; 3]);
-    assert!(history_id(&write_entry(&base, 3, &base)).is_some() && history_id(&remove_entry(&base, 3)).is_some() && history_id(&project).is_some());
-    let mut fake = Fake::with_pair(seal(&base), 3, Some(ENTRY));
-    assert_eq!(run(&mut fake, &Entry { op: Op::Write { intent: seal(&edit(&base, json!({"name": "Bus"}))) }, ..own_id_with_a_row }), Outcome::Refused(Refusal::Creation));
-    assert_eq!(fake.sent(), 0);
-}
-
-const PREVIOUS_KEY: [u8; 32] = [9u8; 32];
-
-/// A project whose key switched from `PREVIOUS_KEY` to `TEST_KEY`: pairs open under either (Q5),
-/// and seal under the current one.
-struct Switched;
-
-impl Sealer for Switched {
-    fn open(&self, pair: &EncryptedPair) -> Result<String, String> {
-        decrypt(&TEST_KEY, pair).or_else(|_| decrypt(&PREVIOUS_KEY, pair))
-    }
-
-    fn seal(&self, payload: &Payload) -> Result<EncryptedPair, String> {
-        encrypt_padded_json(&TEST_KEY, payload)
-    }
-}
-
-/// No key goes into the history id, so a switch of project key between two attempts of one
-/// generation changes nothing, whatever key the stored pairs open under.
-#[test]
-fn the_history_id_is_unchanged_across_a_switch_of_project_key() {
-    let base = taxi();
-    let mine = edit(&base, json!({"name": "Bus"}));
-    let under_previous = |pair: &Payload| encrypt_padded_json(&PREVIOUS_KEY, pair).unwrap();
-    let write = Entry { base: Some(under_previous(&base)), op: Op::Write { intent: under_previous(&mine) }, ..write_entry(&base, 3, &mine) };
-    let remove = Entry { base: Some(under_previous(&base)), op: Op::Remove, ..write_entry(&base, 3, &base) };
-    for entry in [write, remove] {
-        let mut fake = Fake::new(&base, 3);
-        assert!(matches!(now(write_fresh(&mut fake, &Switched, &entry, expense_check, note)), Outcome::Landed { sent: true, .. }));
-        assert_eq!(fake.history, vec![hid(0)]);
-    }
-}
-
-/// A remove with no `base` parks before any request: the server is sent nothing and keeps no
-/// history entry.
-#[test]
-fn a_remove_with_no_base_derives_no_history_id_and_sends_nothing() {
-    let base = taxi();
-    let entry = Entry { base: None, base_rev: None, ..remove_entry(&base, 3) };
-    let mut fake = Fake::new(&base, 3);
-    assert!(matches!(run(&mut fake, &entry), Outcome::Parked(Park::NoBase { mine: None, .. })));
-    assert_eq!((fake.sent(), fake.history.len()), (0, 0));
 }
 
 #[test]
@@ -502,7 +426,7 @@ fn a_retry_after_a_lost_answer_that_sends_again_is_left_out_of_history() {
 
     assert_eq!(run(&mut fake, &entry), Outcome::Landed { rev: Some(6), sent: true });
     let ids: Vec<_> = fake.writes.iter().map(|w| w.history.as_ref().unwrap().eid).collect();
-    assert_eq!(ids, vec![Some(hid(0)); 2]);
+    assert_eq!(ids, vec![Some(history_id(ENTRY, 0)); 2]);
     assert_eq!(fake.history.len(), 1, "one entry for one generation");
 }
 
@@ -577,7 +501,7 @@ fn resolving_a_conflict_each_way_sends_that_side_under_the_rev_it_was_computed_o
         assert_eq!(run(&mut fake, &next(&entry, chosen)), Outcome::Landed { rev: Some(5), sent: true }, "{side:?}");
         assert_eq!(fake.writes.last().unwrap().expected_rev, Some(4));
         assert_eq!(fake.payload(), edit(&base, json!({"name": name, "date": "2026-11-24", "category": "Transport"})), "{side:?}");
-        assert_eq!(fake.history, vec![hid(1)]);
+        assert_eq!(fake.history, vec![history_id(ENTRY, 1)]);
     }
 }
 
@@ -670,7 +594,7 @@ fn a_remove_deletes_naming_expected_rev_and_the_served_id_when_the_row_equals_ba
     assert_eq!(run(&mut fake, &remove_entry(&base, 3)), Outcome::Landed { rev: None, sent: true });
     let out = &fake.deletes[0];
     assert_eq!((out.expected_rev, out.eid), (Some(3), Some(id(A))));
-    assert_eq!(out.history.as_ref().unwrap().eid, Some(hid(0)));
+    assert_eq!(out.history.as_ref().unwrap().eid, Some(history_id(ENTRY, 0)));
     assert!(fake.row.is_none());
     assert_eq!(fake.history.len(), 1);
 }
@@ -778,29 +702,12 @@ fn a_legacy_row_is_removed_only_at_the_rev_the_user_saw() {
     assert_eq!(fake.deletes[0].expected_rev, Some(3));
 
     let mut moved = Fake::new(&legacy, 4);
-    let outcome = run(&mut moved, &remove_entry(&legacy, 3));
-    assert!(matches!(&outcome, Outcome::Parked(Park::ChangedSinceRemoved(seen)) if seen.payload == legacy), "the same payload at another rev: a write landed since, {outcome:?}");
-    assert_eq!(moved.sent(), 0);
     let mut unknown = Fake::new(&legacy, 3);
     unknown.serves_rev = false;
-    let mut unnamed = Fake::new(&legacy, 4);
-    for (fake, entry) in [(&mut unknown, remove_entry(&legacy, 3)), (&mut unnamed, unrevised(remove_entry(&legacy, 3)))] {
-        let outcome = run(fake, &entry);
-        assert!(matches!(&outcome, Outcome::Parked(Park::NoBase { seen, mine: None }) if seen.payload == legacy), "the same payload, no write known: its user confirms, {outcome:?}");
+    for fake in [&mut moved, &mut unknown] {
+        assert_eq!(run(fake, &remove_entry(&legacy, 3)), Outcome::Refused(Refusal::Legacy));
         assert_eq!(fake.sent(), 0);
     }
-
-    let edited = edit(&taxi(), json!({"name": "Bus"}));
-    for row in [edited.clone(), without(&edited, &["shares"])] {
-        let mut fake = Fake::new(&row, 4);
-        let outcome = run(&mut fake, &remove_entry(&legacy, 3));
-        assert!(matches!(&outcome, Outcome::Parked(Park::ChangedSinceRemoved(seen)) if seen.payload == row), "written since: asked, never refused, {outcome:?}");
-        assert_eq!(fake.sent(), 0);
-    }
-    let mut rewritten = Fake::new(&edited, 4);
-    let outcome = run(&mut rewritten, &unrevised(remove_entry(&legacy, 3)));
-    assert!(matches!(&outcome, Outcome::Parked(Park::ChangedSinceRemoved(seen)) if seen.payload == edited), "no base_rev and another payload: asked as changed, {outcome:?}");
-    assert_eq!(rewritten.sent(), 0);
 }
 
 #[test]
@@ -840,14 +747,6 @@ fn a_remove_of_a_row_bound_or_unbound_since_parks_and_one_naming_another_entity_
     let mut fake = Fake::new(&edit(&bound, json!({"eid": B})), 4);
     assert_eq!(run(&mut fake, &remove_entry(&bound, 3)), Outcome::Refused(Refusal::OtherRow));
     assert_eq!(fake.sent(), 0);
-    let legacy = without(&bound, &["shares"]);
-    for entry in [remove_entry(&legacy, 3), unrevised(remove_entry(&legacy, 3))] {
-        for row in [edit(&bound, json!({"eid": B})), edit(&legacy, json!({"eid": B}))] {
-            let mut other = Fake::with_pair(seal(&row), 4, None);
-            assert_eq!(run(&mut other, &entry), Outcome::Refused(Refusal::OtherRow), "an old-format base, with a base_rev or none: never offered for deletion");
-            assert_eq!(other.sent(), 0);
-        }
-    }
 }
 
 type Logged = Vec<(Payload, Option<Payload>, Vec<Group>)>;
@@ -981,169 +880,6 @@ fn a_server_that_serves_no_rev_still_merges_from_a_fresh_read_and_sends_without_
     fake.serves_rev = false;
     assert_eq!(run(&mut fake, &remove_entry(&base, 3)), Outcome::Landed { rev: None, sent: true });
     assert_eq!((fake.deletes[0].expected_rev, fake.deletes[0].eid), (None, None));
-}
-
-fn unrevised(entry: Entry) -> Entry {
-    Entry { base_rev: None, ..entry }
-}
-
-/// Owner's decision: a `base` with no `base_rev` is merged by content like any other. In the four
-/// combinations of a `base_rev` or none and a fresh row served with a `rev` or none, a write and a
-/// remove give the same outcome, and the request names the fresh row's `rev` and clear id, never
-/// the entry's.
-#[test]
-fn a_base_with_or_without_a_rev_onto_a_row_with_or_without_one_is_merged_by_content() {
-    let base = taxi();
-    let mine = edit(&base, priced(42.0));
-    for (entry_rev, serves_rev) in [(true, true), (false, true), (true, false), (false, false)] {
-        let at = |entry: Entry| if entry_rev { entry } else { unrevised(entry) };
-        let what = format!("base_rev {entry_rev}, row rev {serves_rev}");
-        let expected = |rev: i64| (serves_rev.then_some(rev), serves_rev.then(|| id(A)));
-
-        let mut fake = Fake::new(&edit(&base, json!({"name": "Train"})), 4);
-        fake.serves_rev = serves_rev;
-        assert_eq!(run(&mut fake, &at(write_entry(&base, 3, &mine))), Outcome::Landed { rev: serves_rev.then_some(5), sent: true }, "{what}");
-        assert_eq!((fake.writes[0].expected_rev, fake.writes[0].eid), expected(4), "{what}");
-        assert_eq!(fake.payload(), edit(&mine, json!({"name": "Train"})), "{what}");
-
-        let mut fake = Fake::new(&edit(&base, json!({"name": "Train"})), 4);
-        fake.serves_rev = serves_rev;
-        let pending = parked(run(&mut fake, &at(write_entry(&base, 3, &edit(&base, json!({"name": "Bus"}))))));
-        assert_eq!((pending.seen.rev, fake.sent()), (serves_rev.then_some(4), 0), "{what}: a real conflict parks");
-
-        let mut fake = Fake::new(&base, 4);
-        fake.serves_rev = serves_rev;
-        assert_eq!(run(&mut fake, &at(remove_entry(&base, 3))), Outcome::Landed { rev: None, sent: true }, "{what}");
-        assert_eq!((fake.deletes[0].expected_rev, fake.deletes[0].eid), expected(4), "{what}");
-
-        let mut fake = Fake::new(&edit(&base, json!({"name": "Train"})), 4);
-        fake.serves_rev = serves_rev;
-        assert!(matches!(run(&mut fake, &at(remove_entry(&base, 3))), Outcome::Parked(Park::ChangedSinceRemoved(_))), "{what}");
-        assert_eq!(fake.sent(), 0, "{what}");
-    }
-}
-
-/// A row of the old format, its shares in the `payments` rows, cannot be compared by content: with
-/// no `base_rev`, and served under another pair than the entry's `base` (each `Fake::new` and
-/// `write_entry` seals anew), it waits for its user, as an entry with no `base` does, whether or not
-/// the row is served with a `rev`; nothing is sent. An intent of the old format is refused as before.
-#[test]
-fn an_old_format_row_with_no_base_rev_waits_for_its_user() {
-    let legacy = without(&taxi(), &["shares"]);
-    let mine = edit(&taxi(), json!({"name": "Bus"}));
-    for serves_rev in [true, false] {
-        let mut fake = Fake::new(&legacy, 3);
-        fake.serves_rev = serves_rev;
-        let Outcome::Parked(Park::NoBase { seen, mine: Some(shown) }) = run(&mut fake, &unrevised(write_entry(&legacy, 3, &mine))) else { panic!("not waiting") };
-        assert_eq!((&seen.payload, seen.rev, &shown), (&legacy, serves_rev.then_some(3), &mine));
-        assert!(matches!(run(&mut fake, &unrevised(remove_entry(&legacy, 3))), Outcome::Parked(Park::NoBase { mine: None, .. })));
-        assert_eq!(fake.sent(), 0);
-        let mut modern = Fake::new(&taxi(), 3);
-        modern.serves_rev = serves_rev;
-        assert!(matches!(run(&mut modern, &unrevised(write_entry(&legacy, 3, &mine))), Outcome::Parked(Park::NoBase { .. })), "a base of the old format onto a row of today");
-        assert!(matches!(run(&mut modern, &unrevised(remove_entry(&legacy, 3))), Outcome::Parked(Park::ChangedSinceRemoved(_))), "a row rewritten in today's format was written since");
-        assert_eq!(modern.sent(), 0);
-    }
-    let mut fake = Fake::new(&taxi(), 3);
-    assert_eq!(run(&mut fake, &unrevised(write_entry(&taxi(), 3, &without(&mine, &["shares"])))), Outcome::Refused(Refusal::Legacy), "an intent without shares");
-    assert_eq!(fake.sent(), 0);
-}
-
-/// Pair identity: with no `base_rev`, a row of the old format served under the very pair the entry
-/// holds as `base` (same `ct`, same `iv`) was not written since, as every write of a payload seals
-/// it anew. The edit is written whole and the remove deleted, as at a matching `base_rev`, naming
-/// the fresh read's `rev` when served one. Any other pair, its `ct` or its `iv` changed, parks.
-#[test]
-fn an_old_format_row_served_under_the_entry_s_own_pair_is_written_and_removed() {
-    let legacy = without(&taxi(), &["shares"]);
-    let mine = edit(&taxi(), json!({"name": "Bus"}));
-    let pair = seal(&legacy);
-    let unchanged = |entry: Entry| Entry { base: Some(pair.clone()), base_rev: None, ..entry };
-    for serves_rev in [true, false] {
-        let mut fake = Fake::with_pair(pair.clone(), 3, Some(id(A)));
-        fake.serves_rev = serves_rev;
-        assert_eq!(run(&mut fake, &unchanged(write_entry(&legacy, 3, &mine))), Outcome::Landed { rev: serves_rev.then_some(4), sent: true }, "rev {serves_rev}");
-        assert_eq!(fake.writes[0].expected_rev, serves_rev.then_some(3));
-        assert_eq!(fake.payload(), mine, "written whole");
-
-        let mut fake = Fake::with_pair(pair.clone(), 3, Some(id(A)));
-        fake.serves_rev = serves_rev;
-        assert_eq!(run(&mut fake, &unchanged(remove_entry(&legacy, 3))), Outcome::Landed { rev: None, sent: true }, "rev {serves_rev}");
-        assert_eq!((fake.deletes[0].expected_rev, fake.row.is_none()), (serves_rev.then_some(3), true));
-
-        let other_iv = EncryptedPair { iv: seal(&legacy).iv, ..pair.clone() };
-        let other_ct = EncryptedPair { ct: seal(&legacy).ct, ..pair.clone() };
-        for served in [seal(&legacy), other_iv, other_ct] {
-            for entry in [unchanged(write_entry(&legacy, 3, &mine)), unchanged(remove_entry(&legacy, 3))] {
-                let mut fake = Fake::with_pair(served.clone(), 3, Some(id(A)));
-                fake.serves_rev = serves_rev;
-                let outcome = run(&mut fake, &entry);
-                assert!(matches!(outcome, Outcome::Parked(Park::NoBase { .. }) | Outcome::Refused(Refusal::RowDoesNotOpen)), "{outcome:?}");
-                assert_eq!(fake.sent(), 0);
-            }
-        }
-    }
-    let mut fake = Fake::with_pair(pair.clone(), 3, Some(id(A)));
-    assert_eq!(run(&mut fake, &unchanged(write_entry(&legacy, 3, &without(&mine, &["shares"])))), Outcome::Refused(Refusal::Legacy), "an intent without shares, whatever the pair");
-    let renamed = edit(&legacy, json!({"name": "Train"}));
-    let mut fake = Fake::with_pair(pair.clone(), 3, Some(id(A)));
-    assert!(matches!(run(&mut fake, &unrevised(write_entry(&renamed, 3, &mine))), Outcome::Parked(Park::NoBase { .. })), "another base, another pair");
-}
-
-/// The pair is compared whole: a row resealed under the entry's own iv, which only a writer reusing
-/// an iv makes (here the same payload unpadded), opens to the same payload under another `ct`, and
-/// is not the pair the user saw.
-#[test]
-fn an_old_format_row_under_the_entry_s_iv_but_another_ct_waits_for_its_user() {
-    use base64::{engine::general_purpose::STANDARD, Engine as _};
-    use chacha20poly1305::{aead::Aead, KeyInit, XChaCha20Poly1305};
-    let legacy = without(&taxi(), &["shares"]);
-    let pair = seal(&legacy);
-    let iv = STANDARD.decode(&pair.iv).unwrap();
-    let ct = XChaCha20Poly1305::new((&TEST_KEY).into()).encrypt(iv.as_slice().into(), serde_json::to_string(&legacy).unwrap().as_bytes()).unwrap();
-    let reused = EncryptedPair { ct: STANDARD.encode(ct), iv: pair.iv.clone() };
-    assert_ne!(reused.ct, pair.ct);
-    let mut fake = Fake::with_pair(reused, 3, Some(id(A)));
-    fake.serves_rev = false;
-    let entry = Entry { base: Some(pair), base_rev: None, ..write_entry(&legacy, 3, &edit(&taxi(), json!({"name": "Bus"}))) };
-    let Outcome::Parked(Park::NoBase { seen, .. }) = run(&mut fake, &entry) else { panic!("not waiting") };
-    assert_eq!((seen.payload, fake.sent()), (legacy, 0), "the same payload, another pair");
-}
-
-/// A `base_rev` that no longer matches, or a row served with none, still lands when the pair is the
-/// entry's own: the row was not written since.
-#[test]
-fn an_old_format_row_under_its_own_pair_lands_whatever_the_revisions_say() {
-    let legacy = without(&taxi(), &["shares"]);
-    let mine = edit(&taxi(), json!({"name": "Bus"}));
-    let pair = seal(&legacy);
-    for (base_rev, serves_rev) in [(Some(2), true), (Some(3), false)] {
-        let mut fake = Fake::with_pair(pair.clone(), 3, Some(id(A)));
-        fake.serves_rev = serves_rev;
-        let entry = Entry { base: Some(pair.clone()), base_rev, ..write_entry(&legacy, 3, &mine) };
-        assert!(matches!(run(&mut fake, &entry), Outcome::Landed { sent: true, .. }), "{base_rev:?} {serves_rev}");
-        assert_eq!(fake.payload(), mine);
-    }
-}
-
-/// What the user picks on a row served with no `rev` is a version with its `base` and no
-/// `base_rev`, which the replay merges like any other.
-#[test]
-fn a_choice_on_a_row_served_without_a_rev_replays_merged_by_content() {
-    let base = taxi();
-    let mine = edit(&base, json!({"date": "2026-11-24"}));
-    let entry = Entry { base: None, base_rev: None, ..write_entry(&base, 3, &mine) };
-    let mut fake = Fake::new(&edit(&base, json!({"name": "Train"})), 4);
-    fake.serves_rev = false;
-    let Outcome::Parked(Park::NoBase { seen, .. }) = run(&mut fake, &entry) else { panic!("not parked") };
-    let version = adopt(&seen, Some(&mine), &sealer()).unwrap();
-    assert_eq!(version.base_rev, None);
-    fake.change(|p| {
-        p.insert("category".into(), json!("Transport"));
-    });
-    assert_eq!(run(&mut fake, &next(&entry, version)), Outcome::Landed { rev: None, sent: true });
-    assert_eq!(fake.writes[0].expected_rev, None);
-    assert_eq!(fake.payload(), edit(&mine, json!({"category": "Transport"})), "the row's newer category kept, the user's date written");
 }
 
 #[test]
@@ -1398,7 +1134,7 @@ fn replays_fairly((picks, edits, same_rev, lose, between, remove, no_rev, gone):
         }
     }
     let history_ids = fake.writes.iter().map(|w| &w.history).chain(fake.deletes.iter().map(|d| &d.history));
-    prop_assert!(history_ids.into_iter().all(|h| h.as_ref().and_then(|h| h.eid) == Some(hid(0))), "a history id other than the generation's");
+    prop_assert!(history_ids.into_iter().all(|h| h.as_ref().and_then(|h| h.eid) == Some(history_id(ENTRY, 0))), "a history id other than the generation's");
     prop_assert!(fake.history.len() <= 1);
     let now = fake.accepted.len() - earlier;
     prop_assert!(now <= 1);
@@ -1500,71 +1236,6 @@ proptest! {
     fn every_replay_keeps_each_group_one_side_s_and_drops_no_intent(case in cases()) {
         replays_fairly(case)?;
     }
-
-    #[test]
-    fn what_a_replay_does_depends_on_base_rev_only_for_an_old_format_row_rewritten_since(case in old_format_cases()) {
-        same_without_base_rev(case)?;
-    }
-}
-
-/// An outcome by its content: the pairs it holds are sealed afresh by each run.
-fn content(outcome: &Outcome) -> String {
-    match outcome {
-        Outcome::Parked(Park::Conflict(p)) => format!("conflict {:?} {:?} {:?}", p.seen.payload, p.seen.rev, p.choice.conflicts),
-        Outcome::Parked(Park::ChangedSinceRemoved(seen)) => format!("changed {:?} {:?}", seen.payload, seen.rev),
-        Outcome::Parked(Park::NoBase { seen, mine }) => format!("no base {:?} {:?} {mine:?}", seen.payload, seen.rev),
-        other => format!("{other:?}"),
-    }
-}
-
-type Trace = (String, Vec<(Payload, Option<Payload>, Option<Payload>, bool)>, Vec<(Option<i64>, Option<Uuid>, Payload, Vec<Group>)>, Vec<(Option<i64>, Option<Uuid>)>, usize);
-
-/// The cases above, with `base`, the row and `intent` each of the old format or not, and the row
-/// served under the entry's own `base` pair or under one sealed apart.
-fn old_format_cases() -> impl Strategy<Value = (Case, (bool, bool, bool, bool))> {
-    (cases(), (prop::bool::weighted(0.3), prop::bool::weighted(0.3), prop::bool::weighted(0.1), any::<bool>()))
-}
-
-/// Invariant of the owner's decision: what happens to a queued change depends on the content of
-/// `base`, `intent` and the fresh row, never on whether a `base_rev` is present, but for a row of
-/// the old format, which payloads cannot compare. Such a row served under the entry's own `base`
-/// pair sends exactly the same requests with or without a `base_rev` (only the stop after another
-/// writer's change differs: refused at a `base_rev`, waiting for its user without one); served
-/// under any other pair, without a `base_rev` it sends nothing.
-fn same_without_base_rev(((picks, edits, same_rev, lose, _, remove, no_rev, gone), (old_base, old_row, old_mine, same_pair)): (Case, (bool, bool, bool, bool))) -> Result<(), TestCaseError> {
-    let (base, theirs, mine) = sides(&picks);
-    let old = |payload: Payload, on: bool| if on { without(&payload, &["shares"]) } else { payload };
-    let (base, mine) = (old(base, old_base), old(mine, old_mine));
-    let theirs = if same_pair { base.clone() } else { old(theirs, old_row) };
-    let base_pair = seal(&base);
-    let row = if same_pair { base_pair.clone() } else { seal(&theirs) };
-    let replay = |base_rev: Option<i64>| -> Trace {
-        let mut fake = if gone { Fake::gone() } else { Fake::with_pair(row.clone(), 5, Some(id(A))) };
-        fake.serves_rev = !no_rev;
-        for change in edits.clone() {
-            fake.meanwhile.push_back(change.map(other_writer));
-        }
-        if lose {
-            fake.answers.push_back(Forced::Lose);
-        }
-        let entry = if remove { remove_entry(&base, 4) } else { write_entry(&base, 4, &mine) };
-        let outcome = run(&mut fake, &Entry { base_rev, base: Some(base_pair.clone()), ..entry });
-        (
-            content(&outcome),
-            fake.accepted.iter().map(|a| (a.before.clone(), a.after.clone(), a.read.clone(), a.raced)).collect(),
-            fake.writes.iter().map(|w| (w.expected_rev, w.eid, w.merged.clone(), w.changed.clone())).collect(),
-            fake.deletes.iter().map(|d| (d.expected_rev, d.eid)).collect(),
-            fake.read_count,
-        )
-    };
-    let (with, without_rev) = (replay(Some(if same_rev { 5 } else { 4 })), replay(None));
-    let old_format = legacy(&base) || legacy(&theirs) || (!remove && legacy(&mine));
-    match (old_format, same_pair) {
-        (false, _) => prop_assert_eq!(with, without_rev),
-        (true, true) => prop_assert_eq!((&with.1, &with.2, &with.3), (&without_rev.1, &without_rev.2, &without_rev.3)),
-        (true, false) => prop_assert!(without_rev.2.is_empty() && without_rev.3.is_empty(), "sent onto an old-format row it could not compare: {:?}", without_rev),
-    }
-    Ok(())
 }
 
 fn with_flaw<T>(flaw: Flaw, body: impl FnOnce() -> T) -> T {
@@ -1596,12 +1267,6 @@ fn skipping_the_merge_when_base_rev_equals_the_row_s_rev_is_caught() {
 }
 
 #[test]
-fn a_replay_that_reads_base_rev_breaks_the_invariant() {
-    let config = Config { cases: 1000, failure_persistence: None, max_shrink_iters: 0, ..Config::default() };
-    assert!(with_flaw(Flaw::SkipMergeOnSameRev, || TestRunner::new(config).run(&old_format_cases(), same_without_base_rev).is_err()));
-}
-
-#[test]
 fn a_fresh_history_id_per_attempt_is_caught() {
     assert!(caught_by_test(Flaw::FreshHistoryId, every_attempt_of_one_generation_carries_the_same_history_id_and_a_new_generation_another));
     assert!(caught_by_test(Flaw::FreshHistoryId, a_retry_after_a_lost_answer_that_sends_again_is_left_out_of_history));
@@ -1618,32 +1283,4 @@ fn sending_a_merge_that_changed_nothing_is_caught() {
 fn dropping_on_a_conflict_is_caught() {
     assert!(caught_by_test(Flaw::DropOnConflict, both_sides_changing_one_group_parks_with_both_values_and_sends_nothing));
     assert!(caught_by_property(Flaw::DropOnConflict));
-}
-
-/// A chosen version sent after a lower generation of its entry landed, its chooser not having read
-/// that `l` key: the row now holds `base` plus the change that landed, which the choice carries
-/// too. Nothing is sent and it lands, no newer value overwritten.
-#[test]
-fn a_choice_sent_after_its_lower_generation_landed_sends_nothing() {
-    let base = taxi();
-    let mine = edit(&base, priced(42.0));
-    let mut fake = Fake::new(&mine, 4);
-    let chosen = Entry { gen: 2, ..write_entry(&base, 3, &mine) };
-    assert_eq!(run(&mut fake, &chosen), Outcome::Landed { rev: Some(4), sent: false });
-    assert_eq!((fake.sent(), fake.payload()), (0, mine));
-}
-
-/// As above, but another writer changed the same group since the lower generation landed: the
-/// choice parks as a conflict, nothing sent, the other writer's value kept.
-#[test]
-fn a_choice_sent_after_its_lower_generation_landed_and_the_row_changed_parks() {
-    let base = taxi();
-    let mine = edit(&base, priced(42.0));
-    let theirs = edit(&mine, priced(50.0));
-    let mut fake = Fake::new(&mine, 4);
-    fake.change(|p| *p = theirs.clone());
-    let chosen = Entry { gen: 2, ..write_entry(&base, 3, &mine) };
-    let pending = parked(run(&mut fake, &chosen));
-    assert_eq!(pending.seen.rev, Some(5));
-    assert_eq!((fake.sent(), fake.payload()), (0, theirs));
 }
