@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use crate::crypto::{decrypt_json, encrypt_padded_json};
 use crate::entity_ids::decrypt_row;
+use crate::ids::{Directory, ExpenseId, ParticipantId};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct DecryptedProject {
@@ -21,7 +22,7 @@ pub struct DecryptedProject {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct DecryptedUser {
-    pub id: i32,
+    pub id: ParticipantId,
     pub name: String,
     pub created_at: Option<DateTime>,
     /// An account holds this participant as its identity in the project.
@@ -40,8 +41,8 @@ pub struct DecryptedUser {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct DecryptedExpense {
-    pub id: i32,
-    pub author_id: Option<i32>,
+    pub id: ExpenseId,
+    pub author_id: Option<ParticipantId>,
     pub project_id: Uuid,
     pub created_at: DateTime,
     pub name: String,
@@ -74,8 +75,8 @@ impl DecryptedExpense {
 #[derive(Debug, Clone, PartialEq)]
 pub struct DecryptedPayment {
     pub id: i32,
-    pub expense_id: i32,
-    pub user_id: i32,
+    pub expense_id: ExpenseId,
+    pub user_id: ParticipantId,
     pub is_debt: bool,
     pub amount: f64,
     pub created_at: DateTime,
@@ -94,10 +95,10 @@ pub fn decrypt_project(key: &[u8; 32], p: &ProjectDto) -> Result<DecryptedProjec
     })
 }
 
-pub fn decrypt_user(key: &[u8; 32], u: &User) -> Result<DecryptedUser, String> {
+pub fn decrypt_user(key: &[u8; 32], directory: &Directory, u: &User) -> Result<DecryptedUser, String> {
     let up: UserPayload = decrypt_row(key, &u.payload)?;
     Ok(DecryptedUser {
-        id: u.id,
+        id: directory.participant(u.id),
         name: up.name,
         created_at: u.created_at,
         claimed: u.claimed,
@@ -173,14 +174,15 @@ pub fn status_edit(key: &[u8; 32], p: &ProjectDto, status: &ProjectStatus) -> Re
     })
 }
 
-pub fn decrypt_expense(key: &[u8; 32], e: &Expense) -> Result<DecryptedExpense, String> {
-    decrypt_expense_and_shares(key, e).map(|(d, _)| d)
+pub fn decrypt_expense(key: &[u8; 32], directory: &Directory, e: &Expense) -> Result<DecryptedExpense, String> {
+    decrypt_expense_and_shares(key, directory, e).map(|(d, _)| d)
 }
 
 /// The expense and, when its payload carries them, its shares as payments. `None` means they are
 /// still `payments` rows - the format before docs/plans/participant-links-encryption.md.
 fn decrypt_expense_and_shares(
     key: &[u8; 32],
+    directory: &Directory,
     e: &Expense,
 ) -> Result<(DecryptedExpense, Option<Vec<DecryptedPayment>>), String> {
     let ep: ExpensePayload = decrypt_row(key, &e.payload)?;
@@ -195,8 +197,8 @@ fn decrypt_expense_and_shares(
             .into_iter()
             .map(|s| DecryptedPayment {
                 id: 0,
-                expense_id: e.id,
-                user_id: s.user_id,
+                expense_id: directory.expense(e.id),
+                user_id: directory.participant(s.user_id),
                 is_debt: s.is_debt,
                 amount: s.amount,
                 created_at: e.created_at,
@@ -204,8 +206,8 @@ fn decrypt_expense_and_shares(
             .collect()
     });
     let expense = DecryptedExpense {
-        id: e.id,
-        author_id: ep.author_id.or(e.author_id),
+        id: directory.expense(e.id),
+        author_id: ep.author_id.or(e.author_id).map(|row| directory.participant(row)),
         project_id: e.project_id,
         created_at: e.created_at,
         name: ep.name,
@@ -228,6 +230,7 @@ fn decrypt_expense_and_shares(
 /// rows of an expense that carries shares are ignored.
 pub fn decrypt_ledger(
     key: &[u8; 32],
+    directory: &Directory,
     expenses: &[Expense],
     payments: &[Payment],
 ) -> (Vec<DecryptedExpense>, Vec<DecryptedPayment>) {
@@ -235,7 +238,7 @@ pub fn decrypt_ledger(
     let mut ledger = Vec::with_capacity(payments.len());
     let mut from_rows = std::collections::HashSet::new();
     for e in expenses {
-        let Ok((expense, shares)) = decrypt_expense_and_shares(key, e) else { continue };
+        let Ok((expense, shares)) = decrypt_expense_and_shares(key, directory, e) else { continue };
         match shares {
             Some(shares) => ledger.extend(shares),
             None => {
@@ -248,25 +251,25 @@ pub fn decrypt_ledger(
         payments
             .iter()
             .filter(|p| from_rows.contains(&p.expense_id))
-            .filter_map(|p| decrypt_payment(key, p).ok()),
+            .filter_map(|p| decrypt_payment(key, directory, p).ok()),
     );
     (decrypted, ledger)
 }
 
 /// The payments of one expense, either format.
-pub fn decrypt_expense_payments(key: &[u8; 32], e: &Expense, payments: &[Payment]) -> Vec<DecryptedPayment> {
-    decrypt_ledger(key, std::slice::from_ref(e), payments).1
+pub fn decrypt_expense_payments(key: &[u8; 32], directory: &Directory, e: &Expense, payments: &[Payment]) -> Vec<DecryptedPayment> {
+    decrypt_ledger(key, directory, std::slice::from_ref(e), payments).1
 }
 
-pub fn decrypt_payment(key: &[u8; 32], p: &Payment) -> Result<DecryptedPayment, String> {
+pub fn decrypt_payment(key: &[u8; 32], directory: &Directory, p: &Payment) -> Result<DecryptedPayment, String> {
     let pp: PaymentPayload = decrypt_json(key, &p.payload)?;
     if !shared::is_valid_amount(pp.amount) {
         return Err("amount out of range".to_string());
     }
     Ok(DecryptedPayment {
         id: p.id,
-        expense_id: p.expense_id,
-        user_id: p.user_id,
+        expense_id: directory.expense(p.expense_id),
+        user_id: directory.participant(p.user_id),
         is_debt: pp.is_debt,
         amount: pp.amount,
         created_at: p.created_at,
@@ -321,8 +324,8 @@ mod tests {
     fn dp(expense_id: i32, is_debt: bool, amount: f64) -> DecryptedPayment {
         DecryptedPayment {
             id: 0,
-            expense_id,
-            user_id: 0,
+            expense_id: ExpenseId::from_row(expense_id),
+            user_id: ParticipantId::from_row(0),
             is_debt,
             amount,
             created_at: DateTime::default(),
@@ -338,13 +341,13 @@ mod tests {
         u.claimed = true;
         u.claim_label = Some(encrypt_json(&key, &"Jonathan".to_string()).unwrap());
 
-        let du = decrypt_user(&key, &u).unwrap();
+        let du = decrypt_user(&key, &Directory::build(), &u).unwrap();
 
         assert!(du.claimed);
         assert_eq!(du.claim_name.as_deref(), Some("Jonathan"));
 
         u.claim_label = Some(encrypt_json(&generate_key(), &"Jonathan".to_string()).unwrap());
-        let du = decrypt_user(&key, &u).unwrap();
+        let du = decrypt_user(&key, &Directory::build(), &u).unwrap();
         assert!(du.claimed, "the lock survives a label it cannot read");
         assert_eq!(du.claim_name, None);
     }
@@ -361,13 +364,13 @@ mod tests {
         let bound = expense(&format!(r#","eid":"{eid}","slot":"expense""#));
         let wrong_slot = expense(&format!(r#","eid":"{eid}","slot":"participant""#));
         let half = expense(&format!(r#","eid":"{eid}""#));
-        assert_eq!(decrypt_ledger(&key, &[bound, wrong_slot.clone(), half.clone()], &[]).0.len(), 1);
-        assert!(decrypt_expense(&key, &wrong_slot).is_err() && decrypt_expense(&key, &half).is_err());
+        assert_eq!(decrypt_ledger(&key, &Directory::build(), &[bound, wrong_slot.clone(), half.clone()], &[]).0.len(), 1);
+        assert!(decrypt_expense(&key, &Directory::build(), &wrong_slot).is_err() && decrypt_expense(&key, &Directory::build(), &half).is_err());
 
         let user = |keys: &str| User { payload: sealed(format!(r#"{{"name":"Ana"{keys}}}"#)), ..make_user(&key, 2, "x") };
-        assert_eq!(decrypt_user(&key, &user(&format!(r#","eid":"{eid}","slot":"participant""#))).unwrap().name, "Ana");
+        assert_eq!(decrypt_user(&key, &Directory::build(), &user(&format!(r#","eid":"{eid}","slot":"participant""#))).unwrap().name, "Ana");
         let unreadable = user(&format!(r#","eid":"{eid}","slot":"history""#));
-        assert!(decrypt_user(&key, &unreadable).is_err());
+        assert!(decrypt_user(&key, &Directory::build(), &unreadable).is_err());
         assert_eq!(user_name(&key, &unreadable), "", "left out of the names");
     }
 
@@ -443,8 +446,8 @@ mod tests {
     fn decrypt_user_roundtrip() {
         let key = test_key();
         let user = make_user(&key, 7, "Alice");
-        let du = decrypt_user(&key, &user).unwrap();
-        assert_eq!(du.id, 7);
+        let du = decrypt_user(&key, &Directory::build(), &user).unwrap();
+        assert_eq!(du.id, ParticipantId::from_row(7));
         assert_eq!(du.name, "Alice");
     }
 
@@ -454,14 +457,14 @@ mod tests {
         let user = make_user(&key, 1, "Bob");
         let mut bad = key;
         bad[0] ^= 0xFF;
-        assert!(decrypt_user(&bad, &user).is_err());
+        assert!(decrypt_user(&bad, &Directory::build(), &user).is_err());
     }
 
     #[test]
     fn decrypt_user_unicode_name() {
         let key = test_key();
         let user = make_user(&key, 2, "日本語 🍜");
-        assert_eq!(decrypt_user(&key, &user).unwrap().name, "日本語 🍜");
+        assert_eq!(decrypt_user(&key, &Directory::build(), &user).unwrap().name, "日本語 🍜");
     }
 
     #[test]
@@ -496,8 +499,8 @@ mod tests {
     fn decrypt_expense_roundtrip() {
         let key = test_key();
         let e = make_expense(&key, 42, "Dîner", 45.50, ExpenseType::Expense, "2025-06-15");
-        let de = decrypt_expense(&key, &e).unwrap();
-        assert_eq!(de.id, 42);
+        let de = decrypt_expense(&key, &Directory::build(), &e).unwrap();
+        assert_eq!(de.id, ExpenseId::from_row(42));
         assert_eq!(de.name, "Dîner");
         assert!((de.amount - 45.50).abs() < 1e-9);
         assert_eq!(de.expense_type, ExpenseType::Expense);
@@ -510,7 +513,7 @@ mod tests {
         let key = test_key();
         for t in [ExpenseType::Expense, ExpenseType::Transfer, ExpenseType::Gain] {
             let e = make_expense(&key, 1, "x", 10.0, t.clone(), "2025-01-01");
-            assert_eq!(decrypt_expense(&key, &e).unwrap().expense_type, t);
+            assert_eq!(decrypt_expense(&key, &Directory::build(), &e).unwrap().expense_type, t);
         }
     }
 
@@ -542,7 +545,7 @@ mod tests {
             eid: None,
             rev: None,
         };
-        let de = decrypt_expense(&key, &e).unwrap();
+        let de = decrypt_expense(&key, &Directory::build(), &e).unwrap();
         assert_eq!(de.description.unwrap(), "Mediterranean restaurant");
     }
 
@@ -552,7 +555,7 @@ mod tests {
         let e = make_expense(&key, 1, "secret", 100.0, ExpenseType::Expense, "2025-01-01");
         let mut bad = key;
         bad[0] ^= 0xFF;
-        assert!(decrypt_expense(&bad, &e).is_err());
+        assert!(decrypt_expense(&bad, &Directory::build(), &e).is_err());
     }
 
     #[test]
@@ -562,7 +565,7 @@ mod tests {
         let mut ct = STANDARD.decode(&e.payload.ct).unwrap();
         ct[0] ^= 0x01;
         e.payload.ct = STANDARD.encode(&ct);
-        assert!(decrypt_expense(&key, &e).is_err());
+        assert!(decrypt_expense(&key, &Directory::build(), &e).is_err());
     }
 
     #[test]
@@ -570,7 +573,7 @@ mod tests {
         let key = test_key();
         for amount in [1e300, f64::MAX, -shared::MAX_AMOUNT * 2.0] {
             let e = make_expense(&key, 1, "x", amount, ExpenseType::Expense, "2025-01-01");
-            assert!(decrypt_expense(&key, &e).is_err(), "{amount}");
+            assert!(decrypt_expense(&key, &Directory::build(), &e).is_err(), "{amount}");
         }
     }
 
@@ -586,7 +589,7 @@ mod tests {
         ]);
         e.payload = encrypt_json(&key, &ep).unwrap();
 
-        let (expenses, payments) = decrypt_ledger(&key, &[e], &[]);
+        let (expenses, payments) = decrypt_ledger(&key, &Directory::build(), &[e], &[]);
 
         assert!(expenses.is_empty());
         assert!(payments.is_empty());
@@ -596,15 +599,15 @@ mod tests {
     fn a_payment_row_out_of_range_is_dropped() {
         let key = test_key();
         let p = make_payment(&key, 1, 10, 5, false, 1e300);
-        assert!(decrypt_payment(&key, &p).is_err());
+        assert!(decrypt_payment(&key, &Directory::build(), &p).is_err());
     }
 
     #[test]
     fn decrypt_payment_payer_roundtrip() {
         let key = test_key();
         let p = make_payment(&key, 1, 10, 5, false, 30.0);
-        let dp = decrypt_payment(&key, &p).unwrap();
-        assert_eq!(dp.user_id, 5);
+        let dp = decrypt_payment(&key, &Directory::build(), &p).unwrap();
+        assert_eq!(dp.user_id, ParticipantId::from_row(5));
         assert!(!dp.is_debt);
         assert!((dp.amount - 30.0).abs() < 1e-9);
     }
@@ -613,8 +616,8 @@ mod tests {
     fn decrypt_payment_debtor_roundtrip() {
         let key = test_key();
         let p = make_payment(&key, 2, 10, 7, true, 15.0);
-        let dp = decrypt_payment(&key, &p).unwrap();
-        assert_eq!(dp.user_id, 7);
+        let dp = decrypt_payment(&key, &Directory::build(), &p).unwrap();
+        assert_eq!(dp.user_id, ParticipantId::from_row(7));
         assert!(dp.is_debt);
         assert!((dp.amount - 15.0).abs() < 1e-9);
     }
@@ -625,7 +628,7 @@ mod tests {
         let p = make_payment(&key, 1, 1, 1, false, 10.0);
         let mut bad = key;
         bad[1] ^= 0x55;
-        assert!(decrypt_payment(&bad, &p).is_err());
+        assert!(decrypt_payment(&bad, &Directory::build(), &p).is_err());
     }
 
     #[test]
@@ -635,7 +638,7 @@ mod tests {
         let mut ct = STANDARD.decode(&p.payload.ct).unwrap();
         ct[0] ^= 0x01;
         p.payload.ct = STANDARD.encode(&ct);
-        assert!(decrypt_payment(&key, &p).is_err());
+        assert!(decrypt_payment(&key, &Directory::build(), &p).is_err());
     }
 
     /// The format of docs/plans/participant-links-encryption.md, padded the way it will be written.
@@ -664,11 +667,11 @@ mod tests {
             make_payment(&key, 12, 2, 9, true, 99.0),
         ];
 
-        let (expenses, payments) = decrypt_ledger(&key, &[v1, v2], &rows);
+        let (expenses, payments) = decrypt_ledger(&key, &Directory::build(), &[v1, v2], &rows);
 
         assert_eq!(expenses.len(), 2);
         let of = |id: i32| -> Vec<(i32, bool, f64)> {
-            payments.iter().filter(|p| p.expense_id == id).map(|p| (p.user_id, p.is_debt, p.amount)).collect()
+            payments.iter().filter(|p| p.expense_id == ExpenseId::from_row(id)).map(|p| (p.user_id.legacy_row().unwrap(), p.is_debt, p.amount)).collect()
         };
         assert_eq!(of(1), vec![(1, false, 20.0), (2, true, 20.0)]);
         assert_eq!(of(2), vec![(3, false, 30.0), (4, true, 30.0)], "a row next to shares is ignored");
@@ -678,7 +681,7 @@ mod tests {
     fn a_ledger_drops_the_rows_of_an_expense_that_does_not_open() {
         let key = test_key();
         let e = make_expense(&generate_key(), 1, "Taxi", 20.0, ExpenseType::Expense, "2026-10-01");
-        let (expenses, payments) = decrypt_ledger(&key, &[e], &[make_payment(&key, 10, 1, 1, false, 20.0)]);
+        let (expenses, payments) = decrypt_ledger(&key, &Directory::build(), &[e], &[make_payment(&key, 10, 1, 1, false, 20.0)]);
         assert!(expenses.is_empty());
         assert!(payments.is_empty());
     }
@@ -687,9 +690,9 @@ mod tests {
     fn the_payload_author_wins_over_the_column() {
         let key = test_key();
         let v2 = v2_expense(&key, 2, 3, vec![]);
-        assert_eq!(decrypt_expense(&key, &v2).unwrap().author_id, Some(3));
+        assert_eq!(decrypt_expense(&key, &Directory::build(), &v2).unwrap().author_id, Some(ParticipantId::from_row(3)));
         let v1 = make_expense(&key, 1, "Taxi", 20.0, ExpenseType::Expense, "2026-10-01");
-        assert_eq!(decrypt_expense(&key, &v1).unwrap().author_id, Some(1));
+        assert_eq!(decrypt_expense(&key, &Directory::build(), &v1).unwrap().author_id, Some(ParticipantId::from_row(1)));
     }
 
     #[test]
@@ -697,7 +700,7 @@ mod tests {
         let key = test_key();
         let v2 = v2_expense(&key, 2, 3, vec![share(3, false, 30.0)]);
         assert_eq!(crate::crypto::decrypt(&key, &v2.payload).unwrap().len(), 256);
-        assert_eq!(decrypt_expense_payments(&key, &v2, &[]).len(), 1);
+        assert_eq!(decrypt_expense_payments(&key, &Directory::build(), &v2, &[]).len(), 1);
     }
 
     fn project_with(key: &[u8; 32], status: Option<ProjectStatus>, column: ProjectStatus) -> ProjectDto {
@@ -750,6 +753,6 @@ mod tests {
         assert_eq!(ids(pickable_users(Some(&key), &users, &[])), vec![1]);
         assert_eq!(ids(pickable_users(Some(&key), &users, &[2])), vec![1, 2], "an expense naming Bob keeps him");
         assert_eq!(ids(pickable_users(None, &users, &[])), vec![1, 2], "no key, nothing to read");
-        assert!(decrypt_user(&key, &users[1]).unwrap().removed);
+        assert!(decrypt_user(&key, &Directory::build(), &users[1]).unwrap().removed);
     }
 }

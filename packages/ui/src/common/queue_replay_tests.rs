@@ -598,7 +598,7 @@ fn drained(suffix: &str, build: Build, state: &LocalStorageState, setup: impl Fn
         use_hook(move || {
             spawn(async move {
                 let (mut refetch, mut refused_now, mut waited) = (false, HashSet::new(), false);
-                let end = drain(read_as, pending, conflict, on_landed, &DrainLock, &mut refetch, &mut refused_now, &mut waited).await;
+                let end = drain(read_as, pending, conflict, on_landed, &DrainLock, &mut refetch, &mut refused_now, &mut HashSet::new(), &mut waited, &|key| ServerRows { key }).await;
                 let ended = match end {
                     Session::Done(Some(_)) => "done, entries left",
                     Session::Done(None) => "done, queue empty",
@@ -716,4 +716,795 @@ fn a_rejected_park_is_refused_here_and_not_picked_again_in_this_replay() {
         assert!(!settled_park(Settled::Storage, op.id, &mut untouched, &mut none));
         assert!(none.is_empty());
     });
+}
+
+mod whole_move {
+    use super::*;
+    use crate::common::queue_send::{Created, Line, Listed};
+    use crate::common::queue_store::{arrived_key, write_change_as};
+    use crate::common::write_fresh::{Address, Answer, Deletion, Outgoing, Read, Served};
+    use dioxus::dioxus_core::{ScopeId, VirtualDom};
+    use serde_json::json;
+    use shared::ExpenseWithPayments;
+    use std::rc::Rc;
+
+    const A: Uuid = Uuid::from_u128(0x5e1f0000_0000_4000_8000_0000000000a0);
+    const B: Uuid = Uuid::from_u128(0x5e1f0000_0000_4000_8000_0000000000b0);
+    const R: Uuid = Uuid::from_u128(0x9a2b0000_0000_4000_8000_0000000000e1);
+    const C: Uuid = Uuid::from_u128(0x9a2b0000_0000_4000_8000_0000000000c1);
+    const SERVED: Uuid = Uuid::from_u128(0x0f8e2c4a_6b1d_4e3f_9a7b_5c2d1e0f3a4b);
+
+    #[derive(Default)]
+    struct World {
+        original: Option<EncryptedPair>,
+        refuse_read: bool,
+        read_later: bool,
+        created: Vec<shared::Expense>,
+        listed: Option<Listed>,
+        lists: usize,
+        calls: Vec<(&'static str, [u8; 32])>,
+    }
+
+    /// The server under one project key: it serves A's row only under A's key, and creates, serves
+    /// and deletes B's rows only under B's, as the project token does.
+    struct Fake {
+        world: Rc<std::cell::RefCell<World>>,
+        key: [u8; 32],
+        a: [u8; 32],
+        b: [u8; 32],
+    }
+
+    fn refused() -> (u16, String) {
+        (403, shared::errors::PROJECT_KEY_REQUIRED.into())
+    }
+
+    impl Rows for Fake {
+        async fn read(&mut self, at: Address) -> Read {
+            let mut world = self.world.borrow_mut();
+            world.calls.push(("read", self.key));
+            if world.read_later {
+                return Read::Unreachable;
+            }
+            match at {
+                Address::Expense { project_id, .. } if project_id == A && self.key == self.a && !world.refuse_read => match &world.original {
+                    Some(pair) => Read::Row(Served { payload: pair.clone(), rev: Some(1), eid: Some(SERVED) }),
+                    None => Read::Gone,
+                },
+                Address::Expense { project_id, row } if project_id == B && self.key == self.b => match world.created.iter().find(|e| e.id == row) {
+                    Some(e) => Read::Row(Served { payload: e.payload.clone(), rev: e.rev, eid: e.eid }),
+                    None => Read::Gone,
+                },
+                _ => {
+                    let (status, code) = refused();
+                    Read::Refused { status, code }
+                }
+            }
+        }
+
+        async fn write(&mut self, _: Address, _: Outgoing) -> Answer {
+            Answer::Refused { status: 400, code: String::new() }
+        }
+
+        async fn delete(&mut self, at: Address, _: Deletion) -> Answer {
+            let mut world = self.world.borrow_mut();
+            world.calls.push(("delete", self.key));
+            match at {
+                Address::Expense { project_id, .. } if project_id == A && self.key == self.a => world.original = None,
+                Address::Expense { project_id, row } if project_id == B && self.key == self.b => world.created.retain(|e| e.id != row),
+                _ => {
+                    let (status, code) = refused();
+                    return Answer::Refused { status, code };
+                }
+            }
+            Answer::Landed { rev: None }
+        }
+    }
+
+    impl Creations for Fake {
+        async fn create(&mut self, request: CreatableExpense) -> Created {
+            let mut world = self.world.borrow_mut();
+            world.calls.push(("create", self.key));
+            if self.key != self.b {
+                let (status, code) = refused();
+                return Created::Refused { status, code };
+            }
+            let expense = shared::Expense {
+                id: 100 + world.created.len() as i32,
+                author_id: None,
+                project_id: request.project_id,
+                created_at: shared::time::DateTime::from_unix_millis(0).unwrap(),
+                payload: request.payload,
+                eid: request.client_op_id,
+                rev: Some(1),
+            };
+            world.created.push(expense.clone());
+            Created::Landed(ExpenseWithPayments { expense, payments: Vec::new() })
+        }
+    }
+
+    impl Listing for Fake {
+        async fn list(&mut self, _: Uuid) -> Listed {
+            let mut world = self.world.borrow_mut();
+            world.calls.push(("list", self.key));
+            world.lists += 1;
+            world.listed.clone().unwrap_or_else(|| Listed::Rows(world.created.clone()))
+        }
+    }
+
+    fn now<F: std::future::Future>(f: F) -> F::Output {
+        use std::task::{Context, Poll, Waker};
+        match std::pin::pin!(f).poll(&mut Context::from_waker(Waker::noop())) {
+            Poll::Ready(v) => v,
+            Poll::Pending => panic!("the fake server never waits"),
+        }
+    }
+
+    fn worded(_: Line) -> String {
+        "line".into()
+    }
+
+    fn taxi(key: &[u8; 32], eid: Uuid) -> EncryptedPair {
+        let payload = json!({
+            "name": "Taxi", "amount": 30.0, "expenseType": "expense", "date": "2026-11-23",
+            "shares": [{"userId": 1, "amount": 30.0, "isDebt": false}, {"userId": 2, "amount": 30.0, "isDebt": true}],
+            "eid": eid, "slot": "expense"
+        });
+        crate::crypto::encrypt_padded_json(key, &payload).unwrap()
+    }
+
+    struct Move {
+        a: [u8; 32],
+        b: [u8; 32],
+        state: LocalStorageState,
+        world: Rc<std::cell::RefCell<World>>,
+        refused_now: HashSet<Uuid>,
+        undone_now: HashSet<Uuid>,
+        waited: bool,
+        now_ms: i64,
+    }
+
+    /// A move from 3.5.0 stored on the device: R removes row 41 of A from the row the server holds,
+    /// C is its copy in B. Each project is held under its own key.
+    fn moved() -> Move {
+        let (a, b) = (generate_key(), generate_key());
+        let held = |project_id, key: &[u8; 32]| LocalStorageProject { project_id, encryption_key: Some(key_to_fragment(key)), ..Default::default() };
+        let state = LocalStorageState { projects: vec![held(A, &a), held(B, &b)], ..Default::default() };
+        assert!(crate::common::local_storage::write_to_ls(&state));
+        let original = taxi(&a, SERVED);
+        let remove = json!({ "id": R, "label": "", "after": C, "op": { "type": "remove", "project_id": A, "slot": "expense", "eid": SERVED, "row": 41, "base_rev": 1, "base": original } });
+        let arrive = json!({ "id": C, "label": "", "op": { "type": "arrive", "project_id": B, "slot": "expense", "eid": C, "intent": taxi(&b, C), "of": R } });
+        assert!(in_one_step(|store| write_change_as(Build::V350, store, &[remove, arrive])).unwrap());
+        let world = Rc::new(std::cell::RefCell::new(World { original: Some(original), ..Default::default() }));
+        Move { a, b, state, world, refused_now: HashSet::new(), undone_now: HashSet::new(), waited: false, now_ms: shared::time::DateTime::now_utc().unix_millis() }
+    }
+
+    /// One step of the drain as it runs (`drain`): read and tidy, look at a copy left behind not yet
+    /// looked at in this replay through `undo_step`, else pick with `next_to_send`, attempt an
+    /// `arrive` through `arrive_step` and anything else through `send`, then settle. The id
+    /// attempted, `None` once nothing may be sent.
+    fn drained(m: &mut Move) -> Option<Uuid> {
+        let (snap, left) = in_one_step(|store| {
+            let snap = Snapshot::read_as(Build::V350, store);
+            tidy(store, &snap);
+            let left = snap.left_behind_after_tidy(store);
+            (snap, left)
+        })
+        .unwrap();
+        if let Some(left) = left.into_iter().find(|left| !m.undone_now.contains(&left.copy)) {
+            m.undone_now.insert(left.copy);
+            let (a, b, world) = (m.a, m.b, m.world.clone());
+            now(undo_step(Build::V350, &left, &m.state, move |key| Fake { world: world.clone(), key, a, b }, m.now_ms)).expect("storage takes it");
+            return Some(left.copy);
+        }
+        let queue = snap.queue();
+        let (state, refused_now) = (&m.state, &m.refused_now);
+        let next = next_to_send(&queue, |e| e.id.is_some_and(|id| refused_now.contains(&id)) || prepare(e, state).is_err())?;
+        let entry = &queue[next];
+        let id = entry.id?;
+        let (sealed, key) = prepare(entry, &m.state).ok()?;
+        let (a, b, world) = (m.a, m.b, m.world.clone());
+        let server = move |key| Fake { world: world.clone(), key, a, b };
+        let mut refetch = false;
+        let step = match (&sealed.op, entry.moving) {
+            (OpKind::Arrive(_), Some(moving)) => {
+                now(arrive_step(Build::V350, &snap, &m.state, entry, id, &sealed, key, moving, server, &mut refetch, &mut m.refused_now, &mut m.waited, Signal::new(None))).expect("storage takes it")
+            }
+            _ => {
+                let history = History { actor: None, summary: worded };
+                let recheck = || in_one_step(|store| before_attempt(store, Build::V350, entry)).unwrap_or(Recheck::Moot);
+                now(send(&mut server(key), &KeySealer(&key), Build::V350, entry, &sealed, &history, recheck))
+            }
+        };
+        in_one_step(|store| settle(store, Build::V350, entry, &step, Uuid::new_v4())).unwrap();
+        Some(id)
+    }
+
+    fn in_a_scope<T>(name: &str, test: impl FnOnce() -> T) -> T {
+        let mut dom = VirtualDom::new(|| {
+            crate::i18n::use_test_i18n();
+            rsx! {}
+        });
+        dom.rebuild_in_place();
+        crate::common::test_fixtures::with_data_dir(name, |_| dom.in_scope(ScopeId::APP, test))
+    }
+
+    /// F3: a whole move through the drain's own wiring: the look on R under A's key, the commit,
+    /// C sent under B's key and landed, then R sent under A's key; both end.
+    #[test]
+    fn a_whole_move_drains_end_to_end_under_each_project_s_key() {
+        in_a_scope("w3_drain_whole", || {
+            let mut m = moved();
+            assert_eq!(drained(&mut m), Some(C));
+            assert!(in_one_step(|store| store.get(&arrived_key(C)).is_some()).unwrap(), "committed before the request");
+            assert_eq!(drained(&mut m), Some(R));
+            assert_eq!(drained(&mut m), None);
+            let world = m.world.borrow();
+            assert_eq!(world.calls, vec![("read", m.a), ("create", m.b), ("read", m.a), ("delete", m.a)]);
+            assert_eq!((world.created.len(), world.original.is_none()), (1, true), "in B only");
+            assert!(in_one_step(|store| Snapshot::read_as(Build::V350, store).queue().is_empty()).unwrap());
+        });
+    }
+
+    /// F3: a refused look on R lists R, not C, and C is not tried again in that replay.
+    #[test]
+    fn a_refused_look_lists_the_remove_not_the_copy() {
+        in_a_scope("w3_drain_refused", || {
+            let mut m = moved();
+            m.world.borrow_mut().refuse_read = true;
+            assert_eq!(drained(&mut m), Some(C));
+            assert_eq!(drained(&mut m), None, "C skipped: R explains it");
+            let refused = REFUSED.peek().clone();
+            assert!(refused.contains_key(&R) && !refused.contains_key(&C));
+            let queue = in_one_step(|store| Snapshot::read_as(Build::V350, store).queue()).unwrap();
+            let listed: Vec<Option<Uuid>> = unsent(&queue, &m.state, &refused).into_iter().map(|(e, _)| e.id).collect();
+            assert_eq!(listed, vec![Some(R)]);
+            let world = m.world.borrow();
+            assert!(world.created.is_empty() && world.calls == vec![("read", m.a)]);
+        });
+    }
+
+    /// F3: a look in B that cannot tell (a row served without `rev`) asks B's list once in a replay.
+    #[test]
+    fn a_look_in_b_that_cannot_tell_asks_once_per_replay() {
+        in_a_scope("w3_drain_unknown", || {
+            let mut m = moved();
+            assert!(in_one_step(|store| store.set(&arrived_key(C), &json!({ "seq": 3, "project": B }).to_string())).unwrap());
+            {
+                let mut world = m.world.borrow_mut();
+                world.original = None;
+                world.listed = Some(Listed::Rows(vec![shared::Expense { id: 7, author_id: None, project_id: B, created_at: shared::time::DateTime::from_unix_millis(0).unwrap(), payload: taxi(&m.b, SERVED), eid: None, rev: None }]));
+            }
+            for _ in 0..5 {
+                if drained(&mut m).is_none() {
+                    break;
+                }
+            }
+            assert_eq!(m.world.borrow().lists, 1);
+            assert!(m.waited, "a later replay is asked for");
+            assert!(m.world.borrow().created.is_empty());
+        });
+    }
+
+    fn copy_row(m: &Move, rev: i64) -> shared::Expense {
+        shared::Expense { id: 100, author_id: None, project_id: B, created_at: shared::time::DateTime::from_unix_millis(0).unwrap(), payload: taxi(&m.b, C), eid: Some(C), rev: Some(rev) }
+    }
+
+    fn entries(store: &mut dyn Store) -> Vec<Entry> {
+        Snapshot::read_as(Build::V350, store).entries()
+    }
+
+    /// The move committed through `commit` (U1); then, when `landed`, the copy stored in B as row 100
+    /// and C landed as it; else C's request stored in B with its answer lost.
+    fn committed_move(landed: bool) -> Move {
+        let m = moved();
+        in_one_step(|store| {
+            let now = entries(store);
+            let (c, r) = (now.iter().find(|e| e.id == Some(C)).unwrap(), now.iter().find(|e| e.id == Some(R)).unwrap());
+            assert_eq!(crate::common::queue_store::commit(store, Build::V350, c, r), Committed::Done);
+            if landed {
+                let snap = Snapshot::read_as(Build::V350, store);
+                assert!(land(store, &snap, c, Some(100)));
+            }
+        })
+        .unwrap();
+        m.world.borrow_mut().created.push(copy_row(&m, 1));
+        m
+    }
+
+    /// A copy left behind: the move committed, the copy in B, C landed, then R discarded by a 3.4.1
+    /// tab (U2's base case).
+    fn left_behind_move() -> Move {
+        let m = committed_move(true);
+        assert!(in_one_step(|store| crate::common::queue_store::discard_live(store, Build::V341, R)).unwrap());
+        m
+    }
+
+    /// C ended by its `x` at `at` (a discard) instead of landing; R then leaves by Q3.
+    fn left_by_x_move(at: i64) -> Move {
+        let m = committed_move(false);
+        in_one_step(|store| {
+            assert!(store.set(&format!("counted_q.x.{C}.0"), &json!({ "seq": at }).to_string()));
+            let snap = Snapshot::read_as(Build::V350, store);
+            tidy(store, &snap);
+        })
+        .unwrap();
+        m
+    }
+
+    fn undo_once(m: &mut Move) {
+        let left = in_one_step(|store| Snapshot::read_as(Build::V350, store).left_behind()).unwrap();
+        assert_eq!(left.len(), 1, "{left:?}");
+        let (a, b, world) = (m.a, m.b, m.world.clone());
+        now(undo_step(Build::V350, &left[0], &m.state, move |key| Fake { world: world.clone(), key, a, b }, m.now_ms)).expect("storage takes it");
+    }
+
+    fn committed_now() -> bool {
+        in_one_step(|store| store.get(&arrived_key(C)).is_some()).unwrap()
+    }
+
+    fn copy_removals() -> Vec<Entry> {
+        in_one_step(|store| entries(store)).unwrap().into_iter().filter(|e| e.project == Some(B) && matches!(e.op.as_ref().map(|q| &q.op), Some(OpKind::Remove(_)))).collect()
+    }
+
+    fn drained_all(m: &mut Move) {
+        for _ in 0..12 {
+            if drained(m).is_none() {
+                return;
+            }
+        }
+        panic!("the drain never ends");
+    }
+
+    /// U3, the read of the original: served goes on (the tests below); gone removes the key and
+    /// nothing else (case (a)'s end); refused for good removes the key too, as no access (U4);
+    /// anything else writes nothing.
+    #[test]
+    fn u3_the_read_of_the_original_decides_first() {
+        in_a_scope("w3_undo_read", || {
+            let mut m = left_behind_move();
+            m.world.borrow_mut().original = None;
+            undo_once(&mut m);
+            assert!(!committed_now() && copy_removals().is_empty() && m.world.borrow().created.len() == 1);
+            assert_eq!(m.world.borrow().lists, 0, "B is not listed");
+        });
+        for (name, refuse, later) in [("refused", true, false), ("later", false, true)] {
+            in_a_scope(&format!("w3_undo_read_{name}"), || {
+                let mut m = left_behind_move();
+                m.world.borrow_mut().refuse_read = refuse;
+                m.world.borrow_mut().read_later = later;
+                undo_once(&mut m);
+                assert_eq!(committed_now(), later, "{name}");
+                assert!(copy_removals().is_empty() && m.world.borrow().created.len() == 1, "{name}: the copy stays");
+            });
+        }
+    }
+
+    /// U3, the list of B, every row of its table.
+    #[test]
+    fn u3_the_list_of_the_copy_s_project_decides_next() {
+        in_a_scope("w3_undo_found", || {
+            let mut m = left_behind_move();
+            undo_once(&mut m);
+            assert!(!committed_now(), "the key goes with R'");
+            let removals = copy_removals();
+            assert_eq!(removals.len(), 1);
+            let OpKind::Remove(r) = &removals[0].op.as_ref().unwrap().op else { panic!() };
+            assert_eq!((r.project_id, r.row, r.eid, r.base_rev, r.base.as_ref()), (B, Some(100), Some(C), Some(1), Some(&taxi_pair(&m))));
+            let sealed = removals[0].raw()["sealed_label"].clone();
+            let name: String = decrypt_json(&m.b, &serde_json::from_value(sealed).unwrap()).unwrap();
+            assert_eq!(name, "Taxi", "the copy's name as listed, under B's key");
+        });
+        in_a_scope("w3_undo_rev2", || {
+            let mut m = left_behind_move();
+            m.world.borrow_mut().created[0].rev = Some(2);
+            undo_once(&mut m);
+            assert!(!committed_now() && copy_removals().is_empty(), "changed in B: theirs now");
+        });
+        in_a_scope("w3_undo_gone_after_landing", || {
+            let mut m = left_behind_move();
+            m.world.borrow_mut().created.clear();
+            undo_once(&mut m);
+            assert!(!committed_now() && copy_removals().is_empty());
+        });
+        let refused = |status: u16| Listed::Refused { status, code: "x".into() };
+        let later = [("unknown", None), ("5xx", Some(refused(503))), ("426", Some(refused(426))), ("429", Some(refused(429))), ("rotating", Some(Listed::Rotating)), ("unreachable", Some(Listed::Unreachable))];
+        for (name, listed) in later {
+            in_a_scope(&format!("w3_undo_{name}"), || {
+                let mut m = left_behind_move();
+                let row = shared::Expense { eid: None, rev: None, ..copy_row(&m, 1) };
+                m.world.borrow_mut().listed = Some(listed.clone().unwrap_or(Listed::Rows(vec![row])));
+                undo_once(&mut m);
+                assert!(committed_now() && copy_removals().is_empty(), "{name}: later");
+            });
+        }
+        in_a_scope("w3_undo_list_refused", || {
+            let mut m = left_behind_move();
+            m.world.borrow_mut().listed = Some(refused(403));
+            undo_once(&mut m);
+            assert!(!committed_now() && copy_removals().is_empty(), "refused for good: no access, the key goes");
+        });
+    }
+
+    fn taxi_pair(m: &Move) -> EncryptedPair {
+        m.world.borrow().created[0].payload.clone()
+    }
+
+    /// U3: not found after C's `x` is believed only once that `x` is as old as a request can take
+    /// to land (`SETTLED_AFTER_MS`, the two minutes of a project creation).
+    #[test]
+    fn u3_not_found_after_an_x_waits_for_the_bound() {
+        use crate::common::project_create::SETTLED_AFTER_MS;
+        in_a_scope("w3_undo_bound", || {
+            let at = shared::time::DateTime::now_utc().unix_millis();
+            let mut m = left_by_x_move(at);
+            m.world.borrow_mut().created.clear();
+            m.now_ms = at + SETTLED_AFTER_MS - 1;
+            undo_once(&mut m);
+            assert!(committed_now(), "inside the bound: a request in flight may still land");
+            m.now_ms = at + SETTLED_AFTER_MS;
+            undo_once(&mut m);
+            assert!(!committed_now() && copy_removals().is_empty());
+        });
+    }
+
+    /// One replay through `drain` itself, with the key-checking fake as its server.
+    fn drain_replay(m: &mut Move) -> &'static str {
+        let (a, b, world) = (m.a, m.b, m.world.clone());
+        let server = move |key| Fake { world: world.clone(), key, a, b };
+        m.refused_now.clear();
+        m.undone_now.clear();
+        let (mut refetch, mut waited) = (false, false);
+        let end = now(drain(Build::V350, Signal::new(Vec::new()), Signal::new(None), Callback::new(|_: Landed| {}), &DrainLock, &mut refetch, &mut m.refused_now, &mut m.undone_now, &mut waited, &server));
+        match end {
+            Session::Done(Some(_)) => "done, entries left",
+            Session::Done(None) => "done, queue empty",
+            Session::Failed(_) => "failed",
+            Session::RateLimited(_) => "rate limited",
+            Session::Yielded => "yielded",
+        }
+    }
+
+    fn ends_undone(m: &mut Move) {
+        assert_eq!(drain_replay(m), "done, queue empty", "one replay of the drain itself");
+        let world = m.world.borrow();
+        assert!(world.created.is_empty(), "the copy is removed from B");
+        assert!(world.original.is_some(), "the original stays in A");
+        assert!(!committed_now());
+        assert!(in_one_step(|store| Snapshot::read_as(Build::V350, store).queue()).unwrap().is_empty());
+    }
+
+    /// Timeline 1: a 3.4.x discard writes C's `x` while its request is in flight, a drain then ends R
+    /// by Q3, and the landing writes C's `l`.
+    #[test]
+    fn timeline_1_a_discard_during_the_request_is_undone() {
+        in_a_scope("w3_undo_t1", || {
+            let at = shared::time::DateTime::now_utc().unix_millis();
+            let mut m = left_by_x_move(at);
+            assert!(in_one_step(|store| store.set(&format!("counted_q.l.{C}.0"), &json!({ "seq": at + 1, "row": 100 }).to_string())).unwrap());
+            ends_undone(&mut m);
+        });
+    }
+
+    /// Timeline 2: C landed, R parked on a changed original, and a 3.4.1 tab discards R.
+    #[test]
+    fn timeline_2_a_3_4_1_discard_of_the_parked_remove_is_undone() {
+        in_a_scope("w3_undo_t2", || {
+            let mut m = moved();
+            assert_eq!(drained(&mut m), Some(C));
+            m.world.borrow_mut().original = Some(taxi_named(&m.a, "Cab"));
+            assert_eq!(drained(&mut m), Some(R));
+            let parked = in_one_step(|store| entries(store)).unwrap().into_iter().find(|e| e.id == Some(R)).unwrap();
+            assert_eq!(parked.status, Status::Parked);
+            assert!(in_one_step(|store| crate::common::queue_store::discard_live(store, Build::V341, R)).unwrap());
+            ends_undone(&mut m);
+        });
+    }
+
+    fn taxi_named(key: &[u8; 32], name: &str) -> EncryptedPair {
+        let payload = json!({
+            "name": name, "amount": 30.0, "expenseType": "expense", "date": "2026-11-23",
+            "shares": [{"userId": 1, "amount": 30.0, "isDebt": false}, {"userId": 2, "amount": 30.0, "isDebt": true}],
+            "eid": SERVED, "slot": "expense"
+        });
+        crate::crypto::encrypt_padded_json(key, &payload).unwrap()
+    }
+
+    /// Timeline 3: v4's M5: R discarded by a 3.4.1 tab while C was committed and its answer lost; the
+    /// look in B lands C, and the undo follows.
+    #[test]
+    fn timeline_3_m5_landing_after_the_remove_ended_is_undone() {
+        in_a_scope("w3_undo_t3", || {
+            let mut m = committed_move(false);
+            assert!(in_one_step(|store| crate::common::queue_store::discard_live(store, Build::V341, R)).unwrap());
+            ends_undone(&mut m);
+        });
+    }
+
+    /// Timeline 4: "Cancel the move" written in a view that had not yet seen another tab's commit and
+    /// landing; their keys arrive after it.
+    #[test]
+    fn timeline_4_a_cancel_beside_a_landing_is_undone() {
+        in_a_scope("w3_undo_t4", || {
+            let mut m = moved();
+            in_one_step(|store| {
+                assert_eq!(crate::common::queue_store::discard_move(store, Build::V350, R), crate::common::queue_store::MoveDiscard::CopyLeft);
+                let snap = Snapshot::read_as(Build::V350, store);
+                tidy(store, &snap);
+                let commit = json!({ "seq": store.now_ms() + 5, "project": B, "of": R, "from": A, "row": 41 });
+                assert!(store.set(&arrived_key(C), &commit.to_string()));
+                assert!(store.set(&format!("counted_q.l.{C}.0"), &json!({ "seq": store.now_ms() + 6, "row": 100 }).to_string()));
+            })
+            .unwrap();
+            m.world.borrow_mut().created.push(copy_row(&m, 1));
+            ends_undone(&mut m);
+        });
+    }
+
+    /// Case (a): R's delete landed with its answer lost, then R was discarded. The original is gone,
+    /// so the copy, the expense's one instance, stays; the key goes.
+    #[test]
+    fn case_a_the_original_deleted_by_this_move_keeps_the_copy() {
+        in_a_scope("w3_undo_case_a", || {
+            let mut m = left_behind_move();
+            m.world.borrow_mut().original = None;
+            drained_all(&mut m);
+            assert_eq!(m.world.borrow().created.len(), 1);
+            assert!(!committed_now() && copy_removals().is_empty());
+        });
+    }
+
+    /// Two replays: the undo is written once, and an R' its user discards is not queued again.
+    #[test]
+    fn the_undo_is_written_once_and_a_discarded_copy_remove_stays_discarded() {
+        in_a_scope("w3_undo_twice", || {
+            let mut m = left_behind_move();
+            undo_once(&mut m);
+            let removal = copy_removals().remove(0).id.unwrap();
+            m.undone_now.clear();
+            assert!(in_one_step(|store| Snapshot::read_as(Build::V350, store).left_behind()).unwrap().is_empty());
+            assert!(in_one_step(|store| crate::common::queue_store::discard_live(store, Build::V350, removal)).unwrap());
+            m.undone_now.clear();
+            drained_all(&mut m);
+            assert!(copy_removals().is_empty());
+            assert_eq!(m.world.borrow().created.len(), 1, "the user kept the copy");
+        });
+    }
+
+    /// U4: sheet 14's cancel removes the key with R'; cut after R's `x`, the next replay queues R'.
+    #[test]
+    fn sheet_14_s_cancel_removes_the_key_and_a_cut_one_is_finished_by_the_undo() {
+        use crate::common::queue_choice::{cancel_after_copy, copy_removal, Discarded};
+        use crate::common::write_fresh::Seen;
+        for cut in [false, true] {
+            in_a_scope(&format!("w3_undo_sheet14_{cut}"), || {
+                let mut m = committed_move(true);
+                let parked = in_one_step(|store| {
+                    let r = entries(store).into_iter().find(|e| e.id == Some(R)).unwrap();
+                    let own = r.op.as_ref().unwrap().op.clone();
+                    assert_eq!(crate::common::queue_send::park(store, Build::V350, &r, &own, Uuid::new_v4()), Settled::Parked);
+                    entries(store).into_iter().find(|e| e.id == Some(R)).unwrap()
+                })
+                .unwrap();
+                let copy = copy_row(&m, 1);
+                let seen = Seen { pair: copy.payload.clone(), payload: Default::default(), rev: copy.rev, eid: copy.eid };
+                let mut raw = serde_json::to_value(QueuedOp { id: Uuid::new_v4(), label: String::new(), sealed_label: None, op: copy_removal(B, 100, &seen), after: None, queued_at: None }).unwrap();
+                if cut {
+                    raw["after"] = json!(Uuid::new_v4());
+                }
+                let discarded = in_one_step(|store| cancel_after_copy(store, Build::V350, &parked, &raw)).unwrap();
+                assert_eq!(discarded, if cut { Discarded::Moved } else { Discarded::Done });
+                assert_eq!(committed_now(), cut, "the key goes only with R'");
+                drained_all(&mut m);
+                assert!(m.world.borrow().created.is_empty() && m.world.borrow().original.is_some(), "cut {cut}: the copy removed, the original kept");
+            });
+        }
+    }
+
+    /// U5: the 3.5.0 discard of a listed committed C (its list path, `discard_live`) ends in the
+    /// undo when the copy reached B.
+    #[test]
+    fn u5_a_discard_of_a_listed_committed_copy_ends_in_the_undo() {
+        use crate::common::project_create::SETTLED_AFTER_MS;
+        in_a_scope("w3_undo_u5", || {
+            let mut m = committed_move(false);
+            assert!(in_one_step(|store| crate::common::queue_store::discard_live(store, Build::V350, C)).unwrap());
+            m.now_ms += SETTLED_AFTER_MS;
+            ends_undone(&mut m);
+        });
+    }
+
+    fn left_behind_now() -> Vec<crate::common::queue_store::LeftBehind> {
+        in_one_step(|store| Snapshot::read_as(Build::V350, store).left_behind()).unwrap()
+    }
+
+    /// U1 of the review: the user's queued edit of the copy stops the undo, nothing is written and
+    /// the key stays; once that edit has landed the copy is at rev 2, the change of a member of B,
+    /// so the key goes and the copy stays (X3).
+    #[test]
+    fn a_queued_edit_of_the_copy_stops_the_undo_then_the_copy_is_theirs() {
+        in_a_scope("w3_undo_edit_of_copy", || {
+            let mut m = left_behind_move();
+            let edit = json!({ "id": W_COPY, "label": "", "op": { "type": "write", "project_id": B, "slot": "expense", "eid": C, "row": 100, "base_rev": 1, "base": taxi_pair(&m), "intent": taxi(&m.b, C) } });
+            assert!(in_one_step(|store| write_entries(store, &[edit])).unwrap());
+            assert!(left_behind_now().is_empty());
+            assert_eq!(m.world.borrow().lists, 0);
+            assert!(committed_now() && copy_removals().iter().all(|e| e.id == Some(W_COPY)));
+            in_one_step(|store| {
+                let snap = Snapshot::read_as(Build::V350, store);
+                let edit = snap.queue().into_iter().find(|e| e.id == Some(W_COPY)).unwrap();
+                assert!(land(store, &snap, &edit, None));
+            })
+            .unwrap();
+            m.world.borrow_mut().created[0].rev = Some(2);
+            undo_once(&mut m);
+            assert!(!committed_now() && copy_removals().is_empty() && m.world.borrow().created.len() == 1);
+        });
+    }
+
+    const W_COPY: Uuid = Uuid::from_u128(0x9a2b0000_0000_4000_8000_0000000000f7);
+
+    /// U4: an x with no seq counts as past the bound; not found then removes the key at once.
+    #[test]
+    fn an_x_with_no_seq_is_past_the_bound() {
+        in_a_scope("w3_undo_no_seq", || {
+            let mut m = committed_move(false);
+            in_one_step(|store| {
+                assert!(store.set(&format!("counted_q.x.{C}.0"), "{}"));
+                let snap = Snapshot::read_as(Build::V350, store);
+                tidy(store, &snap);
+            })
+            .unwrap();
+            m.world.borrow_mut().created.clear();
+            undo_once(&mut m);
+            assert!(!committed_now() && copy_removals().is_empty());
+        });
+    }
+
+    /// U4: an x stamped ahead of the clock ages from when this process first saw it so, as a project
+    /// creation's send time ahead of the clock is reset to the time of the read.
+    #[test]
+    fn an_x_ahead_of_the_clock_ages_from_when_it_is_first_seen() {
+        use crate::common::project_create::SETTLED_AFTER_MS;
+        in_a_scope("w3_undo_ahead", || {
+            X_SEEN_AHEAD.with_borrow_mut(|seen| seen.clear());
+            let now_ms = shared::time::DateTime::now_utc().unix_millis();
+            let mut m = left_by_x_move(now_ms + 10 * 3_600_000);
+            m.world.borrow_mut().created.clear();
+            m.now_ms = now_ms;
+            undo_once(&mut m);
+            assert!(committed_now(), "first seen now: inside the bound");
+            m.now_ms = now_ms + SETTLED_AFTER_MS - 1;
+            undo_once(&mut m);
+            assert!(committed_now());
+            m.now_ms = now_ms + SETTLED_AFTER_MS;
+            undo_once(&mut m);
+            assert!(!committed_now(), "aged from when it was first seen, not from its seq");
+        });
+    }
+
+    /// The bound's order: a copy that lands inside the bound and is found at a later replay is
+    /// undone, as B is listed before the age is judged.
+    #[test]
+    fn a_copy_landing_inside_the_bound_is_found_and_undone_later() {
+        use crate::common::project_create::SETTLED_AFTER_MS;
+        in_a_scope("w3_undo_late_landing", || {
+            let at = shared::time::DateTime::now_utc().unix_millis();
+            let mut m = left_by_x_move(at);
+            let copy = m.world.borrow_mut().created.remove(0);
+            m.now_ms = at + 1_000;
+            undo_once(&mut m);
+            assert!(committed_now() && copy_removals().is_empty());
+            m.world.borrow_mut().created.push(copy);
+            m.now_ms = at + SETTLED_AFTER_MS + 1;
+            undo_once(&mut m);
+            assert!(!committed_now());
+            assert_eq!(copy_removals().len(), 1, "found past the bound: undone, not dropped");
+        });
+    }
+
+    /// A cut between R' and the removal of the key: while R' is live nothing more is written; once
+    /// it landed the copy is not found and the key goes; only an R' its user discarded (after a
+    /// refusal) lets a second R' be queued, the copy still at rev 1.
+    #[test]
+    fn a_cut_between_r_prime_and_the_key_queues_a_second_one_only_after_a_discard() {
+        use crate::common::queue_store::{discard_live, write_change_as};
+        let r_prime = |m: &Move| {
+            let copy = copy_row(m, 1);
+            let seen = crate::common::write_fresh::Seen { pair: copy.payload.clone(), payload: Default::default(), rev: copy.rev, eid: copy.eid };
+            let op = crate::common::queue_choice::copy_removal(B, 100, &seen);
+            serde_json::to_value(QueuedOp { id: R_PRIME, label: String::new(), sealed_label: None, op, after: None, queued_at: None }).unwrap()
+        };
+        for end in ["live", "landed", "discarded"] {
+            in_a_scope(&format!("w3_undo_cut_{end}"), || {
+                let mut m = left_behind_move();
+                let raw = r_prime(&m);
+                assert!(in_one_step(|store| write_change_as(Build::V350, store, &[raw])).unwrap());
+                assert!(committed_now(), "cut: the key was not removed");
+                match end {
+                    "live" => assert!(left_behind_now().is_empty()),
+                    "landed" => {
+                        in_one_step(|store| {
+                            let snap = Snapshot::read_as(Build::V350, store);
+                            let r = snap.queue().into_iter().find(|e| e.id == Some(R_PRIME)).unwrap();
+                            assert!(land(store, &snap, &r, None));
+                        })
+                        .unwrap();
+                        m.world.borrow_mut().created.clear();
+                        undo_once(&mut m);
+                        assert!(!committed_now() && copy_removals().is_empty());
+                    }
+                    _ => {
+                        assert!(in_one_step(|store| discard_live(store, Build::V350, R_PRIME)).unwrap());
+                        undo_once(&mut m);
+                        assert!(!committed_now());
+                        assert_eq!(copy_removals().len(), 1, "a second R', the copy still at rev 1");
+                    }
+                }
+            });
+        }
+    }
+
+    const R_PRIME: Uuid = Uuid::from_u128(0x9a2b0000_0000_4000_8000_0000000000d9);
+
+    /// UNDO_TRIED: a copy left on "keep" starts one replay of its own, then no more in this process.
+    #[test]
+    fn a_copy_kept_for_later_starts_one_replay_of_its_own() {
+        in_a_scope("w3_undo_tried", || {
+            UNDO_TRIED.with_borrow_mut(|tried| tried.clear());
+            let at = shared::time::DateTime::now_utc().unix_millis();
+            let mut m = left_by_x_move(at);
+            m.world.borrow_mut().created.clear();
+            assert!(undo_waiting_as(Build::V350) && !undo_waiting_as(Build::V341));
+            assert_eq!(drain_replay(&mut m), "done, queue empty");
+            assert!(committed_now(), "inside the bound: kept");
+            assert!(!undo_waiting_as(Build::V350), "no replay of its own again");
+            assert_eq!(m.world.borrow().lists, 1);
+        });
+    }
+
+    /// The drain itself, in one replay: a remove that leaves by Q3 in the step that reads (U5's
+    /// path) is seen left behind in that very step, through the read after tidy.
+    #[test]
+    fn the_drain_sees_a_remove_ended_by_its_own_tidy_in_the_same_replay() {
+        in_a_scope("w3_undo_same_replay", || {
+            let mut m = committed_move(false);
+            assert!(in_one_step(|store| crate::common::queue_store::discard_live(store, Build::V350, C)).unwrap());
+            m.world.borrow_mut().calls.clear();
+            assert_eq!(drain_replay(&mut m), "done, queue empty");
+            let world = m.world.borrow();
+            assert!(world.calls.contains(&("list", m.b)), "looked at in this replay");
+            assert!(!committed_now());
+        });
+    }
+
+    /// S1 through `drain` itself: R parked, its sheet open, a stale discard of R at the generation
+    /// a lagging tab shows, then "Move anyway" from the sheet's read. R is overtaken and waits on
+    /// its uncommitted C, which M2 skips; the replay parks R again on a read holding that key, lists
+    /// it, and sends nothing.
+    #[test]
+    fn the_drain_parks_an_overtaken_move_again() {
+        use crate::common::queue_choice::{opened_on, write_choice, Written};
+        use crate::common::queue_send::Settled;
+        in_a_scope("w3_drain_overtaken", || {
+            let mut m = moved();
+            let stale = format!("x.{R}.0");
+            let shown = || in_one_step(|store| entries(store)).unwrap().into_iter().find(|e| e.id == Some(R)).unwrap();
+            let waiting = shown();
+            assert_eq!(in_one_step(|store| park_move(store, Build::V350, &waiting, Uuid::new_v4())), Some(Settled::Parked));
+            let parked = shown();
+            let read = in_one_step(|store| opened_on(store, Build::V350, &parked)).unwrap();
+            assert!(in_one_step(|store| store.set(&format!("{}{stale}", crate::common::queue_store::PREFIX), r#"{"seq":1}"#)).unwrap());
+            let anyway = parked.op.as_ref().unwrap().op.clone();
+            assert_eq!(in_one_step(|store| write_choice(store, Build::V350, &parked, &anyway, read.as_ref(), Uuid::new_v4())), Some(Written::Done));
+            let overtaken = shown();
+            assert_eq!((overtaken.gen, overtaken.status, overtaken.overtaken), (2, Status::Waits, true));
+
+            assert_eq!(drain_replay(&mut m), "done, entries left");
+            let again = shown();
+            assert_eq!((again.gen, again.parked()), (3, true), "parked again by the drain");
+            assert!(again.ends().is_some_and(|ends| ends.contains(&stale)), "on a read that holds {stale}");
+            assert!(!committed_now(), "the copy is not committed");
+            assert!(m.world.borrow().calls.is_empty(), "nothing is sent");
+        });
+    }
 }

@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use crate::common::fx_cache::{cross_rate, CachedFx};
 use crate::expenses::helpers::my_spending::GroupLedger;
+use crate::ids::ParticipantId;
 
 const CENT: f64 = 0.005;
 
@@ -29,7 +30,7 @@ pub struct Debt {
     pub project_id: Uuid,
     pub project_name: String,
     pub person: String,
-    pub person_id: i32,
+    pub person_id: ParticipantId,
     pub amount: f64,
     pub currency: String,
     pub owed_to_me: bool,
@@ -157,23 +158,24 @@ pub fn home_currency(personal: Option<String>, ledgers: &[GroupLedger]) -> Strin
 mod tests {
     use super::*;
     use crate::expenses::helpers::project_data::ProjectData;
-    use shared::{ReimbursementSuggestion, UserSummary};
+    use crate::expenses::helpers::project_data::UserSummary;
+    use shared::ReimbursementSuggestion;
 
     fn ledger(n: u8, currency: &str, me: Option<i32>, balances: &[(i32, f64)], suggestions: &[(i32, i32, f64)]) -> GroupLedger {
         GroupLedger {
             project_id: Uuid::from_bytes([n; 16]),
             name: format!("Groupe {n}"),
             emoji: None,
-            me,
+            me: me.map(ParticipantId::from_row),
             members: balances.len(),
             data: ProjectData {
                 currency: currency.to_string(),
-                user_names: [(1, "Moi".to_string()), (2, "Clara".to_string()), (3, "Malo".to_string())].into_iter().collect(),
+                user_names: [(1, "Moi".to_string()), (2, "Clara".to_string()), (3, "Malo".to_string())].into_iter().map(|(row, name)| (crate::ids::ParticipantId::from_row(row), name)).collect(),
                 summary: UserSummary {
-                    summary: balances.iter().copied().collect(),
+                    summary: balances.iter().map(|&(row, b)| (ParticipantId::from_row(row), b)).collect(),
                     reimbursement_suggestions: suggestions
                         .iter()
-                        .map(|&(debtor, payer, amount)| ReimbursementSuggestion { user_id_debtor: debtor, user_id_payer: payer, amount })
+                        .map(|&(debtor, payer, amount)| ReimbursementSuggestion { user_id_debtor: ParticipantId::from_row(debtor), user_id_payer: ParticipantId::from_row(payer), amount })
                         .collect(),
                 },
                 ..ProjectData::default()

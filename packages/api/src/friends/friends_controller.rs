@@ -1,5 +1,5 @@
 use dioxus::{fullstack::Json, prelude::*};
-use shared::{FriendRequestByEmail, FriendRequestFromProject, FriendsView};
+use shared::{FriendRequestByEmail, FriendRequestFromProject, FriendsView, MemberFriendship};
 use uuid::Uuid;
 
 /// Always `200 {}`. The address lookup and the insert both run whether or not the address has an
@@ -21,6 +21,14 @@ pub async fn request_from_project(
     Json(payload): Json<FriendRequestFromProject>,
 ) -> Result<(), ServerFnError> {
     crate::server::friends::request_from_project(payload).await
+}
+
+/// Friend, asked by them, or asked from a project, for each other claimed participant of a project
+/// the caller holds. A request sent by email never shows: it would say that the address has an
+/// account, and which participant it is.
+#[get("/api/v1/friends/in-project/{project_id}")]
+pub async fn friendships_in_project(project_id: Uuid) -> Result<Vec<MemberFriendship>, ServerFnError> {
+    crate::server::friends::friendships_in_project(project_id).await
 }
 
 #[get("/api/v1/friends")]

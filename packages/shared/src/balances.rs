@@ -2,10 +2,12 @@ use crate::{round_currency, ReimbursementSuggestion, UserBalance, UserBalanceCom
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
-pub fn get_reimbursement_suggestions(
-    mut balances: Vec<UserBalance>,
-) -> Vec<ReimbursementSuggestion> {
-    let mut result: Vec<ReimbursementSuggestion> = Vec::new();
+/// Ties between equal balances break on `K`'s order, so the caller's key decides which transfers
+/// two devices suggest; `K = i32` is the participant row id (docs/plans/format-v2-f2a.md §3.3).
+pub fn get_reimbursement_suggestions<K: Copy + Ord>(
+    mut balances: Vec<UserBalance<K>>,
+) -> Vec<ReimbursementSuggestion<K>> {
+    let mut result: Vec<ReimbursementSuggestion<K>> = Vec::new();
 
     if balances.is_empty() {
         return result;
@@ -32,11 +34,11 @@ pub fn get_reimbursement_suggestions(
     result
 }
 
-fn resolve_remaining_balances(
-    unsolved_positive_balances_by_user: &mut BTreeMap<i32, UserBalanceComputation>,
-    unsolved_negative_balances_by_user: &mut BTreeMap<i32, UserBalanceComputation>,
-) -> Vec<ReimbursementSuggestion> {
-    let mut result: Vec<ReimbursementSuggestion> = Vec::new();
+fn resolve_remaining_balances<K: Copy + Ord>(
+    unsolved_positive_balances_by_user: &mut BTreeMap<K, UserBalanceComputation>,
+    unsolved_negative_balances_by_user: &mut BTreeMap<K, UserBalanceComputation>,
+) -> Vec<ReimbursementSuggestion<K>> {
+    let mut result: Vec<ReimbursementSuggestion<K>> = Vec::new();
 
     while let Some(MaxBalance { is_debt, user_id: max_user_id, remaining_amount }) =
         get_max_balance(unsolved_positive_balances_by_user, unsolved_negative_balances_by_user)
@@ -49,7 +51,7 @@ fn resolve_remaining_balances(
         } else {
             (&mut *unsolved_positive_balances_by_user, &mut *unsolved_negative_balances_by_user)
         };
-        let suggestion = |other_user_id: i32, amount: f64| {
+        let suggestion = |other_user_id: K, amount: f64| {
             let (user_id_debtor, user_id_payer) =
                 if is_debt { (max_user_id, other_user_id) } else { (other_user_id, max_user_id) };
             ReimbursementSuggestion { amount: round_currency(amount), user_id_debtor, user_id_payer }
@@ -82,14 +84,14 @@ fn resolve_remaining_balances(
 
 /// The opposite balances the max one pays off whole, by user, and the one it pays off in part
 /// with what that user has left.
-fn solve_max_balance(
+fn solve_max_balance<K: Copy + Ord>(
     max_remaining_amount: f64,
-    opposite_balances: &BTreeMap<i32, UserBalanceComputation>,
-) -> (BTreeMap<i32, f64>, Option<(i32, f64)>) {
+    opposite_balances: &BTreeMap<K, UserBalanceComputation>,
+) -> (BTreeMap<K, f64>, Option<(K, f64)>) {
     let mut fully_compensated = BTreeMap::new();
 
     let mut max_balance_amount = max_remaining_amount.abs();
-    let mut sorted_opposite: Vec<(i32, f64)> =
+    let mut sorted_opposite: Vec<(K, f64)> =
         opposite_balances.iter().map(|(id, b)| (*id, b.remaining_amount)).collect();
     sorted_opposite
         .sort_by(|(u1, a1), (u2, a2)| f64::total_cmp(&a2.abs(), &a1.abs()).then(u1.cmp(u2)));
@@ -124,11 +126,11 @@ fn solve_max_balance(
     (fully_compensated, None)
 }
 
-fn get_max_balance(
-    unsolved_positive_balances_by_user: &BTreeMap<i32, UserBalanceComputation>,
-    unsolved_negative_balances_by_user: &BTreeMap<i32, UserBalanceComputation>,
-) -> Option<MaxBalance> {
-    let pick = |balances: &BTreeMap<i32, UserBalanceComputation>| {
+fn get_max_balance<K: Copy + Ord>(
+    unsolved_positive_balances_by_user: &BTreeMap<K, UserBalanceComputation>,
+    unsolved_negative_balances_by_user: &BTreeMap<K, UserBalanceComputation>,
+) -> Option<MaxBalance<K>> {
+    let pick = |balances: &BTreeMap<K, UserBalanceComputation>| {
         balances
             .iter()
             .max_by(|(u1, b1), (u2, b2)| {
@@ -148,13 +150,13 @@ fn get_max_balance(
     })
 }
 
-fn resolve_equally_opposed_balances(
-    unsolved_positive_balances_by_user: &mut BTreeMap<i32, UserBalanceComputation>,
-    unsolved_negative_balances_by_user: &mut BTreeMap<i32, UserBalanceComputation>,
-) -> Vec<ReimbursementSuggestion> {
-    let mut result: Vec<ReimbursementSuggestion> = Vec::new();
+fn resolve_equally_opposed_balances<K: Copy + Ord>(
+    unsolved_positive_balances_by_user: &mut BTreeMap<K, UserBalanceComputation>,
+    unsolved_negative_balances_by_user: &mut BTreeMap<K, UserBalanceComputation>,
+) -> Vec<ReimbursementSuggestion<K>> {
+    let mut result: Vec<ReimbursementSuggestion<K>> = Vec::new();
 
-    let mut sorted_positive: Vec<(i32, f64)> = unsolved_positive_balances_by_user
+    let mut sorted_positive: Vec<(K, f64)> = unsolved_positive_balances_by_user
         .iter()
         .map(|(id, b)| (*id, b.remaining_amount))
         .collect();
@@ -182,11 +184,11 @@ fn resolve_equally_opposed_balances(
     result
 }
 
-fn get_unresolved_balances_by_user(
-    balances: &[UserBalance],
-) -> (BTreeMap<i32, UserBalanceComputation>, BTreeMap<i32, UserBalanceComputation>) {
-    let mut unsolved_positive: BTreeMap<i32, UserBalanceComputation> = Default::default();
-    let mut unsolved_negative: BTreeMap<i32, UserBalanceComputation> = Default::default();
+fn get_unresolved_balances_by_user<K: Copy + Ord>(
+    balances: &[UserBalance<K>],
+) -> (BTreeMap<K, UserBalanceComputation>, BTreeMap<K, UserBalanceComputation>) {
+    let mut unsolved_positive: BTreeMap<K, UserBalanceComputation> = Default::default();
+    let mut unsolved_negative: BTreeMap<K, UserBalanceComputation> = Default::default();
 
     for user_balance in balances.iter() {
         if user_balance.amount.is_sign_positive() {
@@ -210,9 +212,9 @@ fn get_unresolved_balances_by_user(
     (unsolved_positive, unsolved_negative)
 }
 
-struct MaxBalance {
+struct MaxBalance<K> {
     is_debt: bool,
-    user_id: i32,
+    user_id: K,
     remaining_amount: f64,
 }
 
@@ -222,7 +224,7 @@ mod tests {
 
     #[test]
     fn test_empty_balances() {
-        assert!(get_reimbursement_suggestions(vec![]).is_empty());
+        assert!(get_reimbursement_suggestions::<i32>(vec![]).is_empty());
     }
 
     #[test]
@@ -396,6 +398,18 @@ mod tests {
         assert_eq!(paid_by_0, 147.61);
     }
 
+    #[test]
+    fn the_default_key_serialises_as_the_bare_i32_did() {
+        let balance = UserBalance { amount: -1.5, user_id: i32::MIN };
+        let suggestion = ReimbursementSuggestion { amount: 2.25, user_id_debtor: -1, user_id_payer: i32::MAX };
+        let balance_json = r#"{"amount":-1.5,"userId":-2147483648}"#;
+        let suggestion_json = r#"{"amount":2.25,"userIdDebtor":-1,"userIdPayer":2147483647}"#;
+        assert_eq!(serde_json::to_string(&balance).unwrap(), balance_json);
+        assert_eq!(serde_json::to_string(&suggestion).unwrap(), suggestion_json);
+        assert_eq!(serde_json::from_str::<UserBalance>(balance_json).unwrap().user_id, i32::MIN);
+        assert_eq!(serde_json::from_str::<ReimbursementSuggestion>(suggestion_json).unwrap(), suggestion);
+    }
+
     mod generated {
         use super::*;
         use crate::{balances_v1, to_cents};
@@ -449,6 +463,22 @@ mod tests {
 
         fn any_ledger(ids_from: i32) -> impl Strategy<Value = Vec<UserBalance>> {
             prop_oneof![wide_ledger(ids_from), tied_ledger(ids_from), accumulated_ledger(ids_from)]
+        }
+
+        /// The same ledgers under distinct ids anywhere in `i32`, bounds and neighbours of 0
+        /// included, handed out in no particular order.
+        fn sparse_ledger() -> impl Strategy<Value = Vec<UserBalance>> {
+            let pool = vec![
+                i32::MIN, i32::MIN + 1, -2_000_000_000, -65_536, -1000, -7, -3, -2, -1, 0, 1, 2, 3, 4, 9, 10, 100,
+                1001, 65_535, 1 << 24, 2_000_000_000, i32::MAX - 1, i32::MAX,
+            ];
+            any_ledger(1).prop_flat_map(move |balances| {
+                let ids = prop::sample::subsequence(pool.clone(), balances.len()).prop_shuffle();
+                (Just(balances), ids)
+            })
+            .prop_map(|(balances, ids)| {
+                balances.into_iter().zip(ids).map(|(b, user_id)| UserBalance { user_id, ..b }).collect()
+            })
         }
 
         fn hostile_amount() -> impl Strategy<Value = f64> {
@@ -516,6 +546,24 @@ mod tests {
                     get_reimbursement_suggestions(balances.clone()),
                     balances_v1::get_reimbursement_suggestions(balances)
                 );
+            }
+
+            #[test]
+            fn the_dense_rank_of_the_ids_suggests_the_same_transfers(balances in sparse_ledger()) {
+                let mut ids: Vec<i32> = balances.iter().map(|b| b.user_id).collect();
+                ids.sort_unstable();
+                let rank = |id: i32| ids.binary_search(&id).unwrap() as u32;
+                let ranked: Vec<UserBalance<u32>> =
+                    balances.iter().map(|b| UserBalance { amount: b.amount, user_id: rank(b.user_id) }).collect();
+                let mapped_back: Vec<ReimbursementSuggestion> = get_reimbursement_suggestions(ranked)
+                    .into_iter()
+                    .map(|s| ReimbursementSuggestion {
+                        amount: s.amount,
+                        user_id_debtor: ids[s.user_id_debtor as usize],
+                        user_id_payer: ids[s.user_id_payer as usize],
+                    })
+                    .collect();
+                prop_assert_eq!(get_reimbursement_suggestions(balances), mapped_back);
             }
 
             #[test]

@@ -8,7 +8,7 @@ use shared::{DeleteExpenseRequest, EditableExpense, EncryptedPair, Expense, Proj
 
 use crate::crypto::decrypt_json;
 
-use super::offline_queue::{Build, OpKind, ProjectEdit, RemoveOp, Slot, WriteOp};
+use super::offline_queue::{ArriveOp, Build, OpKind, ProjectEdit, QueuedOp, RemoveOp, Slot, WriteOp};
 
 /// The `base` and `base_rev` a served row gives: its payload always (owner's decision, an entry is
 /// merged by content), its `rev` only when served one of 1 or more (Q1 holds one below 1).
@@ -18,7 +18,7 @@ fn based(payload: &EncryptedPair, rev: Option<i64>) -> (Option<i64>, Option<Encr
 
 /// The edit `edit` of the row `served`, the row the form opened.
 pub fn edit_of(build: Build, edit: EditableExpense, served: &Expense) -> OpKind {
-    if build == Build::V340 {
+    if build < Build::V341 {
         return OpKind::EditExpense(edit);
     }
     let (base_rev, base) = based(&served.payload, served.rev);
@@ -28,18 +28,34 @@ pub fn edit_of(build: Build, edit: EditableExpense, served: &Expense) -> OpKind 
 /// The delete `delete` of the row `served`, as the page listed it; with no row known, the entry
 /// waits for its user's choice.
 pub fn removal_of(build: Build, delete: DeleteExpenseRequest, served: Option<&Expense>) -> OpKind {
-    if build == Build::V340 {
+    if build < Build::V341 {
         return OpKind::DeleteExpense(delete);
     }
     let (base_rev, base) = served.map_or((None, None), |row| based(&row.payload, row.rev));
     OpKind::Remove(RemoveOp { project_id: delete.project_id, slot: Slot::Expense, eid: served.and_then(|row| row.eid), row: Some(delete.id.into()), base_rev, base })
 }
 
+/// A move's two entries, in the order they are written (Q2d): `remove`, the delete of the original
+/// naming the copy in `after`, then the copy. Before 3.5.0 the copy is the form's `add_expense`;
+/// from 3.5.0 it is an `arrive` of the same id, label and payload naming that `remove` in `of`
+/// (F1, F3), whose history entry is built when it is sent.
+pub fn move_of(build: Build, remove: QueuedOp, add: QueuedOp) -> Vec<QueuedOp> {
+    let remove = QueuedOp { after: Some(add.id), ..remove };
+    let copy = match (&add.op, build < Build::V350) {
+        (OpKind::AddExpense(c), false) => {
+            let arrive = ArriveOp { project_id: c.project_id, slot: Slot::Expense, eid: add.id, intent: c.payload.clone(), of: remove.id };
+            QueuedOp { op: OpKind::Arrive(arrive), ..add }
+        }
+        _ => add,
+    };
+    vec![remove, copy]
+}
+
 /// The name, description and emoji `edit` changes, on the project row `served` the form opened:
 /// its `intent` is that row with the edit applied, sealed under `key`. A status is never queued
 /// this way (owner's decision).
 pub fn project_fields_of(build: Build, edit: ProjectEdit, served: &ProjectDto, key: &[u8; 32]) -> Result<OpKind, String> {
-    if build == Build::V340 {
+    if build < Build::V341 {
         return Ok(OpKind::EditProject(edit));
     }
     if edit.project_id != served.id || edit.status.is_some() {
@@ -60,7 +76,7 @@ pub fn name_description_of(
     served: &ProjectDto,
     key: &[u8; 32],
 ) -> Result<(String, Option<String>), String> {
-    if build == Build::V340 {
+    if build < Build::V341 {
         return Ok(pair);
     }
     let (name, description) = pair;

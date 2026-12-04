@@ -45,7 +45,6 @@ pub fn KeyOfferDialog(props: KeyOfferDialogProps) -> Element {
                 }
                 div { id: "key-offer-body", class: "flex-1 overflow-y-auto flex flex-col gap-2 px-5 pt-1 pb-4 text-sm text-base-content/70",
                     p { {tid!("key-offer-body")} }
-                    p { {tid!("key-offer-choices")} }
                 }
                 SheetFooter {
                     button {
@@ -92,9 +91,10 @@ mod tests {
     #[test]
     fn the_sheet_names_the_project_and_offers_both_choices() {
         let mut dom = VirtualDom::new(Harness);
-        let shown = texts(&dom.rebuild_to_vec()).join(" ");
-        assert!(shown.contains("Ski trip"), "{shown}");
-        assert!(shown.contains("Use this key"), "{shown}");
-        assert!(shown.contains("Cancel"), "{shown}");
+        let shown = texts(&dom.rebuild_to_vec());
+        assert!(shown.iter().any(|text| text.starts_with("Open ") && text.contains("Ski trip") && text.ends_with('?')), "{shown:?}");
+        for wanted in ["Open", "Cancel"] {
+            assert!(shown.iter().any(|text| text.trim() == wanted), "{wanted}: {shown:?}");
+        }
     }
 }

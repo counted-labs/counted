@@ -6,6 +6,7 @@ use shared::{
     HistoryEntity, HistoryPayload, Payment, User,
 };
 use crate::entity_ids::{decrypt_row, edited_expense, sealed_history};
+use crate::ids::Directory;
 use uuid::Uuid;
 
 use api::recurring::recurring_controller::edit_recurring_expense;
@@ -84,12 +85,18 @@ pub fn EditExpenseModal(props: EditExpenseModalProps) -> Element {
     });
 
     // Pre-decrypt all payments for payer/debtor initialization
+    let directory = Directory::build();
     let decrypted_payments = key_snap
         .as_ref()
-        .map(|k| decrypt_expense_payments(k, &props.expense, &props.payments))
+        .map(|k| decrypt_expense_payments(k, &directory, &props.expense, &props.payments))
         .unwrap_or_default();
 
-    let involved: Vec<i32> = decrypted_payments.iter().map(|p| p.user_id).collect();
+    let involved: Vec<i32> = props
+        .users
+        .iter()
+        .filter(|u| decrypted_payments.iter().any(|p| p.user_id == directory.participant(u.id)))
+        .map(|u| u.id)
+        .collect();
     let users = pickable_users(key_snap.as_ref(), &props.users, &involved);
     // Names for display - blank when the key is unavailable.
     let names = user_names(key_snap.as_ref(), &users);
@@ -120,14 +127,14 @@ pub fn EditExpenseModal(props: EditExpenseModalProps) -> Element {
     let init_users_p = users.clone();
     let init_names_p = names.clone();
     let payers: Signal<Vec<UserEntry>> = use_signal(move || {
-        init_entries_from_payments(&init_users_p, &init_names_p, &init_payments_p, false)
+        init_entries_from_payments(&init_users_p, &directory, &init_names_p, &init_payments_p, false)
     });
 
     let init_payments_d = decrypted_payments.clone();
     let init_users_d = users.clone();
     let init_names_d = names.clone();
     let debtors: Signal<Vec<UserEntry>> = use_signal(move || {
-        init_entries_from_payments(&init_users_d, &init_names_d, &init_payments_d, true)
+        init_entries_from_payments(&init_users_d, &directory, &init_names_d, &init_payments_d, true)
     });
 
     let mut error_msg: Signal<Option<String>> = use_signal(|| None);
@@ -627,8 +634,8 @@ mod tests {
     fn payer_payment_decoded_for_prefill() {
         let key = test_key();
         let p = make_payment(&key, 1, 10, 5, false, 40.0);
-        let dp = decrypt_payment(&key, &p).unwrap();
-        assert_eq!(dp.user_id, 5);
+        let dp = decrypt_payment(&key, &Directory::build(), &p).unwrap();
+        assert_eq!(dp.user_id, crate::ids::ParticipantId::from_row(5));
         assert!(!dp.is_debt);
         assert!((dp.amount - 40.0).abs() < 1e-9);
     }
@@ -637,8 +644,8 @@ mod tests {
     fn debtor_payment_decoded_for_prefill() {
         let key = test_key();
         let p = make_payment(&key, 2, 10, 7, true, 20.0);
-        let dp = decrypt_payment(&key, &p).unwrap();
-        assert_eq!(dp.user_id, 7);
+        let dp = decrypt_payment(&key, &Directory::build(), &p).unwrap();
+        assert_eq!(dp.user_id, crate::ids::ParticipantId::from_row(7));
         assert!(dp.is_debt);
     }
 
@@ -649,7 +656,7 @@ mod tests {
         let mut bad = key;
         bad[0] ^= 0xFF;
         let decrypted: Vec<DecryptedPayment> =
-            payments.iter().filter_map(|p| decrypt_payment(&bad, p).ok()).collect();
+            payments.iter().filter_map(|p| decrypt_payment(&bad, &Directory::build(), p).ok()).collect();
         assert!(decrypted.is_empty());
     }
 
@@ -660,11 +667,11 @@ mod tests {
             make_payment(&key, 2, 10, 2, true, 15.0),
             make_payment(&key, 3, 10, 3, true, 15.0)];
         let decrypted: Vec<DecryptedPayment> =
-            payments.iter().filter_map(|p| decrypt_payment(&key, p).ok()).collect();
+            payments.iter().filter_map(|p| decrypt_payment(&key, &Directory::build(), p).ok()).collect();
         let payers: Vec<_> = decrypted.iter().filter(|p| !p.is_debt).collect();
         let debtors: Vec<_> = decrypted.iter().filter(|p| p.is_debt).collect();
         assert_eq!(payers.len(), 1);
         assert_eq!(debtors.len(), 2);
-        assert_eq!(payers[0].user_id, 1);
+        assert_eq!(payers[0].user_id, crate::ids::ParticipantId::from_row(1));
     }
 }

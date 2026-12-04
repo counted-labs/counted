@@ -959,12 +959,11 @@ help-contact = Une autre question ? Écrivez-nous à
 
 ### Legal
 
-legal-updated = Dernière mise à jour : 21 octobre 2026
+legal-updated = Dernière mise à jour : 1er décembre 2026
 
 legal-publisher-title = 1. Éditeur du site
-legal-publisher-body = Counted (« le Service ») est édité à titre non professionnel par une personne physique, Jonathan Bosi.
+legal-publisher-body = Counted (« le Service ») est édité par Jonathan Bosi, entrepreneur individuel (EI), immatriculé au Registre national des entreprises sous le numéro SIREN 133 194 951 (SIRET 133 194 951 00017).
 legal-contact-label = Contact :
-legal-publisher-address-note = Conformément au II de l'article 1-1 de la loi n° 2004-575 du 21 juin 2004 pour la confiance dans l'économie numérique, l'éditeur, personne physique éditant à titre non professionnel, ne publie pas son adresse postale. Ces éléments d'identification sont détenus par l'hébergeur, qui peut les communiquer à l'autorité judiciaire.
 legal-director-title = 2. Directeur de la publication
 legal-host-title = 3. Hébergeur
 legal-host-address = Industriestr. 25, 91710 Gunzenhausen, Allemagne
@@ -1015,7 +1014,7 @@ terms-deletion-project = Un projet vit tant qu'un membre le conserve : lorsque l
 terms-backup-title = 9. Sauvegarde
 terms-backup-body = Des sauvegardes techniques sont réalisées pour la continuité du Service, mais elles ne constituent pas un service d'archivage à votre bénéfice. Exportez vos projets (CSV ou JSON) si vous souhaitez en conserver une copie.
 terms-liability-title = 10. Responsabilité
-terms-liability-body = Le Service étant fourni gratuitement et à titre non professionnel, la responsabilité de l'éditeur ne saurait être engagée pour les dommages indirects résultant de son utilisation, notamment la perte de données consécutive à l'oubli d'un mot de passe. Les dispositions légales impératives protégeant les consommateurs restent applicables.
+terms-liability-body = Le Service étant fourni gratuitement, la responsabilité de l'éditeur ne saurait être engagée pour les dommages indirects résultant de son utilisation, notamment la perte de données consécutive à l'oubli d'un mot de passe. Les dispositions légales impératives protégeant les consommateurs restent applicables.
 terms-liability-suspension = L'éditeur peut suspendre ou clôturer un compte en cas de manquement caractérisé à l'article 5.
 terms-personal-data-title = 11. Données personnelles
 terms-changes-title = 12. Modification des conditions
@@ -1164,6 +1163,9 @@ friends-title = Amis
 friends-anonymous-body = Les amis sont liés à votre compte. Connectez-vous pour ajouter des personnes et les inviter dans vos projets sans partager de lien.
 friends-add-title = Ajouter un ami
 friends-add-from-project = Ajouter en ami
+friends-add-short = Ajouter
+friends-status-friend = Amis
+friends-status-sent = Envoyée
 friends-request-sent = Demande envoyée
 friends-no-account-key = Reconnectez-vous pour gérer vos amis sur cet appareil.
 friends-incoming-title = Demandes
@@ -1235,10 +1237,9 @@ edit-project-switch = Changer
 edit-project-choose = Choisir
 invite-failed = Ces invitations n’ont pas pu être envoyées : { $emails }
 invite-waiting = Ces amis doivent ouvrir Counted une fois avant de pouvoir être invités : { $emails }
-key-offer-title = Une autre clé pour { $name }
-key-offer-body = Cet appareil détient une autre clé pour ce projet, qui ne l’a jamais ouvert ici.
-key-offer-choices = Utiliser cette clé : le projet s’ouvre avec la clé de ce lien ou de cette invitation. Annuler : cet appareil garde sa clé actuelle, et rien ne change.
-key-offer-use = Utiliser cette clé
+key-offer-title = Ouvrir { $name } ?
+key-offer-body = Vous avez reçu un nouvel accès à ce projet. Acceptez-le s’il vient d’une personne que vous connaissez.
+key-offer-use = Ouvrir
 invite-again = Inviter à nouveau
 friend-picker-title = Ajouter des amis
 user-selection-invited-hint = { $email } vous a invité dans « { $project } ».

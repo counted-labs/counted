@@ -1,0 +1,7 @@
+﻿date,name,type,amount,currency,paid_by,owes,category,original_amount,original_currency,rate,description
+2024-06-05,'-en attente,Expense,9.99,EUR,?,,Autres,,,,
+2024-01-01,Hotel,Expense,92.00,EUR,?,"Alice; ",Hébergement,100.00,CHF,0.92,two nights
+,,,,EUR,,,,,,,
+2024-06-04,Remboursement,Transfer,20.00,EUR,Bob,Alice,Autres,,,,
+2024-06-01,"Dîner ""chez Zoé""",Expense,30.00,EUR,Alice,"Alice; Bob",Nourriture,,,,
+2024-06-02,Cagnotte,Gain,12.50,EUR,Zoé,"'=Eve; Bob",Autres,,,,

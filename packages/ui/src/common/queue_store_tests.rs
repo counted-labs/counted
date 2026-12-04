@@ -447,6 +447,31 @@ fn a_landing_writes_its_marker_then_removes_the_keys() {
     assert_eq!(snap.queue().iter().map(|e| (e.id.unwrap(), e.status)).collect::<Vec<_>>(), vec![(id(2), Status::Ready)], "and what waits on it is replayed");
 }
 
+/// I2: two tabs land one creation, the second after reading the first's `l` key; the marker is
+/// written once and keeps its `seq`, and each landing removes the keys up to that generation, the
+/// first one cut before its removals as a tab that dies there.
+#[test]
+fn a_second_landing_of_a_creation_keeps_its_marker_and_removes_the_keys() {
+    let mut store = with(&[add(1, P)]);
+    let snap = Snapshot::read(&mut store);
+    let entry = snap.queue()[0].clone();
+    let marker = format!("{PREFIX}l.{}.0", id(1));
+    store.writes_left = Some(1);
+    assert!(land(&mut store, &snap, &entry, Some(42)));
+    assert!(store.map.contains_key(&entry_key(id(1))), "the first lander died before its removals");
+    let first = store.map.get(&marker).cloned();
+    store.writes_left = None;
+    let changes = store.changes;
+    let snap = Snapshot::read(&mut store);
+    assert!(land(&mut store, &snap, &entry, Some(42)));
+    assert_eq!(store.map.get(&marker).cloned(), first, "one l write, its seq unchanged");
+    assert!(!store.map.contains_key(&entry_key(id(1))), "the second landing removes the keys");
+    assert_eq!(store.changes, changes + 1, "the removal alone");
+    let snap = Snapshot::read(&mut store);
+    assert!(land(&mut store, &snap, &entry, Some(42)));
+    assert_eq!(store.map.get(&marker).cloned(), first);
+}
+
 /// Q2c: a marker that cannot be written leaves the keys as they are.
 #[test]
 fn a_marker_that_throws_changes_nothing() {

@@ -31,7 +31,6 @@ pub fn LegalNoticePage() -> Element {
                         " "
                         MailLink { address: "contact@counted.fr" }
                     }
-                    p { class: "text-xs text-base-content/70", {tid!("legal-publisher-address-note")} }
 
                     h2 { class: "text-lg font-semibold", {tid!("legal-director-title")} }
                     p { "Jonathan Bosi." }

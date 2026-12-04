@@ -1,0 +1,5 @@
+• Moving an expense offline: it is copied to the other project only once the original has been checked. If someone changed it meanwhile, you choose, and nothing moves before you do
+• A cancelled move no longer leaves the expense in both projects
+• Members: add a project member as a friend from the members list
+• Offline start: the list and the session come back with the network
+• Small fixes and improvements

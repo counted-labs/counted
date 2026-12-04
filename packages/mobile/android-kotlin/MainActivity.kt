@@ -53,9 +53,6 @@ import org.unifiedpush.android.connector.UnifiedPush
 
 typealias BuildConfig = fr.counted.app.BuildConfig
 
-private const val BACK_WAIT_MS = 1000L
-private const val BACK_POLL_MS = 16L
-
 // The store key (docs/plans/security-3.3.0.md §4): 32 random bytes that seal every store file,
 // wrapped by an AES-256-GCM key that never leaves the Android Keystore. `store_key.bin` is
 // version + IV + ciphertext; it is written tmp, synced, renamed, then read back and unwrapped from
@@ -205,7 +202,7 @@ class MainActivity : WryActivity() {
 
     // Back goes through the AndroidX dispatcher, not WryActivity.onKeyDown: at targetSdk 36 predictive
     // back is on and the system sends no KEYCODE_BACK at all. The callback is enabled while the page
-    // has armed a history entry or a back is in flight (`_dioxusBackArmed`, NavigationSync in
+    // has somewhere to go back to or a sheet to close (`_dioxusBackArmed`, NavigationSync in
     // packages/ui/src/common/navigation_sync.rs, reported through `CountedBack.setArmed`), so at the
     // root no callback is enabled and the system plays its back-to-home preview and finishes.
     override val handleBackNavigation: Boolean = false
@@ -222,28 +219,15 @@ class MainActivity : WryActivity() {
 
         override fun handleOnBackCancelled() = backProgress(-1f, BackEventCompat.EDGE_LEFT)
 
+        // The press is handed to the page itself, never to WebView.goBack(): WebView skips a history
+        // entry pushed without a user gesture, so a second press with no touch in between had
+        // nothing to go back to (navigation_sync.rs). Finishes only if the page has no back handling
+        // at all, so a page that never loaded cannot hold the user in.
         override fun handleOnBackPressed() {
             val webView = backWebView ?: return finishBack()
-            awaitEntry(webView, System.currentTimeMillis() + BACK_WAIT_MS)
-        }
-
-        // Enabled with no entry behind the page: the previous press's back is still in flight and
-        // the page has not pushed its next entry yet. Finishing here closed the app on a quick double
-        // press (navigation_sync.rs). Waits for the entry; the page disarming instead (home reached)
-        // drops the press; a page that answers neither is asked to report again, and finishes only
-        // if it has no back handling at all.
-        private fun awaitEntry(webView: WebView, deadline: Long) {
-            when {
-                !isEnabled -> return
-                webView.canGoBack() -> {
-                    backProgress(2f, BackEventCompat.EDGE_LEFT)
-                    webView.goBack()
-                }
-                System.currentTimeMillis() < deadline ->
-                    webView.postDelayed({ awaitEntry(webView, deadline) }, BACK_POLL_MS)
-                else -> webView.evaluateJavascript("!!window._syncBack&&(window._syncBack(),true)") {
-                    if (it != "true") finishBack()
-                }
+            backProgress(2f, BackEventCompat.EDGE_LEFT)
+            webView.evaluateJavascript("!!window._countedBack&&window._countedBack()") {
+                if (it != "true") finishBack()
             }
         }
 

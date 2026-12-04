@@ -977,12 +977,11 @@ help-contact = Another question? Write to us at
 # to English per message until a translation has actually been reviewed. Do not machine-translate
 # this section.
 
-legal-updated = Last updated: 21 October 2026
+legal-updated = Last updated: 1 December 2026
 
 legal-publisher-title = 1. Publisher
-legal-publisher-body = Counted (“the Service”) is published in a non-professional capacity by an individual, Jonathan Bosi.
+legal-publisher-body = Counted (“the Service”) is published by Jonathan Bosi, sole trader (entrepreneur individuel, EI), registered in the French Registre national des entreprises under SIREN 133 194 951 (SIRET 133 194 951 00017).
 legal-contact-label = Contact:
-legal-publisher-address-note = Under article 1-1 II of French law no. 2004-575 of 21 June 2004 on confidence in the digital economy, a publisher who is an individual acting in a non-professional capacity does not publish their postal address. Those identifying details are held by the host, who may disclose them to the judicial authority.
 legal-director-title = 2. Publication director
 legal-host-title = 3. Host
 legal-host-address = Industriestr. 25, 91710 Gunzenhausen, Germany
@@ -1033,7 +1032,7 @@ terms-deletion-project = A project lives as long as one member keeps it: when th
 terms-backup-title = 9. Backups
 terms-backup-body = Technical backups are taken for the continuity of the Service, but they are not an archiving service for your benefit. Export your projects (CSV or JSON) if you want to keep a copy.
 terms-liability-title = 10. Liability
-terms-liability-body = As the Service is provided free of charge and in a non-professional capacity, the publisher cannot be held liable for indirect damage resulting from its use, in particular loss of data following a forgotten password. Mandatory legal provisions protecting consumers still apply.
+terms-liability-body = As the Service is provided free of charge, the publisher cannot be held liable for indirect damage resulting from its use, in particular loss of data following a forgotten password. Mandatory legal provisions protecting consumers still apply.
 terms-liability-suspension = The publisher may suspend or close an account in the event of a clear breach of article 5.
 terms-personal-data-title = 11. Personal data
 terms-changes-title = 12. Changes to these terms
@@ -1182,6 +1181,9 @@ friends-title = Friends
 friends-anonymous-body = Friends are kept with your account. Sign in to add people and invite them into your projects without sharing a link.
 friends-add-title = Add a friend
 friends-add-from-project = Add as friend
+friends-add-short = Add
+friends-status-friend = Friends
+friends-status-sent = Requested
 friends-request-sent = Request sent
 friends-no-account-key = Sign in again to manage your friends on this device.
 friends-incoming-title = Requests
@@ -1253,10 +1255,9 @@ edit-project-switch = Switch
 edit-project-choose = Choose
 invite-failed = These invitations couldn’t be sent: { $emails }
 invite-waiting = These friends need to open Counted once before they can be invited: { $emails }
-key-offer-title = A different key for { $name }
-key-offer-body = This device holds another key for this project, one that has never opened it here.
-key-offer-choices = Use this key: the project opens with the key from this link or invitation. Cancel: this device keeps its current key, and nothing changes.
-key-offer-use = Use this key
+key-offer-title = Open { $name }?
+key-offer-body = You’ve been sent new access to this project. Accept it if it comes from someone you know.
+key-offer-use = Open
 invite-again = Invite again
 friend-picker-title = Add friends
 user-selection-invited-hint = { $email } invited you to “{ $project }”.

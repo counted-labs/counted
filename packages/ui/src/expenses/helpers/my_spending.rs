@@ -21,6 +21,7 @@ use crate::crypto::decrypt_json;
 use crate::decrypted::{pickable_users, DecryptedExpense};
 use crate::expenses::helpers::project_data::{self, LiveData, ProjectData, RowExpense};
 use crate::expenses::tabs::expenses_tab::my_debt_by_expense;
+use crate::ids::{ExpenseId, ParticipantId};
 
 /// One group, decrypted as its own page would decrypt it.
 #[derive(Clone, Debug, PartialEq)]
@@ -29,7 +30,7 @@ pub struct GroupLedger {
     pub name: String,
     pub emoji: Option<String>,
     /// My participant there; `None` until I picked one, when no share is mine.
-    pub me: Option<i32>,
+    pub me: Option<ParticipantId>,
     pub members: usize,
     pub data: ProjectData,
 }
@@ -183,7 +184,7 @@ pub fn month_glance(
 }
 
 /// What a list of results adds up to: own expenses, and counted shares in the personal currency.
-pub fn results_total(rows: &[&RowExpense], shares: &HashMap<i32, &ShareRow>) -> f64 {
+pub fn results_total(rows: &[&RowExpense], shares: &HashMap<ExpenseId, &ShareRow>) -> f64 {
     rows.iter()
         .map(|r| match shares.get(&r.expense.id) {
             Some(s) => s.converted.filter(|_| s.counted).unwrap_or(0.0),
@@ -213,19 +214,29 @@ pub async fn sync_all(ids: Vec<Uuid>) -> Result<(LocalStorageState, Vec<ProjectS
     let syncs = match sync_projects(Json(request.clone())).await {
         Err(e) if is_rate_limited(&e) => {
             sleep(RATE_LIMIT_RETRY_MS).await;
-            sync_projects(Json(request)).await?
+            sync_projects(Json(request.clone())).await?
         }
         result => result?,
     };
     let mut state = read_from_ls();
     for sync in &syncs {
-        cache_sync(&mut state, sync);
+        if still_claims(&state, sync, &request.projects) {
+            cache_sync(&mut state, sync);
+        }
     }
     write_to_ls(&state);
     Ok((before, syncs))
 }
 
-fn cache_sync(state: &mut LocalStorageState, sync: &ProjectSync) {
+/// The cache still claims what the request claimed. One written while the request was out, such
+/// as the import's own (docs/plans/stale-sync.md I4), is newer than this answer.
+fn still_claims(state: &LocalStorageState, sync: &ProjectSync, claimed: &[KnownProject]) -> bool {
+    let Some(id) = sync.project.as_ref().map(|p| p.id) else { return false };
+    let held = state.projects.iter().find(|p| p.project_id == id).map_or(NO_CACHED_VERSION, known_version);
+    claimed.iter().any(|k| k.id == id && k.known_version == held)
+}
+
+pub(crate) fn cache_sync(state: &mut LocalStorageState, sync: &ProjectSync) {
     let Some(project) = sync.project.clone() else { return };
     let id = project.id;
     let Some(entry) = state.projects.iter_mut().find(|p| p.project_id == id) else { return };
@@ -318,7 +329,7 @@ fn ledger_of(
         project_id: p.project_id,
         emoji: payload.emoji(),
         name: payload.name,
-        me: p.user_id,
+        me: p.user_id.map(|id| data.directory.participant(id)),
         members: pickable_users(Some(&key), &data.users, &[]).len(),
         data,
     })
@@ -359,6 +370,7 @@ pub(crate) fn exercise_hostile(
         Some(&LiveData { project_id: personal, project: Some(project), users: vec![], expenses: own, payments: vec![], version: None, gain_rule_pinned: false }),
         Some(personal),
     );
+    let me = me.map(|id| group_data.directory.participant(id));
     let ledgers = [GroupLedger { project_id: group_id, name: "g".into(), emoji: None, me, members: 2, data: group_data }];
     let fx = CachedFx { day: "2026-11-01".into(), base: "EUR".into(), rates, fetched_at: 0 };
     let shares = share_rows(&ledgers, &HashSet::new(), "EUR", Some(&fx));
@@ -371,7 +383,7 @@ pub(crate) fn exercise_hostile(
         let _ = (line.meter(), crossed(line.spent, 1.0, line.limit));
     }
     let _ = crate::expenses::budget_panel::sheet_categories(&spent, &personal_data.categories);
-    let by_id: HashMap<i32, &ShareRow> = shares.iter().map(|s| (s.row.expense.id, s)).collect();
+    let by_id: HashMap<ExpenseId, &ShareRow> = shares.iter().map(|s| (s.row.expense.id, s)).collect();
     let rows: Vec<&RowExpense> = personal_data.expenses.iter().collect();
     assert!(results_total(&rows, &by_id).is_finite());
 }
@@ -404,7 +416,7 @@ mod tests {
             }),
             None,
         );
-        GroupLedger { project_id, name: name.to_string(), emoji: None, me, members: 2, data }
+        GroupLedger { project_id, name: name.to_string(), emoji: None, me: me.map(ParticipantId::from_row), members: 2, data }
     }
 
     /// Clara paid 128 for a dinner, my share 32; I paid 20 for a taxi, my share 10; a transfer and a
@@ -444,7 +456,7 @@ mod tests {
         let (expenses, payments) = corsica_rows();
         let group = ledger_in(Uuid::new_v4(), true, "Corsica", "EUR", Some(7), expenses, payments);
         let rows = share_rows(std::slice::from_ref(&group), &HashSet::new(), "EUR", None);
-        let got: Vec<(i32, f64)> = rows.iter().map(|s| (s.row.expense.id, s.share)).collect();
+        let got: Vec<(i32, f64)> = rows.iter().map(|s| (s.row.expense.id.legacy_row().unwrap(), s.share)).collect();
         assert_eq!(got, vec![(1, 32.0), (2, 10.0), (4, -30.0)]);
         assert_eq!(month_totals(&[], &rows, day("2026-10-01")).groups, 2.0);
         let by_category = crate::expenses::helpers::budgets::spent_by_category(&[], &rows, day("2026-10-01"));
@@ -454,7 +466,7 @@ mod tests {
     #[test]
     fn my_share_of_each_group_expense_and_nothing_else() {
         let rows = share_rows(&[corsica(Some(7))], &HashSet::new(), "EUR", None);
-        let got: Vec<(i32, f64, Option<String>)> = rows.iter().map(|s| (s.row.expense.id, s.share, s.payer.clone())).collect();
+        let got: Vec<(i32, f64, Option<String>)> = rows.iter().map(|s| (s.row.expense.id.legacy_row().unwrap(), s.share, s.payer.clone())).collect();
         assert_eq!(got, vec![(1, 32.0, Some("Clara".to_string())), (2, 10.0, None)]);
         assert!(rows.iter().all(|s| s.counted && s.converted == Some(s.share)));
     }
@@ -482,7 +494,7 @@ mod tests {
             make_expense(&k, 22, "Loyer", 800.0, ExpenseType::Expense, "2026-09-01"),
         ]
         .iter()
-        .map(|e| RowExpense::from(crate::decrypted::decrypt_expense(&k, e).unwrap()))
+        .map(|e| RowExpense::from(crate::decrypted::decrypt_expense(&k, &crate::ids::Directory::build(), e).unwrap()))
         .collect();
         let shares = share_rows(&[corsica(Some(7))], &HashSet::new(), "EUR", None);
         let totals = month_totals(&own, &shares, day("2026-10-01"));
@@ -497,7 +509,7 @@ mod tests {
     fn the_home_card_adds_up_the_month_from_the_cache_whatever_the_ceilings() {
         use crate::crypto::{encrypt_json, key_to_fragment};
         let k = test_key();
-        let category_of = |e: &Expense| RowExpense::from(crate::decrypted::decrypt_expense(&k, e).unwrap()).category;
+        let category_of = |e: &Expense| RowExpense::from(crate::decrypted::decrypt_expense(&k, &crate::ids::Directory::build(), e).unwrap()).category;
         let courses = make_expense(&k, 20, "Courses", 46.30, ExpenseType::Expense, "2026-10-11");
         let personal_id = Uuid::new_v4();
         let mut personal = make_project(&k, personal_id, "Mes dépenses", "EUR");
@@ -627,6 +639,7 @@ mod tests {
     fn a_rate_frozen_on_the_expense_wins_over_the_table() {
         let mut expense = RowExpense::from(crate::decrypted::decrypt_expense(
             &test_key(),
+            &crate::ids::Directory::build(),
             &make_expense(&test_key(), 1, "Hotel", 110.0, ExpenseType::Expense, "2026-10-02"),
         ).unwrap())
         .expense;
@@ -650,8 +663,8 @@ mod tests {
         let group = corsica(Some(7));
         let shares = share_rows(std::slice::from_ref(&group), &HashSet::from([group.project_id]), "EUR", None);
         let k = test_key();
-        let own = RowExpense::from(crate::decrypted::decrypt_expense(&k, &make_expense(&k, 30, "Resto", 48.0, ExpenseType::Expense, "2026-10-11")).unwrap());
-        let by_id: HashMap<i32, &ShareRow> = shares.iter().map(|s| (s.row.expense.id, s)).collect();
+        let own = RowExpense::from(crate::decrypted::decrypt_expense(&k, &crate::ids::Directory::build(), &make_expense(&k, 30, "Resto", 48.0, ExpenseType::Expense, "2026-10-11")).unwrap());
+        let by_id: HashMap<ExpenseId, &ShareRow> = shares.iter().map(|s| (s.row.expense.id, s)).collect();
         let rows: Vec<&RowExpense> = std::iter::once(&own).chain(shares.iter().map(|s| &s.row)).collect();
         assert_eq!(results_total(&rows, &by_id), 48.0);
     }
@@ -718,6 +731,19 @@ mod tests {
         cache_sync(&mut state, &answer(Uuid::new_v4(), 7, Some(cafe())));
         assert_eq!(state.projects.len(), 1);
         assert!(state.projects[0].cached_project.is_none());
+    }
+
+    #[test]
+    fn an_answer_to_a_claim_the_cache_has_moved_past_is_dropped() {
+        let id = Uuid::new_v4();
+        let mut state = held(id);
+        let claimed = |known_version| vec![KnownProject { id, known_version, token: None }];
+        let empty = answer(id, 3, Some(vec![]));
+        assert!(still_claims(&state, &empty, &claimed(NO_CACHED_VERSION)), "nothing cached, nothing claimed");
+        cache_sync(&mut state, &answer(id, 7, Some(cafe())));
+        assert!(!still_claims(&state, &empty, &claimed(NO_CACHED_VERSION)), "the import cached 7 while the batch was out");
+        assert!(still_claims(&state, &answer(id, 9, Some(cafe())), &claimed(7)));
+        assert!(!still_claims(&state, &answer(id, 9, Some(cafe())), &claimed(6)));
     }
     mod hostile_payloads {
         use crate::common::hostile;

@@ -1,0 +1,5 @@
+• Déplacer une dépense hors ligne : elle n’est copiée dans l’autre projet qu’une fois l’originale vérifiée. Si quelqu’un l’a modifiée entre-temps, vous choisissez, et rien n’est déplacé avant
+• Un déplacement annulé ne laisse plus la dépense dans les deux projets
+• Membres : ajoutez un membre du projet à vos amis depuis la liste des membres
+• Démarrage hors ligne : la liste et la session reviennent avec le réseau
+• Petites corrections et améliorations

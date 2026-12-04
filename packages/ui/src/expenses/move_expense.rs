@@ -7,7 +7,7 @@ use shared::{Expense, ExpensePayload, ExpenseType, ProjectDto, ProjectPayload, P
 use uuid::Uuid;
 
 use crate::common::offline_queue::Build;
-use crate::common::queue_intent::removal_of;
+use crate::common::queue_intent::{move_of, removal_of};
 use crate::common::{
     key_of, LocalStorageState, ProjectTile, QueuedOp, SheetBar, SHEET_TITLE,
 };
@@ -230,6 +230,12 @@ pub fn move_delete(build: Build, draft: &MoveDraft, add_op: Uuid) -> QueuedOp {
         draft.from_user_id.unwrap_or(0),
     );
     QueuedOp { after: Some(add_op), ..QueuedOp::new(Uuid::new_v4(), &draft.payload.name, removal_of(build, req, Some(&draft.served))) }
+}
+
+/// The entries a move queues once the destination's form built `add`, its copy: this delete first,
+/// then the copy, as `build` writes a move (SPEC 15.9.5 Q2d; from 3.5.0 an `arrive`).
+pub fn move_ops(build: Build, draft: &MoveDraft, add: QueuedOp) -> Vec<QueuedOp> {
+    move_of(build, move_delete(build, draft, add.id), add)
 }
 
 #[cfg(test)]

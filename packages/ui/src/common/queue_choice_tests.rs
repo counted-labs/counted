@@ -91,6 +91,12 @@ fn seen(payload: &Payload, rev: i64) -> Seen {
     Seen { pair: seal(payload), payload: payload.clone(), rev: Some(rev), eid: Some(SERVED) }
 }
 
+/// A sheet opened on `shown` and its choice `op` confirmed on that same read.
+fn choose_on_open(store: &mut MemStore, build: Build, shown: &Entry, op: &OpKind, rid: Uuid) -> Written {
+    let read = opened_on(store, build, shown);
+    write_choice(store, build, shown, op, read.as_ref(), rid)
+}
+
 fn own(entry: &Entry) -> OpKind {
     entry.op.as_ref().unwrap().op.clone()
 }
@@ -204,7 +210,7 @@ fn the_toast_is_raised_for_a_park_after_the_first_read_and_for_a_park_again() {
     let shown = live(&mut store);
     let (theirs, _) = both_changed();
     let chosen = chosen_op(&own(&shown), &NextVersion { base: seal(&theirs), base_rev: Some(3), intent: Some(seal(&theirs)) }).unwrap();
-    assert_eq!(write_choice(&mut store, Build::V341, &shown, &chosen, Uuid::from_u128(1)), Written::Done);
+    assert_eq!(choose_on_open(&mut store, Build::V341, &shown, &chosen, Uuid::from_u128(1)), Written::Done);
     assert!(newly_parked(&mut seen, &queue_as(Build::V341, &mut store)).is_empty(), "chosen on: ready");
     let ready = live(&mut store);
     assert_eq!(park(&mut store, Build::V341, &ready, &own(&ready), Uuid::from_u128(2)), Settled::Parked);
@@ -257,14 +263,38 @@ fn a_choice_is_written_once_on_the_version_shown_and_never_on_another() {
     let shown = live(&mut store);
     let (theirs, _) = both_changed();
     let chosen = chosen_op(&own(&shown), &NextVersion { base: seal(&theirs), base_rev: Some(3), intent: Some(seal(&taxi())) }).unwrap();
-    assert_eq!(write_choice(&mut store, Build::V341, &shown, &chosen, Uuid::from_u128(1)), Written::Done);
+    assert_eq!(choose_on_open(&mut store, Build::V341, &shown, &chosen, Uuid::from_u128(1)), Written::Done);
     let ready = live(&mut store);
     assert_eq!((ready.gen, ready.parked()), (1, false));
     assert!(ready.ends().is_some(), "a choice carries ends");
-    assert_eq!(write_choice(&mut store, Build::V341, &shown, &chosen, Uuid::from_u128(2)), Written::Moved, "the version shown is gone");
-    assert_eq!(write_choice(&mut store, Build::V341, &ready, &chosen, Uuid::from_u128(3)), Written::Moved, "not parked");
+    assert_eq!(choose_on_open(&mut store, Build::V341, &shown, &chosen, Uuid::from_u128(2)), Written::Moved, "the version shown is gone");
+    assert_eq!(choose_on_open(&mut store, Build::V341, &ready, &chosen, Uuid::from_u128(3)), Written::Moved, "not parked");
     assert!(crate::common::queue_store::discard_live(&mut store, Build::V341, ENTRY), "discarded in another tab");
-    assert_eq!(write_choice(&mut store, Build::V341, &ready, &chosen, Uuid::from_u128(4)), Written::Gone);
+    assert_eq!(choose_on_open(&mut store, Build::V341, &ready, &chosen, Uuid::from_u128(4)), Written::Gone);
+}
+
+/// SPEC 15.9.5: a choice's `ends` names its entry's keys in the read its user decided on, the one
+/// the sheet was opened on. A key another tab writes while the sheet is open is not named, so the
+/// drain parks the version again and its user chooses once more.
+#[test]
+fn a_key_written_while_the_sheet_is_open_parks_the_choice_again() {
+    let mut store = stored(unbased_raw(&taxi()));
+    let first = live(&mut store);
+    let snap = Snapshot::read_as(Build::V341, &mut store);
+    assert!(crate::common::queue_store::write_version(&mut store, &snap, &first, &own(&first), Some(crate::common::offline_queue::NEEDS_CHOICE), Uuid::from_u128(1)));
+    let shown = live(&mut store);
+    assert_eq!((shown.gen, shown.parked()), (1, true));
+    let opened = opened_on(&mut store, Build::V341, &shown);
+    assert_eq!(opened.as_ref().map(BTreeSet::len), Some(0), "the sheet opens on a read with no key of the entry");
+    let stale = format!("x.{ENTRY}.0");
+    assert!(store.set(&format!("counted_q.{stale}"), r#"{"seq":1}"#), "a discard of generation 0 from a tab that never read generation 1");
+    let (theirs, _) = both_changed();
+    let chosen = chosen_op(&own(&shown), &NextVersion { base: seal(&theirs), base_rev: Some(3), intent: Some(seal(&taxi())) }).unwrap();
+    assert_eq!(write_choice(&mut store, Build::V341, &shown, &chosen, opened.as_ref(), Uuid::from_u128(2)), Written::Done);
+    let written = live(&mut store);
+    assert_eq!(written.gen, 2);
+    assert!(!written.ends().expect("a choice carries ends").contains(&stale), "the sheet never read {stale}");
+    assert_eq!(crate::common::queue_send::before_attempt(&mut store, Build::V341, &written), crate::common::queue_send::Recheck::Overtaken, "the drain parks it again");
 }
 
 #[test]
@@ -272,7 +302,7 @@ fn no_choice_is_written_on_a_creation() {
     let mut store = stored(creation_raw(&taxi()));
     let shown = live(&mut store);
     assert!(shown.discard_only());
-    assert_eq!(write_choice(&mut store, Build::V341, &shown, &own(&shown), Uuid::from_u128(1)), Written::Rejected);
+    assert_eq!(choose_on_open(&mut store, Build::V341, &shown, &own(&shown), Uuid::from_u128(1)), Written::Rejected);
 }
 
 #[test]
@@ -321,7 +351,7 @@ fn a_choice_on_a_row_served_without_a_rev_is_written_and_ready() {
     let Applied::Write(op) = apply_picks(&asked, &picks, &own(&entry), expense_check, &sealer()) else { panic!() };
     let OpKind::Write(w) = &op else { panic!() };
     assert_eq!((w.base_rev, open(w.base.as_ref().unwrap())), (None, theirs));
-    assert_eq!(write_choice(&mut store, Build::V341, &entry, &op, Uuid::from_u128(1)), Written::Done);
+    assert_eq!(choose_on_open(&mut store, Build::V341, &entry, &op, Uuid::from_u128(1)), Written::Done);
     let ready = live(&mut store);
     assert_eq!((ready.status, ready.parked()), (crate::common::offline_queue::Status::Ready, false));
 }
@@ -345,7 +375,7 @@ fn a_row_of_the_old_format_served_without_a_rev_is_asked_and_its_choice_holds_th
     let OpKind::Write(w) = &op else { panic!() };
     assert_eq!((w.base.as_ref(), w.base_rev), (Some(&read.pair), None), "the pair read, byte for byte");
     assert_eq!(open(&w.intent).get("shares"), mine.get("shares"));
-    assert_eq!(write_choice(&mut store, Build::V341, &entry, &op, Uuid::from_u128(1)), Written::Done);
+    assert_eq!(choose_on_open(&mut store, Build::V341, &entry, &op, Uuid::from_u128(1)), Written::Done);
     assert!(matches!(view_of(&entry, no_base(&legacy, &mine), "", expense_check, &sealer()), View::Conflict(_)));
 }
 
@@ -391,7 +421,7 @@ fn the_picks_make_one_version_on_the_row_shown_with_each_part_from_its_side() {
     let written = open(&w.intent);
     assert_eq!(written.get("name"), Some(&json!("Time Out Market")));
     assert_eq!(written.get("amount"), Some(&json!(86.4)));
-    assert_eq!(write_choice(&mut store, Build::V341, &entry, &op, Uuid::from_u128(1)), Written::Done);
+    assert_eq!(choose_on_open(&mut store, Build::V341, &entry, &op, Uuid::from_u128(1)), Written::Done);
     assert_eq!(queue_as(Build::V341, &mut store).iter().filter(|e| e.parked()).count(), 0);
 }
 
@@ -436,7 +466,7 @@ fn asked_again_shows_only_the_parts_still_in_conflict() {
     let first_ask = asked(view_of(&first, no_base(&theirs, &mine), "", expense_check, &sealer()));
     let picks = Picks::from([(Group::Known("money"), Side::Mine), (Group::Known("name"), Side::Theirs)]);
     let Applied::Write(op) = apply_picks(&first_ask, &picks, &own(&first), expense_check, &sealer()) else { panic!() };
-    assert_eq!(write_choice(&mut store, Build::V341, &first, &op, Uuid::from_u128(1)), Written::Done);
+    assert_eq!(choose_on_open(&mut store, Build::V341, &first, &op, Uuid::from_u128(1)), Written::Done);
     let ready = live(&mut store);
     assert_eq!(park(&mut store, Build::V341, &ready, &own(&ready), Uuid::from_u128(2)), Settled::Parked);
     let parked = live(&mut store);
@@ -500,7 +530,7 @@ fn a_change_that_would_send_now_has_nothing_to_pick_and_is_written_as_it_stands(
     assert_eq!(asked.basis, Basis::Ready(own(&parked)));
     assert_eq!(asked.name, "Cab");
     assert!(all_picked(&asked, &Picks::new()));
-    assert_eq!(write_choice(&mut store, Build::V341, &parked, &own(&parked), Uuid::from_u128(3)), Written::Done);
+    assert_eq!(choose_on_open(&mut store, Build::V341, &parked, &own(&parked), Uuid::from_u128(3)), Written::Done);
 }
 
 #[test]
@@ -593,7 +623,7 @@ fn a_discard_from_a_sheet_whose_version_moved_discards_nothing() {
     let shown = live(&mut store);
     let (theirs, _) = both_changed();
     let chosen = chosen_op(&own(&shown), &NextVersion { base: seal(&theirs), base_rev: Some(3), intent: Some(seal(&taxi())) }).unwrap();
-    assert_eq!(write_choice(&mut store, Build::V341, &shown, &chosen, Uuid::from_u128(1)), Written::Done, "chosen in another tab");
+    assert_eq!(choose_on_open(&mut store, Build::V341, &shown, &chosen, Uuid::from_u128(1)), Written::Done, "chosen in another tab");
     assert_eq!(discard_choice(&mut store, Build::V341, &shown), Discarded::Moved);
     assert_eq!(queue_as(Build::V341, &mut store).len(), 1, "the choice made elsewhere is kept");
 }
@@ -633,12 +663,12 @@ fn a_choice_on_the_version_shown_before_a_park_again_is_not_written() {
     let first = live(&mut store);
     let (theirs, _) = both_changed();
     let chosen = chosen_op(&own(&first), &NextVersion { base: seal(&theirs), base_rev: Some(3), intent: Some(seal(&taxi())) }).unwrap();
-    assert_eq!(write_choice(&mut store, Build::V341, &first, &chosen, Uuid::from_u128(1)), Written::Done);
+    assert_eq!(choose_on_open(&mut store, Build::V341, &first, &chosen, Uuid::from_u128(1)), Written::Done);
     let ready = live(&mut store);
     assert_eq!(park(&mut store, Build::V341, &ready, &own(&ready), Uuid::from_u128(2)), Settled::Parked);
     let again = live(&mut store);
     assert!(again.parked());
-    assert_eq!(write_choice(&mut store, Build::V341, &first, &chosen, Uuid::from_u128(3)), Written::Moved, "parked again: the old sheet's choice is not the latest");
+    assert_eq!(choose_on_open(&mut store, Build::V341, &first, &chosen, Uuid::from_u128(3)), Written::Moved, "parked again: the old sheet's choice is not the latest");
     assert_eq!(discard_choice(&mut store, Build::V341, &first), Discarded::Moved);
     assert_eq!(live(&mut store).key, again.key);
 }
@@ -652,7 +682,7 @@ fn a_choice_trips_the_retry_though_the_queue_keeps_its_length() {
     let shown = live(&mut store);
     let (theirs, _) = both_changed();
     let chosen = chosen_op(&own(&shown), &NextVersion { base: seal(&theirs), base_rev: Some(3), intent: Some(seal(&taxi())) }).unwrap();
-    assert_eq!(write_choice(&mut store, Build::V341, &shown, &chosen, Uuid::from_u128(1)), Written::Done);
+    assert_eq!(choose_on_open(&mut store, Build::V341, &shown, &chosen, Uuid::from_u128(1)), Written::Done);
     let chosen_queue = queue_as(Build::V341, &mut store);
     assert_eq!(chosen_queue.len(), parked.len());
     assert!(sendable_grew(&last, &chosen_queue));
@@ -712,7 +742,7 @@ fn a_deletion_that_met_a_change_shows_the_row_now_and_deletes_anyway_only_that_r
     assert_eq!((r.project_id, r.slot, r.eid, r.row, r.base_rev), (PROJECT, Slot::Expense, None, Some(ROW), Some(3)));
     assert_eq!(open(r.base.as_ref().unwrap()), renamed, "built on the row shown");
 
-    assert_eq!(write_choice(&mut store, Build::V341, &shown, &asked.op, Uuid::from_u128(1)), Written::Done);
+    assert_eq!(choose_on_open(&mut store, Build::V341, &shown, &asked.op, Uuid::from_u128(1)), Written::Done);
     let chosen = live(&mut store);
     assert_eq!((chosen.gen, chosen.parked(), kind_of(&chosen)), (1, false, Some(Kind::Delete)));
     assert!(chosen.ends().is_some(), "a choice carries ends");
@@ -735,7 +765,7 @@ fn a_deletion_with_no_base_gets_the_neutral_sheet_over_its_row_as_it_is_now() {
     let asked = removal(view_of(&shown, Material::Looked(looked), "", expense_check, &sealer()));
     assert_eq!((asked.row.clone(), asked.changed, asked.again), (taxi(), false, false), "no change is known");
     assert!(matches!(&asked.op, OpKind::Remove(r) if r.base_rev == Some(4) && r.row == Some(ROW)));
-    assert_eq!(write_choice(&mut store, Build::V341, &shown, &asked.op, Uuid::from_u128(1)), Written::Done);
+    assert_eq!(choose_on_open(&mut store, Build::V341, &shown, &asked.op, Uuid::from_u128(1)), Written::Done);
     assert_eq!(looked_on(&live(&mut store), &taxi()), Looked::WouldSend, "confirmed: the replay deletes it");
 }
 
@@ -744,7 +774,7 @@ fn a_chosen_deletion_parked_again_over_its_row_unchanged_is_confirmed_on_the_neu
     let mut store = stored(remove_raw());
     let shown = live(&mut store);
     let asked = removal(view_of(&shown, Material::Looked(looked_on(&shown, &taxi())), "", expense_check, &sealer()));
-    assert_eq!(write_choice(&mut store, Build::V341, &shown, &asked.op, Uuid::from_u128(1)), Written::Done);
+    assert_eq!(choose_on_open(&mut store, Build::V341, &shown, &asked.op, Uuid::from_u128(1)), Written::Done);
     let chosen = live(&mut store);
     assert_eq!(park(&mut store, Build::V341, &chosen, &own(&chosen), Uuid::from_u128(2)), Settled::Parked);
     let parked = live(&mut store);
@@ -755,7 +785,7 @@ fn a_chosen_deletion_parked_again_over_its_row_unchanged_is_confirmed_on_the_neu
     assert_eq!((confirm.row.clone(), confirm.changed, confirm.again), (taxi(), false, false), "no change known: no changed-again banner");
     let (OpKind::Remove(mine), OpKind::Remove(chosen_now)) = (own(&parked), &confirm.op) else { panic!() };
     assert_eq!((&mine.base, mine.base_rev), (&chosen_now.base, chosen_now.base_rev), "its own remove, on the row as its base");
-    assert_eq!(write_choice(&mut store, Build::V341, &parked, &confirm.op, Uuid::from_u128(3)), Written::Done);
+    assert_eq!(choose_on_open(&mut store, Build::V341, &parked, &confirm.op, Uuid::from_u128(3)), Written::Done);
     assert!(!live(&mut store).parked());
 }
 
@@ -766,7 +796,7 @@ fn delete_anyway_on_an_old_format_row_edited_since_parks_again_and_asks_again() 
     let mut store = stored(remove_raw());
     let shown = live(&mut store);
     let asked = removal(view_of(&shown, Material::Looked(looked_on(&shown, &legacy)), "", expense_check, &sealer()));
-    assert_eq!(write_choice(&mut store, Build::V341, &shown, &asked.op, Uuid::from_u128(1)), Written::Done);
+    assert_eq!(choose_on_open(&mut store, Build::V341, &shown, &asked.op, Uuid::from_u128(1)), Written::Done);
     let chosen = live(&mut store);
     assert_eq!(looked_on(&chosen, &legacy), Looked::WouldSend, "still as shown: deleted");
     let edited = with(&taxi(), json!({"name": "Taxi aéroport"}));
@@ -848,7 +878,7 @@ fn keeping_the_expense_discards_the_deletion_only_while_it_is_the_version_shown(
     let mut store = stored(remove_raw());
     let shown = live(&mut store);
     let asked = removal(view_of(&shown, changed_since_removed(&taxi()), "", expense_check, &sealer()));
-    assert_eq!(write_choice(&mut store, Build::V341, &shown, &asked.op, Uuid::from_u128(1)), Written::Done, "deleted anyway in another tab");
+    assert_eq!(choose_on_open(&mut store, Build::V341, &shown, &asked.op, Uuid::from_u128(1)), Written::Done, "deleted anyway in another tab");
     assert_eq!(discard_choice(&mut store, Build::V341, &shown), Discarded::Moved);
     assert_eq!(queue_as(Build::V341, &mut store).len(), 1);
 
@@ -866,7 +896,7 @@ fn read_as_3_4_0_no_deletion_is_chosen_on() {
     let mut v341 = stored(remove_raw());
     let asked = removal(view_of(&live(&mut v341), changed_since_removed(&taxi()), "", expense_check, &sealer()));
     let before = store.map.clone();
-    assert_eq!(write_choice(&mut store, Build::V340, &held, &asked.op, Uuid::from_u128(1)), Written::Moved);
+    assert_eq!(choose_on_open(&mut store, Build::V340, &held, &asked.op, Uuid::from_u128(1)), Written::Moved);
     assert_eq!(store.map, before, "nothing written");
 }
 
@@ -950,4 +980,342 @@ fn a_line_is_named_by_its_row_on_the_project_and_by_its_own_value_when_the_row_c
     for raw in [unbased_raw(&taxi()), remove_raw()] {
         assert_eq!(unsent_names(Build::V340, labelled(raw, "Dîner du samedi"), &state), ["Dîner du samedi"], "3.4.0 names it as before");
     }
+}
+
+const TARGET: Uuid = Uuid::from_u128(0x5e1f0000_0000_4000_8000_000000000003);
+const COPY: Uuid = Uuid::from_u128(0x9a2b0000_0000_4000_8000_0000000000c1);
+
+/// A move from 3.5.0: R, the `remove` of row 41 from `taxi()`, naming C; C, its `arrive` in TARGET.
+fn moving() -> MemStore {
+    let remove = json!({ "id": ENTRY, "label": "", "after": COPY, "op": { "type": "remove", "project_id": PROJECT, "slot": "expense", "eid": SERVED, "row": ROW, "base_rev": 1, "base": seal(&taxi()) } });
+    let arrive = json!({ "id": COPY, "label": "", "op": { "type": "arrive", "project_id": TARGET, "slot": "expense", "eid": COPY, "intent": seal(&taxi()), "of": ENTRY } });
+    let mut store = MemStore::new();
+    assert!(crate::common::queue_store::write_change_as(Build::V350, &mut store, &[remove, arrive]));
+    store
+}
+
+fn of(store: &mut MemStore, id: Uuid) -> Entry {
+    Snapshot::read_as(Build::V350, store).entries().into_iter().find(|e| e.id == Some(id)).unwrap()
+}
+
+/// R parked by the check (M3), as its sheet finds it.
+fn parked_move(store: &mut MemStore) -> Entry {
+    let remove = of(store, ENTRY);
+    assert_eq!(crate::common::queue_send::park_move(store, Build::V350, &remove, Uuid::from_u128(1)), Settled::Parked);
+    of(store, ENTRY)
+}
+
+fn mark_committed(store: &mut MemStore) {
+    assert!(store.set(&crate::common::queue_store::arrived_key(COPY), &json!({ "seq": 3, "project": TARGET }).to_string()));
+}
+
+fn land_copy(store: &mut MemStore, row: Option<i64>) {
+    let snap = Snapshot::read_as(Build::V350, store);
+    let copy = snap.entries().into_iter().find(|e| e.id == Some(COPY)).unwrap();
+    assert!(crate::common::queue_store::land(store, &snap, &copy, row));
+}
+
+/// S1: sheet 13 open on the parked R, a tab of 3.4.0 whose view lags discards R at the generation
+/// it shows (`x.R.0`), then the user taps "Move anyway": R is written with `ends` not naming that
+/// key, so it is overtaken, waits on C, and M2 skips C.
+fn overtaken_by_a_stale_discard() -> MemStore {
+    let mut store = moving();
+    let remove = parked_move(&mut store);
+    let read = opened_on(&mut store, Build::V350, &remove);
+    assert!(store.set(&format!("{}x.{ENTRY}.0", crate::common::queue_store::PREFIX), r#"{"seq":1}"#));
+    let OpKind::Remove(own) = own(&remove) else { panic!() };
+    let anyway = OpKind::Remove(RemoveOp { base: Some(seal(&taxi())), base_rev: Some(2), ..own });
+    assert_eq!(write_choice(&mut store, Build::V350, &remove, &anyway, read.as_ref(), Uuid::from_u128(5)), Written::Done);
+    store
+}
+
+/// What the drain does before it picks an entry: an overtaken move's `remove` parked again.
+fn drain_parks_overtaken(store: &mut MemStore) -> Option<Settled> {
+    let queue = Snapshot::read_as(Build::V350, store).queue();
+    let remove = crate::common::queue_send::overtaken_move(&queue, |_| false)?.clone();
+    Some(crate::common::queue_send::park_move(store, Build::V350, &remove, Uuid::from_u128(6)))
+}
+
+/// S1: an overtaken `remove` waiting on its uncommitted `arrive` is never picked and its `arrive`
+/// is skipped, so the drain parks it again (SPEC 15.9.5, "otherwise it parks it again"), on a read
+/// holding the key; its user is then asked once more, and either choice ends as M8 says.
+#[test]
+fn an_overtaken_move_is_parked_again_and_asked_on_a_read_holding_the_key() {
+    let mut store = overtaken_by_a_stale_discard();
+    let queue = Snapshot::read_as(Build::V350, &mut store).queue();
+    let r = queue.iter().find(|e| e.id == Some(ENTRY)).unwrap();
+    assert_eq!((r.gen, r.status, r.overtaken), (2, crate::common::offline_queue::Status::Waits, true));
+    assert_eq!(crate::common::queue_store::next_to_send(&queue, |_| false), None, "nothing can be sent");
+
+    assert_eq!(drain_parks_overtaken(&mut store), Some(Settled::Parked), "the drain parks R again");
+    let parked = of(&mut store, ENTRY);
+    let stale = format!("x.{ENTRY}.0");
+    assert_eq!((parked.gen, parked.parked()), (3, true), "parked again, listed");
+    assert!(parked.ends().is_some_and(|ends| ends.contains(&stale)), "on a read that holds {stale}");
+    assert_eq!(drain_parks_overtaken(&mut store), None, "and only once");
+
+    let mut anyway_store = MemStore::new();
+    anyway_store.map = store.map.clone();
+    let shown = of(&mut anyway_store, ENTRY);
+    let read = opened_on(&mut anyway_store, Build::V350, &shown);
+    assert!(read.as_ref().is_some_and(|r| r.contains(&stale)), "the sheet opens on a read holding {stale}");
+    let OpKind::Remove(own) = own(&shown) else { panic!() };
+    let anyway = OpKind::Remove(RemoveOp { base: Some(seal(&taxi())), base_rev: Some(2), ..own });
+    assert_eq!(write_choice(&mut anyway_store, Build::V350, &shown, &anyway, read.as_ref(), Uuid::from_u128(7)), Written::Done);
+    let queue = Snapshot::read_as(Build::V350, &mut anyway_store).queue();
+    assert!(!queue.iter().find(|e| e.id == Some(ENTRY)).unwrap().overtaken, "Move anyway: not overtaken again by the same key");
+    let next = crate::common::queue_store::next_to_send(&queue, |_| false).map(|i| queue[i].id);
+    assert_eq!(next, Some(Some(COPY)), "Move anyway: R waits on C alone, and C goes (M2)");
+
+    let mut cancel_store = MemStore::new();
+    cancel_store.map = store.map.clone();
+    let shown = of(&mut cancel_store, ENTRY);
+    assert_eq!(discard_move_choice(&mut cancel_store, Build::V350, &shown), Discarded::Done, "Cancel: C's x (M6)");
+    let snap = Snapshot::read_as(Build::V350, &mut cancel_store);
+    let live = snap.entries();
+    assert!(live.iter().all(|e| e.id != Some(COPY)), "Cancel: C ended by its user");
+    assert_eq!(live.iter().find(|e| e.id == Some(ENTRY)).map(|e| e.status), Some(crate::common::offline_queue::Status::Leaves), "Cancel: R leaves by Q3");
+    assert!(snap.queue().is_empty(), "Cancel: nothing stays queued");
+}
+
+/// A committed `arrive` with an overtaken `remove` goes the existing way: the `arrive` is sent, and
+/// the `remove` is parked by `before_attempt` when its turn comes.
+#[test]
+fn an_overtaken_move_whose_arrive_is_committed_is_left_to_the_send() {
+    let mut store = overtaken_by_a_stale_discard();
+    mark_committed(&mut store);
+    assert_eq!(drain_parks_overtaken(&mut store), None);
+    let queue = Snapshot::read_as(Build::V350, &mut store).queue();
+    let next = crate::common::queue_store::next_to_send(&queue, |_| false).map(|i| queue[i].id);
+    assert_eq!(next, Some(Some(COPY)));
+}
+
+fn copy_of(store: &mut MemStore, remove: &Entry) -> Option<MoveCopy> {
+    move_copy(&Snapshot::read_as(Build::V350, store), remove)
+}
+
+fn changed_look() -> Looked {
+    Looked::Now(Outcome::Parked(Park::ChangedSinceRemoved(seen(&with(&taxi(), json!({"name": "Taxi de nuit"})), 2))))
+}
+
+/// M8, the copy's state from storage, each case; none for a read before 3.5.0 or a 3.4.1 move.
+#[test]
+fn m8_the_copy_s_state_is_read_from_storage() {
+    let mut store = moving();
+    let remove = parked_move(&mut store);
+    assert_eq!(copy_of(&mut store, &remove), Some(MoveCopy::Live { committed: false }));
+    let old = Snapshot::read_as(Build::V341, &mut store).entries().into_iter().find(|e| e.id == Some(ENTRY)).unwrap();
+    assert!(!old.whole_move() && move_copy(&Snapshot::read_as(Build::V341, &mut store), &old).is_none());
+    mark_committed(&mut store);
+    assert_eq!(copy_of(&mut store, &remove), Some(MoveCopy::Live { committed: true }));
+    land_copy(&mut store, Some(100));
+    assert_eq!(copy_of(&mut store, &remove), Some(MoveCopy::Landed { row: Some(100), into: Some(TARGET) }));
+
+    let mut store = moving();
+    let remove = parked_move(&mut store);
+    land_copy(&mut store, Some(100));
+    assert_eq!(copy_of(&mut store, &remove), Some(MoveCopy::Landed { row: Some(100), into: None }), "no a key: F4's rule");
+    let mut store = moving();
+    let remove = parked_move(&mut store);
+    land_copy(&mut store, None);
+    assert_eq!(copy_of(&mut store, &remove), Some(MoveCopy::Landed { row: None, into: None }));
+
+    let mut store = moving();
+    let copy = of(&mut store, COPY);
+    let snap = Snapshot::read_as(Build::V350, &mut store);
+    assert!(crate::common::queue_store::park_arrive(&mut store, &snap, &copy, Gone::Row, Uuid::from_u128(9)));
+    let remove = of(&mut store, ENTRY);
+    assert_eq!(copy_of(&mut store, &remove), Some(MoveCopy::Parked(COPY)));
+}
+
+/// M8, every row of its table for a parked R.
+#[test]
+fn m8_each_row_of_the_table_has_its_sheet() {
+    let mut store = moving();
+    let remove = parked_move(&mut store);
+    let view = |copy: MoveCopy, looked: Looked, read: Option<CopyRead>| move_view(&remove, copy, looked, read, "Corse", &sealer());
+    let live = MoveCopy::Live { committed: false };
+    match view(live, changed_look(), None) {
+        View::Move(removal) => {
+            assert!(removal.changed);
+            assert_eq!(removal.row, with(&taxi(), json!({"name": "Taxi de nuit"})));
+            let OpKind::Remove(chosen) = &removal.op else { panic!() };
+            assert_eq!((chosen.base_rev, chosen.row, chosen.project_id), (Some(2), Some(ROW), PROJECT), "Move anyway: base := the row read");
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(matches!(view(live, Looked::WouldSend, None), View::Move(r) if !r.changed), "would send: sheet 13 too");
+    assert_eq!(view(live, Looked::Now(Outcome::Landed { rev: None, sent: false }), None), View::DiscardOnly);
+    assert_eq!(view(live, Looked::Now(Outcome::Parked(Park::NoBase { seen: seen(&taxi(), 2), mine: None })), None), View::DiscardOnly);
+    assert_eq!(view(live, Looked::Now(Outcome::Refused(Refusal::OtherRow)), None), View::DiscardOnly);
+    assert_eq!(view(live, Looked::Now(Outcome::RetryLater(Later::Unreachable)), None), View::Unreachable(Later::Unreachable));
+    for looked in [changed_look(), Looked::WouldSend, Looked::Now(Outcome::Refused(Refusal::OtherRow))] {
+        assert_eq!(view(MoveCopy::Live { committed: true }, looked, None), View::Unreachable(Later::Unreachable), "committed: on its way");
+    }
+    assert_eq!(view(MoveCopy::Parked(COPY), changed_look(), None), View::Redirect(COPY));
+
+    let landed = MoveCopy::Landed { row: Some(100), into: Some(TARGET) };
+    let copy = seen(&taxi(), 1);
+    match view(landed, changed_look(), Some(CopyRead::Exists(copy.clone()))) {
+        View::Moved(moved) => {
+            assert_eq!((moved.project.as_str(), moved.into, moved.row), ("Corse", TARGET, 100));
+            let OpKind::Remove(cancel) = &moved.cancel else { panic!() };
+            assert_eq!((cancel.project_id, cancel.row, cancel.base.as_ref(), cancel.base_rev, cancel.eid), (TARGET, Some(100), Some(&copy.pair), Some(1), copy.eid), "R' from the read of the copy");
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(matches!(view(landed, Looked::WouldSend, Some(CopyRead::Exists(copy))), View::Moved(_)));
+    assert_eq!(view(landed, changed_look(), Some(CopyRead::Gone)), View::DiscardOnly, "copy gone");
+    assert_eq!(view(landed, changed_look(), Some(CopyRead::Later(Later::Unreachable))), View::Unreachable(Later::Unreachable));
+    assert_eq!(view(landed, Looked::Now(Outcome::Landed { rev: None, sent: false }), None), View::RemovedGone);
+    assert_eq!(view(MoveCopy::Landed { row: Some(100), into: None }, changed_look(), None), View::DiscardOnly, "F4: discard only");
+    assert!(matches!(view(MoveCopy::Landed { row: None, into: None }, changed_look(), None), View::Remove(r) if r.changed), "landed, no row: board 12");
+    assert_eq!(view(MoveCopy::Ended, changed_look(), None), View::DiscardOnly);
+}
+
+/// M8 for a parked C: by its `gone` key, with no request; both discard only, and so listed.
+#[test]
+fn a_parked_copy_shows_the_gone_sheet_of_its_reason() {
+    for (gone, deleted) in [(Gone::Row, true), (Gone::Project, false)] {
+        let mut store = moving();
+        let copy = of(&mut store, COPY);
+        let snap = Snapshot::read_as(Build::V350, &mut store);
+        assert!(crate::common::queue_store::park_arrive(&mut store, &snap, &copy, gone, Uuid::from_u128(9)));
+        let parked = of(&mut store, COPY);
+        assert_eq!(kind_of(&parked), Some(Kind::Add));
+        assert_eq!(unsent_line(&parked, &HashSet::new()), Some(Line::DiscardOnly));
+        let view = view_of(&parked, Material::Creation(Some(taxi())), "", expense_check, &sealer());
+        assert_eq!(view, if deleted { View::GoneExpense(taxi()) } else { View::NotAdded(taxi()) }, "{gone:?}");
+        assert!(view.discard_only());
+        let queue = Snapshot::read_as(Build::V350, &mut store).queue();
+        let pending = crate::common::offline_queue::pending_rows(&queue, TARGET);
+        assert_eq!(badged_rows(&queue, TARGET), HashMap::from([(pending[0].1, COPY)]), "M9: its pending row carries the badge");
+        assert_eq!(discard_choice(&mut store, Build::V350, &parked), Discarded::Done);
+        assert_eq!(of(&mut store, ENTRY).status, crate::common::offline_queue::Status::Leaves, "R leaves by Q3");
+    }
+}
+
+/// M6 from a sheet: the cancel of sheet 13 is C's `x`; once C is committed, nothing is written
+/// and the sheet reloads.
+#[test]
+fn m6_sheet_13_s_cancel_ends_the_copy_and_never_a_committed_one() {
+    let mut store = moving();
+    let remove = parked_move(&mut store);
+    assert_eq!(discard_move_choice(&mut store, Build::V350, &remove), Discarded::Done);
+    assert!(store.get(&format!("{}x.{COPY}.0", crate::common::queue_store::PREFIX)).is_some());
+
+    let mut store = moving();
+    let remove = parked_move(&mut store);
+    mark_committed(&mut store);
+    let before = store.keys();
+    assert_eq!(discard_move_choice(&mut store, Build::V350, &remove), Discarded::Moved);
+    assert_eq!(store.keys(), before);
+
+    let mut store = moving();
+    let remove = parked_move(&mut store);
+    land_copy(&mut store, Some(100));
+    assert_eq!(discard_move_choice(&mut store, Build::V350, &remove), Discarded::Moved, "the copy landed since: shown again");
+}
+
+fn copy_remove_raw() -> Value {
+    let cancel = copy_removal(TARGET, 100, &seen(&taxi(), 1));
+    serde_json::to_value(crate::common::QueuedOp { id: Uuid::from_u128(0x9a2b0000_0000_4000_8000_0000000000d9), label: String::new(), sealed_label: None, op: cancel, after: None, queued_at: None }).unwrap()
+}
+
+/// Sheet 14's cancel: R's `x`, then R' in the same step. Cut between the two writes, the expense
+/// is in both projects, never in neither.
+#[test]
+fn sheet_14_s_cancel_ends_the_remove_first_then_queues_the_copy_s_remove() {
+    let mut store = moving();
+    let remove = parked_move(&mut store);
+    mark_committed(&mut store);
+    land_copy(&mut store, Some(100));
+    assert_eq!(cancel_after_copy(&mut store, Build::V350, &remove, &copy_remove_raw()), Discarded::Done);
+    let queue = Snapshot::read_as(Build::V350, &mut store).queue();
+    assert_eq!(queue.len(), 1);
+    assert_eq!((queue[0].project, queue[0].row(), kind_of(&queue[0])), (Some(TARGET), Some(100), Some(Kind::Delete)));
+
+    let mut store = moving();
+    let remove = parked_move(&mut store);
+    land_copy(&mut store, Some(100));
+    store.writes_left = Some(1);
+    let _ = cancel_after_copy(&mut store, Build::V350, &remove, &copy_remove_raw());
+    store.writes_left = None;
+    assert!(store.get(&format!("{}x.{ENTRY}.1", crate::common::queue_store::PREFIX)).is_some(), "R's x first");
+    assert!(Snapshot::read_as(Build::V350, &mut store).queue().is_empty(), "R ended, no R': the copy and the original both stay");
+}
+
+/// Sheet 14's "Move anyway" is refused while a removal of the copy's row is live.
+#[test]
+fn sheet_14_s_move_anyway_is_refused_while_the_copy_is_being_removed() {
+    let mut store = moving();
+    let remove = parked_move(&mut store);
+    land_copy(&mut store, Some(100));
+    let OpKind::Remove(own) = own(&remove) else { panic!() };
+    let anyway = OpKind::Remove(RemoveOp { base: Some(seal(&taxi())), base_rev: Some(2), ..own });
+    assert!(write_entries(&mut store, &[copy_remove_raw()]));
+    let read = opened_on(&mut store, Build::V350, &remove);
+    assert_eq!(write_move_anyway(&mut store, Build::V350, &remove, &anyway, TARGET, 100, read.as_ref(), Uuid::from_u128(2)), Written::Rejected);
+    assert_eq!(write_move_anyway(&mut store, Build::V350, &remove, &anyway, TARGET, 101, read.as_ref(), Uuid::from_u128(2)), Written::Done);
+}
+
+/// F1: only a sheet of a move read from 3.5.0 is derived again on a reload; every other sheet keeps
+/// what it shows, as before.
+#[test]
+fn only_a_whole_move_s_sheet_is_derived_again_on_a_reload() {
+    let mut store = moving();
+    let remove = parked_move(&mut store);
+    assert!(rederives(&remove, Then::Reload));
+    assert!(!rederives(&remove, Then::Close) && !rederives(&remove, Then::Fail(Failure::NotDiscarded)));
+    let old = Snapshot::read_as(Build::V341, &mut store).entries().into_iter().find(|e| e.id == Some(ENTRY)).unwrap();
+    assert!(!rederives(&old, Then::Reload), "3.4.1 as shipped");
+    let mut edit = stored(unbased_raw(&taxi()));
+    assert!(!rederives(&live(&mut edit), Then::Reload));
+}
+
+/// F1, M6: sheet 13 open, another tab commits C, "Cancel the move": nothing is written, and the
+/// view derived again is M8's for a committed C ("on its way"); once C has landed with its `a` key,
+/// M8's sheet 14, or discard only when the copy cannot be read here.
+#[test]
+fn a_cancel_that_finds_the_copy_committed_writes_nothing_and_the_sheet_is_derived_again() {
+    let mut store = moving();
+    let remove = parked_move(&mut store);
+    let shown = move_view(&remove, copy_of(&mut store, &remove).unwrap(), changed_look(), None, "", &sealer());
+    assert!(matches!(shown, View::Move(_)), "sheet 13");
+    mark_committed(&mut store);
+    let before = store.keys();
+    let then = after_discard(Some(discard_move_choice(&mut store, Build::V350, &remove)));
+    assert_eq!((then, store.keys() == before), (Then::Reload, true));
+    assert!(rederives(&remove, then));
+    let again = move_view(&remove, copy_of(&mut store, &remove).unwrap(), changed_look(), None, "", &sealer());
+    assert_eq!(again, View::Unreachable(Later::Unreachable));
+
+    land_copy(&mut store, Some(100));
+    let before = store.keys();
+    assert_eq!(discard_move_choice(&mut store, Build::V350, &remove), Discarded::Moved);
+    assert_eq!(store.keys(), before);
+    let copy = copy_of(&mut store, &remove).unwrap();
+    assert!(matches!(move_view(&remove, copy, changed_look(), Some(CopyRead::Exists(seen(&taxi(), 1))), "Corse", &sealer()), View::Moved(_)), "sheet 14");
+    assert_eq!(move_view(&remove, copy, changed_look(), Some(CopyRead::Unreadable), "", &sealer()), View::DiscardOnly, "no key for B: no cancel offered");
+}
+
+/// F2: R' refused once R's `x` is written is no failed discard: R has left, the sheet reloads.
+/// Only R's own `x` failing is.
+#[test]
+fn a_copy_remove_that_fails_after_the_remove_left_reloads_and_only_the_remove_s_own_failure_fails() {
+    let prefix = crate::common::queue_store::PREFIX;
+    let mut store = moving();
+    let remove = parked_move(&mut store);
+    land_copy(&mut store, Some(100));
+    store.refuse = Some(format!("{prefix}e."));
+    assert_eq!(cancel_after_copy(&mut store, Build::V350, &remove, &copy_remove_raw()), Discarded::Moved);
+    store.refuse = None;
+    assert!(store.get(&format!("{prefix}x.{ENTRY}.1")).is_some());
+    assert!(Snapshot::read_as(Build::V350, &mut store).queue().is_empty());
+
+    let mut store = moving();
+    let remove = parked_move(&mut store);
+    land_copy(&mut store, Some(100));
+    store.refuse = Some(format!("{prefix}x."));
+    assert_eq!(cancel_after_copy(&mut store, Build::V350, &remove, &copy_remove_raw()), Discarded::Failed);
 }

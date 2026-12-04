@@ -1,4 +1,6 @@
 use shared::{to_cents, ExpenseType, User};
+
+use crate::ids::Directory;
 use crate::tid;
 
 #[derive(Clone, PartialEq)]
@@ -62,9 +64,24 @@ pub fn seed_entries(
     entries
 }
 
+/// The entries of a form opened before its project's participants were known, seeded as at its
+/// opening once they are, from the amount typed since. `None` while the form lists anyone: its
+/// user may have chosen among them.
+pub fn late_seed(
+    listed: &[UserEntry],
+    users: &[User],
+    display_names: &[String],
+    preselected: Option<i32>,
+    amount: f64,
+    check_rest: bool,
+) -> Option<Vec<UserEntry>> {
+    (listed.is_empty() && !users.is_empty()).then(|| seed_entries(users, display_names, preselected, amount, check_rest))
+}
+
 /// Checked with the recorded amount when the user has a payment on the matching side.
 pub fn init_entries_from_payments(
     users: &[User],
+    directory: &Directory,
     display_names: &[String],
     payments: &[crate::decrypted::DecryptedPayment],
     is_debt: bool,
@@ -73,7 +90,7 @@ pub fn init_entries_from_payments(
         .iter()
         .enumerate()
         .map(|(i, u)| {
-            let payment = payments.iter().find(|p| p.is_debt == is_debt && p.user_id == u.id);
+            let payment = payments.iter().find(|p| p.is_debt == is_debt && p.user_id == directory.participant(u.id));
             UserEntry {
                 display_name: display_names.get(i).cloned().unwrap_or_default(),
                 user: u.clone(),
@@ -327,6 +344,29 @@ mod tests {
 
     fn total_amounts(entries: &[UserEntry]) -> f64 {
         entries.iter().map(|e| e.amount).sum::<f64>()
+    }
+
+    fn two_users() -> (Vec<User>, Vec<String>) {
+        let users = [1, 2].map(|id| User { id, payload: EncryptedPair::default(), ..Default::default() }).to_vec();
+        (users, vec!["Alice".to_string(), "Bob".to_string()])
+    }
+
+    #[test]
+    fn a_form_opened_with_nobody_is_seeded_once_its_participants_are_known() {
+        let (users, names) = two_users();
+        let payers = late_seed(&[], &users, &names, Some(1), 3.0, false).expect("seeded");
+        assert!(payers == seed_entries(&users, &names, Some(1), 3.0, false));
+        assert_eq!(payers.iter().map(|e| (e.checked, e.amount)).collect::<Vec<_>>(), vec![(true, 3.0), (false, 0.0)]);
+        let debtors = late_seed(&[], &users, &names, None, 3.0, true).expect("seeded");
+        assert_eq!(debtors.iter().map(|e| (e.checked, e.amount)).collect::<Vec<_>>(), vec![(true, 1.5), (true, 1.5)]);
+    }
+
+    #[test]
+    fn a_form_that_lists_anyone_is_never_seeded_again() {
+        let (users, names) = two_users();
+        let listed = seed_entries(&users[..1], &names[..1], None, 0.0, false);
+        assert!(late_seed(&listed, &users, &names, Some(1), 3.0, false).is_none());
+        assert!(late_seed(&[], &[], &[], Some(1), 3.0, false).is_none());
     }
 
     #[test]
@@ -912,8 +952,8 @@ mod tests {
         use crate::decrypted::DecryptedPayment;
         let payment = |user_id, is_debt, amount| DecryptedPayment {
             id: 0,
-            expense_id: 0,
-            user_id,
+            expense_id: crate::ids::ExpenseId::from_row(0),
+            user_id: crate::ids::ParticipantId::from_row(user_id),
             is_debt,
             amount,
             created_at: DateTime::default(),
@@ -922,11 +962,11 @@ mod tests {
         let names = vec![String::new(); users.len()];
         let payments = vec![payment(1, false, 30.0), payment(2, true, 30.0)];
 
-        let payers = init_entries_from_payments(&users, &names, &payments, false);
+        let payers = init_entries_from_payments(&users, &Directory::build(), &names, &payments, false);
         assert!(payers[0].checked && (payers[0].amount - 30.0).abs() < 0.001);
         assert!(!payers[1].checked);
 
-        let debtors = init_entries_from_payments(&users, &names, &payments, true);
+        let debtors = init_entries_from_payments(&users, &Directory::build(), &names, &payments, true);
         assert!(!debtors[0].checked);
         assert!(debtors[1].checked && (debtors[1].amount - 30.0).abs() < 0.001);
     }

@@ -15,6 +15,7 @@ use crate::common::queue_intent::{name_description_of, project_fields_of};
 use std::collections::HashSet;
 use crate::crypto::{decrypt_json, encrypt_json, encrypt_padded_json};
 use crate::decrypted::{decrypt_user, DecryptedUser};
+use crate::ids::{Directory, ParticipantId};
 use crate::friends::friends_service::{invite_each, sender, Invitee};
 use crate::icons::{CloseIcon, LockIcon, MoreIcon, UserPlusIcon, ICON_INLINE};
 use crate::participants::participants_service::{invite_count, same_name, DraftParticipant};
@@ -57,6 +58,7 @@ pub fn EditProjectModal(props: EditProjectModalProps) -> Element {
     let friend_list = use_friend_list();
 
     let key_snap = key_ctx();
+    let directory = Directory::build();
 
     let initial_project = key_snap
         .as_ref()
@@ -73,7 +75,7 @@ pub fn EditProjectModal(props: EditProjectModalProps) -> Element {
         .unwrap_or_default();
     let initial_users: Vec<DecryptedUser> = key_snap
         .as_ref()
-        .map(|k| props.users.iter().filter_map(|u| decrypt_user(k, u).ok()).collect())
+        .map(|k| props.users.iter().filter_map(|u| decrypt_user(k, &directory, u).ok()).collect())
         .unwrap_or_default();
 
     let mut name = use_signal(|| initial_name.clone());
@@ -89,7 +91,7 @@ pub fn EditProjectModal(props: EditProjectModalProps) -> Element {
     let mut drafts: Signal<Vec<DraftParticipant>> = use_signal(Vec::new);
     let initial_rows = props.users.clone();
     let mut served_users: Signal<Vec<User>> = use_signal(move || initial_rows);
-    let mut member_sheet: Signal<Option<i32>> = use_signal(|| None);
+    let mut member_sheet: Signal<Option<ParticipantId>> = use_signal(|| None);
     let mut categories_now = use_signal(|| {
         initial_project.as_ref().map(crate::categories::ProjectCategories::from_payload).unwrap_or_default()
     });
@@ -102,7 +104,7 @@ pub fn EditProjectModal(props: EditProjectModalProps) -> Element {
     let mut saved = use_signal(move || ProjectSaved { shown: Opened { name: initial_name.clone(), description: initial_description.clone(), emoji: initial_emoji.clone() }, row: opened_row });
     let mut history_written = use_signal(|| false);
 
-    let original_user_ids: Vec<i32> =
+    let original_user_ids: Vec<ParticipantId> =
         initial_users.iter().filter(|u| !u.removed).map(|u| u.id).collect();
     let rules = use_context::<ProjectStore>()
         .recurring_for(project_id)
@@ -121,21 +123,10 @@ pub fn EditProjectModal(props: EditProjectModalProps) -> Element {
         }
     });
 
-    // "Add as friend" on a locked row. Only a signed-in device with its account key can send one:
-    // the request carries a label encrypted under that key.
-    let can_add_friend = auth_ctx().is_some() && account_key_ctx().is_some();
-    let add_friend = move |(user_id, participant_name): (i32, String)| {
-        let Some(account_key) = account_key_ctx() else { return };
-        spawn(async move {
-            match crate::friends::friends_service::add_from_project(project_id, user_id, &participant_name, &account_key).await {
-                Ok(()) => flash.set(Some(Flash::ok(tid!("friends-request-sent")))),
-                Err(e) => flash.set(Some(Flash::err(error_message(&e)))),
-            }
-        });
-    };
+    let member_friends = crate::friends::use_member_friends(project_id);
 
     let on_close = props.on_close;
-    let named = |users: Signal<Vec<DecryptedUser>>| -> Vec<(i32, String)> {
+    let named = |users: Signal<Vec<DecryptedUser>>| -> Vec<(ParticipantId, String)> {
         users.read().iter().map(|u| (u.id, u.name.clone())).collect()
     };
     let typed = (name(), description(), emoji(), named(existing_users), named(removed_users), drafts());
@@ -184,14 +175,14 @@ pub fn EditProjectModal(props: EditProjectModalProps) -> Element {
             .map(|u| (u, true))
             .chain(current_existing.iter().map(|u| (u, false)))
             .filter(|(u, removed)| u.removed != *removed)
-            .map(|(u, removed)| (u.id, removed))
+            .filter_map(|(u, removed)| Some((u.id.legacy_row()?, removed)))
             .collect();
 
-        let kept: HashSet<i32> = current_existing.iter().map(|u| u.id).collect();
+        let kept: HashSet<ParticipantId> = current_existing.iter().map(|u| u.id).collect();
         for uid in orig_ids.iter().filter(|id| !kept.contains(id)) {
             let blocking: Vec<String> = rules
                 .iter()
-                .filter(|r| r.payload.template.involves(*uid))
+                .filter(|r| r.payload.template.participant_ids().into_iter().any(|row| directory.participant(row) == *uid))
                 .map(|r| r.payload.template.name.clone())
                 .collect();
             if !blocking.is_empty() {
@@ -259,7 +250,7 @@ pub fn EditProjectModal(props: EditProjectModalProps) -> Element {
                 }
             }
             // Warn about anything that can't be applied offline.
-            let existing_ids: HashSet<i32> = current_existing.iter().map(|u| u.id).collect();
+            let existing_ids: HashSet<ParticipantId> = current_existing.iter().map(|u| u.id).collect();
             let has_deletions = orig_ids.iter().any(|id| !existing_ids.contains(id));
             let mut deferred: Vec<String> = Vec::new();
             if !current_new.is_empty() { deferred.push(tid!("edit-project-deferred-new-members")); }
@@ -322,7 +313,7 @@ pub fn EditProjectModal(props: EditProjectModalProps) -> Element {
                     Ok(users) => {
                         existing_users
                             .write()
-                            .extend(users.iter().filter_map(|u| decrypt_user(&key, u).ok()));
+                            .extend(users.iter().filter_map(|u| decrypt_user(&key, &directory, u).ok()));
                         drafts.write().clear();
                         served_users.write().extend(users.iter().cloned());
                         created_users = users;
@@ -392,13 +383,14 @@ pub fn EditProjectModal(props: EditProjectModalProps) -> Element {
         ls_ctx.read().projects.iter().find(|p| p.project_id == project_id).and_then(|p| p.user_id)
     };
     let my_id = stored_user_id();
-    let me = existing_users().into_iter().find(|u| Some(u.id) == my_id);
+    let my_participant = my_id.map(|id| directory.participant(id));
+    let me = existing_users().into_iter().find(|u| Some(u.id) == my_participant);
     let others: Vec<DecryptedUser> =
-        existing_users().into_iter().filter(|u| Some(u.id) != my_id).collect();
+        existing_users().into_iter().filter(|u| Some(u.id) != my_participant).collect();
     let saved_names: Vec<String> = existing_users().iter().map(|u| u.name.clone()).collect();
     let sent_list = sent.read().clone().unwrap_or_default();
-    let invited_email = |user_id: i32| -> Option<Option<String>> {
-        let s = sent_list.iter().find(|s| s.user_id == user_id)?;
+    let invited_email = |user_id: ParticipantId| -> Option<Option<String>> {
+        let s = sent_list.iter().find(|s| directory.participant(s.user_id) == user_id)?;
         Some(
             friend_list
                 .friends
@@ -415,23 +407,25 @@ pub fn EditProjectModal(props: EditProjectModalProps) -> Element {
     let i_am_admin =
         roles_shown && auth_ctx.read().is_some() && !stepped_down() && me_admin(stored_admin, &props.users, my_id);
     let admin_count = existing_users().iter().filter(|u| u.claimed && u.admin).count();
-    let mut hide = move |user_id: i32| {
+    let mut hide = move |user_id: ParticipantId| {
         let gone = existing_users.read().iter().find(|u| u.id == user_id).cloned();
         existing_users.write().retain(|u| u.id != user_id);
         if let Some(u) = gone {
             removed_users.write().push(u);
         }
     };
-    let mut set_role = move |user_id: i32, admin: bool, done: String| {
+    let mut set_role = move |user_id: ParticipantId, admin: bool, done: String| {
         if let Some(u) = existing_users.write().iter_mut().find(|u| u.id == user_id) {
             u.admin = admin;
         }
         flash.set(Some(Flash::ok(done)));
     };
-    let mut on_member_action = move |(user_id, member_name, action): (i32, String, MemberAction)| match action {
+    let mut on_member_action = move |(user_id, member_name, action): (ParticipantId, String, MemberAction)| {
+        let Some(row) = user_id.legacy_row() else { return };
+        match action {
         MemberAction::MakeAdmin => {
             spawn(async move {
-                match grant_admin(project_id, user_id).await {
+                match grant_admin(project_id, row).await {
                     Ok(()) => set_role(user_id, true, tid!("member-made-admin", name: member_name)),
                     Err(e) => flash.set(Some(Flash::err(error_message(&e)))),
                 }
@@ -439,7 +433,7 @@ pub fn EditProjectModal(props: EditProjectModalProps) -> Element {
         }
         MemberAction::RevokeAdmin => {
             spawn(async move {
-                match revoke_admin(project_id, user_id).await {
+                match revoke_admin(project_id, row).await {
                     Ok(()) => set_role(user_id, false, tid!("member-revoked-admin", name: member_name)),
                     Err(e) => flash.set(Some(Flash::err(error_message(&e)))),
                 }
@@ -462,13 +456,14 @@ pub fn EditProjectModal(props: EditProjectModalProps) -> Element {
             });
         }
         MemberAction::Remove => match on_remove_member {
-            Some(on_remove_member) => on_remove_member.call(user_id),
+            Some(on_remove_member) => on_remove_member.call(row),
             None => hide(user_id),
         },
+        }
     };
     let sheet = member_sheet().and_then(|user_id| {
         let user = existing_users.read().iter().find(|u| u.id == user_id).cloned()?;
-        let is_me = Some(user_id) == my_id;
+        let is_me = Some(user_id) == my_participant;
         let subtitle = if is_me {
             tid!("participants-you-badge")
         } else if user.claimed {
@@ -662,13 +657,14 @@ pub fn EditProjectModal(props: EditProjectModalProps) -> Element {
                                 for user in others.into_iter() {
                                     {
                                         let user_id = user.id;
-                                        let locked = identity_locked(&user, my_id);
+                                        let row = user_id.legacy_row().unwrap_or_default();
+                                        let locked = identity_locked(&user, my_participant);
                                         let invited = if locked { None } else { invited_email(user_id) };
                                         let friend_name = user.name.clone();
                                         rsx! {
                                             SavedRow {
-                                                key: "{user_id}",
-                                                id: format!("edit-project-participant-{user_id}"),
+                                                key: "{row}",
+                                                id: format!("edit-project-participant-{row}"),
                                                 name: user.name.clone(),
                                                 locked,
                                                 admin: roles_shown && user.admin,
@@ -676,8 +672,11 @@ pub fn EditProjectModal(props: EditProjectModalProps) -> Element {
                                                 claim_name: user.claim_name.clone(),
                                                 invited,
                                                 on_remove: move |_| hide(user_id),
-                                                on_add_friend: (can_add_friend && locked).then(|| {
-                                                    EventHandler::new(move |_| add_friend((user_id, friend_name.clone())))
+                                                on_add_friend: (locked && member_friends.relation(row) == Some(crate::friends::MemberRelation::Addable)).then(|| {
+                                                    EventHandler::new(move |_| {
+                                                        let Some(row) = user_id.legacy_row() else { return };
+                                                        member_friends.add(row, friend_name.clone());
+                                                    })
                                                 }),
                                             }
                                         }
@@ -691,10 +690,11 @@ pub fn EditProjectModal(props: EditProjectModalProps) -> Element {
                                 for user in removed_users() {
                                     {
                                         let user_id = user.id;
+                                        let row = user_id.legacy_row().unwrap_or_default();
                                         rsx! {
                                             li {
-                                                key: "{user_id}",
-                                                id: "edit-project-removed-{user_id}",
+                                                key: "{row}",
+                                                id: "edit-project-removed-{row}",
                                                 class: "flex items-center gap-2.5 min-h-13",
                                                 Avatar { initials: initial(&user.name), size: SizeClass::W9, guest: true }
                                                 span { class: "flex-1 min-w-0 truncate text-base-content/70", "{user.name}" }
@@ -1303,7 +1303,7 @@ mod tests {
         let raw_users = [make_user(&key, 1, "Alice"),
             make_user(&key, 2, "Bob")];
         let decrypted: Vec<DecryptedUser> =
-            raw_users.iter().filter_map(|u| decrypt_user(&key, u).ok()).collect();
+            raw_users.iter().filter_map(|u| decrypt_user(&key, &Directory::build(), u).ok()).collect();
         assert_eq!(decrypted.len(), 2);
         assert_eq!(decrypted[0].name, "Alice");
         assert_eq!(decrypted[1].name, "Bob");
@@ -1316,7 +1316,7 @@ mod tests {
         let mut bad = key;
         bad[0] ^= 0xFF;
         let decrypted: Vec<DecryptedUser> =
-            raw_users.iter().filter_map(|u| decrypt_user(&bad, u).ok()).collect();
+            raw_users.iter().filter_map(|u| decrypt_user(&bad, &Directory::build(), u).ok()).collect();
         assert!(decrypted.is_empty());
     }
 
@@ -1354,8 +1354,8 @@ mod tests {
             created_at: Some(DateTime::default()),
             ..Default::default()
         };
-        let du = decrypt_user(&key, &u).unwrap();
-        assert_eq!(du.id, 99);
+        let du = decrypt_user(&key, &Directory::build(), &u).unwrap();
+        assert_eq!(du.id, crate::ids::ParticipantId::from_row(99));
         assert_eq!(du.name, "Eve");
     }
 }

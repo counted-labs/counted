@@ -308,6 +308,8 @@ struct Server {
     project_gone: bool,
     no_rev: bool,
     forced_create: Option<Created>,
+    listed: Option<Listed>,
+    read_unreachable: bool,
     created: Vec<ExpenseWithPayments>,
     history: Vec<Uuid>,
     requests: Vec<&'static str>,
@@ -355,6 +357,9 @@ impl Server {
 impl Rows for Server {
     async fn read(&mut self, _: Address) -> Read {
         self.requests.push("read");
+        if self.read_unreachable {
+            return Read::Unreachable;
+        }
         match &self.row {
             None => Read::Gone,
             Some(row) => Read::Row(write_fresh::Served { payload: row.pair.clone(), rev: (!self.no_rev).then_some(row.rev), eid: row.eid }),
@@ -424,6 +429,17 @@ impl Creations for Server {
         match std::mem::take(&mut self.lose) {
             true => Created::Unreachable,
             false => Created::Landed(landed),
+        }
+    }
+}
+
+/// The list of B's expenses: what it was told to answer, else the rows it created.
+impl Listing for Server {
+    async fn list(&mut self, _: Uuid) -> Listed {
+        self.requests.push("list");
+        match self.listed.clone() {
+            Some(listed) => listed,
+            None => Listed::Rows(self.created.iter().map(|c| c.expense.clone()).collect()),
         }
     }
 }
@@ -1465,4 +1481,325 @@ fn an_edit_of_an_old_format_row_served_without_a_rev_waits_for_its_user() {
     assert!(server.writes.is_empty());
     assert_eq!(settle(&mut store, Build::V341, &entry, &step, Uuid::from_u128(1)), Settled::Parked);
     assert_eq!(live(&mut store).status, Status::Parked);
+}
+
+const COPY: Uuid = Uuid::from_u128(0x9a2b0000_0000_4000_8000_0000000000c1);
+
+/// A move queued from 3.5.0 (F1, F3): R, the `remove` of row 41 in `PROJECT` from `base`, naming
+/// C in `after`; C, the `arrive` of the copy in `MOVED_FROM`, naming R in `of`.
+fn move_raws(base: &Payload) -> [serde_json::Value; 2] {
+    let remove = json!({ "id": ENTRY, "label": "", "after": COPY, "op": { "type": "remove", "project_id": PROJECT, "slot": "expense", "eid": SERVED, "row": ROW, "base_rev": 1, "base": sealed_under(&TEST_KEY, base) } });
+    let arrive = json!({ "id": COPY, "label": "", "op": { "type": "arrive", "project_id": MOVED_FROM, "slot": "expense", "eid": COPY, "intent": sealed_under(&TEST_KEY, &taxi(COPY)), "of": ENTRY } });
+    [remove, arrive]
+}
+
+fn moving_store(base: &Payload) -> MemStore {
+    let mut store = MemStore::new();
+    assert!(crate::common::queue_store::write_change_as(Build::V350, &mut store, &move_raws(base)));
+    store
+}
+
+fn entry_of(store: &mut MemStore, id: Uuid) -> Option<Entry> {
+    Snapshot::read_as(Build::V350, store).entries().into_iter().find(|e| e.id == Some(id))
+}
+
+fn commit_copy(store: &mut MemStore) {
+    assert!(store.set(&crate::common::queue_store::arrived_key(COPY), &json!({ "seq": 3, "project": MOVED_FROM }).to_string()));
+}
+
+fn committed_now(store: &MemStore) -> bool {
+    store.get(&crate::common::queue_store::arrived_key(COPY)).is_some()
+}
+
+/// One attempt of C as the drain makes it: the look on R in `origin`, the commit and the read
+/// before the request in `store`, the copy and the look in B in `target`.
+fn arriving_with(store: &mut MemStore, origin: &mut Server, target: &mut Server, after_commit: impl FnOnce(&mut MemStore)) -> Arrival {
+    let copy = entry_of(store, COPY).unwrap();
+    let remove = entry_of(store, ENTRY).filter(|_| copy.moving.unwrap().remove == MoveOf::Live);
+    let fresh = remove.as_ref().map(|r| fresh_entry(ENTRY, r.gen, &r.op.as_ref().unwrap().op).unwrap());
+    let sent = copy.op.clone().unwrap();
+    let cell = std::cell::RefCell::new(store);
+    let commit = || {
+        let done = remove.as_ref().map_or(Committed::Moot, |r| crate::common::queue_store::commit(&mut **cell.borrow_mut(), Build::V350, &copy, r));
+        after_commit(&mut cell.borrow_mut());
+        done
+    };
+    let recheck = || before_arrive(&mut **cell.borrow_mut(), Build::V350, &copy);
+    let sealer = sealer();
+    now(send_arrive(fresh.as_ref().map(|f| (origin, &sealer, f)), target, &sealer, Build::V350, &copy, &sent, &acting(), commit, recheck))
+}
+
+fn arriving(store: &mut MemStore, origin: &mut Server, target: &mut Server) -> Arrival {
+    arriving_with(store, origin, target, |_| {})
+}
+
+fn landed_copy(arrival: &Arrival) -> Option<(i32, Option<Uuid>)> {
+    match arrival {
+        Arrival::Sent(Step::Landed { sent: true, created: Some(c) }) => Some((c.expense.id, c.expense.eid)),
+        _ => None,
+    }
+}
+
+fn row_in_target(eid: Option<Uuid>, rev: Option<i64>) -> shared::Expense {
+    shared::Expense { id: 77, eid, rev, project_id: MOVED_FROM, ..opened_row() }
+}
+
+/// M3, the column "C not committed", every cell: only a would-send look commits and sends; no
+/// other sends anything or writes the `a` key.
+#[test]
+fn m3_before_the_commit_only_a_would_send_look_sends_the_copy() {
+    let base = named("Taxi");
+    let mut store = moving_store(&base);
+    let (mut origin, mut target) = (Server::holding(&base), Server::default());
+    let arrival = arriving(&mut store, &mut origin, &mut target);
+    assert_eq!(landed_copy(&arrival), Some((100, Some(COPY))), "{arrival:?}");
+    assert!(committed_now(&store), "committed before the request");
+    assert_eq!((origin.requests.clone(), target.requests.clone()), (vec!["read"], vec!["create"]));
+    let copy = entry_of(&mut store, COPY).unwrap();
+    let Arrival::Sent(step) = arrival else { panic!() };
+    assert_eq!(settle(&mut store, Build::V350, &copy, &step, Uuid::from_u128(1)), Settled::Landed);
+    assert_eq!(entry_of(&mut store, ENTRY).unwrap().status, Status::Ready, "R replays as in 3.4.1 (M7)");
+
+    let legacy = old_format();
+    let resealed = sealed_under(&TEST_KEY, &legacy);
+    let cells: Vec<(&str, Payload, Server, Arrival)> = vec![
+        ("changed", base.clone(), Server::holding(&named("Taxi de nuit")), Arrival::ParkMove),
+        ("gone", base.clone(), Server::default(), Arrival::ParkCopy(Gone::Row)),
+        ("no base", legacy, serving(&resealed, true), Arrival::ParkMove),
+        ("refused", base.clone(), Server { row: Some(Stored { pair: sealed_under(&TEST_KEY, &base), rev: 1, eid: Some(Uuid::from_u128(0xbad)) }), ..Default::default() }, Arrival::RemoveRefused(Refusal::OtherRow)),
+        ("later", base.clone(), Server { read_unreachable: true, ..Server::holding(&base) }, Arrival::Later(Later::Unreachable)),
+    ];
+    for (name, base, mut origin, want) in cells {
+        let mut store = moving_store(&base);
+        let mut target = Server::default();
+        assert_eq!(arriving(&mut store, &mut origin, &mut target), want, "{name}");
+        assert!(target.requests.is_empty() && !committed_now(&store), "{name}: no request, no commit");
+    }
+}
+
+/// M3: the park writer takes R on a changed look, the park of C on a gone one, each from storage.
+#[test]
+fn m3_parks_written_from_the_check() {
+    let base = named("Taxi");
+    let mut store = moving_store(&base);
+    assert_eq!(arriving(&mut store, &mut Server::holding(&named("Taxi de nuit")), &mut Server::default()), Arrival::ParkMove);
+    let remove = entry_of(&mut store, ENTRY).unwrap();
+    assert_eq!(park_move(&mut store, Build::V350, &remove, Uuid::from_u128(1)), Settled::Parked);
+    let parked = entry_of(&mut store, ENTRY).unwrap();
+    assert_eq!((parked.status, parked.gen), (Status::Parked, 1));
+    assert_eq!(entry_of(&mut store, COPY).unwrap().status, Status::Ready, "C waits, unsent and unlisted: R explains it");
+
+    let mut store = moving_store(&base);
+    assert_eq!(arriving(&mut store, &mut Server::default(), &mut Server::default()), Arrival::ParkCopy(Gone::Row));
+    let copy = entry_of(&mut store, COPY).unwrap();
+    assert_eq!(park_copy(&mut store, Build::V350, &copy, Gone::Row, Uuid::from_u128(1)), Settled::Parked);
+    let parked = entry_of(&mut store, COPY).unwrap();
+    assert_eq!((parked.status, parked.gone(), parked.discard_only()), (Status::Parked, Some(Gone::Row), true));
+}
+
+/// M3, the column "C committed", every cell: every look but gone or later sends the copy; gone
+/// looks in B, and each outcome of M5 is its own.
+#[test]
+fn m3_after_the_commit_the_copy_is_sent_whatever_the_original_became() {
+    let base = named("Taxi");
+    let legacy = old_format();
+    let resealed = sealed_under(&TEST_KEY, &legacy);
+    let sends: Vec<(&str, Payload, Server)> = vec![
+        ("would send", base.clone(), Server::holding(&base)),
+        ("changed", base.clone(), Server::holding(&named("Taxi de nuit"))),
+        ("no base", legacy, serving(&resealed, true)),
+        ("refused", base.clone(), Server { row: Some(Stored { pair: sealed_under(&TEST_KEY, &base), rev: 1, eid: Some(Uuid::from_u128(0xbad)) }), ..Default::default() }),
+    ];
+    for (name, base, mut origin) in sends {
+        let mut store = moving_store(&base);
+        commit_copy(&mut store);
+        let mut target = Server::default();
+        assert_eq!(landed_copy(&arriving(&mut store, &mut origin, &mut target)), Some((100, Some(COPY))), "{name}");
+        assert_eq!(target.requests, ["create"], "{name}");
+    }
+    let mut store = moving_store(&base);
+    commit_copy(&mut store);
+    let mut target = Server::default();
+    assert_eq!(arriving(&mut store, &mut Server { read_unreachable: true, ..Server::holding(&base) }, &mut target), Arrival::Later(Later::Unreachable));
+    assert!(target.requests.is_empty());
+
+    let refused = |status: u16, code: &str| Listed::Refused { status, code: code.into() };
+    let gone_cells: Vec<(&str, Listed, Arrival)> = vec![
+        ("not found", Listed::Rows(vec![row_in_target(Some(SERVED), Some(1)), row_in_target(None, Some(1))]), Arrival::ParkCopy(Gone::Row)),
+        ("an empty project", Listed::Rows(Vec::new()), Arrival::ParkCopy(Gone::Row)),
+        ("a row with no rev", Listed::Rows(vec![row_in_target(None, None)]), Arrival::Unknown),
+        ("B gone", Listed::Gone, Arrival::ParkCopy(Gone::Row)),
+        ("403", refused(403, shared::errors::PROJECT_KEY_ROTATED), Arrival::CopyRefused(Refusal::Server { status: 403, code: shared::errors::PROJECT_KEY_ROTATED.into() })),
+        ("503", refused(503, "busy"), Arrival::Later(Later::Server(503))),
+        ("429", refused(429, "slow"), Arrival::Later(Later::Server(429))),
+        ("426", refused(426, shared::errors::CLIENT_OUTDATED), Arrival::Later(Later::Server(426))),
+        ("rotating", Listed::Rotating, Arrival::Later(Later::Rotating)),
+        ("unreachable", Listed::Unreachable, Arrival::Later(Later::Unreachable)),
+    ];
+    for (name, listed, want) in gone_cells {
+        let mut store = moving_store(&base);
+        commit_copy(&mut store);
+        let mut target = Server { listed: Some(listed), ..Default::default() };
+        assert_eq!(arriving(&mut store, &mut Server::default(), &mut target), want, "{name}");
+        assert_eq!(target.requests, ["list"], "{name}: a list of B, never a read by C's id, never a create");
+    }
+    let mut store = moving_store(&base);
+    commit_copy(&mut store);
+    let mut target = Server { listed: Some(Listed::Rows(vec![row_in_target(Some(COPY), Some(1))])), ..Default::default() };
+    assert_eq!(landed_copy(&arriving(&mut store, &mut Server::default(), &mut target)), Some((77, Some(COPY))), "found: C lands as that row");
+}
+
+/// M5 after R ended: a committed C is only looked for in B; a C not committed leaves by rule and
+/// is never sent.
+#[test]
+fn m5_once_the_remove_ended_a_committed_copy_is_only_looked_for() {
+    let base = named("Taxi");
+    let mut store = moving_store(&base);
+    commit_copy(&mut store);
+    left_at(&mut store, 0);
+    let mut target = Server { listed: Some(Listed::Rows(vec![row_in_target(Some(COPY), Some(1))])), ..Default::default() };
+    let mut origin = Server::holding(&base);
+    assert_eq!(landed_copy(&arriving(&mut store, &mut origin, &mut target)), Some((77, Some(COPY))));
+    assert!(origin.requests.is_empty() && target.requests == ["list"]);
+
+    let mut store = moving_store(&base);
+    commit_copy(&mut store);
+    left_at(&mut store, 0);
+    let mut target = Server { listed: Some(Listed::Rows(Vec::new())), ..Default::default() };
+    assert_eq!(arriving(&mut store, &mut Server::default(), &mut target), Arrival::NotFound);
+    let copy = entry_of(&mut store, COPY).unwrap();
+    assert!(leave_unsent(&mut store, Build::V350, &copy));
+    assert!(store.get(&format!("{PREFIX}x.{COPY}.0")).is_some());
+    assert_eq!(entry_of(&mut store, COPY), None);
+
+    let mut store = moving_store(&base);
+    left_at(&mut store, 0);
+    let copy = entry_of(&mut store, COPY).unwrap();
+    assert_eq!(copy.status, Status::Leaves);
+    let mut target = Server::default();
+    let sent = copy.op.clone().unwrap();
+    let arrival = now(send_arrive(None::<(&mut Server, &KeySealer, &write_fresh::Entry)>, &mut target, &sealer(), Build::V350, &copy, &sent, &acting(), || Committed::Done, || Recheck::Send));
+    assert_eq!(arrival, Arrival::Moot);
+    assert!(target.requests.is_empty());
+}
+
+/// M5's decision on its own: found on the clear id; not found only when every row has a `rev`.
+#[test]
+fn m5_judges_not_found_on_rev_and_never_takes_a_row_with_no_clear_id() {
+    let before_3_4_0 = row_in_target(None, Some(1));
+    assert_eq!(look_in(Listed::Rows(vec![before_3_4_0.clone()]), COPY), InTarget::NotFound);
+    let copy = row_in_target(Some(COPY), Some(1));
+    assert_eq!(look_in(Listed::Rows(vec![before_3_4_0.clone(), copy.clone()]), COPY), InTarget::Found(copy));
+    assert_eq!(look_in(Listed::Rows(vec![row_in_target(None, None)]), COPY), InTarget::Unknown);
+    assert_eq!(look_in(Listed::Gone, COPY), InTarget::NotFound);
+    assert_eq!(look_in(Listed::Refused { status: 403, code: "x".into() }, COPY), InTarget::Refused(Refusal::Server { status: 403, code: "x".into() }));
+}
+
+/// A lost answer: the copy stored, its answer lost. The next attempt is committed, checks again,
+/// and gets the stored row: one copy, one history entry.
+#[test]
+fn a_copy_whose_answer_was_lost_lands_once_on_the_next_attempt() {
+    let base = named("Taxi");
+    let mut store = moving_store(&base);
+    let mut target = Server { lose: true, ..Default::default() };
+    assert_eq!(arriving(&mut store, &mut Server::holding(&base), &mut target), Arrival::Sent(Step::Later(Later::Unreachable)));
+    assert!(committed_now(&store));
+    let mut origin = Server::holding(&named("Taxi de nuit"));
+    assert_eq!(landed_copy(&arriving(&mut store, &mut origin, &mut target)), Some((100, Some(COPY))), "committed: sent though the original changed since");
+    assert_eq!((target.created.len(), target.history.len()), (1, 1));
+}
+
+/// A kill between the two storage writes of an attempt: the `a` key written, no request. The next
+/// attempt sends the copy once.
+#[test]
+fn a_kill_after_the_commit_sends_the_copy_once_on_the_next_attempt() {
+    let base = named("Taxi");
+    let mut store = moving_store(&base);
+    let (copy, remove) = (entry_of(&mut store, COPY).unwrap(), entry_of(&mut store, ENTRY).unwrap());
+    assert_eq!(crate::common::queue_store::commit(&mut store, Build::V350, &copy, &remove), Committed::Done);
+    let mut target = Server::default();
+    assert_eq!(landed_copy(&arriving(&mut store, &mut Server::holding(&base), &mut target)), Some((100, Some(COPY))));
+    assert_eq!((target.requests.clone(), target.created.len()), (vec!["create"], 1));
+}
+
+/// M4: the read before the request runs after the commit. R discarded in between (an older tab's
+/// discard) and nothing goes out.
+#[test]
+fn a_remove_ended_between_the_commit_and_the_request_stops_the_request() {
+    let base = named("Taxi");
+    let mut store = moving_store(&base);
+    let mut target = Server::default();
+    let arrival = arriving_with(&mut store, &mut Server::holding(&base), &mut target, |store| left_at(store, 0));
+    assert_eq!(arrival, Arrival::Sent(Step::Moot));
+    assert!(target.requests.is_empty());
+}
+
+/// The history lines: the copy is recorded as added in B, built when it is sent; R, after C
+/// landed, as moved in A.
+#[test]
+fn the_copy_is_recorded_as_added_and_its_remove_as_moved() {
+    let base = named("Taxi");
+    let mut store = moving_store(&base);
+    let mut target = Server::default();
+    let Arrival::Sent(step) = arriving(&mut store, &mut Server::holding(&base), &mut target) else { panic!() };
+    let copy = entry_of(&mut store, COPY).unwrap();
+    assert_eq!(settle(&mut store, Build::V350, &copy, &step, Uuid::from_u128(1)), Settled::Landed);
+    let remove = entry_of(&mut store, ENTRY).unwrap();
+    let mut origin = Server::holding(&base);
+    let sent = remove.op.clone().unwrap();
+    assert_eq!(now(send(&mut origin, &sealer(), Build::V350, &remove, &sent, &acting(), || Recheck::Send)), Step::Landed { sent: true, created: None });
+    let moved: HistoryPayload = serde_json::from_value(opened(&origin.deletes.pop().unwrap().history.unwrap().payload)).unwrap();
+    assert_eq!(moved.summary, "Moved: Taxi");
+    assert_eq!(target.history.len(), 1, "the copy's history entry, sealed under a fresh id");
+}
+
+/// Queueing a move: from 3.5.0, R then an `arrive` of the form's add, which R0 writes; before,
+/// the add, which R0 from 3.5.0 refuses beside a `remove`.
+#[test]
+fn a_move_is_queued_as_its_remove_then_an_arrive_from_3_5_0() {
+    use crate::common::offline_queue::queued_expenses;
+    use crate::common::queue_intent::{move_of, removal_of};
+    let add = shared::CreatableExpense { project_id: MOVED_FROM, author_id: None, payload: sealed_under(&TEST_KEY, &taxi(COPY)), payers: vec![], debtors: vec![], history: None, client_op_id: Some(COPY) };
+    let delete = DeleteExpenseRequest { id: ROW as i32, project_id: PROJECT, history: None, eid: None, expected_rev: None };
+    let remove = |build| form_entry(ENTRY, removal_of(build, delete.clone(), Some(&opened_row())), None);
+    let ops = move_of(Build::V350, remove(Build::V350), form_entry(COPY, OpKind::AddExpense(add.clone()), None));
+    assert_eq!(ops.iter().map(|o| o.id).collect::<Vec<_>>(), [ENTRY, COPY]);
+    assert_eq!(ops[0].after, Some(COPY));
+    let OpKind::Arrive(arrive) = &ops[1].op else { panic!("{:?}", ops[1].op) };
+    assert_eq!((arrive.project_id, arrive.eid, arrive.of, &arrive.intent), (MOVED_FROM, COPY, ENTRY, &add.payload));
+    let raws: Vec<serde_json::Value> = ops.iter().map(|o| serde_json::to_value(o).unwrap()).collect();
+    let mut store = MemStore::new();
+    assert!(crate::common::queue_store::write_change_as(Build::V350, &mut store, &raws));
+    assert!(!crate::common::queue_store::write_change_as(Build::V341, &mut MemStore::new(), &raws), "3.4.1 writes no arrive");
+    let queue = Snapshot::read_as(Build::V350, &mut store).queue();
+    let rows = queued_expenses(&queue, MOVED_FROM, shared::time::DateTime::default());
+    assert_eq!((rows.len(), rows[0].payload.clone()), (1, add.payload.clone()), "C is a pending row in B");
+    assert!(crate::common::offline_queue::is_pending_expense(rows[0].id));
+
+    let old = move_of(Build::V341, remove(Build::V341), form_entry(COPY, OpKind::AddExpense(add), None));
+    assert!(matches!(old[1].op, OpKind::AddExpense(_)) && old[0].after == Some(COPY));
+    let raws: Vec<serde_json::Value> = old.iter().map(|o| serde_json::to_value(o).unwrap()).collect();
+    assert!(crate::common::queue_store::write_change_as(Build::V341, &mut MemStore::new(), &raws));
+    assert!(!crate::common::queue_store::write_change_as(Build::V350, &mut MemStore::new(), &raws), "a 3.4.1 move shape is not written by 3.5.0");
+}
+
+/// Attack B3: the edit form patches the row the move's draft takes as `served` with its own
+/// intent (`local_edit`, `apply_mutation`), so R's `base` is the user's queued edit W. Once W has
+/// landed, the look on R would send, never "changed on the project".
+#[test]
+fn a_move_after_an_unsent_edit_of_the_original_looks_unchanged_once_the_edit_landed() {
+    use crate::common::queue_intent::edit_of;
+    let (base, mine) = (named("Taxi"), named("Taxi de nuit"));
+    let mut edit_store = written(&[form_entry(Uuid::from_u128(0xed), edit_of(Build::V350, edited(&mine), &opened_row()), None)]);
+    let edit = Snapshot::read_as(Build::V350, &mut edit_store).queue().remove(0);
+    let mut origin = Server::holding(&base);
+    let sent = edit.op.clone().unwrap();
+    assert_eq!(now(send(&mut origin, &sealer(), Build::V350, &edit, &sent, &acting(), || Recheck::Send)), Step::Landed { sent: true, created: None });
+    let OpKind::Write(w) = &sent.op else { panic!() };
+    let mut store = MemStore::new();
+    let mut raws = move_raws(&mine);
+    raws[0]["op"]["base"] = serde_json::to_value(&w.intent).unwrap();
+    assert!(crate::common::queue_store::write_change_as(Build::V350, &mut store, &raws));
+    let mut target = Server::default();
+    assert_eq!(landed_copy(&arriving(&mut store, &mut origin, &mut target)), Some((100, Some(COPY))));
 }

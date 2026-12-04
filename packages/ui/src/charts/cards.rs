@@ -222,7 +222,7 @@ pub fn CategoryBreakdownCard(
                             span { class: "text-base-content/70 tabular-nums", {short_date(&e.date)} }
                             Link {
                                 class: "min-w-0 truncate link link-hover",
-                                to: Route::PaymentPage { project_id: e.project_id, expense_id: e.id },
+                                to: Route::PaymentPage { project_id: e.project_id, expense_id: e.id.legacy_row().unwrap_or_default() },
                                 "{e.name}"
                             }
                             span { class: "tabular-nums", {money(spent(e, &gain_rule), &currency)} }

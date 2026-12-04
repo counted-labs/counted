@@ -2,7 +2,7 @@
 //! `write_fresh` reads, writes and deletes through it and the queue's sender creates, every request
 //! under the token of `key`, the key its sealer seals under.
 
-use api::expenses::expenses_controller::{add_expense, delete_expense, edit_expense, get_expense_by_id};
+use api::expenses::expenses_controller::{add_expense, delete_expense, edit_expense, get_expense_by_id, get_expenses_by_project_id};
 use api::projects::projects_controller::{get_project, update_project_by_id};
 use dioxus::fullstack::Json;
 use dioxus::prelude::ServerFnError;
@@ -11,7 +11,7 @@ use shared::{errors, CreatableExpense, DeleteExpenseRequest, EditableExpense, Ed
 use uuid::Uuid;
 
 use super::project_token::scope_key;
-use super::queue_send::{Created, Creations};
+use super::queue_send::{Created, Creations, Listed, Listing};
 use super::write_fresh::{Address, Answer, Deletion, Outgoing, Read, Rows, Served};
 
 pub struct ServerRows {
@@ -60,6 +60,21 @@ impl Creations for ServerRows {
     async fn create(&mut self, request: CreatableExpense) -> Created {
         scope_key(Some(&self.key));
         created_answer(add_expense(Json(request)).await)
+    }
+}
+
+/// M5: the same list a sync reads. The server answers an empty list for a project it no longer
+/// holds, and a 404 `PROJECT_NOT_FOUND` would mean the same.
+impl Listing for ServerRows {
+    async fn list(&mut self, project_id: Uuid) -> Listed {
+        scope_key(Some(&self.key));
+        match get_expenses_by_project_id(project_id).await.map_err(refusal) {
+            Ok(rows) => Listed::Rows(rows),
+            Err(None) => Listed::Unreachable,
+            Err(Some((404, code))) if code == errors::PROJECT_NOT_FOUND => Listed::Gone,
+            Err(Some((409, code))) if code == errors::PROJECT_ROTATING => Listed::Rotating,
+            Err(Some((status, code))) => Listed::Refused { status, code },
+        }
     }
 }
 

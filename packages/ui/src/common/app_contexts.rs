@@ -136,6 +136,7 @@ pub fn use_app_contexts() {
     let me_answered: Signal<MeAnswered> = use_context_provider(|| Signal::new(MeAnswered(false)));
     let mut me_retry: Signal<MeRetry> = use_context_provider(|| Signal::new(MeRetry(0)));
     let mut asking_me = use_signal(|| false);
+    let mut me_delay = use_signal(|| ME_RETRY_FIRST_MS);
     let update_required: Signal<UpdateRequired> =
         use_context_provider(|| Signal::new(UpdateRequired(false)));
     let account_enc_key: Signal<Option<[u8; 32]>> =
@@ -266,6 +267,19 @@ pub fn use_app_contexts() {
                 }
                 // Only the explicit refusal; offline and server failures leave the app usable.
                 Err(e) if is_client_outdated_error(&e) => update_required.set(UpdateRequired(true)),
+                // No answer with the network believed there: asked again later. Offline, the
+                // reconnect asks.
+                Err(_) if *is_online.peek() => {
+                    let delay = *me_delay.peek();
+                    me_delay.set((delay * 2).min(ME_RETRY_MAX_MS));
+                    let mut me_retry = me_retry;
+                    spawn(async move {
+                        crate::common::sleep(delay).await;
+                        if !me_answered.peek().0 {
+                            me_retry.write().0 += 1;
+                        }
+                    });
+                }
                 Err(_) => {}
             }
             // Set even when the call failed: the page has learned everything it is going to, and
@@ -278,6 +292,12 @@ pub fn use_app_contexts() {
                 me_retry.write().0 += 1;
             }
         });
+    });
+
+    use_reconnect(is_online, move || {
+        if !me_answered.peek().0 {
+            me_retry.write().0 += 1;
+        }
     });
 
     #[cfg(any(target_os = "android", target_os = "ios"))]
@@ -302,4 +322,23 @@ pub fn use_app_contexts() {
 
     super::use_enter_advances_focus();
     super::use_push_registration();
+}
+
+const ME_RETRY_FIRST_MS: u32 = 5_000;
+const ME_RETRY_MAX_MS: u32 = 300_000;
+
+/// Runs `then` each time the network comes back. `is_online` starts `true` on every platform, so
+/// the first run is not a return.
+pub fn use_reconnect(is_online: Signal<bool>, mut then: impl FnMut() + 'static) {
+    let mut was_online = use_signal(|| true);
+    use_effect(move || {
+        let online = is_online();
+        let back = online && !*was_online.peek();
+        if *was_online.peek() != online {
+            was_online.set(online);
+        }
+        if back {
+            then();
+        }
+    });
 }

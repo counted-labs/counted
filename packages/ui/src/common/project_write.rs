@@ -59,10 +59,7 @@ async fn replayed<W: ProjectRow>(
     seen: &RefCell<Option<ProjectDto>>,
     edit: impl Fn(&ProjectDto) -> Result<EditableProject, String>,
 ) -> Result<ProjectDto, ServerFnError> {
-    let revision = match build {
-        Build::V341 => Revision::Named,
-        Build::V340 => Revision::Legacy,
-    };
+    let revision = if build >= Build::V341 { Revision::Named } else { Revision::Legacy };
     fresh(w, project_id, revision, |stored| {
         seen.replace(Some(stored.clone()));
         edit(stored)

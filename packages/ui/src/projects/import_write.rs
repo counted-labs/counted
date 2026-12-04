@@ -3,20 +3,22 @@
 
 use api::account_projects::account_projects_controller::upsert_account_project;
 use api::expenses::expenses_controller::batch_add_expenses;
+use api::payments::payments_controller::sync_project_data;
 use dioxus::fullstack::Json;
 use dioxus::prelude::*;
 use shared::{
     CreatableExpense, CreatableProject, EditableProject, EncryptedPair, ExpensePayload, ProjectPayload, ProjectStatus,
-    UpsertAccountProject, User,
+    UpsertAccountProject, User, NO_CACHED_VERSION,
 };
 use std::collections::HashMap;
 use uuid::Uuid;
 
 use crate::common::creator_proof::new_creator_proof;
 use crate::common::{
-    add_project_fresh, error_message, is_rate_limited, sleep, update_ls, update_project_fresh_under, ImportResume, LocalStorageState,
-    RATE_LIMIT_RETRY_MS,
+    add_project_fresh, error_message, is_rate_limited, sleep, update_ls, update_project_fresh_under, within, ImportResume,
+    LocalStorageState, RATE_LIMIT_RETRY_MS,
 };
+use crate::expenses::helpers::my_spending::cache_sync;
 use crate::crypto::{claim_token, claim_verifier, decrypt_json, encrypt_padded_json, generate_key, wrap_key, WrapUse};
 use crate::entity_ids::{add_participants, landed_participants, new_expense, new_participant_with};
 use crate::expenses::helpers::expense_modal_helpers::with_shares;
@@ -290,6 +292,22 @@ pub async fn create_from_plan(
     write_rows(project_id, key, plan, &seed, sent).await.map_err(|message| ImportFailure::Unfinished { project_id, message })?;
     set_resume(ls_ctx, project_id, None);
     Ok((key, project_id))
+}
+
+const PRIME_MS: u32 = 3_000;
+
+/// The new project cached at its last version before its page opens: the page draws its rows at
+/// once and its own sync is answered "unchanged" (docs/plans/stale-sync.md C). Best effort, and
+/// skipped when the cache could not hold every entry.
+pub async fn prime_cache(ls_ctx: Signal<LocalStorageState>, project_id: Uuid, key: [u8; 32], entries: usize) {
+    if !crate::common::local_storage::cache_holds(entries) {
+        return;
+    }
+    crate::common::project_token::scope_key(Some(&key));
+    let Some(Ok(sync)) = within(PRIME_MS, sync_project_data(project_id, NO_CACHED_VERSION)).await else { return };
+    if sync.project.as_ref().is_some_and(|p| p.id == project_id) {
+        update_ls(ls_ctx, |state| cache_sync(state, &sync));
+    }
 }
 
 /// Step 7, after the first try or a resume: the escrow for an account, the badge.

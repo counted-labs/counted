@@ -8,7 +8,7 @@
 use shared::time::Date;
 use shared::{
     balances::get_reimbursement_suggestions, Expense, ExpenseType, Payment, ProjectDto,
-    ProjectStatus, User, UserBalance, UserSummary,
+    ProjectStatus, ReimbursementSuggestion, User, UserBalance,
 };
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
@@ -20,6 +20,7 @@ use crate::decrypted::{
 };
 use crate::expenses::helpers::gain_rule;
 use crate::expenses::tabs::expenses_tab::inconsistent_expense_ids;
+use crate::ids::{canonical_order, Directory, ExpenseId, ParticipantId};
 
 /// A decrypted expense plus the category emoji and parsed date every row needs.
 ///
@@ -53,6 +54,13 @@ impl RowExpense {
             .unwrap_or_else(|| expense.created_at.date());
         Self { expense, emoji, category, date }
     }
+}
+
+/// Net balance per participant and the transfers that settle them, computed on the device.
+#[derive(Clone, Debug, PartialEq)]
+pub struct UserSummary {
+    pub reimbursement_suggestions: Vec<ReimbursementSuggestion<ParticipantId>>,
+    pub summary: HashMap<ParticipantId, f64>,
 }
 
 /// The page's still-encrypted inputs, resolved against the offline cache and **tagged with the
@@ -89,19 +97,21 @@ pub struct ProjectData {
     pub payments: Vec<DecryptedPayment>,
     /// The still-encrypted user rows - the avatar group and the participant pickers want these.
     pub users: Vec<User>,
-    pub user_names: HashMap<i32, String>,
+    /// Where every id below was made.
+    pub directory: Directory,
+    pub user_names: HashMap<ParticipantId, String>,
     /// Payer ids per expense, for the "payée par …" subtitle.
-    pub payers_by_expense: HashMap<i32, Vec<i32>>,
+    pub payers_by_expense: HashMap<ExpenseId, Vec<ParticipantId>>,
     /// Expenses whose payments no longer add up to their total.
-    pub inconsistent: HashSet<i32>,
+    pub inconsistent: HashSet<ExpenseId>,
     pub summary: UserSummary,
     /// What was spent: `Expense` entries, less the gains in `reversed_gains`. Transfers never count.
     pub global_total: f64,
     /// Ids of the `Expense`-typed entries, so callers can apply the same exclusion.
-    pub real_expense_ids: HashSet<i32>,
+    pub real_expense_ids: HashSet<ExpenseId>,
     /// Every gain once the project counts gains against whoever received them (SPEC 15.9.6), none
     /// before: their sides count reversed in balances and they lower the totals.
-    pub reversed_gains: HashSet<i32>,
+    pub reversed_gains: HashSet<ExpenseId>,
     pub currency: String,
     pub project_status: ProjectStatus,
     /// The project's server creation date while its JSON import is not finished (D8).
@@ -127,8 +137,8 @@ pub struct ProjectData {
     pub revision: u64,
 }
 
-/// Spelled out because neither `UserSummary` nor `ProjectStatus` has a `Default`, and inventing
-/// one would put a meaningless status in the shared crate.
+/// Spelled out because `ProjectStatus` has no `Default`, and inventing one would put a
+/// meaningless status in the shared crate.
 impl Default for ProjectData {
     fn default() -> Self {
         Self {
@@ -136,6 +146,7 @@ impl Default for ProjectData {
             expenses: Vec::new(),
             payments: Vec::new(),
             users: Vec::new(),
+            directory: Directory::build(),
             user_names: HashMap::new(),
             payers_by_expense: HashMap::new(),
             inconsistent: HashSet::new(),
@@ -176,7 +187,7 @@ impl PartialEq for ProjectData {
 
 impl ProjectData {
     /// My share of what was spent, matching `global_total`.
-    pub fn user_total(&self, user_id: i32) -> f64 {
+    pub fn user_total(&self, user_id: ParticipantId) -> f64 {
         self.payments
             .iter()
             .filter(|p| p.user_id == user_id && p.is_debt)
@@ -199,7 +210,7 @@ impl ProjectData {
         }
     }
 
-    pub fn payor_label(&self, expense_id: i32) -> String {
+    pub fn payor_label(&self, expense_id: ExpenseId) -> String {
         let payer_ids = self.payers_by_expense.get(&expense_id).map_or(&[][..], |v| v);
         match payer_ids.len() {
             0 => "inconnu".to_string(),
@@ -238,26 +249,27 @@ pub fn build(key: Option<[u8; 32]>, live: Option<&LiveData>, personal_project: O
     let payload = project.and_then(|p| crate::crypto::decrypt_json::<shared::ProjectPayload>(&k, &p.payload).ok());
     let personal = personal_project == Some(live.project_id);
     let categories = payload.as_ref().map(ProjectCategories::from_payload).unwrap_or_default();
+    let directory = Directory::build();
 
     // Only the payments of expenses the page lists: the rest used to move balances by rows nobody
     // could see.
     let (decrypted, payments): (Vec<DecryptedExpense>, Vec<DecryptedPayment>) =
-        decrypt_ledger(&k, expenses, payments);
+        decrypt_ledger(&k, &directory, expenses, payments);
     let unreadable_expenses = expenses.len() - decrypted.len();
-    let user_names: HashMap<i32, String> =
-        users.iter().filter_map(|u| decrypt_user(&k, u).ok().map(|d| (d.id, d.name))).collect();
+    let user_names: HashMap<ParticipantId, String> =
+        users.iter().filter_map(|u| decrypt_user(&k, &directory, u).ok().map(|d| (d.id, d.name))).collect();
 
     // Borrowed before `decrypted` moves into the row wrappers, so no clone. The signature stays
     // `&[DecryptedExpense]` - 18 tests are written against it.
     let inconsistent = inconsistent_expense_ids(&decrypted, &payments);
 
-    let real_expense_ids: HashSet<i32> = decrypted
+    let real_expense_ids: HashSet<ExpenseId> = decrypted
         .iter()
         .filter(|d| d.expense_type == ExpenseType::Expense)
         .map(|d| d.id)
         .collect();
 
-    let reversed_gains: HashSet<i32> = if !personal && gain_rule::applies(payload.as_ref(), live.gain_rule_pinned) {
+    let reversed_gains: HashSet<ExpenseId> = if !personal && gain_rule::applies(payload.as_ref(), live.gain_rule_pinned) {
         decrypted.iter().filter(|d| d.expense_type == ExpenseType::Gain).map(|d| d.id).collect()
     } else {
         HashSet::new()
@@ -273,7 +285,7 @@ pub fn build(key: Option<[u8; 32]>, live: Option<&LiveData>, personal_project: O
         })
         .sum();
 
-    let mut payers_by_expense: HashMap<i32, Vec<i32>> = HashMap::new();
+    let mut payers_by_expense: HashMap<ExpenseId, Vec<ParticipantId>> = HashMap::new();
     for p in payments.iter().filter(|p| !p.is_debt) {
         payers_by_expense.entry(p.expense_id).or_default().push(p.user_id);
     }
@@ -291,6 +303,7 @@ pub fn build(key: Option<[u8; 32]>, live: Option<&LiveData>, personal_project: O
         expenses: decrypted.into_iter().map(|e| RowExpense::new(e, &categories)).collect(),
         payments,
         users: live.users.clone(),
+        directory,
         user_names,
         payers_by_expense,
         inconsistent,
@@ -314,15 +327,24 @@ pub fn build(key: Option<[u8; 32]>, live: Option<&LiveData>, personal_project: O
 }
 
 /// Net balance per user (positive is owed) and the transfers that settle them. Every payment
-/// counts, transfers and gains included: they move real money.
-pub fn summary_from_payments(payments: &[DecryptedPayment], reversed_gains: &HashSet<i32>) -> UserSummary {
-    let mut balances: HashMap<i32, f64> = HashMap::new();
+/// counts, transfers and gains included: they move real money. Ties settle on each participant's
+/// index in [`canonical_order`], taken over every participant with a balance, dangling ones too.
+pub fn summary_from_payments(payments: &[DecryptedPayment], reversed_gains: &HashSet<ExpenseId>) -> UserSummary {
+    let mut balances: HashMap<ParticipantId, f64> = HashMap::new();
     for dp in payments {
         *balances.entry(dp.user_id).or_insert(0.0) += gain_rule::balance_delta(dp, reversed_gains.contains(&dp.expense_id));
     }
-    let balance_vec: Vec<UserBalance> =
-        balances.iter().map(|(id, amt)| UserBalance { user_id: *id, amount: *amt }).collect();
-    let suggestions = get_reimbursement_suggestions(balance_vec);
+    let order = canonical_order(balances.keys().copied());
+    let ranked: Vec<UserBalance<u32>> =
+        order.iter().enumerate().map(|(rank, id)| UserBalance { user_id: rank as u32, amount: balances[id] }).collect();
+    let suggestions = get_reimbursement_suggestions(ranked)
+        .into_iter()
+        .map(|s| ReimbursementSuggestion {
+            amount: s.amount,
+            user_id_debtor: order[s.user_id_debtor as usize],
+            user_id_payer: order[s.user_id_payer as usize],
+        })
+        .collect();
     UserSummary { reimbursement_suggestions: suggestions, summary: balances }
 }
 
@@ -448,8 +470,8 @@ mod tests {
             ],
         );
         let data = built(&l);
-        assert_eq!(data.summary.summary.get(&7), Some(&10.0));
-        assert_eq!(data.summary.summary.get(&8), Some(&-10.0));
+        assert_eq!(data.summary.summary.get(&ParticipantId::from_row(7)), Some(&10.0));
+        assert_eq!(data.summary.summary.get(&ParticipantId::from_row(8)), Some(&-10.0));
     }
 
     /// One unreadable expense must not take the other rows, the totals or the balances with it.
@@ -465,7 +487,7 @@ mod tests {
         );
         let data = build(Some(k), Some(&l), None);
         assert_eq!(data.expenses.len(), 1, "the readable row survives");
-        assert_eq!(data.expenses[0].expense.id, 1);
+        assert_eq!(data.expenses[0].expense.id, ExpenseId::from_row(1));
         assert!((data.global_total - 30.0).abs() < 0.01);
         assert!(data.loaded);
     }
@@ -523,7 +545,7 @@ mod tests {
         crate::crypto::DECRYPT_COUNT.with(|c| c.set(0));
         let data = built(&l);
         assert_eq!(crate::crypto::DECRYPT_COUNT.with(|c| c.get()), 1);
-        assert!(data.expenses.iter().any(|r| r.expense.id == id && r.expense.name == "edited"));
+        assert!(data.expenses.iter().any(|r| r.expense.id == ExpenseId::from_row(id) && r.expense.name == "edited"));
     }
 
     #[test]
@@ -598,9 +620,9 @@ mod tests {
         let project = ProjectDto { payload: crate::crypto::encrypt_json(&k, &payload).unwrap(), ..crate::common::test_fixtures::make_project(&k, Uuid::nil(), "p", "EUR") };
         let rows = vec![make_expense_with_category(&k, 1, "Biocoop", "c-0000000a"), expense(&k, 2, "Taxi", "2025-01-01")];
         let data = build(Some(k), Some(&LiveData { project: Some(project), ..live(vec![], rows, vec![]) }), None);
-        let bio = data.expenses.iter().find(|r| r.expense.id == 1).unwrap();
+        let bio = data.expenses.iter().find(|r| r.expense.id == ExpenseId::from_row(1)).unwrap();
         assert_eq!((bio.category.id.as_str(), bio.category.parent, bio.emoji.as_str()), ("c-0000000a", "Nourriture", "🥕"));
-        let taxi = data.expenses.iter().find(|r| r.expense.id == 2).unwrap();
+        let taxi = data.expenses.iter().find(|r| r.expense.id == ExpenseId::from_row(2)).unwrap();
         assert_eq!((taxi.category.id.as_str(), taxi.emoji.as_str()), ("Autres", "💵"));
         assert_eq!(data.categories.custom_count(), 1);
     }
@@ -636,8 +658,8 @@ mod tests {
         ];
         let data = build(Some(k), Some(&live(vec![], expenses, payments)), None);
         assert_eq!(data.global_total, 30.0, "only Expense entries count toward the total");
-        assert!(data.real_expense_ids.contains(&1));
-        assert!(!data.real_expense_ids.contains(&2));
+        assert!(data.real_expense_ids.contains(&ExpenseId::from_row(1)));
+        assert!(!data.real_expense_ids.contains(&ExpenseId::from_row(2)));
     }
 
     #[test]
@@ -653,7 +675,7 @@ mod tests {
         ];
         let data = build(Some(k), Some(&live(vec![], expenses, payments)), None);
         assert!((data.global_total - 25.0).abs() < 0.01, "got {}", data.global_total);
-        assert!(!data.real_expense_ids.contains(&2));
+        assert!(!data.real_expense_ids.contains(&ExpenseId::from_row(2)));
     }
 
     fn ruled_project(k: &[u8; 32], id: Uuid, rule: Option<serde_json::Value>) -> ProjectDto {
@@ -682,9 +704,9 @@ mod tests {
         let k = test_key();
         let data = ruled(k, Uuid::new_v4(), None, gift_received_by_1_for_both(&k));
         assert!(!data.has_reversed_gains());
-        assert_eq!(data.summary.summary[&1], 5.0);
-        assert_eq!(data.summary.summary[&2], -5.0);
-        assert_eq!((data.global_total, data.user_total(1)), (0.0, 0.0));
+        assert_eq!(data.summary.summary[&ParticipantId::from_row(1)], 5.0);
+        assert_eq!(data.summary.summary[&ParticipantId::from_row(2)], -5.0);
+        assert_eq!((data.global_total, data.user_total(ParticipantId::from_row(1))), (0.0, 0.0));
     }
 
     #[test]
@@ -692,11 +714,11 @@ mod tests {
         let k = test_key();
         let data = ruled(k, Uuid::new_v4(), Some(serde_json::json!(true)), gift_received_by_1_for_both(&k));
         assert!(data.has_reversed_gains());
-        assert_eq!(data.summary.summary[&1], -5.0, "received 10 for both, so owes the other 5");
-        assert_eq!(data.summary.summary[&2], 5.0);
+        assert_eq!(data.summary.summary[&ParticipantId::from_row(1)], -5.0, "received 10 for both, so owes the other 5");
+        assert_eq!(data.summary.summary[&ParticipantId::from_row(2)], 5.0);
         let suggestion = &data.summary.reimbursement_suggestions[0];
-        assert_eq!((suggestion.user_id_debtor, suggestion.user_id_payer, suggestion.amount), (1, 2, 5.0));
-        assert_eq!((data.global_total, data.user_total(1), data.user_total(2)), (-10.0, -5.0, -5.0));
+        assert_eq!((suggestion.user_id_debtor, suggestion.user_id_payer, suggestion.amount), (ParticipantId::from_row(1), ParticipantId::from_row(2), 5.0));
+        assert_eq!((data.global_total, data.user_total(ParticipantId::from_row(1)), data.user_total(ParticipantId::from_row(2))), (-10.0, -5.0, -5.0));
     }
 
     #[test]
@@ -737,7 +759,7 @@ mod tests {
                 ..live(vec![], expenses, payments)
             };
             let data = build(Some(k), Some(&l), None);
-            assert_eq!(data.summary.summary[&1], -5.0, "{path}");
+            assert_eq!(data.summary.summary[&ParticipantId::from_row(1)], -5.0, "{path}");
         }
         let other = test_key().map(|b| b ^ 1);
         let id = Uuid::new_v4();
@@ -784,11 +806,11 @@ mod tests {
             }
         }
         let data = ruled(k, Uuid::new_v4(), Some(serde_json::json!(true)), (expenses, payments));
-        assert!((data.summary.summary[&p1] - 5.0).abs() < 0.001, "got {}", data.summary.summary[&p1]);
-        assert!((data.summary.summary[&p2] + 5.0).abs() < 0.001);
+        assert!((data.summary.summary[&ParticipantId::from_row(p1)] - 5.0).abs() < 0.001, "got {}", data.summary.summary[&ParticipantId::from_row(p1)]);
+        assert!((data.summary.summary[&ParticipantId::from_row(p2)] + 5.0).abs() < 0.001);
         assert!((data.global_total - 130.0).abs() < 0.001, "got {}", data.global_total);
-        assert!((data.user_total(p1) - 45.0).abs() < 0.001, "got {}", data.user_total(p1));
-        assert!((data.user_total(p1) + data.user_total(p2) - data.global_total).abs() < 0.001);
+        assert!((data.user_total(ParticipantId::from_row(p1)) - 45.0).abs() < 0.001, "got {}", data.user_total(ParticipantId::from_row(p1)));
+        assert!((data.user_total(ParticipantId::from_row(p1)) + data.user_total(ParticipantId::from_row(p2)) - data.global_total).abs() < 0.001);
     }
 
     #[test]
@@ -803,7 +825,7 @@ mod tests {
             make_payment(&k, 2, 2, 7, true, 50.0),
         ];
         let data = build(Some(k), Some(&live(vec![], expenses, payments)), None);
-        assert_eq!(data.user_total(7), 30.0);
+        assert_eq!(data.user_total(ParticipantId::from_row(7)), 30.0);
     }
 
     /// "Mes dépenses" is what you consumed, not what you fronted. User 1 pays 200 for a 50/50
@@ -818,7 +840,7 @@ mod tests {
             make_payment(&k, 3, 1, 2, true, 100.0),
         ];
         let data = build(Some(k), Some(&live(vec![], expenses, payments)), None);
-        assert!((data.user_total(1) - 100.0).abs() < 0.01, "got {}", data.user_total(1));
+        assert!((data.user_total(ParticipantId::from_row(1)) - 100.0).abs() < 0.01, "got {}", data.user_total(ParticipantId::from_row(1)));
     }
 
     #[test]
@@ -833,9 +855,9 @@ mod tests {
             make_payment(&k, 2, 2, 1, true, 20.0),
         ];
         let data = build(Some(k), Some(&live(vec![], expenses, payments)), None);
-        assert!((data.user_total(1) - 50.0).abs() < 0.01);
-        assert_eq!(data.user_total(99), 0.0, "a user with no debt rows owes nothing");
-        assert_eq!(ProjectData::default().user_total(1), 0.0);
+        assert!((data.user_total(ParticipantId::from_row(1)) - 50.0).abs() < 0.01);
+        assert_eq!(data.user_total(ParticipantId::from_row(99)), 0.0, "a user with no debt rows owes nothing");
+        assert_eq!(ProjectData::default().user_total(ParticipantId::from_row(1)), 0.0);
     }
 
     #[test]
@@ -844,22 +866,22 @@ mod tests {
         let users = vec![make_user(&k, 7, "Alice"), make_user(&k, 8, "Bob")];
         let one = vec![make_payment(&k, 1, 1, 7, false, 10.0), make_payment(&k, 2, 1, 8, true, 10.0)];
         let data = build(Some(k), Some(&live(users.clone(), vec![expense(&k, 1, "Pizza", "2025-01-01")], one)), None);
-        assert_eq!(data.payor_label(1), "Alice");
+        assert_eq!(data.payor_label(ExpenseId::from_row(1)), "Alice");
 
         let two = vec![
             make_payment(&k, 1, 1, 7, false, 5.0),
             make_payment(&k, 2, 1, 8, false, 5.0),
         ];
         let data = build(Some(k), Some(&live(users, vec![expense(&k, 1, "Pizza", "2025-01-01")], two)), None);
-        assert_eq!(data.payor_label(1), "2 personnes");
-        assert_eq!(data.payor_label(99), "inconnu", "an expense nobody paid");
+        assert_eq!(data.payor_label(ExpenseId::from_row(1)), "2 personnes");
+        assert_eq!(data.payor_label(ExpenseId::from_row(99)), "inconnu", "an expense nobody paid");
     }
 
     fn dp(user_id: i32, is_debt: bool, amount: f64) -> DecryptedPayment {
         DecryptedPayment {
             id: 0,
-            expense_id: 1,
-            user_id,
+            expense_id: ExpenseId::from_row(1),
+            user_id: ParticipantId::from_row(user_id),
             is_debt,
             amount,
             created_at: DateTime::default(),
@@ -876,17 +898,17 @@ mod tests {
     #[test]
     fn the_payer_is_owed_and_the_debtor_owes() {
         let s = summary_from_payments(&[dp(1, false, 30.0), dp(2, true, 30.0)], &HashSet::new());
-        assert!(s.summary[&1] > 0.0, "payer should have positive balance");
-        assert!(s.summary[&2] < 0.0, "debtor should have negative balance");
-        assert!((s.summary[&1] + s.summary[&2]).abs() < 0.01, "net must be zero");
+        assert!(s.summary[&ParticipantId::from_row(1)] > 0.0, "payer should have positive balance");
+        assert!(s.summary[&ParticipantId::from_row(2)] < 0.0, "debtor should have negative balance");
+        assert!((s.summary[&ParticipantId::from_row(1)] + s.summary[&ParticipantId::from_row(2)]).abs() < 0.01, "net must be zero");
     }
 
     #[test]
     fn a_split_expense_balances() {
         let s = summary_from_payments(&[dp(1, false, 30.0), dp(2, true, 15.0), dp(3, true, 15.0)], &HashSet::new());
-        assert!((s.summary[&1] - 30.0).abs() < 0.01);
-        assert!((s.summary[&2] + 15.0).abs() < 0.01);
-        assert!((s.summary[&3] + 15.0).abs() < 0.01);
+        assert!((s.summary[&ParticipantId::from_row(1)] - 30.0).abs() < 0.01);
+        assert!((s.summary[&ParticipantId::from_row(2)] + 15.0).abs() < 0.01);
+        assert!((s.summary[&ParticipantId::from_row(3)] + 15.0).abs() < 0.01);
         assert_eq!(s.reimbursement_suggestions.len(), 2);
     }
 
@@ -895,8 +917,8 @@ mod tests {
         let s = summary_from_payments(&[dp(1, false, 100.0), dp(2, true, 100.0)], &HashSet::new());
         assert_eq!(s.reimbursement_suggestions.len(), 1);
         let sug = &s.reimbursement_suggestions[0];
-        assert_eq!(sug.user_id_debtor, 2);
-        assert_eq!(sug.user_id_payer, 1);
+        assert_eq!(sug.user_id_debtor, ParticipantId::from_row(2));
+        assert_eq!(sug.user_id_payer, ParticipantId::from_row(1));
         assert!((sug.amount - 100.0).abs() < 0.01);
     }
 
@@ -911,7 +933,7 @@ mod tests {
         let expenses = vec![expense(&k, 1, "Pizza", "2025-01-01")];
         let data = build(Some(k), Some(&live(vec![], expenses, payments)), None);
         assert_eq!(data.payments.len(), 1, "the corrupt row must be dropped");
-        assert!(data.summary.summary.contains_key(&1));
-        assert!(!data.summary.summary.contains_key(&99));
+        assert!(data.summary.summary.contains_key(&ParticipantId::from_row(1)));
+        assert!(!data.summary.summary.contains_key(&ParticipantId::from_row(99)));
     }
 }

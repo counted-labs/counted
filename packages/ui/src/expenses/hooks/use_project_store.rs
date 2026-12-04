@@ -14,11 +14,11 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::common::{
-    adopt_project_key, ensure_membership, mark_key_opened, project_key, queued_expenses, read_from_ls, set_project_cache,
+    adopt_page_key, adopt_project_key, ensure_membership, key_answers, mark_key_opened, project_key, queued_expenses, read_from_ls, set_project_cache,
     update_ls_if_changed, ClaimOutcome, Flash, LocalStorageState, ProjectKey, Queue,
 };
 use crate::expenses::helpers::expenses_page_helpers::{
-    cached_data_version, decide, key_for_project, For, Outcome,
+    cached_data_version, decide, key_for_project, resolved_for, For, Outcome,
 };
 use crate::expenses::helpers::expense_query::ExpenseQuery;
 use crate::expenses::move_expense::MoveDraft;
@@ -45,7 +45,7 @@ fn url_fragment() -> Option<String> {
 #[derive(Clone, Copy)]
 pub struct ProjectStore {
     /// The page's one fetch. Outer `None` means no project has been opened yet.
-    pub sync: Resource<Option<Result<For<ProjectSync>, ServerFnError>>>,
+    pub sync: Resource<Option<For<Result<ProjectSync, ServerFnError>>>>,
     /// Still-encrypted rows, resolved against the offline cache. Mutations patch this directly.
     pub live: Signal<Option<LiveData>>,
     /// The one decryption pass. **Check `data().project_id` before rendering it** - the store
@@ -111,6 +111,7 @@ pub fn use_project_store() -> ProjectStore {
     // The project the store is following. It never falls back to `None`: leaving a project for the
     // list and returning must cost no request, and clearing it would refetch on the way back.
     let mut active: Signal<Option<Uuid>> = use_signal(|| None);
+    let mut link_returns = use_signal(|| 0u32);
     let wanted = project_id_of(&use_route::<Route>());
     use_effect(use_reactive!(|wanted| {
         if let Some(id) = wanted {
@@ -121,16 +122,26 @@ pub fn use_project_store() -> ProjectStore {
                 if pending_move.peek().as_ref().is_some_and(|m| m.to_project != id) {
                     pending_move.set(None);
                 }
+            } else if url_fragment().is_some() {
+                // Back on the followed project by an address that carries a key: its link is
+                // opened again, so the key check below runs again.
+                *link_returns.write() += 1;
             }
         }
     }));
     let project_id = active();
+    let link_return = link_returns();
 
     // Resolving the key is reactive on the project, not on the key signal. Keyed off `key_ctx` it
     // never re-ran on a project change, so the page decrypted B's rows with A's key - and the
     // persist below then wrote A's key into B's entry.
-    use_effect(use_reactive!(|project_id| {
+    let opened_at = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(None::<(Uuid, u32, u64)>)));
+    use_effect(use_reactive!(|(project_id, link_return)| {
         let Some(id) = project_id else { return };
+        let opened = opened_at.get().filter(|(open, returned, _)| (*open, *returned) == (id, link_return)).map(|(_, _, at)| at);
+        if opened.is_none() {
+            opened_at.set(Some((id, link_return, key_answers())));
+        }
         let resolved = key_for_project(url_fragment().as_deref(), &read_from_ls(), id);
         if *key_missing.peek() != resolved.is_none() {
             key_missing.set(resolved.is_none());
@@ -152,7 +163,10 @@ pub fn use_project_store() -> ProjectStore {
             // Persisted before the membership write, which escrows whatever the store holds. A
             // fragment key that differs from the held one is kept only if it decrypts the project.
             let held_before = project_key(id);
-            let adopted = adopt_project_key(ls_ctx, id, k).await;
+            let adopted = match opened {
+                None => adopt_project_key(ls_ctx, id, k).await,
+                Some(at) => adopt_page_key(ls_ctx, id, k, at).await,
+            };
             // The sync ran under the token of the key held before; from `KEY_LIFECYCLE_FROM` the
             // server refused it, and nothing else would fetch again.
             if held_before.is_some() && project_key(id) != held_before {
@@ -232,9 +246,11 @@ pub fn use_project_store() -> ProjectStore {
             false => held.unwrap_or_else(|| cached_data_version(&read_from_ls(), id)),
         };
         // A share link's first open: the key is still only in the fragment, since
-        // `adopt_project_key` stores it from a spawned task that has not run yet.
-        let token_key = project_key(id).or_else(|| key_for_project(url_fragment().as_deref(), &read_from_ls(), id));
-        crate::common::project_token::scope_key(token_key.as_ref());
+        // `adopt_page_key` stores it from a spawned task that has not run yet.
+        // No key, no request: the store still follows a project after it is left, and a keyless
+        // sync can only be refused (docs/plans/stale-sync.md).
+        let token_key = project_key(id).or_else(|| key_for_project(url_fragment().as_deref(), &read_from_ls(), id))?;
+        crate::common::project_token::scope_key(Some(&token_key));
         let mut synced = sync_project_data(id, known).await;
         // The key changed: switch through the account's escrow or a rotation box when one passes
         // §8.4, then sync again under the new key; otherwise the page reads its cache, read-only.
@@ -253,7 +269,7 @@ pub fn use_project_store() -> ProjectStore {
                 crate::rotation_flow::Adopted::NoKey => {}
             }
         }
-        Some(synced.map(|s| (id, s)))
+        Some((id, synced))
     }));
 
     // `use_reactive!`, like the two effects above, and for a sharper reason than they have: this
@@ -273,10 +289,9 @@ pub fn use_project_store() -> ProjectStore {
             let state = read_from_ls();
             let cached = state.projects.iter().find(|p| p.project_id == id);
             let resolved = guard.as_ref().and_then(|r| r.as_ref());
-            let fresh_rules = resolved
+            let fresh_rules = resolved_for(resolved, id)
                 .and_then(|r| r.as_ref().ok())
-                .filter(|(for_id, _)| *for_id == id)
-                .map(|(_, s)| RecurringSnapshot {
+                .map(|s| RecurringSnapshot {
                     project_id: id,
                     rules: s.recurring.clone().unwrap_or_default(),
                     server_date: s.server_date,
@@ -434,7 +449,7 @@ fn use_conversion(
     recurring: Signal<Option<RecurringSnapshot>>,
     key_ctx: Signal<Option<[u8; 32]>>,
     is_online: Signal<bool>,
-    sync: Resource<Option<Result<For<ProjectSync>, ServerFnError>>>,
+    sync: Resource<Option<For<Result<ProjectSync, ServerFnError>>>>,
 ) {
     let mut attempted: Signal<std::collections::HashSet<Uuid>> = use_signal(Default::default);
     use_effect(move || {
@@ -466,20 +481,10 @@ fn use_conversion(
 /// Refetch on the two events that can have changed the project behind our back: the network coming
 /// back, and the app being foregrounded. Navigation deliberately does not - that is the point of
 /// the store.
-fn use_revalidation(sync: Resource<Option<Result<For<ProjectSync>, ServerFnError>>>, is_online: Signal<bool>) {
-    // `is_online` starts `true` on every platform, so without the previous value the first run
-    // fires a spurious refetch at boot.
-    let mut was_online = use_signal(|| true);
-    use_effect(move || {
+fn use_revalidation(sync: Resource<Option<For<Result<ProjectSync, ServerFnError>>>>, is_online: Signal<bool>) {
+    crate::common::use_reconnect(is_online, move || {
         let mut sync = sync;
-        let online = is_online();
-        let reconnected = online && !*was_online.peek();
-        if *was_online.peek() != online {
-            was_online.set(online);
-        }
-        if reconnected {
-            sync.restart();
-        }
+        sync.restart();
     });
 
     // Android has no reliable `visibilitychange` in a WebView, and this is not JS - the same hook

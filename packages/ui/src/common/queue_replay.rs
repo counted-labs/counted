@@ -13,12 +13,15 @@ use super::error_utils::{
 };
 use super::sleep;
 use super::local_storage::{cached_project_row, key_of, previous_keys_of, read_from_ls, LocalStorageState};
-use super::offline_queue::{outgoing, read_queue, read_queue_as, Build, Entry, OpKind, Queue, QueuedOp, Status, BUILD};
+use super::offline_queue::{outgoing, read_queue, read_queue_as, Build, Entry, MoveOf, Moving, OpKind, Queue, QueuedOp, Slot, Status, BUILD};
 use super::project_token::scope_key;
 use super::project_write::replay_project_edit;
-use super::queue_send::{before_attempt, park, parked_conversion, send, settle, summary, History, Recheck, Settled, Step};
-use super::queue_store::{in_one_step, land, leave, move_old, next_to_send, tidy, Moved, Snapshot, Store, OLD_KEY};
-use super::write_fresh::{KeySealer, Later, Refusal};
+use super::queue_send::{
+    before_arrive, before_attempt, fresh_entry, leave_unsent, look_left_behind, overtaken_move, park, park_copy, park_move, parked_conversion, send, send_arrive, settle, summary,
+    Arrival, Creations, History, Listing, Recheck, Settled, Step, UndoLook,
+};
+use super::queue_store::{drop_arrived, in_one_step, land, leave, move_old, next_to_send, tidy, undo_copy, Committed, LeftBehind, Moved, Snapshot, Store, Undone, OLD_KEY};
+use super::write_fresh::{self, KeySealer, Later, Refusal, Rows, Seen};
 use super::write_fresh_rows::ServerRows;
 
 /// Why a replay could not finish, as data rather than a sentence.
@@ -69,6 +72,23 @@ pub static REFUSED: GlobalSignal<BTreeMap<Uuid, String>> = Signal::global(BTreeM
 thread_local! {
     static FLASHED: std::cell::RefCell<HashSet<Uuid>> = std::cell::RefCell::new(HashSet::new());
     static LANDED_HERE: std::cell::RefCell<HashSet<Uuid>> = std::cell::RefCell::new(HashSet::new());
+    static UNDO_TRIED: std::cell::RefCell<HashSet<Uuid>> = std::cell::RefCell::new(HashSet::new());
+    static X_SEEN_AHEAD: std::cell::RefCell<std::collections::HashMap<Uuid, i64>> = std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+/// Whether a copy left behind (U2) waits for a replay this process has not given it yet: a replay
+/// then starts with no entry queued. Each such copy starts one replay at most; the replays of queued
+/// entries look at it again, once each (U3).
+pub fn undo_waiting() -> bool {
+    undo_waiting_as(BUILD)
+}
+
+fn undo_waiting_as(build: Build) -> bool {
+    if build < Build::V350 {
+        return false;
+    }
+    let snap = Snapshot::read_as(build, &mut super::queue_store::device_store());
+    snap.left_behind().iter().any(|left| !UNDO_TRIED.with_borrow(|tried| tried.contains(&left.copy)))
 }
 
 /// Whether this tab's replay landed `id`: a pending row another tab landed is brought by a refetch.
@@ -182,6 +202,7 @@ pub async fn replay_queue(
 ) -> ReplayEnd {
     let mut refetch = false;
     let mut refused_now = HashSet::new();
+    let mut undone_now = HashSet::new();
     let mut waited = false;
     let mut retried = false;
     loop {
@@ -190,7 +211,7 @@ pub async fn replay_queue(
                 return ReplayEnd { blocked: Some(held_keys(&read_from_ls())), refetch, transient: false };
             };
             sleep(0).await;
-            drain(BUILD, pending, conflict_msg, on_landed, &lock, &mut refetch, &mut refused_now, &mut waited).await
+            drain(BUILD, pending, conflict_msg, on_landed, &lock, &mut refetch, &mut refused_now, &mut undone_now, &mut waited, &|key| ServerRows { key }).await
         };
         match end {
             Session::Done(blocked) => return done(blocked, refetch, waited),
@@ -213,7 +234,7 @@ pub async fn replay_queue(
 /// entry answered `STALE_REV` on every attempt waits with its project's entries behind it for the
 /// rest of the replay, unlisted, and `waited` asks for the replay to be tried again later.
 #[allow(clippy::too_many_arguments)]
-async fn drain(
+async fn drain<S: Rows + Creations + Listing>(
     build: Build,
     mut pending: Signal<Queue>,
     mut conflict_msg: Signal<Option<SyncFailure>>,
@@ -221,7 +242,9 @@ async fn drain(
     lock: &DrainLock,
     refetch: &mut bool,
     refused_now: &mut HashSet<Uuid>,
+    undone_now: &mut HashSet<Uuid>,
     waited: &mut bool,
+    server: &impl Fn([u8; 32]) -> S,
 ) -> Session {
     let mut first = true;
     loop {
@@ -239,17 +262,34 @@ async fn drain(
                 snap = Snapshot::read_as(build, store);
             }
             tidy(store, &snap);
+            let left = snap.left_behind_after_tidy(store);
             let mut shown = snap.queue();
             shown.extend(snap.not_moved(store.get(OLD_KEY), store.now_ms()));
-            (snap, shown)
+            (snap, shown, left)
         });
-        let Some((snap, shown)) = read else {
+        let Some((snap, shown, left)) = read else {
             conflict_msg.set(Some(SyncFailure::Storage));
             return Session::Done(Some(held_keys(&state)));
         };
         let queue = snap.queue();
         if *pending.peek() != shown {
             pending.set(shown.clone());
+        }
+        match undo_next(build, left, &state, server, DateTime::now_utc().unix_millis(), undone_now).await {
+            None => {
+                conflict_msg.set(Some(SyncFailure::Storage));
+                return Session::Done(Some(held_keys(&state)));
+            }
+            Some(Some(_)) => continue,
+            Some(None) => {}
+        }
+        if let Some((remove, id)) = overtaken_move(&queue, |e| e.id.is_some_and(|id| refused_now.contains(&id))).and_then(|r| Some((r, r.id?))) {
+            let settled = in_one_step(|store| park_move(store, build, remove, Uuid::new_v4())).unwrap_or(Settled::Storage);
+            if !settled_park(settled, id, refetch, refused_now) {
+                conflict_msg.set(Some(SyncFailure::Storage));
+                return Session::Done(Some(held_keys(&state)));
+            }
+            continue;
         }
         let mut held: Vec<(Uuid, String)> = Vec::new();
         let next = next_to_send(&queue, |entry| match (entry.id, prepare(entry, &state)) {
@@ -273,10 +313,23 @@ async fn drain(
             Some(op) => in_one_step(|store| park(store, build, entry, &op, Uuid::new_v4())).unwrap_or(Settled::Storage),
             None => Settled::Kept,
         };
-        if build == Build::V341 && matches!(sealed.op, OpKind::Write(_) | OpKind::Remove(_)) {
-            let history = History { actor: acting_as(&state, entry.project), summary };
-            let recheck = || in_one_step(|store| before_attempt(store, build, entry)).unwrap_or(Recheck::Moot);
-            let step = send(&mut ServerRows { key }, &KeySealer(&key), build, entry, &sealed, &history, recheck).await;
+        let step = match (&sealed.op, entry.moving) {
+            (OpKind::Arrive(_), Some(moving)) if build >= Build::V350 => {
+                let tried = arrive_step(build, &snap, &state, entry, id, &sealed, key, moving, server, refetch, refused_now, waited, conflict_msg).await;
+                let Some(step) = tried else {
+                    conflict_msg.set(Some(SyncFailure::Storage));
+                    return Session::Done(Some(held_keys(&state)));
+                };
+                Some(step)
+            }
+            _ if build >= Build::V341 && matches!(sealed.op, OpKind::Write(_) | OpKind::Remove(_)) => {
+                let history = History { actor: acting_as(&state, entry.project), summary };
+                let recheck = || in_one_step(|store| before_attempt(store, build, entry)).unwrap_or(Recheck::Moot);
+                Some(send(&mut server(key), &KeySealer(&key), build, entry, &sealed, &history, recheck).await)
+            }
+            _ => None,
+        };
+        if let Some(step) = step {
             if step == Step::DeletedSince {
                 if !end_deleted_since(build, entry, id, refetch) {
                     conflict_msg.set(Some(SyncFailure::Storage));
@@ -314,13 +367,7 @@ async fn drain(
                             conflict_msg.set(Some(SyncFailure::Error(error_message(&e))));
                             return Session::Failed(held_keys(&state));
                         }
-                        Step::Refused(Refusal::Server { status, code }) => {
-                            let message = error_message(&ServerFnError::ServerError { message: code, code: status, details: None });
-                            conflict_msg.set(Some(SyncFailure::Error(message.clone())));
-                            refused_now.insert(id);
-                            REFUSED.write().insert(id, message);
-                        }
-                        Step::Refused(refusal) => refuse_here(id, &refusal, refused_now),
+                        Step::Refused(refusal) => refused_for(id, refusal, refused_now, conflict_msg),
                         _ => {}
                     },
                 }
@@ -335,7 +382,7 @@ async fn drain(
             continue;
         }
         if is_legacy_overwrite(&sealed.op) {
-            if build == Build::V341 {
+            if build >= Build::V341 {
                 if !settled_park(parked(parked_conversion(entry, &sealed, None, &key)), id, refetch, refused_now) {
                     conflict_msg.set(Some(SyncFailure::Storage));
                     return Session::Done(Some(held_keys(&state)));
@@ -456,6 +503,182 @@ fn award_if_waited(sent: &QueuedOp) {
 /// Whom this device acts as in the entry's project, for the history line built at send.
 fn acting_as(state: &LocalStorageState, project: Option<Uuid>) -> Option<i32> {
     state.projects.iter().find(|p| Some(p.project_id) == project).and_then(|p| p.user_id)
+}
+
+/// The drain's undo block: the first copy left behind (`left`, U2 read after `tidy`) not yet looked
+/// at in this replay is looked at once (`undo_step`), and marked for this process so that it starts
+/// no replay of its own again (`undo_waiting`). The copy looked at, `None` inside when there was
+/// none, `None` when storage could not take what the look wrote.
+async fn undo_next<S: Rows + Listing>(build: Build, left: Vec<LeftBehind>, state: &LocalStorageState, server: impl Fn([u8; 32]) -> S, now_ms: i64, undone_now: &mut HashSet<Uuid>) -> Option<Option<Uuid>> {
+    let Some(left) = left.into_iter().find(|left| !undone_now.contains(&left.copy)) else { return Some(None) };
+    undone_now.insert(left.copy);
+    UNDO_TRIED.with_borrow_mut(|tried| tried.insert(left.copy));
+    undo_step(build, &left, state, server, now_ms).await.map(|()| Some(left.copy))
+}
+
+/// A copy's `x` with a `seq` ahead of this clock ages from when this process first saw it so, as a
+/// project creation's send time ahead of the clock is reset to the time of the read
+/// (`project_create`): the marker itself is never written again (Q2), so the time is kept here.
+fn aged_from_now(left: &LeftBehind, now_ms: i64) -> LeftBehind {
+    match left.copy_end {
+        super::queue_store::CopyEnd::Left { at: Some(at) } if at > now_ms => {
+            let seen = X_SEEN_AHEAD.with_borrow_mut(|seen| *seen.entry(left.copy).or_insert(now_ms));
+            LeftBehind { copy_end: super::queue_store::CopyEnd::Left { at: Some(seen) }, ..*left }
+        }
+        _ => *left,
+    }
+}
+
+/// U3, the drain's step for a copy left behind, once per replay, with both projects' keys held: the
+/// look (`look_left_behind`), then R' written and the `a` key removed in one storage step, or the
+/// key alone removed. `None` only when storage could not take it (Q2c).
+async fn undo_step<S: Rows + Listing>(build: Build, left: &LeftBehind, state: &LocalStorageState, server: impl Fn([u8; 32]) -> S, now_ms: i64) -> Option<()> {
+    let held = |project: Uuid| state.projects.iter().find(|p| p.project_id == project).and_then(key_of);
+    let (Some(from_key), Some(into_key)) = (held(left.from), held(left.into)) else { return Some(()) };
+    let left = &aged_from_now(left, now_ms);
+    match look_left_behind(&mut server(from_key), &mut server(into_key), left, now_ms, super::project_create::SETTLED_AFTER_MS).await {
+        UndoLook::Undo(copy) => {
+            let Some(raw) = copy_remove(left, &copy, &into_key) else { return Some(()) };
+            match in_one_step(|store| undo_copy(store, build, left.copy, &raw))? {
+                Undone::Storage => None,
+                Undone::Queued | Undone::Moot => Some(()),
+            }
+        }
+        UndoLook::Drop => in_one_step(|store| drop_arrived(store, left.copy)),
+        UndoLook::Keep => Some(()),
+    }
+}
+
+/// R' of a copy left behind: the `remove` sheet 14's cancel writes (`copy_removal`), on the copy as
+/// listed, its label the copy's name as listed, sealed under the copy's project key as sheet 14's is.
+fn copy_remove(left: &LeftBehind, copy: &shared::Expense, key: &[u8; 32]) -> Option<serde_json::Value> {
+    let payload = super::queue_choice::opened(&KeySealer(key), Slot::Expense, &copy.payload)?;
+    let name = payload.get("name").and_then(serde_json::Value::as_str).unwrap_or_default().to_string();
+    let seen = Seen { pair: copy.payload.clone(), payload, rev: copy.rev, eid: copy.eid };
+    let op = super::queue_choice::copy_removal(left.into, i64::from(copy.id), &seen);
+    let queued = QueuedOp { id: Uuid::new_v4(), label: String::new(), sealed_label: crate::crypto::encrypt_json(key, &name).ok(), op, after: None, queued_at: Some(DateTime::now_utc().unix_secs()) };
+    serde_json::to_value(queued).ok()
+}
+
+/// What the drain does with one attempt of a move's `arrive`, `server` giving the server under a
+/// project key: the step to settle as any entry's (`Step::Moot` once the attempt wrote its own
+/// outcome here), or `None` when storage could not take that outcome (Q2c).
+#[allow(clippy::too_many_arguments)]
+async fn arrive_step<S: Rows + Creations + Listing>(
+    build: Build,
+    snap: &Snapshot,
+    state: &LocalStorageState,
+    entry: &Entry,
+    id: Uuid,
+    sealed: &QueuedOp,
+    key: [u8; 32],
+    moving: Moving,
+    server: impl Fn([u8; 32]) -> S,
+    refetch: &mut bool,
+    refused_now: &mut HashSet<Uuid>,
+    waited: &mut bool,
+    conflict_msg: Signal<Option<SyncFailure>>,
+) -> Option<Step> {
+    let (arrival, remove) = attempt_arrival(build, snap, state, entry, sealed, key, moving, server).await;
+    Some(match arrival {
+        Arrival::Sent(step) => step,
+        Arrival::Later(later) => Step::Later(later),
+        Arrival::CopyRefused(refusal) => Step::Refused(refusal),
+        Arrival::Moot => Step::Moot,
+        other => {
+            if !settled_arrival(build, entry, id, other, remove.as_ref(), refetch, refused_now, waited, conflict_msg) {
+                return None;
+            }
+            Step::Moot
+        }
+    })
+}
+
+/// One attempt of a move's `arrive` (M3, M5), from 3.5.0, with the live `remove` it names in `of`:
+/// that `remove` is looked at under its own project's key, and the copy sent under its own.
+#[allow(clippy::too_many_arguments)]
+async fn attempt_arrival<S: Rows + Creations + Listing>(
+    build: Build,
+    snap: &Snapshot,
+    state: &LocalStorageState,
+    entry: &Entry,
+    sealed: &QueuedOp,
+    key: [u8; 32],
+    moving: Moving,
+    server: impl Fn([u8; 32]) -> S,
+) -> (Arrival, Option<Entry>) {
+    let remove = snap.entries().into_iter().find(|e| e.id == Some(moving.of) && moving.remove == MoveOf::Live);
+    let prepared = remove.as_ref().and_then(|r| {
+        let (sealed_remove, remove_key) = prepare(r, state).ok()?;
+        Some((fresh_entry(moving.of, r.gen, &sealed_remove.op).ok()?, remove_key))
+    });
+    let history = History { actor: acting_as(state, entry.project), summary };
+    let commit = || remove.as_ref().map_or(Committed::Moot, |r| in_one_step(|store| super::queue_store::commit(store, build, entry, r)).unwrap_or(Committed::Storage));
+    let recheck = || in_one_step(|store| before_arrive(store, build, entry)).unwrap_or(Recheck::Moot);
+    let mut target = server(key);
+    let arrival = match &prepared {
+        Some((fresh, remove_key)) => {
+            let mut rows = server(*remove_key);
+            send_arrive(Some((&mut rows, &KeySealer(remove_key), fresh)), &mut target, &KeySealer(&key), build, entry, sealed, &history, commit, recheck).await
+        }
+        None => send_arrive(None::<(&mut S, &KeySealer, &write_fresh::Entry)>, &mut target, &KeySealer(&key), build, entry, sealed, &history, commit, recheck).await,
+    };
+    (arrival, remove)
+}
+
+/// What the drain writes for an attempt of an `arrive` that sent nothing and found nothing to land:
+/// false only when storage could not take it (Q2c).
+#[allow(clippy::too_many_arguments)]
+fn settled_arrival(
+    build: Build,
+    copy: &Entry,
+    id: Uuid,
+    arrival: Arrival,
+    remove: Option<&Entry>,
+    refetch: &mut bool,
+    refused_now: &mut HashSet<Uuid>,
+    waited: &mut bool,
+    conflict_msg: Signal<Option<SyncFailure>>,
+) -> bool {
+    match arrival {
+        Arrival::ParkMove => match remove.and_then(|r| Some((r, r.id?))) {
+            Some((r, remove_id)) => settled_park(in_one_step(|store| park_move(store, build, r, Uuid::new_v4())).unwrap_or(Settled::Storage), remove_id, refetch, refused_now),
+            None => true,
+        },
+        Arrival::ParkCopy(gone) => settled_park(in_one_step(|store| park_copy(store, build, copy, gone, Uuid::new_v4())).unwrap_or(Settled::Storage), id, refetch, refused_now),
+        Arrival::NotFound => {
+            let left = in_one_step(|store| leave_unsent(store, build, copy)) == Some(true);
+            *refetch |= left;
+            left
+        }
+        Arrival::RemoveRefused(refusal) => {
+            if let Some(remove_id) = remove.and_then(|r| r.id) {
+                refused_for(remove_id, refusal, refused_now, conflict_msg);
+            }
+            true
+        }
+        Arrival::Unknown => {
+            refused_now.insert(id);
+            *waited = true;
+            true
+        }
+        Arrival::Storage => false,
+        Arrival::Sent(_) | Arrival::Later(_) | Arrival::CopyRefused(_) | Arrival::Moot => true,
+    }
+}
+
+/// Refused for good (Q4): a server's refusal raises its message, any other is kept silently; both
+/// are listed (Q9) and not picked again in this replay.
+fn refused_for(id: Uuid, refusal: Refusal, refused_now: &mut HashSet<Uuid>, mut conflict_msg: Signal<Option<SyncFailure>>) {
+    match refusal {
+        Refusal::Server { status, code } => {
+            let message = error_message(&ServerFnError::ServerError { message: code, code: status, details: None });
+            conflict_msg.set(Some(SyncFailure::Error(message.clone())));
+            refused_now.insert(id);
+            REFUSED.write().insert(id, message);
+        }
+        refusal => refuse_here(id, &refusal, refused_now),
+    }
 }
 
 /// Refused here, before anything was sent: listed (Q9), never sent, and no message is raised. The
@@ -607,7 +830,7 @@ pub fn unsent(queue: &[Entry], state: &LocalStorageState, refused: &BTreeMap<Uui
 
 /// The unsent list of a queue read as 3.4.1, whose hint says a change can also be seen.
 pub fn lists_choices(build: Build) -> bool {
-    build == Build::V341
+    build >= Build::V341
 }
 
 /// How many entries [`unsent`] lists, none of them named.
@@ -646,7 +869,7 @@ async fn replay(op: &OpKind, key: [u8; 32], build: Build, seen: &RefCell<Option<
         OpKind::EditProject(edit) => replay_project_edit(build, edit.project_id, key, seen, |stored| edit.apply(&key, stored)).await.map(|_| None),
         // 3.4.0 holds them (Q1) and 3.4.1 sends them through `queue_send`, so the drain never
         // reaches here; if it did, the entry would stay and be sent again later.
-        OpKind::Write(_) | OpKind::Remove(_) => Err(ServerFnError::new("a write or a remove is sent through queue_send")),
+        OpKind::Write(_) | OpKind::Remove(_) | OpKind::Arrive(_) => Err(ServerFnError::new("a write, a remove or an arrive is sent through queue_send")),
     }
 }
 
@@ -685,7 +908,7 @@ fn answer(queued: &QueuedOp, result: Result<Option<Landed>, ServerFnError>, buil
         Ok(landed) => return Answer::Landed(landed),
         Err(err) => err,
     };
-    let v341 = build == Build::V341;
+    let v341 = build >= Build::V341;
     match &err {
         _ if is_conflict(&err) => match &queued.op {
             OpKind::DeleteExpense(delete) => Answer::Landed(Some(Landed::Deleted(delete.id))),

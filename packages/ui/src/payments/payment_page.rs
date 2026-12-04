@@ -9,6 +9,7 @@ use crate::common::{
     Avatar, Flash, ProjectKey, PullToRefresh, Queue,
 };
 use crate::decrypted::DecryptedPayment;
+use crate::ids::ParticipantId;
 use crate::expenses::helpers::delete_expense_action::{
     can_delete_expense, can_edit_expense, delete_expense_request, run_delete_expense,
 };
@@ -61,14 +62,14 @@ fn summary_subtitle(kind: String, people: Option<String>, description: Option<&s
 #[component]
 fn ParticipantRow(
     name: String,
-    user_id: i32,
+    user_id: ParticipantId,
     amount: f64,
     currency: String,
     share: Option<u32>,
     is_me: bool,
     highlight: bool,
 ) -> Element {
-    let color = user_color_class(user_id);
+    let color = user_color_class(user_id.legacy_row().unwrap_or_default());
     rsx! {
         div { class: if highlight { "flex items-center gap-3 -mx-2 px-2 py-2 rounded-xl bg-primary/10" } else { "flex items-center gap-3 py-2" },
             Avatar { initials: initials(&name), color_class: color.to_string() }
@@ -123,7 +124,7 @@ pub fn PaymentPage(project_id: Uuid, expense_id: i32) -> Element {
     let flash = use_context::<Signal<Option<Flash>>>();
     let on_expenses_changed = store.on_expenses_changed;
 
-    let body_err = sync_error(store.sync.read().as_ref().and_then(|r| r.as_ref()));
+    let body_err = sync_error(store.sync.read().as_ref().and_then(|r| r.as_ref()), project_id);
     let data = store.data_for(project_id).filter(|d| d.loaded);
 
     // Still-encrypted rows, cloned only while the edit modal is open.
@@ -153,7 +154,9 @@ pub fn PaymentPage(project_id: Uuid, expense_id: i32) -> Element {
                     div { role: "alert", class: "alert alert-warning", {tid!("missing-access-key")} }
                 },
                 (Some(k), Some(d)) => {
-                    match d.expenses.iter().find(|r| r.expense.id == expense_id) {
+                    let shown = d.directory.expense(expense_id);
+                    let me = stored_user_id.map(|id| d.directory.participant(id));
+                    match d.expenses.iter().find(|r| r.expense.id == shown) {
                         // Deleted while this page was open, or a link to a row that is gone.
                         None => rsx! {
                             div { role: "alert", class: "alert alert-warning",
@@ -164,7 +167,7 @@ pub fn PaymentPage(project_id: Uuid, expense_id: i32) -> Element {
                             let expense = &row.expense;
                             let expense_type = expense.expense_type.clone();
                             let exp_name = expense.name.clone();
-                            let of_expense = |dp: &&DecryptedPayment| dp.expense_id == expense_id;
+                            let of_expense = |dp: &&DecryptedPayment| dp.expense_id == shown;
                             let payers: Vec<_> =
                                 d.payments.iter().filter(of_expense).filter(|dp| !dp.is_debt).collect();
                             let mut debtors: Vec<_> =
@@ -174,7 +177,7 @@ pub fn PaymentPage(project_id: Uuid, expense_id: i32) -> Element {
                             let can_delete = can_delete_expense(&d.project_status, d.read_only);
                             let can_edit = can_edit_expense(&d.project_status, d.read_only, &expense_type);
                             let currency = d.currency.clone();
-                            let name_of = |id: i32| {
+                            let name_of = |id: ParticipantId| {
                                 d.user_names.get(&id).cloned().unwrap_or_else(|| "?".to_string())
                             };
                             // Two clones: one the message formats, one the confirm closure owns.
@@ -185,7 +188,7 @@ pub fn PaymentPage(project_id: Uuid, expense_id: i32) -> Element {
                                 .recurring_id
                                 .and_then(|id| rules.as_ref()?.rule(id))
                                 .map(|r| next_date(&r.payload));
-                            let live_rule = live_rule_of(&d, expense_id, rules.as_ref());
+                            let live_rule = live_rule_of(&d, shown, rules.as_ref());
                             let expense_date = expense.date.clone();
                             let is_transfer = expense_type == ExpenseType::Transfer;
                             let kind = match expense_type {
@@ -203,7 +206,7 @@ pub fn PaymentPage(project_id: Uuid, expense_id: i32) -> Element {
                                 .author_id
                                 .filter(|_| is_transfer)
                                 .map(|id| (name_of(id), format_date(expense.created_at.date())));
-                            let is_me = |id: i32| !is_transfer && stored_user_id == Some(id);
+                            let is_me = |id: ParticipantId| !is_transfer && me == Some(id);
                             debtors.sort_by_key(|dp| !is_me(dp.user_id));
                             let debtors_heading = debtors_title(&expense_type, debtors.len());
                             let split_count = (!is_transfer && !d.personal && debtors.len() > 1).then_some(debtors.len());
@@ -316,7 +319,7 @@ pub fn PaymentPage(project_id: Uuid, expense_id: i32) -> Element {
 
                                 // Written by a tampered or outdated client: the server cannot reject
                                 // amounts it cannot read, so the mismatch surfaces here instead.
-                                if d.inconsistent.contains(&expense_id) {
+                                if d.inconsistent.contains(&shown) {
                                     div { role: "alert", class: "alert alert-warning text-sm",
                                         {tid!("expense-inconsistent-detail", paid: crate::common::number(payers_sum), owed: crate::common::number(debtors_sum), total: crate::common::number(expense.amount))}
                                     }

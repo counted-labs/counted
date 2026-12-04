@@ -2,6 +2,8 @@ use dioxus::prelude::*;
 use crate::tid;
 use shared::{PaymentMethod, ProjectStatus, ReimbursementSuggestion, User};
 
+use crate::ids::{Directory, ParticipantId};
+
 use crate::{
     common::{
         copy_text, haptic, initials, user_color_class, Avatar, Flash, Haptic, Mascot, MascotPose,
@@ -14,14 +16,15 @@ use crate::{
 
 #[derive(PartialEq, Props, Clone)]
 pub struct ReimbursementsTabProps {
-    pub suggestions: Vec<ReimbursementSuggestion>,
+    pub suggestions: Vec<ReimbursementSuggestion<ParticipantId>>,
     pub users: Vec<User>,
+    pub directory: Directory,
     pub currency: String,
     pub project_status: ProjectStatus,
     pub read_only: bool,
     /// The participant this device is. `None` renders every row the same, with no way to pay.
-    pub stored_user_id: Option<i32>,
-    pub on_reimburse: EventHandler<ReimbursementSuggestion>,
+    pub stored_user_id: Option<ParticipantId>,
+    pub on_reimburse: EventHandler<ReimbursementSuggestion<ParticipantId>>,
 }
 
 #[component]
@@ -40,19 +43,19 @@ pub fn ReimbursementsTab(props: ReimbursementsTabProps) -> Element {
         };
     }
 
-    let is_mine = |s: &ReimbursementSuggestion| Some(s.user_id_debtor) == props.stored_user_id;
-    let mine: Vec<ReimbursementSuggestion> =
+    let is_mine = |s: &ReimbursementSuggestion<ParticipantId>| Some(s.user_id_debtor) == props.stored_user_id;
+    let mine: Vec<ReimbursementSuggestion<ParticipantId>> =
         props.suggestions.iter().filter(|s| is_mine(s)).cloned().collect();
-    let others: Vec<ReimbursementSuggestion> =
+    let others: Vec<ReimbursementSuggestion<ParticipantId>> =
         props.suggestions.iter().filter(|s| !is_mine(s)).cloned().collect();
     let editable = !props.read_only && props.project_status != ProjectStatus::Archived;
     let key = key_ctx();
 
-    let row = |suggestion: &ReimbursementSuggestion, highlighted: bool| {
-        let find = |id: i32| props.users.iter().find(|u| u.id == id);
+    let row = |suggestion: &ReimbursementSuggestion<ParticipantId>, highlighted: bool| {
+        let find = |id: ParticipantId| props.users.iter().find(|u| props.directory.participant(u.id) == id);
         // "?" covers all three misses: unknown user, no key, undecryptable payload.
         let decrypted = |u: Option<&User>| -> Option<DecryptedUser> {
-            u.zip(key).and_then(|(u, k)| decrypt_user(&k, u).ok())
+            u.zip(key).and_then(|(u, k)| decrypt_user(&k, &props.directory, u).ok())
         };
         let debtor = decrypted(find(suggestion.user_id_debtor));
         let payer = decrypted(find(suggestion.user_id_payer));
@@ -63,8 +66,8 @@ pub fn ReimbursementsTab(props: ReimbursementsTabProps) -> Element {
         let payer_name = name_or_unknown(&payer);
         let debtor_initials = initials(&debtor_name);
         let payer_initials = initials(&payer_name);
-        let debtor_color = debtor.as_ref().map(|u| user_color_class(u.id)).unwrap_or("bg-neutral text-neutral-content");
-        let payer_color = payer.as_ref().map(|u| user_color_class(u.id)).unwrap_or("bg-neutral text-neutral-content");
+        let debtor_color = debtor.as_ref().map(|u| user_color_class(u.id.legacy_row().unwrap_or_default())).unwrap_or("bg-neutral text-neutral-content");
+        let payer_color = payer.as_ref().map(|u| user_color_class(u.id.legacy_row().unwrap_or_default())).unwrap_or("bg-neutral text-neutral-content");
         let amount = crate::common::amount(suggestion.amount, &props.currency);
         let record_label = format!(
             "{}, {}, {amount}",
@@ -97,7 +100,7 @@ pub fn ReimbursementsTab(props: ReimbursementsTabProps) -> Element {
                 }
                 if editable && highlighted && !payer_methods.is_empty() {
                     PayButton {
-                        id: format!("reimbursement-pay-{}-{}", suggestion.user_id_debtor, suggestion.user_id_payer),
+                        id: format!("reimbursement-pay-{}-{}", suggestion.user_id_debtor.legacy_row().unwrap_or_default(), suggestion.user_id_payer.legacy_row().unwrap_or_default()),
                         creditor_name: payer_name.clone(),
                         shared_by,
                         amount: amount.clone(),

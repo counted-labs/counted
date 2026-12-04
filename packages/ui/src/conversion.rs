@@ -22,6 +22,7 @@ use crate::common::{
 use crate::crypto::{claim_token, decrypt_json, encrypt_padded_json};
 use crate::decrypted::{decrypt_payment, project_status, status_edit};
 use crate::entity_ids::decrypt_row;
+use crate::ids::Directory;
 use crate::recurring::model::RecurringPayload;
 
 const ATTEMPTS: usize = 3;
@@ -165,9 +166,9 @@ fn converted_expense(key: &[u8; 32], e: &Expense, rows: &[&Payment]) -> Option<C
         None => rows
             .iter()
             .map(|p| {
-                decrypt_payment(key, p)
+                decrypt_payment(key, &Directory::build(), p)
                     .ok()
-                    .map(|d| ExpenseShare { user_id: d.user_id, amount: d.amount, is_debt: d.is_debt, extra: Default::default() })
+                    .and_then(|d| Some(ExpenseShare { user_id: d.user_id.legacy_row()?, amount: d.amount, is_debt: d.is_debt, extra: Default::default() }))
             })
             .collect::<Option<Vec<_>>>()?,
     };
@@ -328,9 +329,9 @@ mod tests {
         (e, rows)
     }
 
-    fn balances(ledger: &[crate::decrypted::DecryptedPayment]) -> Vec<(i32, bool, i64)> {
+    fn balances(ledger: &[crate::decrypted::DecryptedPayment]) -> Vec<(Option<i32>, bool, i64)> {
         let mut v: Vec<_> =
-            ledger.iter().map(|p| (p.user_id, p.is_debt, shared::to_cents(p.amount))).collect();
+            ledger.iter().map(|p| (p.user_id.legacy_row(), p.is_debt, shared::to_cents(p.amount))).collect();
         v.sort();
         v
     }
@@ -340,15 +341,15 @@ mod tests {
     fn a_converted_expense_reads_back_as_the_rows_it_replaces() {
         let key = test_key();
         let (e, rows) = v1_expense(&key);
-        let before = decrypt_ledger(&key, std::slice::from_ref(&e), &rows);
+        let before = decrypt_ledger(&key, &Directory::build(), std::slice::from_ref(&e), &rows);
 
         let converted = converted_expenses(&key, std::slice::from_ref(&e), &rows);
         assert_eq!(converted.len(), 1);
         let after_row = Expense { author_id: None, payload: converted[0].payload.clone(), ..e.clone() };
-        let after = decrypt_ledger(&key, std::slice::from_ref(&after_row), &[]);
+        let after = decrypt_ledger(&key, &Directory::build(), std::slice::from_ref(&after_row), &[]);
 
         assert_eq!(balances(&before.1), balances(&after.1));
-        assert_eq!(after.0[0].author_id, Some(7), "the author moves into the payload");
+        assert_eq!(after.0[0].author_id, Some(crate::ids::ParticipantId::from_row(7)), "the author moves into the payload");
         assert_eq!(after.0[0].name, "Pizza");
     }
 

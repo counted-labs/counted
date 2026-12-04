@@ -22,7 +22,7 @@ use crate::crypto::{
     wrap_key, WrapUse,
 };
 use crate::expenses::helpers::expense_modal_helpers::with_shares;
-use crate::projects::import_write::{expense_batches, ids_by_payload, send_expense_batches};
+use crate::projects::import_write::{expense_batches, ids_by_payload, prime_cache, send_expense_batches};
 use crate::route::Route;
 
 #[derive(Props, Clone, PartialEq)]
@@ -221,6 +221,7 @@ pub fn ImportTricountModal(props: ImportTricountModalProps) -> Element {
             }
 
             crate::badges::award(crate::badges::DEMENAGEMENT);
+            prime_cache(ls_ctx, project.id, enc_key, planned.len()).await;
             props.on_close.call(());
             nav.push(Route::ExpensesPage { project_id: project.id });
         });

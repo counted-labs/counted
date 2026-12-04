@@ -3,6 +3,8 @@ use std::collections::HashMap;
 
 use shared::User;
 
+use crate::ids::{Directory, ParticipantId};
+
 /// Below half a cent a balance prints as 0.00, so it is float residue, not a debt.
 const SETTLED_BELOW: f64 = 0.005;
 
@@ -29,9 +31,9 @@ impl BalanceGroups {
     }
 }
 
-pub fn balance_groups(users: &[User], summary: &HashMap<i32, f64>) -> BalanceGroups {
+pub fn balance_groups(users: &[User], directory: &Directory, summary: &HashMap<ParticipantId, f64>) -> BalanceGroups {
     let balances: Vec<(&User, f64)> =
-        users.iter().map(|u| (u, summary.get(&u.id).copied().unwrap_or(0.0))).collect();
+        users.iter().map(|u| (u, summary.get(&directory.participant(u.id)).copied().unwrap_or(0.0))).collect();
     let max_abs = balances.iter().map(|(_, b)| b.abs()).fold(0.0_f64, f64::max);
     let row = |(user, balance): &(&User, f64)| BalanceRow {
         user: (*user).clone(),
@@ -74,7 +76,7 @@ mod tests {
 
     fn groups(entries: &[(i32, f64)]) -> BalanceGroups {
         let users: Vec<User> = entries.iter().map(|(id, _)| user(*id)).collect();
-        balance_groups(&users, &entries.iter().copied().collect())
+        balance_groups(&users, &Directory::build(), &entries.iter().map(|(id, b)| (ParticipantId::from_row(*id), *b)).collect())
     }
 
     #[test]
@@ -109,7 +111,7 @@ mod tests {
 
     #[test]
     fn a_user_missing_from_the_summary_is_settled() {
-        let g = balance_groups(&[user(1)], &HashMap::new());
+        let g = balance_groups(&[user(1)], &Directory::build(), &HashMap::new());
         assert!(g.all_settled());
         assert_eq!(g.settled.len(), 1);
     }

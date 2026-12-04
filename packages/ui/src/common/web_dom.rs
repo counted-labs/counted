@@ -294,15 +294,8 @@ fn navigator_with_share() -> Option<web_sys::Navigator> {
     share.is_function().then_some(nav)
 }
 
-/// `navigator.share({ url })`. The user dismissing the sheet rejects with `AbortError` and counts
+/// `navigator.share({ text })`. The user dismissing the sheet rejects with `AbortError` and counts
 /// as handled - only a sheet that could not open is a failure.
-pub async fn share_url(url: &str) -> bool {
-    let data = web_sys::ShareData::new();
-    data.set_url(url);
-    share(&data).await
-}
-
-/// `navigator.share({ text })`, for a message rather than a link: `url` would refuse it.
 pub async fn share_message(text: &str) -> bool {
     let data = web_sys::ShareData::new();
     data.set_text(text);

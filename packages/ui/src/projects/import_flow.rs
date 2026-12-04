@@ -9,7 +9,7 @@ use crate::common::{copy_text, ClipboardRead, Flash, ImportResume, LocalStorageS
 use crate::projects::import_json::{ImportPlan, Problem, Refusal, PROMPT};
 use crate::projects::import_source::{pick_json, plan_off_thread, read_clipboard, Read, Source};
 use crate::projects::import_view::refusal_text;
-use crate::projects::import_write::{create_from_plan, finish_import, new_resume, resume_import, source_digest, ImportFailure};
+use crate::projects::import_write::{create_from_plan, finish_import, new_resume, prime_cache, resume_import, source_digest, ImportFailure};
 use crate::route::Route;
 use crate::tid;
 
@@ -225,6 +225,7 @@ impl JsonImport {
                     if clear && !self.clear_the_clipboard().await {
                         self.flash.set(Some(Flash::err(tid!("import-clipboard-not-cleared"))));
                     }
+                    prime_cache(self.ls_ctx, project_id, key, plan.entries.len()).await;
                     self.stage.set(Stage::Closed);
                     nav.push(Route::ExpensesPage { project_id });
                 }
@@ -232,6 +233,9 @@ impl JsonImport {
                     self.stage.set(Stage::Check { plan, source, error: Some(message) });
                 }
                 Err(ImportFailure::Unfinished { project_id, message }) => {
+                    if let Some(key) = crate::common::project_key(project_id) {
+                        prime_cache(self.ls_ctx, project_id, key, plan.entries.len()).await;
+                    }
                     self.flash.set(Some(Flash::err(message)));
                     self.stage.set(Stage::Closed);
                     nav.push(Route::ExpensesPage { project_id });

@@ -16,6 +16,7 @@ pub mod help;
 pub mod hybrid;
 pub mod i18n;
 pub mod icons;
+pub mod ids;
 pub mod legal;
 pub mod not_found;
 pub mod participants;
@@ -36,3 +37,5 @@ pub mod welcome;
 pub mod fuzz;
 #[cfg(test)]
 mod time_golden;
+#[cfg(test)]
+mod ids_golden;

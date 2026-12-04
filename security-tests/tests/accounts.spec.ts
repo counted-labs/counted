@@ -29,6 +29,7 @@ const accountScoped: Call[] = [
   { name: 'GET /account/projects', send: (api) => api.get('/api/v1/account/projects') },
   { name: 'POST /account/projects', send: (api) => api.post('/api/v1/account/projects', { data: { projectId: someId, userId: null } }) },
   { name: 'GET /friends', send: (api) => api.get('/api/v1/friends') },
+  { name: 'GET /friends/in-project/{id}', send: (api) => api.get(`/api/v1/friends/in-project/${someId}`) },
   { name: 'POST /friends/requests', send: (api) => api.post('/api/v1/friends/requests', { data: { email: uniqueEmail(), label: pair(32) } }) },
   { name: 'POST /friends/requests/{id}/accept', send: (api) => api.post(`/api/v1/friends/requests/${someId}/accept`) },
   { name: 'DELETE /friends/requests/{id}', send: (api) => api.delete(`/api/v1/friends/requests/${someId}`) },

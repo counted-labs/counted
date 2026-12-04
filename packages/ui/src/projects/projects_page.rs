@@ -15,7 +15,7 @@ use std::collections::HashSet;
 use crate::common::{
     apply_pull, clear_user_id, copy_missing, copy_text, error_message, haptic, is_offline_error, is_rate_limited, key_of,
     forget_left, leave_project_and_forget, left_elsewhere, mark_converted, mark_synced, pending,
-    read_from_ls, set_cached_projects_list, share_link_for, share_text, sleep, to_push, update_ls,
+    read_from_ls, set_cached_projects_list, share_link_for, share_message, sleep, to_push, update_ls, use_reconnect,
     update_project_fresh, use_device_cache, enqueue, Queue, QUICK_ADD,
     write_to_ls,
     MeAnswered, MeRetry, ConfirmModal, Mascot, MascotPose, PageTitle,
@@ -330,6 +330,9 @@ pub fn ProjectsPage() -> Element {
         }
     });
 
+    let is_online = use_context::<Signal<bool>>();
+    use_reconnect(is_online, move || projects.restart());
+
     // The leak docs/plans/participant-links-encryption.md closes ties these expenses to this
     // account's email, so its devices convert every project they hold, opened or not - decided from
     // what the list and the account already answered (`conversion_plan`), so a project with nothing
@@ -414,7 +417,7 @@ pub fn ProjectsPage() -> Element {
             share_link_for(debt.project_id, &key)
         );
         spawn(async move {
-            if share_text(&text).await {
+            if share_message(&text).await {
                 return;
             }
             if copy_text(&text).await {

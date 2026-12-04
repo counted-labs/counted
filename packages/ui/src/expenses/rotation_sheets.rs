@@ -2,7 +2,7 @@ use dioxus::prelude::*;
 use shared::{Account, User};
 use uuid::Uuid;
 
-use crate::common::{copy_text, error_message, haptic, share_link_for, share_text, Flash, Haptic, LocalStorageState, SheetBar, SheetFooter, SHEET_TITLE};
+use crate::common::{copy_text, error_message, haptic, share_link_for, share_message, share_note, Flash, Haptic, LocalStorageState, SheetBar, SheetFooter, SHEET_TITLE};
 use crate::decrypted::user_name;
 use crate::icons::{CheckIcon, ICON_HEADER, ICON_INLINE};
 use crate::rotation_flow::{load_audience, names_and_others, rotate, short_link, Audience, Removal, Rotated};
@@ -86,7 +86,7 @@ pub fn ProjectRotation(
                 on_share: move |_| {
                     let url = link.clone();
                     spawn(async move {
-                        if share_text(&url).await {
+                        if share_message(&share_note(&url)).await {
                             return;
                         }
                         if copy_text(&url).await {

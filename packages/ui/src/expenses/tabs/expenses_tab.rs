@@ -11,13 +11,14 @@ use crate::common::{
     Queue, ScanSource, SpeedDialAction,
 };
 use crate::decrypted::{payments_are_inconsistent, pickable_users, DecryptedExpense, DecryptedPayment};
+use crate::ids::{ExpenseId, ParticipantId};
 use crate::expenses::helpers::delete_expense_action::{
     can_delete_expense, can_edit_expense, delete_expense_request, run_delete_expense,
 };
 use crate::categories::{ProjectCategories, ShownCategory};
 use crate::expenses::expense_search::{ExpenseSearchField, SearchToggle};
 use crate::common::offline_queue::BUILD;
-use crate::expenses::move_expense::move_delete;
+use crate::expenses::move_expense::move_ops;
 use crate::expenses::helpers::expense_query::{mark_segments_hit, ExpenseFilter, ExpenseQuery};
 use crate::expenses::budget_panel::{sheet_categories, BudgetPanel, BudgetSheet};
 use crate::expenses::helpers::budgets::{average_by_category, budget_lines, crossed, spent_by_category, Meter};
@@ -46,8 +47,8 @@ mod tests {
 
     fn de(id: i32, amount: f64) -> DecryptedExpense {
         DecryptedExpense {
-            id,
-            author_id: Some(1),
+            id: ExpenseId::from_row(id),
+            author_id: Some(crate::ids::ParticipantId::from_row(1)),
             project_id: Uuid::nil(),
             created_at: DateTime::default(),
             name: format!("expense {id}"),
@@ -67,8 +68,8 @@ mod tests {
     fn dp(expense_id: i32, is_debt: bool, amount: f64) -> DecryptedPayment {
         DecryptedPayment {
             id: 0,
-            expense_id,
-            user_id: 0,
+            expense_id: ExpenseId::from_row(expense_id),
+            user_id: crate::ids::ParticipantId::from_row(0),
             is_debt,
             amount,
             created_at: DateTime::default(),
@@ -102,7 +103,7 @@ mod tests {
             dp(2, true, 30.0),
         ];
         let flagged = inconsistent_expense_ids(&expenses, &payments);
-        assert_eq!(flagged, HashSet::from([1]));
+        assert_eq!(flagged, HashSet::from([ExpenseId::from_row(1)]));
     }
 
     #[test]
@@ -156,7 +157,7 @@ mod tests {
     }
 
     fn dpu(expense_id: i32, user_id: i32, is_debt: bool, amount: f64) -> DecryptedPayment {
-        DecryptedPayment { user_id, ..dp(expense_id, is_debt, amount) }
+        DecryptedPayment { user_id: crate::ids::ParticipantId::from_row(user_id), ..dp(expense_id, is_debt, amount) }
     }
 
     #[test]
@@ -168,20 +169,20 @@ mod tests {
             dpu(2, 8, false, 30.0),
             dpu(2, 7, true, 30.0),
         ];
-        assert_eq!(my_debt_by_expense(&payments, 7), HashMap::from([(1, 40.0), (2, 30.0)]));
+        assert_eq!(my_debt_by_expense(&payments, ParticipantId::from_row(7)), HashMap::from([(ExpenseId::from_row(1), 40.0), (ExpenseId::from_row(2), 30.0)]));
     }
 
     #[test]
     fn what_i_paid_is_not_what_i_owe() {
         // The credit row is mine and sits on the same expense - it must not be counted.
         let payments = [dpu(1, 7, false, 100.0), dpu(1, 7, true, 25.0)];
-        assert_eq!(my_debt_by_expense(&payments, 7), HashMap::from([(1, 25.0)]));
+        assert_eq!(my_debt_by_expense(&payments, ParticipantId::from_row(7)), HashMap::from([(ExpenseId::from_row(1), 25.0)]));
     }
 
     #[test]
     fn other_peoples_debts_are_never_mine() {
         let payments = [dpu(1, 8, true, 60.0), dpu(2, 9, true, 10.0)];
-        assert!(my_debt_by_expense(&payments, 7).is_empty());
+        assert!(my_debt_by_expense(&payments, ParticipantId::from_row(7)).is_empty());
     }
 
     /// Duplicated debt rows are inconsistent data, not a reason to under-report: the row shows
@@ -189,14 +190,14 @@ mod tests {
     #[test]
     fn several_debt_rows_of_mine_add_up() {
         let payments = [dpu(1, 7, true, 30.0), dpu(1, 7, true, 20.0)];
-        assert_eq!(my_debt_by_expense(&payments, 7), HashMap::from([(1, 50.0)]));
+        assert_eq!(my_debt_by_expense(&payments, ParticipantId::from_row(7)), HashMap::from([(ExpenseId::from_row(1), 50.0)]));
     }
 
     #[test]
     fn an_expense_i_owe_nothing_on_is_absent() {
         // Absent, not zero - the row then renders no second line at all.
         let payments = [dpu(1, 7, false, 100.0)];
-        assert!(!my_debt_by_expense(&payments, 7).contains_key(&1));
+        assert!(!my_debt_by_expense(&payments, ParticipantId::from_row(7)).contains_key(&ExpenseId::from_row(1)));
     }
 
     // `project_data.rs` guards the decryption pass itself. What these prove is the other half:
@@ -239,10 +240,10 @@ mod tests {
 
     /// Everything the body does below the decryption pass, as the component does it.
     fn render(data: &ProjectData, filter: ExpenseFilter, uid: Option<i32>) -> usize {
-        let groups = group_expenses(data, &scope(filter), uid);
+        let groups = group_expenses(data, &scope(filter), uid.map(ParticipantId::from_row));
         let (page, rendered) = take_rows(&groups, PAGE);
         if let (ExpenseFilter::MyDebts, Some(u)) = (filter, uid) {
-            let _ = my_debt_by_expense(&data.payments, u);
+            let _ = my_debt_by_expense(&data.payments, ParticipantId::from_row(u));
         }
         for (_, group) in &page {
             for row in group {
@@ -273,7 +274,7 @@ mod tests {
     #[test]
     fn growing_the_window_decrypts_nothing() {
         let data = built();
-        let groups = group_expenses(&data, &ExpenseQuery::default(), Some(1));
+        let groups = group_expenses(&data, &ExpenseQuery::default(), Some(ParticipantId::from_row(1)));
         let (_, n) = count_decrypts(|| {
             for page in 1..=5 {
                 let _ = take_rows(&groups, PAGE * page);
@@ -285,7 +286,7 @@ mod tests {
     #[test]
     fn the_list_starts_at_one_page_not_the_whole_project() {
         let data = built();
-        let groups = group_expenses(&data, &ExpenseQuery::default(), Some(1));
+        let groups = group_expenses(&data, &ExpenseQuery::default(), Some(ParticipantId::from_row(1)));
         let total: usize = groups.iter().map(|(_, g)| g.len()).sum();
         assert_eq!(total, 1_000, "the fixture is 1 000 expenses");
 
@@ -299,7 +300,7 @@ mod tests {
     #[test]
     fn a_day_is_never_split_across_the_window_edge() {
         let data = built();
-        let groups = group_expenses(&data, &ExpenseQuery::default(), Some(1));
+        let groups = group_expenses(&data, &ExpenseQuery::default(), Some(ParticipantId::from_row(1)));
         let (page, rendered) = take_rows(&groups, PAGE);
         let counted: usize = page.iter().map(|(_, g)| g.len()).sum();
         assert_eq!(counted, rendered);
@@ -312,7 +313,7 @@ mod tests {
     #[test]
     fn a_big_enough_window_shows_everything() {
         let data = built();
-        let groups = group_expenses(&data, &ExpenseQuery::default(), Some(1));
+        let groups = group_expenses(&data, &ExpenseQuery::default(), Some(ParticipantId::from_row(1)));
         let (page, rendered) = take_rows(&groups, 10_000);
         assert_eq!(rendered, 1_000);
         assert_eq!(page.len(), groups.len());
@@ -321,7 +322,7 @@ mod tests {
     #[test]
     fn an_empty_list_yields_no_groups_and_no_rows() {
         let data = ProjectData::default();
-        let groups = group_expenses(&data, &ExpenseQuery::default(), Some(1));
+        let groups = group_expenses(&data, &ExpenseQuery::default(), Some(ParticipantId::from_row(1)));
         let (page, rendered) = take_rows(&groups, PAGE);
         assert!(page.is_empty());
         assert_eq!(rendered, 0);
@@ -447,13 +448,13 @@ mod tests {
     #[test]
     fn days_run_newest_first_and_rows_newest_first_within_a_day() {
         let data = built();
-        let groups = group_expenses(&data, &ExpenseQuery::default(), Some(1));
+        let groups = group_expenses(&data, &ExpenseQuery::default(), Some(ParticipantId::from_row(1)));
         for w in groups.windows(2) {
             assert!(w[0].0 > w[1].0, "days must run newest first");
         }
         for (_, group) in &groups {
             for w in group.windows(2) {
-                assert!(w[0].expense.id > w[1].expense.id, "rows must run newest first");
+                assert!(w[0].expense.id.legacy_row() > w[1].expense.id.legacy_row(), "rows must run newest first");
             }
         }
     }
@@ -462,8 +463,8 @@ mod tests {
     fn expenses_queued_offline_run_newest_first_above_the_sent_ones() {
         let live = live_of(vec![exp(4, "a"), exp(-1, "b"), exp(5, "c"), exp(-2, "d")], vec![]);
         let data = project_data::build(Some(test_key()), Some(&live), None);
-        let groups = group_expenses(&data, &ExpenseQuery::default(), Some(1));
-        let ids: Vec<i32> = groups.iter().flat_map(|(_, g)| g.iter().map(|r| r.expense.id)).collect();
+        let groups = group_expenses(&data, &ExpenseQuery::default(), Some(ParticipantId::from_row(1)));
+        let ids: Vec<i32> = groups.iter().flat_map(|(_, g)| g.iter().map(|r| r.expense.id.legacy_row().unwrap())).collect();
         assert_eq!(ids, vec![-2, -1, 5, 4]);
     }
 
@@ -471,9 +472,37 @@ mod tests {
     fn a_server_id_at_the_i32_bounds_sorts_without_overflow() {
         let live = live_of(vec![exp(i32::MIN, "a"), exp(i32::MAX, "b"), exp(-1, "c")], vec![]);
         let data = project_data::build(Some(test_key()), Some(&live), None);
-        let groups = group_expenses(&data, &ExpenseQuery::default(), Some(1));
-        let ids: Vec<i32> = groups.iter().flat_map(|(_, g)| g.iter().map(|r| r.expense.id)).collect();
+        let groups = group_expenses(&data, &ExpenseQuery::default(), Some(ParticipantId::from_row(1)));
+        let ids: Vec<i32> = groups.iter().flat_map(|(_, g)| g.iter().map(|r| r.expense.id.legacy_row().unwrap())).collect();
         assert_eq!(ids, vec![i32::MIN, -1, i32::MAX]);
+    }
+
+    /// Here because `group_expenses` is private; the ledgers are `ids_golden`'s.
+    #[test]
+    fn list_orders_match_golden() {
+        use crate::expenses::helpers::balance_groups::{balance_groups, BalanceRow};
+        use crate::ids_golden::{expense_row, ledgers};
+        use crate::time_golden::{check_golden, date_text};
+        use std::fmt::Write;
+
+        let joined = |items: Vec<String>| items.join(",");
+        let mut out = String::new();
+        for (n, live) in ledgers().iter().enumerate() {
+            let data = project_data::build(Some(test_key()), Some(live), None);
+            let g = balance_groups(&data.users, &data.directory, &data.summary.summary);
+            let rows = |rows: &[BalanceRow]| joined(rows.iter().map(|r| format!("{}:{:?}", r.user.id, r.balance)).collect());
+            let settled = joined(g.settled.iter().map(|u| u.id.to_string()).collect());
+            writeln!(out, "groups\t{n}\t{}\t{}\t{settled}", rows(&g.gets_back), rows(&g.owes)).unwrap();
+
+            let me = live.users.first().map(|u| u.id);
+            for (filter, uid) in [(ExpenseFilter::All, None), (ExpenseFilter::All, me), (ExpenseFilter::MyPayments, me), (ExpenseFilter::MyDebts, me)] {
+                for (date, group) in group_expenses(&data, &scope(filter), uid.map(|id| data.directory.participant(id))) {
+                    let ids = joined(group.iter().map(|r| expense_row(r.expense.id).to_string()).collect());
+                    writeln!(out, "day\t{n}\t{filter:?}\t{uid:?}\t{}\t{ids}", date_text(date)).unwrap();
+                }
+            }
+        }
+        check_golden("ids", "order.tsv", &out);
     }
 
     mod hostile_payloads {
@@ -505,6 +534,7 @@ pub(crate) fn exercise_hostile(expenses: Vec<Expense>, payments: Vec<Payment>, u
 
     let live = LiveData { project_id: Uuid::nil(), project: Some(make_project(&TEST_KEY, Uuid::nil(), "p", "EUR")), users, expenses, payments, version: None, gain_rule_pinned: false };
     let data = project_data::build(Some(TEST_KEY), Some(&live), None);
+    let me = data.directory.participant(me);
     let _ = group_expenses(&data, &ExpenseQuery::default(), Some(me));
     let _ = inconsistent_expense_ids(&data.expenses.iter().map(|r| r.expense.clone()).collect::<Vec<_>>(), &data.payments);
     let _ = my_debt_by_expense(&data.payments, me);
@@ -548,8 +578,8 @@ fn expense_filter_label(f: ExpenseFilter) -> &'static str {
 pub(crate) fn inconsistent_expense_ids(
     expenses: &[DecryptedExpense],
     payments: &[DecryptedPayment],
-) -> HashSet<i32> {
-    let mut by_expense: HashMap<i32, Vec<DecryptedPayment>> = HashMap::new();
+) -> HashSet<ExpenseId> {
+    let mut by_expense: HashMap<ExpenseId, Vec<DecryptedPayment>> = HashMap::new();
     for dp in payments {
         by_expense.entry(dp.expense_id).or_default().push(dp.clone());
     }
@@ -568,9 +598,9 @@ pub(crate) fn inconsistent_expense_ids(
 /// show the whole claim - the ⚠ badge says the numbers are wrong, this must not hide half of one.
 pub(crate) fn my_debt_by_expense(
     payments: &[DecryptedPayment],
-    user_id: i32,
-) -> HashMap<i32, f64> {
-    let mut by_expense: HashMap<i32, f64> = HashMap::new();
+    user_id: ParticipantId,
+) -> HashMap<ExpenseId, f64> {
+    let mut by_expense: HashMap<ExpenseId, f64> = HashMap::new();
     for p in payments.iter().filter(|p| p.user_id == user_id && p.is_debt) {
         *by_expense.entry(p.expense_id).or_default() += p.amount;
     }
@@ -582,7 +612,7 @@ type Groups = Vec<(Date, Vec<RowExpense>)>;
 /// Date descending, each day by id descending. Reads the page's single decryption pass and the
 /// date already parsed on [`RowExpense`], so a filter tap costs no crypto and no parsing.
 #[cfg(any(test, fuzzing))]
-fn group_expenses(data: &ProjectData, query: &ExpenseQuery, stored_user_id: Option<i32>) -> Groups {
+fn group_expenses(data: &ProjectData, query: &ExpenseQuery, stored_user_id: Option<ParticipantId>) -> Groups {
     group_rows(query.select(data, stored_user_id, ShownCategory::label))
 }
 
@@ -594,8 +624,9 @@ fn group_rows(rows: Vec<&RowExpense>) -> Groups {
     let mut groups: Groups = map.into_iter().rev().collect();
     for (_, group) in &mut groups {
         group.sort_by_key(|r| {
-            let pending = is_pending_expense(r.expense.id);
-            std::cmp::Reverse((pending, if pending { r.expense.created_at.unix_millis() } else { 0 }, r.expense.id.unsigned_abs()))
+            let row = r.expense.id.legacy_row().unwrap_or_default();
+            let pending = is_pending_expense(row);
+            std::cmp::Reverse((pending, if pending { r.expense.created_at.unix_millis() } else { 0 }, row.unsigned_abs()))
         });
     }
     groups
@@ -695,7 +726,7 @@ fn warn_on_budget(key: &[u8; 32], created: &Expense, watch: &BudgetWatch, mut fl
     if !watch.on {
         return;
     }
-    let Ok(expense) = crate::decrypted::decrypt_expense(key, created) else { return };
+    let Ok(expense) = crate::decrypted::decrypt_expense(key, &crate::ids::Directory::build(), created) else { return };
     let row = RowExpense::new(expense, &watch.categories);
     if row.expense.expense_type != ExpenseType::Expense || !in_month(row.date, watch.month) {
         return;
@@ -748,13 +779,14 @@ pub fn ExpensesTab(props: ExpensesTabProps) -> Element {
     let mut scan = use_receipt_scan(show_add_expense);
     let mut scan_menu = use_signal(|| false);
     // Delete carries the name so the confirmation can quote it - the expense may be gone by then.
-    let mut confirming_delete: Signal<Option<(i32, String)>> = use_signal(|| None);
-    let mut editing: Signal<Option<i32>> = use_signal(|| None);
+    let mut confirming_delete: Signal<Option<(ExpenseId, String)>> = use_signal(|| None);
+    let mut editing: Signal<Option<ExpenseId>> = use_signal(|| None);
     // How many rows are currently rendered. Grows as the sentinel scrolls into view.
     let mut shown = use_signal(|| PAGE);
 
     // An Arc clone, not a deep one: nothing below decrypts.
     let data = props.data.read().clone();
+    let me = props.stored_user_id.map(|id| data.directory.participant(id));
     let currency = data.currency.clone();
     let project_status = data.project_status.clone();
     let read_only = data.read_only;
@@ -776,7 +808,7 @@ pub fn ExpensesTab(props: ExpensesTabProps) -> Element {
     } else {
         Vec::new()
     };
-    let share_by_id: HashMap<i32, &ShareRow> = shares.iter().map(|s| (s.row.expense.id, s)).collect();
+    let share_by_id: HashMap<ExpenseId, &ShareRow> = shares.iter().map(|s| (s.row.expense.id, s)).collect();
     let mut budget_tab = use_signal(|| false);
     let mut show_budget_sheet = use_signal(|| false);
     let budget_open = personal && budget_tab();
@@ -791,7 +823,7 @@ pub fn ExpensesTab(props: ExpensesTabProps) -> Element {
 
     // Only the debt filter shows the second amount.
     let scope = query.read().scope;
-    let my_debts: HashMap<i32, f64> = match (scope, props.stored_user_id) {
+    let my_debts: HashMap<ExpenseId, f64> = match (scope, me) {
         (ExpenseFilter::MyDebts, Some(uid)) => my_debt_by_expense(&data.payments, uid),
         _ => HashMap::new(),
     };
@@ -815,7 +847,7 @@ pub fn ExpensesTab(props: ExpensesTabProps) -> Element {
             ))
             .collect()
     } else {
-        q.select(&data, props.stored_user_id, ShownCategory::label)
+        q.select(&data, me, ShownCategory::label)
     };
     let search_summary = (!words.is_empty()).then(|| {
         let count = selected.len() as i64;
@@ -1013,6 +1045,7 @@ pub fn ExpensesTab(props: ExpensesTabProps) -> Element {
                             for row in group {
                                 {
                                     let expense_id = row.expense.id;
+                                    let dom_row = expense_id.legacy_row().unwrap_or_default();
                                     let name = row.expense.name.clone();
                                     let etype = row.expense.expense_type.clone();
                                     // Shown only when the name says nothing of why the row matched.
@@ -1033,8 +1066,8 @@ pub fn ExpensesTab(props: ExpensesTabProps) -> Element {
                                         };
                                         rsx! {
                                             ExpenseRow {
-                                                key: "{expense_id}",
-                                                expense_id,
+                                                key: "{dom_row}",
+                                                expense_id: dom_row,
                                                 name: name.clone(),
                                                 subtitle: format!("{} {payer}", if etype == ExpenseType::Gain { tid!("expense-received-by") } else { tid!("expense-paid-by") }),
                                                 group: Some(share.group.clone()),
@@ -1053,7 +1086,7 @@ pub fn ExpensesTab(props: ExpensesTabProps) -> Element {
                                                 on_open: move |_| {
                                                     nav.push(Route::PaymentPage {
                                                         project_id: group_project,
-                                                        expense_id,
+                                                        expense_id: dom_row,
                                                     });
                                                 },
                                                 on_edit: move |_| {},
@@ -1070,12 +1103,12 @@ pub fn ExpensesTab(props: ExpensesTabProps) -> Element {
                                     let subtitle = format!("{} {connector} {payor}", tid!(expense_type_label(&etype)));
                                     let delete_name = name.clone();
                                     let my_debt = my_debts.get(&expense_id).copied();
-                                    let pending = is_pending_expense(expense_id);
-                                    let choice = choice_rows.get(&expense_id).copied();
+                                    let pending = is_pending_expense(dom_row);
+                                    let choice = choice_rows.get(&dom_row).copied();
                                     rsx! {
                                         ExpenseRow {
-                                            key: "{expense_id}",
-                                            expense_id,
+                                            key: "{dom_row}",
+                                            expense_id: dom_row,
                                             name: name.clone(),
                                             subtitle,
                                             highlight: words.clone(),
@@ -1089,22 +1122,22 @@ pub fn ExpensesTab(props: ExpensesTabProps) -> Element {
                                             recurring: row.expense.recurring_id.is_some(),
                                             estimate: row.expense.estimate,
                                             income: row.expense.expense_type == ExpenseType::Gain,
-                                            pending: pending || edit_queued.contains(&expense_id),
+                                            pending: pending || edit_queued.contains(&dom_row),
                                             choice: choice.is_some(),
                                             can_edit: !pending && can_edit_expense(&project_status, read_only, &etype),
                                             can_delete: !pending && can_delete_expense(&project_status, read_only),
                                             on_open: move |_| {
-                                                if pending {
-                                                    return;
-                                                }
                                                 if let Some(entry) = choice {
                                                     haptic(Haptic::Light);
                                                     crate::common::use_choice::open_choice(entry);
                                                     return;
                                                 }
+                                                if pending {
+                                                    return;
+                                                }
                                                 nav.push(Route::PaymentPage {
                                                     project_id,
-                                                    expense_id,
+                                                    expense_id: dom_row,
                                                 });
                                             },
                                             on_edit: move |_| editing.set(Some(expense_id)),
@@ -1300,9 +1333,9 @@ pub fn ExpensesTab(props: ExpensesTabProps) -> Element {
                             pending_move.set(None);
                         }
                     },
-                    move_delete: {
+                    move_ops: {
                         let draft = draft.clone();
-                        Some(Callback::new(move |add_op: Uuid| move_delete(BUILD, &draft, add_op)))
+                        Some(Callback::new(move |add: crate::common::QueuedOp| move_ops(BUILD, &draft, add)))
                     },
                     project_id: props.project_id,
                     users: pickable_users(key_ctx().as_ref(), &data.users, &[]),
@@ -1329,8 +1362,8 @@ pub fn ExpensesTab(props: ExpensesTabProps) -> Element {
                 if let Some((exp, pays)) = props.live.read().as_ref()
                     .filter(|l| l.project_id == props.project_id)
                     .and_then(|l| {
-                        let e = l.expenses.iter().find(|e| e.id == edit_id).cloned()?;
-                        let p = l.payments.iter().filter(|p| p.expense_id == edit_id).cloned().collect();
+                        let e = l.expenses.iter().find(|e| data.directory.expense(e.id) == edit_id).cloned()?;
+                        let p = l.payments.iter().filter(|p| data.directory.expense(p.expense_id) == edit_id).cloned().collect();
                         Some((e, p))
                     })
                 {
@@ -1364,9 +1397,10 @@ pub fn ExpensesTab(props: ExpensesTabProps) -> Element {
                         let rule = stop
                             .then(|| live_rule_of(&props.data.read(), del_id, store.recurring_for(project_id).as_ref()))
                             .flatten();
+                        let Some(del_row) = del_id.legacy_row() else { return };
                         let req = delete_expense_request(
                             &k,
-                            del_id,
+                            del_row,
                             props.project_id,
                             tid!("history-expense-deleted", name: del_name.clone()),
                             props.stored_user_id.unwrap_or(0),
@@ -1375,9 +1409,9 @@ pub fn ExpensesTab(props: ExpensesTabProps) -> Element {
                         let stored_user_id = props.stored_user_id;
                         let served = props.live.read().as_ref()
                             .filter(|l| l.project_id == props.project_id)
-                            .and_then(|l| l.expenses.iter().find(|e| e.id == del_id).cloned());
+                            .and_then(|l| l.expenses.iter().find(|e| e.id == del_row).cloned());
                         run_delete_expense(req, served, del_name.clone(), pending_ops, move || {
-                            on_changed.call(ExpenseMutation::Deleted(del_id));
+                            on_changed.call(ExpenseMutation::Deleted(del_row));
                             if let Some(rule) = rule {
                                 stop_rule(k, project_id, &rule, stored_user_id, flash, move || {
                                     let mut sync = store.sync;

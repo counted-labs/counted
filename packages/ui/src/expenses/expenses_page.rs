@@ -5,9 +5,10 @@ use uuid::Uuid;
 
 use super::helpers::export;
 use crate::common::persist::is_demo;
+use crate::ids::ParticipantId;
 use crate::common::{
     copy_text, is_mobile, key_offer_shown, leave_project_and_forget, pending, read_from_ls, InviteRetry,
-    remove_project, scheme_link_for, share_link_for, share_text, update_project_fresh, write_to_ls, AppHeader, ConfirmModal, Flash,
+    remove_project, scheme_link_for, share_link_for, share_message, share_note, update_project_fresh, write_to_ls, AppHeader, ConfirmModal, Flash,
     LocalStorageState, ProjectKey, PullToRefresh, Queue, LEAVE_CONFIRM_MESSAGE,
     LEAVE_CONFIRM_TITLE, LEAVE_UNSENT,
 };
@@ -159,6 +160,17 @@ pub fn ExpensesPage(project_id: Uuid) -> Element {
         nav.push(Route::ProjectsPage {});
     };
 
+    // "Open a link" on the key-missing and the rotated screens: the link's key is stored and the
+    // same route pushed again, which re-runs nothing in the store.
+    let mut open_held_key = move || {
+        show_unlock_modal.set(false);
+        let held = crate::common::local_storage::project_key(project_id);
+        if held.is_some() && *key_ctx.peek() != held {
+            key_ctx.set(held);
+            sync.restart();
+        }
+    };
+
     if key_ctx().is_none() {
         return rsx! {
             super::share_preview::SharePreview {}
@@ -178,7 +190,7 @@ pub fn ExpensesPage(project_id: Uuid) -> Element {
                 if show_unlock_modal() {
                     JoinProjectModal {
                         expect_project_id: project_id,
-                        on_close: move |_| show_unlock_modal.set(false),
+                        on_close: move |_| open_held_key(),
                     }
                 }
             }
@@ -222,18 +234,19 @@ pub fn ExpensesPage(project_id: Uuid) -> Element {
     let can_rotate = security.as_ref().is_some_and(|s| s.access == AdminAccess::Admin);
 
     // (message, server-unreachable) - the second drives the cache fallback.
-    let body_err = sync_error(sync.read().as_ref().and_then(|r| r.as_ref()));
+    let body_err = sync_error(sync.read().as_ref().and_then(|r| r.as_ref()), project_id);
     let is_stale = body_err.as_ref().map(|(_, offline)| *offline).unwrap_or(false);
     let body_err_msg = body_err.as_ref().map(|(msg, _)| msg.clone());
 
-    // `share_text` is false without a sheet (desktop browsers) or when it could not open, and true
+    // `share_message` is false without a sheet (desktop browsers) or when it could not open, and true
     // on dismiss - so the clipboard is only the fallback, never a second prompt after a shown sheet.
+    // The clipboard takes the link alone: it is what "link copied" says, and what an address bar opens.
     // Only a key proven on this project's row: a server can file another account-key blob where
     // the escrowed key belongs, and this would put it in a link.
     let share_link = (!demo && !personal && key_opens).then(|| EventHandler::new(move |_| {
         let url = share_link_for(project_id, &key);
         spawn(async move {
-            if share_text(&url).await {
+            if share_message(&share_note(&url)).await {
                 return;
             }
             if copy_text(&url).await {
@@ -294,14 +307,7 @@ pub fn ExpensesPage(project_id: Uuid) -> Element {
             if show_unlock_modal() {
                 JoinProjectModal {
                     expect_project_id: project_id,
-                    on_close: move |_| {
-                        show_unlock_modal.set(false);
-                        let held = crate::common::local_storage::project_key(project_id);
-                        if held.is_some() && *key_ctx.peek() != held {
-                            key_ctx.set(held);
-                            sync.restart();
-                        }
-                    },
+                    on_close: move |_| open_held_key(),
                 }
             }
 
@@ -494,7 +500,7 @@ pub fn ExpensesPage(project_id: Uuid) -> Element {
                         if !personal {
                             ProjectStats {
                                 global_total: d.global_total,
-                                user_total: uid.map(|id| d.user_total(id)),
+                                user_total: uid.map(|id| d.user_total(d.directory.participant(id))),
                                 currency: currency.clone(),
                             }
                         }
@@ -527,6 +533,7 @@ pub fn ExpensesPage(project_id: Uuid) -> Element {
                                 BalanceTab {
                                     summary: summary.clone(),
                                     users: user_list.clone(),
+                                    directory: d.directory,
                                     currency: currency.clone(),
                                     stored_user_id: uid,
                                 }
@@ -537,12 +544,13 @@ pub fn ExpensesPage(project_id: Uuid) -> Element {
                                     ReimbursementsTab {
                                         suggestions: summary.reimbursement_suggestions.clone(),
                                         users: user_list.clone(),
+                                        directory: d.directory,
                                         currency: currency.clone(),
                                         project_status: project_status.clone(),
                                         read_only,
-                                        stored_user_id: uid,
-                                        on_reimburse: move |s: ReimbursementSuggestion| {
-                                            if let Some(preset) = transfer_preset(&key, &users_for_cb, &s) {
+                                        stored_user_id: uid.map(|id| d.directory.participant(id)),
+                                        on_reimburse: move |s: ReimbursementSuggestion<ParticipantId>| {
+                                            if let Some(preset) = transfer_preset(&key, &d.directory, &users_for_cb, &s) {
                                                 transfer.set(Some(preset));
                                                 show_transfer_modal.set(true);
                                             }
@@ -609,7 +617,7 @@ pub fn ExpensesPage(project_id: Uuid) -> Element {
                 }
                 None => {
                     // The header's card is the whole page: nothing of the project shows (T10).
-                    if went_rotated(sync.read().as_ref().and_then(|r| r.as_ref())) {
+                    if went_rotated(sync.read().as_ref().and_then(|r| r.as_ref()), project_id) {
                         rsx! {}
                     } else if is_stale {
                         rsx! {

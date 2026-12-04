@@ -8,6 +8,7 @@ use std::collections::HashMap;
 
 use crate::categories::ProjectCategories;
 use crate::decrypted::{decrypt_expense, decrypt_ledger, decrypt_project, decrypt_user, DecryptedExpense};
+use crate::ids::{Directory, ParticipantId};
 
 fn categories_of(key: &[u8; 32], project: &ProjectDto) -> ProjectCategories {
     crate::crypto::decrypt_json::<shared::ProjectPayload>(key, &project.payload)
@@ -61,12 +62,13 @@ fn to_csv(
 ) -> String {
     let currency = decrypt_project(key, project).map(|p| p.currency).unwrap_or_default();
     let categories = categories_of(key, project);
+    let directory = Directory::build();
 
-    let user_names: HashMap<i32, String> = users
+    let user_names: HashMap<ParticipantId, String> = users
         .iter()
         .map(|u| {
-            let name = decrypt_user(key, u).map(|du| du.name).unwrap_or_default();
-            (u.id, name)
+            let name = decrypt_user(key, &directory, u).map(|du| du.name).unwrap_or_default();
+            (directory.participant(u.id), name)
         })
         .collect();
 
@@ -77,17 +79,17 @@ fn to_csv(
 
     let mut sorted = expenses.to_vec();
     sorted.sort_by_key(|e| e.created_at);
-    let (_, ledger) = decrypt_ledger(key, &sorted, payments);
+    let (_, ledger) = decrypt_ledger(key, &directory, &sorted, payments);
 
     for expense in &sorted {
-        let de = decrypt_expense(key, expense).ok();
+        let de = decrypt_expense(key, &directory, expense).ok();
         let name_owned = de.as_ref().map(|d| d.name.clone()).unwrap_or_default();
         let name = name_owned.as_str();
         let etype = de.as_ref().map(|d| format!("{:?}", d.expense_type)).unwrap_or_default();
         let amount = de.as_ref().map(|d| format!("{:.2}", d.amount)).unwrap_or_default();
         let date = de.as_ref().map(|d| d.date.as_str()).unwrap_or("");
 
-        let decrypted_pmts: Vec<_> = ledger.iter().filter(|p| p.expense_id == expense.id).collect();
+        let decrypted_pmts: Vec<_> = ledger.iter().filter(|p| p.expense_id == directory.expense(expense.id)).collect();
 
         let payers = decrypted_pmts
             .iter()
@@ -139,6 +141,7 @@ fn to_json(
 ) -> String {
     let dp = decrypt_project(key, project);
     let categories = categories_of(key, project);
+    let directory = Directory::build();
     let proj_json = match &dp {
         Ok(p) => serde_json::json!({
             "id": p.id,
@@ -153,17 +156,17 @@ fn to_json(
 
     let users_json: Vec<serde_json::Value> = users
         .iter()
-        .map(|u| match decrypt_user(key, u) {
-            Ok(du) => serde_json::json!({ "id": du.id, "name": du.name, "removed": du.removed }),
+        .map(|u| match decrypt_user(key, &directory, u) {
+            Ok(du) => serde_json::json!({ "id": du.id.legacy_row(), "name": du.name, "removed": du.removed }),
             Err(_) => serde_json::json!({ "id": u.id }),
         })
         .collect();
 
     let expenses_json: Vec<serde_json::Value> = expenses
         .iter()
-        .map(|e| match decrypt_expense(key, e) {
+        .map(|e| match decrypt_expense(key, &directory, e) {
             Ok(de) => serde_json::json!({
-                "id": de.id,
+                "id": de.id.legacy_row(),
                 "name": de.name,
                 "description": de.description,
                 "amount": de.amount,
@@ -181,14 +184,14 @@ fn to_json(
         })
         .collect();
 
-    let payments_json: Vec<serde_json::Value> = decrypt_ledger(key, expenses, payments)
+    let payments_json: Vec<serde_json::Value> = decrypt_ledger(key, &directory, expenses, payments)
         .1
         .iter()
         .map(|dp| {
             serde_json::json!({
                 "id": dp.id,
-                "expense_id": dp.expense_id,
-                "user_id": dp.user_id,
+                "expense_id": dp.expense_id.legacy_row(),
+                "user_id": dp.user_id.legacy_row(),
                 "is_debt": dp.is_debt,
                 "amount": dp.amount,
             })
@@ -558,6 +561,56 @@ mod tests {
         assert_eq!(plan.removed, vec![false, true]);
         assert!(!plan.removed_unknown);
     }
+
+    /// Byte for byte, BOM and CRLF included, so the fixtures are `-text` in `.gitattributes`.
+    #[test]
+    fn export_bytes_match_golden() {
+        use crate::expenses::helpers::expense_modal_helpers::with_shares;
+        use shared::time::Date;
+
+        let k = test_key();
+        let other = [0x11u8; 32];
+        let p = make_project(&k, "Voyage, été", "EUR");
+        let gone = User {
+            id: 2,
+            payload: crate::crypto::encrypt_json(&k, &shared::UserPayload { name: "Bob".into(), removed: true, extra: Default::default() }).unwrap(),
+            ..Default::default()
+        };
+        let users = vec![make_user(&k, 1, "Alice"), gone, make_user(&other, 3, "Caché"), make_user(&k, 0, "Zoé"), make_user(&k, -4, "=Eve")];
+        let at = |hours: i64| Date::from_ymd_opt(2026, 1, 1).unwrap().at_midnight().checked_add_seconds(hours * 3600).unwrap();
+        let shared_payload = |e: &Expense, payers: &[(i32, f64)], debtors: &[(i32, f64)]| {
+            let payload: shared::ExpensePayload = crate::crypto::decrypt_json(&k, &e.payload).unwrap();
+            crate::crypto::encrypt_json(&k, &with_shares(payload, Some(1), payers, debtors)).unwrap()
+        };
+        let dinner = Expense { created_at: at(5), ..make_expense(&k, 1, "Dîner \"chez Zoé\"", 30.0, ExpenseType::Expense, "2024-06-01") };
+        let mut hotel = Expense { id: 5, created_at: at(1), ..converted(&k) };
+        hotel.payload = shared_payload(&hotel, &[(7, 92.0)], &[(1, 46.0), (3, 46.0)]);
+        let gift = Expense { created_at: at(5), ..make_expense(&k, 6, "Cagnotte", 12.5, ExpenseType::Gain, "2024-06-02") };
+        let hidden = Expense { created_at: at(2), ..make_expense(&other, 7, "Secret", 40.0, ExpenseType::Expense, "2024-06-03") };
+        let mut refund = Expense { created_at: at(3), ..make_expense(&k, 8, "Remboursement", 20.0, ExpenseType::Transfer, "2024-06-04") };
+        refund.payload = shared_payload(&refund, &[(2, 20.0)], &[(1, 20.0)]);
+        let queued = Expense { created_at: at(0), ..make_expense(&k, -3, "-en attente", 9.99, ExpenseType::Expense, "2024-06-05") };
+        let expenses = vec![dinner, hotel, gift, hidden, refund, queued];
+        let payments = vec![
+            make_payment(&k, 1, 1, 1, false, 30.0),
+            make_payment(&k, 2, 1, 1, true, 15.0),
+            make_payment(&k, 3, 1, 2, true, 15.0),
+            make_payment(&k, 4, 6, 0, false, 12.5),
+            make_payment(&k, 5, 6, -4, true, 6.25),
+            make_payment(&k, 6, 6, 2, true, 6.25),
+            make_payment(&k, 7, 7, 1, false, 40.0),
+            make_payment(&k, 8, 7, 0, true, 40.0),
+            make_payment(&k, 9, 5, 1, false, 92.0),
+            make_payment(&k, 10, -3, 99, false, 9.99),
+            make_payment(&k, 11, -3, 3, true, 9.99),
+        ];
+        for (name, actual) in [("export.csv", to_csv(&k, &p, &users, &expenses, &payments)), ("export.json", to_json(&k, &p, &users, &expenses, &payments))] {
+            let path = crate::time_golden::fixture_path("ids", name);
+            let expected = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            assert!(expected == actual.as_bytes(), "{name} differs from {}:\n{actual}", path.display());
+        }
+    }
+
     mod hostile_payloads {
         use crate::common::hostile;
         use proptest::prelude::*;

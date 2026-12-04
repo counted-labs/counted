@@ -17,6 +17,7 @@ use crate::common::{
 };
 use crate::crypto::key_from_fragment;
 use crate::decrypted::{project_name, project_status, user_name};
+use crate::ids::{Directory, ParticipantId};
 
 /// A fetch result paired with the project id it was fetched for.
 ///
@@ -31,30 +32,35 @@ pub type DownloadFn = fn(&[u8; 32], &ProjectDto, &[User], &[Expense], &[Payment]
 
 /// A resolved fetch, or `None` while it is pending - or while no project is open at all, which is
 /// the store's resting state on `/projects`, `/login` and every other non-project route.
-pub type Resolved<'a, T> = Option<&'a Result<For<T>, ServerFnError>>;
+///
+/// The failure is tagged too: the store keeps following a project after it is left, and its
+/// refused sync must not read as the next project's (docs/plans/stale-sync.md).
+pub type Resolved<'a, T> = Option<&'a For<Result<T, ServerFnError>>>;
 
-/// The resolved value, but only if it belongs to `project_id`.
-fn ok_for<T>(guard: Resolved<'_, T>, project_id: Uuid) -> Option<&T> {
-    guard
-        .and_then(|r| r.as_ref().ok())
-        .filter(|(id, _)| *id == project_id)
-        .map(|(_, v)| v)
+/// The answer, success or failure, only if it was fetched for `project_id`; another project's
+/// reads as still pending.
+pub fn resolved_for<T>(guard: Resolved<'_, T>, project_id: Uuid) -> Option<&Result<T, ServerFnError>> {
+    guard.filter(|(id, _)| *id == project_id).map(|(_, r)| r)
+}
+
+fn failure_for<T>(guard: Resolved<'_, T>, project_id: Uuid) -> Option<&ServerFnError> {
+    resolved_for(guard, project_id).and_then(|r| r.as_ref().err())
 }
 
 /// Unreachable server - the one failure the cold-start cache may paper over.
-pub fn went_offline<T>(guard: Resolved<'_, T>) -> bool {
-    guard.and_then(|r| r.as_ref().err()).map(is_offline_error).unwrap_or(false)
+pub fn went_offline<T>(guard: Resolved<'_, T>, project_id: Uuid) -> bool {
+    failure_for(guard, project_id).is_some_and(is_offline_error)
 }
 
 /// The key changed and this device has no way to the new one (docs/plans/key-lifecycle.md §8.6).
-pub fn went_rotated<T>(guard: Resolved<'_, T>) -> bool {
-    guard.and_then(|r| r.as_ref().err()).is_some_and(crate::rotation_flow::is_key_rotated)
+pub fn went_rotated<T>(guard: Resolved<'_, T>, project_id: Uuid) -> bool {
+    failure_for(guard, project_id).is_some_and(crate::rotation_flow::is_key_rotated)
 }
 
 /// The sync's failure as (message to display, whether the server was unreachable). The second flag
 /// is what lets the page fall back to cached rows for a connectivity error but not for a real one.
-pub fn sync_error<T>(guard: Resolved<'_, T>) -> Option<(String, bool)> {
-    guard.and_then(|r| r.as_ref().err()).map(|e| (error_message(e), is_offline_error(e)))
+pub fn sync_error<T>(guard: Resolved<'_, T>, project_id: Uuid) -> Option<(String, bool)> {
+    failure_for(guard, project_id).map(|e| (error_message(e), is_offline_error(e)))
 }
 
 /// The `data_version` this device last cached for `project_id`, or [`NO_CACHED_VERSION`] when it
@@ -109,11 +115,12 @@ pub fn decide(
     let cached_users = || cached.and_then(|c| c.cached_users.clone());
     let cached_project = || cached.and_then(|c| c.cached_project.clone());
 
-    let Some(s) = ok_for(sync, project_id) else {
+    let answer = resolved_for(sync, project_id);
+    let Some(s) = answer.and_then(|r| r.as_ref().ok()) else {
         // Still syncing (pending, or the answer is another project's): a complete cache is drawn
         // first and the answer replaces it. A truncated one would show wrong balances until then,
         // and a project whose key was replaced has nothing current to show.
-        if !matches!(sync, Some(Err(_))) {
+        if !matches!(answer, Some(Err(_))) {
             return match (cached_users(), cached_rows(), cached.filter(|c| !c.key_rotated).and_then(|c| c.cached_data_version)) {
                 (Some(users), Some((expenses, payments)), Some(version)) => Outcome::Load {
                     users,
@@ -129,10 +136,10 @@ pub fn decide(
         // with stale rows. Offline renders what was cached, under the version it was cached at: the
         // cache effect writes these rows straight back, and a `None` there withdrew the claim, so
         // the next online open re-downloaded the whole project.
-        if went_rotated(sync) {
+        if went_rotated(sync, project_id) {
             return Outcome::Rotated;
         }
-        if !went_offline(sync) {
+        if !went_offline(sync, project_id) {
             return Outcome::Wait;
         }
         return match (cached_users(), cached_rows()) {
@@ -230,7 +237,9 @@ pub fn header_state(
         Some(p) => HeaderState::Cached { title: project_name(key, p) },
         None => HeaderState::Loading,
     };
-    match sync {
+    // The resource may still serve the previous project, and a wrongly titled header, or its
+    // error over this project, is the most visible form of that.
+    match resolved_for(sync, project_id) {
         None => cached_or_loading(),
         Some(Err(e)) if is_project_gone_error(e) => HeaderState::Gone,
         Some(Err(e)) if crate::rotation_flow::is_key_rotated(e) => HeaderState::Rotated,
@@ -238,9 +247,7 @@ pub fn header_state(
             (true, Some(p)) => HeaderState::Cached { title: project_name(key, p) },
             _ => HeaderState::Error(error_key(e)),
         },
-        // `id == project_id`: the resource may still serve the previous project, and a wrongly
-        // titled header is the most visible form of that.
-        Some(Ok((id, s))) if *id == project_id => match &s.project {
+        Some(Ok(s)) => match &s.project {
             Some(p) => HeaderState::Ready {
                 title: project_name(key, p),
                 status: project_status(Some(key), p),
@@ -254,8 +261,6 @@ pub fn header_state(
                 None => HeaderState::Error("error-generic"),
             },
         },
-        // A result for a project this page has already navigated away from.
-        Some(Ok(_)) => cached_or_loading(),
     }
 }
 
@@ -263,13 +268,14 @@ pub fn header_state(
 /// `None` when either participant is no longer in the project.
 pub fn transfer_preset(
     key: &[u8; 32],
+    directory: &Directory,
     users: &[User],
-    s: &ReimbursementSuggestion,
+    s: &ReimbursementSuggestion<ParticipantId>,
 ) -> Option<(String, f64, i32, i32)> {
-    let debtor = users.iter().find(|u| u.id == s.user_id_debtor)?;
-    let payer = users.iter().find(|u| u.id == s.user_id_payer)?;
+    let debtor = users.iter().find(|u| directory.participant(u.id) == s.user_id_debtor)?;
+    let payer = users.iter().find(|u| directory.participant(u.id) == s.user_id_payer)?;
     let name = format!("Remboursement {} vers {}", user_name(key, debtor), user_name(key, payer));
-    Some((name, s.amount, s.user_id_debtor, s.user_id_payer))
+    Some((name, s.amount, debtor.id, payer.id))
 }
 
 #[cfg(test)]
@@ -296,6 +302,10 @@ mod tests {
         ServerFnError::new("boom")
     }
 
+    fn key_required() -> ServerFnError {
+        ServerFnError::ServerError { message: shared::errors::PROJECT_KEY_REQUIRED.into(), code: 403, details: None }
+    }
+
     fn gone() -> ServerFnError {
         ServerFnError::ServerError {
             message: shared::PROJECT_NOT_FOUND.into(),
@@ -304,7 +314,7 @@ mod tests {
         }
     }
 
-    fn sync_ok(id: Uuid, version: i64, rows: bool) -> Option<Result<For<ProjectSync>, ServerFnError>> {
+    fn sync_ok(id: Uuid, version: i64, rows: bool) -> Option<For<Result<ProjectSync, ServerFnError>>> {
         let key = test_key();
         let (expenses, payments) = match rows {
             true => (
@@ -313,9 +323,9 @@ mod tests {
             ),
             false => (None, None),
         };
-        Some(Ok((
+        Some((
             id,
-            ProjectSync {
+            Ok(ProjectSync {
                 data_version: version,
                 project: Some(make_project(&key, id, "Live", "EUR")),
                 users: Some(vec![make_user(&key, 1, "Alice")]),
@@ -325,17 +335,17 @@ mod tests {
                 server_date: None,
                 server_time: None,
                 rotated: None,
-            },
-        )))
+            }),
+        ))
     }
 
     /// What a server predating the merged sync sends: the rows, and neither the project nor the
     /// participants.
-    fn legacy_sync(id: Uuid, version: i64) -> Option<Result<For<ProjectSync>, ServerFnError>> {
-        let Some(Ok((id, mut s))) = sync_ok(id, version, true) else { unreachable!() };
+    fn legacy_sync(id: Uuid, version: i64) -> Option<For<Result<ProjectSync, ServerFnError>>> {
+        let Some((id, Ok(mut s))) = sync_ok(id, version, true) else { unreachable!() };
         s.project = None;
         s.users = None;
-        Some(Ok((id, s)))
+        Some((id, Ok(s)))
     }
 
     /// A cache entry holding rows, users and the project row.
@@ -432,7 +442,7 @@ mod tests {
     #[test]
     fn offline_with_a_cache_loads_it_and_keeps_its_version() {
         let cache = LocalStorageProject { cached_data_version: Some(42), ..full_cache() };
-        let out = decide(Some(&Err(offline())), Some(&cache), None, pid());
+        let out = decide(Some(&(pid(), Err(offline()))), Some(&cache), None, pid());
         let Outcome::Load { users, expenses, version, .. } = out else { panic!("expected Load") };
         // Written back as it was read: `None` here withdrew the claim, and the next online open
         // re-downloaded the whole project.
@@ -443,7 +453,7 @@ mod tests {
 
     #[test]
     fn offline_with_no_cache_waits() {
-        let out = decide(Some(&Err(offline())), None, None, pid());
+        let out = decide(Some(&(pid(), Err(offline()))), None, None, pid());
         assert_eq!(out, Outcome::Wait);
     }
 
@@ -451,7 +461,7 @@ mod tests {
     #[test]
     fn a_server_error_never_falls_back_to_the_cache() {
         let cache = full_cache();
-        let out = decide(Some(&Err(boom())), Some(&cache), None, pid());
+        let out = decide(Some(&(pid(), Err(boom()))), Some(&cache), None, pid());
         assert_eq!(out, Outcome::Wait);
     }
 
@@ -466,18 +476,36 @@ mod tests {
     #[test]
     fn a_complete_cache_is_drawn_while_the_sync_runs() {
         let cache = full_cache();
-        for pending in [None, sync_ok(other_pid(), 7, true)] {
+        for pending in [None, sync_ok(other_pid(), 7, true), Some((other_pid(), Err(key_required())))] {
             let out = decide(pending.as_ref(), Some(&cache), None, pid());
             let Outcome::Load { users, expenses, version, .. } = out else { panic!("expected Load, got {out:?}") };
             assert_eq!((users[0].id, expenses[0].id, version), (9, 7, Some(42)));
         }
     }
 
+    /// The store follows a left project and its refused sync stays in the resource while the next
+    /// project's runs: none of it is this project's.
+    #[test]
+    fn another_projects_failure_is_not_this_ones() {
+        let rotated = ServerFnError::ServerError { message: shared::errors::PROJECT_KEY_ROTATED.into(), code: 403, details: None };
+        for e in [key_required(), gone(), offline(), rotated] {
+            let stale = Some((other_pid(), Err(e)));
+            assert!(resolved_for(stale.as_ref(), pid()).is_none());
+            assert_eq!(sync_error(stale.as_ref(), pid()), None);
+            assert!(!went_offline(stale.as_ref(), pid()));
+            assert!(!went_rotated(stale.as_ref(), pid()));
+            assert_eq!(header_state(stale.as_ref(), None, &test_key(), pid()), HeaderState::Loading);
+            assert_eq!(decide(stale.as_ref(), None, None, pid()), Outcome::Wait);
+        }
+        let own = Some((pid(), Err(key_required())));
+        assert!(matches!(header_state(own.as_ref(), None, &test_key(), pid()), HeaderState::Error(_)), "its own failure still shows");
+    }
+
     #[test]
     fn a_rotated_answer_withdraws_the_cache_drawn_before_it() {
         let rotated = ServerFnError::ServerError { message: shared::errors::PROJECT_KEY_ROTATED.into(), code: 403, details: None };
-        assert_eq!(decide(Some(&Err(rotated)), Some(&full_cache()), None, pid()), Outcome::Rotated);
-        assert_eq!(decide(Some(&Err(gone())), Some(&full_cache()), None, pid()), Outcome::Wait, "any other refusal only waits");
+        assert_eq!(decide(Some(&(pid(), Err(rotated))), Some(&full_cache()), None, pid()), Outcome::Rotated);
+        assert_eq!(decide(Some(&(pid(), Err(gone()))), Some(&full_cache()), None, pid()), Outcome::Wait, "any other refusal only waits");
     }
 
     #[test]
@@ -513,7 +541,7 @@ mod tests {
     #[test]
     fn nothing_resolved_is_never_unusable() {
         assert_eq!(decide(None, None, None, pid()), Outcome::Wait);
-        assert_eq!(decide(Some(&Err(offline())), None, None, pid()), Outcome::Wait);
+        assert_eq!(decide(Some(&(pid(), Err(offline()))), None, None, pid()), Outcome::Wait);
         assert_eq!(decide(legacy_sync(other_pid(), 7).as_ref(), None, None, pid()), Outcome::Wait);
     }
 
@@ -568,7 +596,7 @@ mod tests {
 
     #[test]
     fn a_deleted_project_gets_the_gone_recovery() {
-        let out = header_state(Some(&Err(gone())), None, &test_key(), pid());
+        let out = header_state(Some(&(pid(), Err(gone()))), None, &test_key(), pid());
         assert_eq!(out, HeaderState::Gone);
     }
 
@@ -576,13 +604,13 @@ mod tests {
     fn offline_shows_the_cached_name_without_the_actions() {
         let key = test_key();
         let cached = make_project(&key, pid(), "Trip", "EUR");
-        let out = header_state(Some(&Err(offline())), Some(&cached), &key, pid());
+        let out = header_state(Some(&(pid(), Err(offline()))), Some(&cached), &key, pid());
         assert_eq!(out, HeaderState::Cached { title: "Trip".to_string() });
     }
 
     #[test]
     fn offline_with_no_cached_project_shows_the_error() {
-        let out = header_state(Some(&Err(offline())), None, &test_key(), pid());
+        let out = header_state(Some(&(pid(), Err(offline()))), None, &test_key(), pid());
         assert!(matches!(out, HeaderState::Error(_)));
     }
 
@@ -591,7 +619,7 @@ mod tests {
     fn a_server_error_shows_the_error_even_with_a_cached_project() {
         let key = test_key();
         let cached = make_project(&key, pid(), "Trip", "EUR");
-        let out = header_state(Some(&Err(boom())), Some(&cached), &key, pid());
+        let out = header_state(Some(&(pid(), Err(boom()))), Some(&cached), &key, pid());
         assert!(matches!(out, HeaderState::Error(_)));
     }
 
@@ -608,7 +636,7 @@ mod tests {
     // through it now - `get_data_version` 404s with the same `PROJECT_NOT_FOUND` as `get_project`.
     #[test]
     fn a_project_gone_error_survives_the_move_to_the_sync_resource() {
-        assert_eq!(header_state(Some(&Err(gone())), None, &test_key(), pid()), HeaderState::Gone);
+        assert_eq!(header_state(Some(&(pid(), Err(gone()))), None, &test_key(), pid()), HeaderState::Gone);
     }
 
     // An old server sends no project row; the cached name beats a spinner, and the actions stay
@@ -653,8 +681,8 @@ mod tests {
     fn a_transfer_preset_names_both_participants() {
         let key = test_key();
         let users = vec![make_user(&key, 1, "Alice"), make_user(&key, 2, "Bob")];
-        let s = ReimbursementSuggestion { amount: 12.5, user_id_debtor: 1, user_id_payer: 2 };
-        let (name, amount, payer, debtor) = transfer_preset(&key, &users, &s).unwrap();
+        let s = ReimbursementSuggestion { amount: 12.5, user_id_debtor: ParticipantId::from_row(1), user_id_payer: ParticipantId::from_row(2) };
+        let (name, amount, payer, debtor) = transfer_preset(&key, &Directory::build(), &users, &s).unwrap();
         assert_eq!(name, "Remboursement Alice vers Bob");
         assert_eq!(amount, 12.5);
         assert_eq!((payer, debtor), (1, 2));
@@ -664,7 +692,7 @@ mod tests {
     fn a_transfer_preset_needs_both_participants() {
         let key = test_key();
         let users = vec![make_user(&key, 1, "Alice")];
-        let s = ReimbursementSuggestion { amount: 12.5, user_id_debtor: 1, user_id_payer: 2 };
-        assert_eq!(transfer_preset(&key, &users, &s), None);
+        let s = ReimbursementSuggestion { amount: 12.5, user_id_debtor: ParticipantId::from_row(1), user_id_payer: ParticipantId::from_row(2) };
+        assert_eq!(transfer_preset(&key, &Directory::build(), &users, &s), None);
     }
 }

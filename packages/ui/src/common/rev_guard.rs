@@ -152,7 +152,7 @@ fn no_form_names_a_build_but_through_build() {
             continue;
         }
         let text = production(&std::fs::read_to_string(&file).expect("readable source"));
-        for name in ["V340", "V341"] {
+        for name in ["V340", "V341", "V350"] {
             assert!(!names(&text, name), "{rel} names Build::{name}: a form passes BUILD");
         }
     }

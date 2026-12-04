@@ -127,7 +127,7 @@ mod tests {
 
     fn own(id: i32, name: &str, amount: f64, kind: ExpenseType, date: &str) -> RowExpense {
         let k = test_key();
-        RowExpense::from(decrypt_expense(&k, &make_expense(&k, id, name, amount, kind, date)).unwrap())
+        RowExpense::from(decrypt_expense(&k, &crate::ids::Directory::build(), &make_expense(&k, id, name, amount, kind, date)).unwrap())
     }
 
     fn share(id: i32, name: &str, converted: Option<f64>, counted: bool, date: &str) -> ShareRow {
@@ -206,7 +206,7 @@ mod tests {
         let categories = ProjectCategories::from_value(Some(&list));
         let k = test_key();
         let row = |id, name: &str, category: &str| {
-            RowExpense::new(decrypt_expense(&k, &crate::common::test_fixtures::make_expense_with_category(&k, id, name, category)).unwrap(), &categories)
+            RowExpense::new(decrypt_expense(&k, &crate::ids::Directory::build(), &crate::common::test_fixtures::make_expense_with_category(&k, id, name, category)).unwrap(), &categories)
         };
         let own = [row(1, "Biocoop", "c-0000000a"), row(2, "Pizza", "Nourriture"), row(3, "Old", "c-0000000b"), row(4, "Cinema", "Loisirs")];
         let spent = spent_by_category(&own, &[], day("2025-01-01"));

@@ -12,6 +12,7 @@ use crate::common::{
 };
 use crate::crypto::{claim_label, claim_token};
 use crate::decrypted::{decrypt_user, DecryptedUser};
+use crate::ids::{Directory, ParticipantId};
 use crate::icons::{LockIcon, ICON_ACTION};
 use crate::common::{initials, user_color_class, Avatar, SheetBar, SheetFooter, SizeClass, SHEET_TITLE};
 use crate::payment_methods::refill_project_copies;
@@ -67,18 +68,20 @@ pub fn UserSelectionModal(props: UserSelectionModalProps) -> Element {
 
     // Decrypted once per render rather than per participant per branch: the claim label needs the
     // project key too, and `decrypt_user` reads both in one pass.
+    let directory = Directory::build();
     let participants: Vec<DecryptedUser> = match key_ctx() {
-        Some(k) => props.users.iter().filter_map(|u| decrypt_user(&k, u).ok()).collect(),
+        Some(k) => props.users.iter().filter_map(|u| decrypt_user(&k, &directory, u).ok()).collect(),
         None => vec![],
     };
 
     // Reached by accepting an invitation: who sent it, and the participant they created for this
     // person, when it is still free.
     let accepted = accepted_ctx().filter(|a| a.project_id == project_id);
-    let suggested = accepted.as_ref().and_then(|a| a.user_id).filter(|id| {
-        participants.iter().any(|u| u.id == *id && !identity_locked(u, my_user_id))
+    let my_participant = my_user_id.map(|id| directory.participant(id));
+    let suggested = accepted.as_ref().and_then(|a| a.user_id).map(|id| directory.participant(id)).filter(|id| {
+        participants.iter().any(|u| u.id == *id && !identity_locked(u, my_participant))
     });
-    let mut selected_user_id: Signal<Option<i32>> = use_signal(|| suggested.or(my_user_id));
+    let mut selected_user_id: Signal<Option<ParticipantId>> = use_signal(|| suggested.or(my_participant));
 
     let mut finish = move || {
         accepted_ctx.set(None);
@@ -88,7 +91,7 @@ pub fn UserSelectionModal(props: UserSelectionModalProps) -> Element {
     };
 
     let on_confirm = move |_| {
-        let Some(user_id) = selected_user_id() else {
+        let Some(user_id) = selected_user_id().and_then(ParticipantId::legacy_row) else {
             error_key.set(Some("user-selection-required"));
             return;
         };
@@ -214,10 +217,11 @@ pub fn UserSelectionModal(props: UserSelectionModalProps) -> Element {
                     for user in participants.iter() {
                         {
                             let user_id = user.id;
+                            let row = user_id.legacy_row().unwrap_or_default();
                             let user_name = user.name.clone();
                             let is_selected = selected_user_id() == Some(user_id);
                             let is_suggested = suggested == Some(user_id);
-                            let locked = identity_locked(user, my_user_id);
+                            let locked = identity_locked(user, my_participant);
                             // Rendered inline, not in a hover tooltip: this is a mobile-first app
                             // and there is no hover on touch. `title` still helps a desktop pointer.
                             let claimed_by = match user.claim_name.clone() {
@@ -232,7 +236,7 @@ pub fn UserSelectionModal(props: UserSelectionModalProps) -> Element {
                                         title: claimed_title,
                                         aria_disabled: "true",
                                         LockIcon { size: ICON_ACTION }
-                                        Avatar { initials: initials(&user_name), color_class: user_color_class(user_id).to_string(), size: SizeClass::W9 }
+                                        Avatar { initials: initials(&user_name), color_class: user_color_class(row).to_string(), size: SizeClass::W9 }
                                         span { class: "flex flex-col min-w-0 flex-1",
                                             span { class: "font-semibold truncate", "{user_name}" }
                                             span { class: "text-sm text-base-content/70 truncate", "{claimed_by}" }
@@ -242,7 +246,7 @@ pub fn UserSelectionModal(props: UserSelectionModalProps) -> Element {
                                     label {
                                         class: if is_selected { "flex items-center gap-3 min-h-14 px-3 rounded-box border-2 border-primary bg-primary/5 cursor-pointer" } else { "flex items-center gap-3 min-h-14 px-3.5 rounded-box border border-base-200 cursor-pointer" },
                                         input {
-                                            id: "user-selection-{user_id}",
+                                            id: "user-selection-{row}",
                                             r#type: "radio",
                                             name: "user-selection",
                                             class: "radio radio-primary radio-sm",
@@ -252,7 +256,7 @@ pub fn UserSelectionModal(props: UserSelectionModalProps) -> Element {
                                                 error_key.set(None);
                                             },
                                         }
-                                        Avatar { initials: initials(&user_name), color_class: user_color_class(user_id).to_string(), size: SizeClass::W9 }
+                                        Avatar { initials: initials(&user_name), color_class: user_color_class(row).to_string(), size: SizeClass::W9 }
                                         span { class: "flex flex-col min-w-0 flex-1",
                                             span { class: "font-semibold truncate", "{user_name}" }
                                             if is_suggested {

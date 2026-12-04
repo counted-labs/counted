@@ -85,10 +85,6 @@ impl Template {
         ids.dedup();
         ids
     }
-
-    pub fn involves(&self, user_id: i32) -> bool {
-        self.participant_ids().contains(&user_id)
-    }
 }
 
 /// The whole rule, encrypted under the project key. `next` is the index of the first occurrence
@@ -260,7 +256,5 @@ mod tests {
     #[test]
     fn participants_are_both_sides_without_duplicates() {
         assert_eq!(template().participant_ids(), vec![1, 2, 3]);
-        assert!(template().involves(2));
-        assert!(!template().involves(4));
     }
 }

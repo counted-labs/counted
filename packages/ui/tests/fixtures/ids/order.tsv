@@ -1,0 +1,1822 @@
+groups	0	2147483646:3.0	1:-1.0,7:-1.0	-2147483647
+day	0	All	None	2026/1/2	-1
+day	0	All	None	2026/1/1	3
+day	0	All	Some(7)	2026/1/2	-1
+day	0	All	Some(7)	2026/1/1	3
+day	0	MyDebts	Some(7)	2026/1/1	3
+groups	1	0:0.9,-2147483647:0.65,100:0.4	2000000000:-0.85,4:-0.25	
+day	1	All	None	2026/1/1	2147483647,0
+day	1	All	Some(0)	2026/1/1	2147483647,0
+day	1	MyPayments	Some(0)	2026/1/1	2147483647
+day	1	MyDebts	Some(0)	2026/1/1	2147483647
+groups	2	10:2.06,3:1.56	-2147483648:-1.06,0:-1.0499999999999998,2147483647:-0.56,2000000000:-0.18999999999999995	
+day	2	All	None	2026/1/2	1
+day	2	All	None	2026/1/1	13,0
+day	2	All	None	2025/12/31	-2147483648,41
+day	2	All	Some(0)	2026/1/2	1
+day	2	All	Some(0)	2026/1/1	13,0
+day	2	All	Some(0)	2025/12/31	-2147483648,41
+day	2	MyPayments	Some(0)	2026/1/2	1
+day	2	MyDebts	Some(0)	2026/1/1	13,0
+day	2	MyDebts	Some(0)	2025/12/31	-2147483648,41
+groups	3	-5:4.25,2:0.8799999999999999	2000000000:-8.120000000000001,1:-2.6399999999999997,4:-0.3700000000000001	
+day	3	All	None	2026/1/2	-2,-1000,21
+day	3	All	None	2026/1/1	5,1
+day	3	All	None	2025/12/31	2147483647,3
+day	3	All	Some(2)	2026/1/2	-2,-1000,21
+day	3	All	Some(2)	2026/1/1	5,1
+day	3	All	Some(2)	2025/12/31	2147483647,3
+day	3	MyPayments	Some(2)	2025/12/31	2147483647,3
+day	3	MyDebts	Some(2)	2026/1/2	-2,21
+day	3	MyDebts	Some(2)	2026/1/1	5,1
+groups	4	10:1.5,2000000000:0.5	-1:-1.5,11:-0.5	
+day	4	All	None	2026/1/2	40,3
+day	4	All	None	2026/1/1	2147483647
+day	4	All	None	2025/12/31	-1000,-2
+day	4	All	Some(-1)	2026/1/2	40,3
+day	4	All	Some(-1)	2026/1/1	2147483647
+day	4	All	Some(-1)	2025/12/31	-1000,-2
+day	4	MyPayments	Some(-1)	2026/1/2	40
+day	4	MyPayments	Some(-1)	2025/12/31	-2
+day	4	MyDebts	Some(-1)	2026/1/2	3
+day	4	MyDebts	Some(-1)	2026/1/1	2147483647
+day	4	MyDebts	Some(-1)	2025/12/31	-1000,-2
+groups	5	-2147483648:2.66,100:1.17	7:-2.24,2147483647:-1.5,2:-0.08999999999999997	
+day	5	All	None	2026/1/2	3,1,0
+day	5	All	None	2026/1/1	41,13
+day	5	All	None	2025/12/31	21
+day	5	All	Some(100)	2026/1/2	3,1,0
+day	5	All	Some(100)	2026/1/1	41,13
+day	5	All	Some(100)	2025/12/31	21
+day	5	MyPayments	Some(100)	2026/1/2	3
+day	5	MyPayments	Some(100)	2025/12/31	21
+day	5	MyDebts	Some(100)	2026/1/2	3,0
+day	5	MyDebts	Some(100)	2026/1/1	41
+groups	6	-1:0.5	11:-0.5	
+day	6	All	None	2026/1/2	1
+day	6	All	None	2026/1/1	8
+day	6	All	Some(11)	2026/1/2	1
+day	6	All	Some(11)	2026/1/1	8
+day	6	MyPayments	Some(11)	2026/1/2	1
+day	6	MyPayments	Some(11)	2026/1/1	8
+day	6	MyDebts	Some(11)	2026/1/2	1
+day	6	MyDebts	Some(11)	2026/1/1	8
+groups	7	1:3.8599999999999994,-5:2.36,4:0.09999999999999998	-2147483647:-4.390000000000001,3:-0.65	
+day	7	All	None	2026/1/2	-3,-1000,1000,1
+day	7	All	Some(-5)	2026/1/2	-3,-1000,1000,1
+day	7	MyPayments	Some(-5)	2026/1/2	-1000,1000
+day	7	MyDebts	Some(-5)	2026/1/2	-3,1000
+groups	8	-1:2.25	2147483647:-2.25	
+day	8	All	None	2026/1/2	0
+day	8	All	None	2025/12/31	-1000,21
+day	8	All	Some(-1)	2026/1/2	0
+day	8	All	Some(-1)	2025/12/31	-1000,21
+day	8	MyPayments	Some(-1)	2026/1/2	0
+day	8	MyPayments	Some(-1)	2025/12/31	21
+day	8	MyDebts	Some(-1)	2025/12/31	-1000,21
+groups	9		-5:-2.25,7:-1.5	
+day	9	All	None	2026/1/2	1000
+day	9	All	None	2026/1/1	-2
+day	9	All	Some(7)	2026/1/2	1000
+day	9	All	Some(7)	2026/1/1	-2
+day	9	MyPayments	Some(7)	2026/1/2	1000
+day	9	MyDebts	Some(7)	2026/1/2	1000
+day	9	MyDebts	Some(7)	2026/1/1	-2
+groups	10			2147483646
+day	10	All	None	2026/1/1	8
+day	10	All	None	2025/12/31	1000
+day	10	All	Some(2147483646)	2026/1/1	8
+day	10	All	Some(2147483646)	2025/12/31	1000
+day	10	MyPayments	Some(2147483646)	2026/1/1	8
+day	10	MyPayments	Some(2147483646)	2025/12/31	1000
+day	10	MyDebts	Some(2147483646)	2026/1/1	8
+day	10	MyDebts	Some(2147483646)	2025/12/31	1000
+groups	11	4:0.5	-2147483648:-0.5,11:-0.5	
+day	11	All	None	2026/1/2	2,1
+day	11	All	None	2026/1/1	3
+day	11	All	Some(-2147483648)	2026/1/2	2,1
+day	11	All	Some(-2147483648)	2026/1/1	3
+day	11	MyPayments	Some(-2147483648)	2026/1/2	2
+day	11	MyPayments	Some(-2147483648)	2026/1/1	3
+day	11	MyDebts	Some(-2147483648)	2026/1/2	2
+groups	12		-2147483648:-7.66	
+day	12	All	None	2026/1/2	-1
+day	12	All	None	2026/1/1	13,0
+day	12	All	None	2025/12/31	-3,-1000,41,8,3
+day	12	All	Some(-2147483648)	2026/1/2	-1
+day	12	All	Some(-2147483648)	2026/1/1	13,0
+day	12	All	Some(-2147483648)	2025/12/31	-3,-1000,41,8,3
+day	12	MyPayments	Some(-2147483648)	2026/1/1	13,0
+day	12	MyPayments	Some(-2147483648)	2025/12/31	-1000
+day	12	MyDebts	Some(-2147483648)	2026/1/2	-1
+day	12	MyDebts	Some(-2147483648)	2025/12/31	-3,41,8
+groups	13		0:-2.1100000000000003,2147483647:-0.11000000000000032	
+day	13	All	None	2026/1/2	-2,2147483647,8
+day	13	All	None	2026/1/1	-1000,41,13,5,0
+day	13	All	Some(0)	2026/1/2	-2,2147483647,8
+day	13	All	Some(0)	2026/1/1	-1000,41,13,5,0
+day	13	MyPayments	Some(0)	2026/1/2	8
+day	13	MyPayments	Some(0)	2026/1/1	-1000,41,5
+day	13	MyDebts	Some(0)	2026/1/2	-2,8
+day	13	MyDebts	Some(0)	2026/1/1	-1000,13,0
+groups	14	-1:3.16,11:0.32999999999999996	7:-1.8199999999999998,10:-1.67	
+day	14	All	None	2026/1/2	13,2
+day	14	All	None	2026/1/1	8
+day	14	All	None	2025/12/31	1
+day	14	All	Some(11)	2026/1/2	13,2
+day	14	All	Some(11)	2026/1/1	8
+day	14	All	Some(11)	2025/12/31	1
+day	14	MyPayments	Some(11)	2026/1/1	8
+day	14	MyDebts	Some(11)	2026/1/1	8
+groups	15			11
+day	15	All	None	2026/1/2	-1000,-1,1000,21,3
+day	15	All	None	2026/1/1	13,0
+day	15	All	None	2025/12/31	-2147483648
+day	15	All	Some(11)	2026/1/2	-1000,-1,1000,21,3
+day	15	All	Some(11)	2026/1/1	13,0
+day	15	All	Some(11)	2025/12/31	-2147483648
+day	15	MyPayments	Some(11)	2026/1/2	-1000,-1,1000,21,3
+day	15	MyPayments	Some(11)	2026/1/1	13,0
+day	15	MyPayments	Some(11)	2025/12/31	-2147483648
+day	15	MyDebts	Some(11)	2026/1/2	-1000,-1,1000,21,3
+day	15	MyDebts	Some(11)	2026/1/1	13,0
+day	15	MyDebts	Some(11)	2025/12/31	-2147483648
+groups	16	1:0.01	2147483646:-1.51	-5,11
+day	16	All	None	2026/1/2	40
+day	16	All	None	2026/1/1	-1000
+day	16	All	Some(2147483646)	2026/1/2	40
+day	16	All	Some(2147483646)	2026/1/1	-1000
+day	16	MyDebts	Some(2147483646)	2026/1/2	40
+day	16	MyDebts	Some(2147483646)	2026/1/1	-1000
+groups	17			2147483646,11,3
+groups	18	-2147483648:1.0,1:0.01	-2147483647:-0.01	2147483647,2000000000,10
+day	18	All	None	2026/1/1	-1000
+day	18	All	None	2025/12/31	2
+day	18	All	Some(2147483647)	2026/1/1	-1000
+day	18	All	Some(2147483647)	2025/12/31	2
+day	18	MyDebts	Some(2147483647)	2025/12/31	2
+groups	19	10:3.89	-2147483648:-0.6,2147483647:-0.6,2:-0.5800000000000005	
+day	19	All	None	2026/1/2	1000,41,5
+day	19	All	None	2026/1/1	40,8
+day	19	All	Some(2147483647)	2026/1/2	1000,41,5
+day	19	All	Some(2147483647)	2026/1/1	40,8
+day	19	MyPayments	Some(2147483647)	2026/1/2	1000
+day	19	MyDebts	Some(2147483647)	2026/1/2	1000,41,5
+day	19	MyDebts	Some(2147483647)	2026/1/1	8
+groups	20	7:1.58,-2147483648:0.33999999999999997	4:-0.42000000000000004,2147483646:-0.16000000000000003	
+day	20	All	None	2026/1/1	1000,40,3
+day	20	All	None	2025/12/31	-1
+day	20	All	Some(4)	2026/1/1	1000,40,3
+day	20	All	Some(4)	2025/12/31	-1
+day	20	MyPayments	Some(4)	2026/1/1	40
+day	20	MyDebts	Some(4)	2026/1/1	1000,40,3
+day	20	MyDebts	Some(4)	2025/12/31	-1
+groups	21	-2147483647:3.0,2000000000:3.0	0:-6.0	-1
+day	21	All	None	2026/1/2	-2
+day	21	All	None	2026/1/1	2147483647
+day	21	All	Some(-1)	2026/1/2	-2
+day	21	All	Some(-1)	2026/1/1	2147483647
+groups	22		10:-1.5,-1:-0.75,0:-0.75	
+day	22	All	None	2026/1/2	-1,5
+day	22	All	Some(-1)	2026/1/2	-1,5
+day	22	MyPayments	Some(-1)	2026/1/2	5
+day	22	MyDebts	Some(-1)	2026/1/2	-1,5
+groups	23	11:5.33,4:1.0	2147483647:-5.66,-2147483648:-1.6600000000000001,2000000000:-0.67	
+day	23	All	None	2026/1/2	-2147483648
+day	23	All	None	2026/1/1	41
+day	23	All	None	2025/12/31	8
+day	23	All	Some(2000000000)	2026/1/2	-2147483648
+day	23	All	Some(2000000000)	2026/1/1	41
+day	23	All	Some(2000000000)	2025/12/31	8
+day	23	MyDebts	Some(2000000000)	2026/1/2	-2147483648
+groups	24	2:0.6499999999999998,0:0.09999999999999998	11:-0.4,100:-0.3400000000000002	
+day	24	All	None	2026/1/1	13,8
+day	24	All	None	2025/12/31	-2147483648,2
+day	24	All	Some(0)	2026/1/1	13,8
+day	24	All	Some(0)	2025/12/31	-2147483648,2
+day	24	MyPayments	Some(0)	2025/12/31	-2147483648,2
+day	24	MyDebts	Some(0)	2026/1/1	13
+day	24	MyDebts	Some(0)	2025/12/31	-2147483648,2
+groups	25	2147483647:2.7800000000000002,-2147483648:0.44999999999999996,3:0.25	-1:-1.7200000000000002,2000000000:-1.71,-2147483647:-0.050000000000000044	
+day	25	All	None	2026/1/2	41,3
+day	25	All	None	2026/1/1	-3,-1
+day	25	All	None	2025/12/31	1000
+day	25	All	Some(-2147483648)	2026/1/2	41,3
+day	25	All	Some(-2147483648)	2026/1/1	-3,-1
+day	25	All	Some(-2147483648)	2025/12/31	1000
+day	25	MyPayments	Some(-2147483648)	2026/1/1	-3
+day	25	MyDebts	Some(-2147483648)	2026/1/2	3
+day	25	MyDebts	Some(-2147483648)	2025/12/31	1000
+groups	26	0:0.24	11:-1.0	100
+day	26	All	None	2026/1/2	41
+day	26	All	None	2025/12/31	-3,5,2
+day	26	All	Some(100)	2026/1/2	41
+day	26	All	Some(100)	2025/12/31	-3,5,2
+day	26	MyPayments	Some(100)	2025/12/31	2
+day	26	MyDebts	Some(100)	2025/12/31	2
+groups	27	10:2.43,4:1.35	2147483647:-2.56,1:-0.9,2000000000:-0.31999999999999984	
+day	27	All	None	2026/1/2	13
+day	27	All	None	2025/12/31	3,0
+day	27	All	Some(2147483647)	2026/1/2	13
+day	27	All	Some(2147483647)	2025/12/31	3,0
+day	27	MyDebts	Some(2147483647)	2026/1/2	13
+day	27	MyDebts	Some(2147483647)	2025/12/31	3
+groups	28	3:1.75	2000000000:-0.9199999999999999,7:-0.41999999999999993,-2147483647:-0.41000000000000003	
+day	28	All	None	2026/1/2	-2147483648,3
+day	28	All	None	2026/1/1	2147483647,21,0
+day	28	All	Some(2000000000)	2026/1/2	-2147483648,3
+day	28	All	Some(2000000000)	2026/1/1	2147483647,21,0
+day	28	MyPayments	Some(2000000000)	2026/1/2	3
+day	28	MyPayments	Some(2000000000)	2026/1/1	0
+day	28	MyDebts	Some(2000000000)	2026/1/2	-2147483648,3
+day	28	MyDebts	Some(2000000000)	2026/1/1	2147483647,0
+groups	29	2147483647:5.42,7:2.25,0:0.010000000000000009	-2147483648:-6.76,-5:-1.6600000000000001	11
+day	29	All	None	2026/1/2	41
+day	29	All	None	2026/1/1	40,5
+day	29	All	None	2025/12/31	0
+day	29	All	Some(7)	2026/1/2	41
+day	29	All	Some(7)	2026/1/1	40,5
+day	29	All	Some(7)	2025/12/31	0
+day	29	MyPayments	Some(7)	2026/1/1	40
+day	29	MyPayments	Some(7)	2025/12/31	0
+day	29	MyDebts	Some(7)	2026/1/2	41
+day	29	MyDebts	Some(7)	2026/1/1	5
+groups	30	2147483647:4.5	-1:-2.84,100:-1.66	
+day	30	All	None	2026/1/1	-3,8
+day	30	All	None	2025/12/31	1000
+day	30	All	Some(-1)	2026/1/1	-3,8
+day	30	All	Some(-1)	2025/12/31	1000
+day	30	MyPayments	Some(-1)	2026/1/1	8
+day	30	MyDebts	Some(-1)	2026/1/1	-3,8
+groups	31	2147483647:3.0	-2147483648:-0.75,0:-0.75,4:-0.75,2147483646:-0.75	
+day	31	All	None	2026/1/2	41
+day	31	All	Some(2147483646)	2026/1/2	41
+day	31	MyDebts	Some(2147483646)	2026/1/2	41
+groups	32	100:1.0		
+day	32	All	None	2025/12/31	3
+day	32	All	Some(100)	2025/12/31	3
+day	32	MyPayments	Some(100)	2025/12/31	3
+groups	33	-2147483648:0.97,2147483647:0.29999999999999993	2147483646:-0.7100000000000001,0:-0.7000000000000001,11:-0.55,2000000000:-0.14	
+day	33	All	None	2026/1/2	0
+day	33	All	None	2026/1/1	41
+day	33	All	Some(2147483646)	2026/1/2	0
+day	33	All	Some(2147483646)	2026/1/1	41
+day	33	MyDebts	Some(2147483646)	2026/1/2	0
+day	33	MyDebts	Some(2147483646)	2026/1/1	41
+groups	34	2000000000:4.25	2147483647:-4.25	
+day	34	All	None	2026/1/2	2147483647,8,5
+day	34	All	None	2026/1/1	-2147483648,1000,41
+day	34	All	None	2025/12/31	0
+day	34	All	Some(2000000000)	2026/1/2	2147483647,8,5
+day	34	All	Some(2000000000)	2026/1/1	-2147483648,1000,41
+day	34	All	Some(2000000000)	2025/12/31	0
+day	34	MyPayments	Some(2000000000)	2026/1/2	8,5
+day	34	MyPayments	Some(2000000000)	2026/1/1	-2147483648,1000
+day	34	MyPayments	Some(2000000000)	2025/12/31	0
+day	34	MyDebts	Some(2000000000)	2026/1/2	2147483647,8,5
+day	34	MyDebts	Some(2000000000)	2026/1/1	-2147483648,41
+day	34	MyDebts	Some(2000000000)	2025/12/31	0
+groups	35		100:-6.0	0,-5
+day	35	All	None	2026/1/1	-1000
+day	35	All	Some(0)	2026/1/1	-1000
+groups	36	2147483647:3.0,-2147483647:0.5	0:-2.5	2,-1
+day	36	All	None	2026/1/2	2147483647
+day	36	All	None	2026/1/1	-2
+day	36	All	None	2025/12/31	8
+day	36	All	Some(2)	2026/1/2	2147483647
+day	36	All	Some(2)	2026/1/1	-2
+day	36	All	Some(2)	2025/12/31	8
+groups	37	2147483646:1.2999999999999998,-1:0.35	4:-1.32,0:-1.04,-5:-0.7000000000000001,2000000000:-0.21000000000000008	
+day	37	All	None	2026/1/2	21,0
+day	37	All	None	2026/1/1	1000,3
+day	37	All	Some(0)	2026/1/2	21,0
+day	37	All	Some(0)	2026/1/1	1000,3
+day	37	MyDebts	Some(0)	2026/1/2	21
+day	37	MyDebts	Some(0)	2026/1/1	1000,3
+groups	38	2147483646:6.33,-2147483648:4.08,-5:1.42,-1:0.75	7:-0.84,100:-0.75	
+day	38	All	None	2026/1/2	40,0
+day	38	All	None	2026/1/1	-2147483648,3
+day	38	All	None	2025/12/31	41
+day	38	All	Some(7)	2026/1/2	40,0
+day	38	All	Some(7)	2026/1/1	-2147483648,3
+day	38	All	Some(7)	2025/12/31	41
+day	38	MyDebts	Some(7)	2026/1/2	40
+day	38	MyDebts	Some(7)	2025/12/31	41
+groups	39	3:4.41	-2147483647:-4.41	
+day	39	All	None	2026/1/2	40,13
+day	39	All	None	2026/1/1	-3,2147483647,41,5,2
+day	39	All	None	2025/12/31	-1000
+day	39	All	Some(3)	2026/1/2	40,13
+day	39	All	Some(3)	2026/1/1	-3,2147483647,41,5,2
+day	39	All	Some(3)	2025/12/31	-1000
+day	39	MyPayments	Some(3)	2026/1/2	13
+day	39	MyPayments	Some(3)	2026/1/1	-3,2147483647,41,5,2
+day	39	MyDebts	Some(3)	2026/1/2	13
+day	39	MyDebts	Some(3)	2026/1/1	-3,2
+groups	40	-2147483648:2.9799999999999995,-1:0.4700000000000002	11:-1.52	
+day	40	All	None	2026/1/2	41
+day	40	All	None	2026/1/1	13
+day	40	All	None	2025/12/31	40
+day	40	All	Some(-2147483648)	2026/1/2	41
+day	40	All	Some(-2147483648)	2026/1/1	13
+day	40	All	Some(-2147483648)	2025/12/31	40
+day	40	MyPayments	Some(-2147483648)	2026/1/2	41
+day	40	MyDebts	Some(-2147483648)	2026/1/2	41
+day	40	MyDebts	Some(-2147483648)	2026/1/1	13
+groups	41	0:0.83	-1:-0.17,4:-0.17,2147483647:-0.17,2:-0.16	
+day	41	All	None	2025/12/31	5
+day	41	All	Some(2)	2025/12/31	5
+day	41	MyDebts	Some(2)	2025/12/31	5
+groups	42			1,4,10,11,0
+day	42	All	None	2026/1/1	-1000
+day	42	All	Some(1)	2026/1/1	-1000
+groups	43	4:3.54,2000000000:2.0900000000000003,7:0.6999999999999998	2147483646:-6.28,11:-1.38,2:-0.1200000000000001	
+day	43	All	None	2026/1/2	-1
+day	43	All	None	2026/1/1	41,5,2,0
+day	43	All	None	2025/12/31	-2
+day	43	All	Some(2000000000)	2026/1/2	-1
+day	43	All	Some(2000000000)	2026/1/1	41,5,2,0
+day	43	All	Some(2000000000)	2025/12/31	-2
+day	43	MyPayments	Some(2000000000)	2025/12/31	-2
+day	43	MyDebts	Some(2000000000)	2026/1/2	-1
+day	43	MyDebts	Some(2000000000)	2026/1/1	41,5,2
+groups	44	4:4.96	-1:-2.85	
+day	44	All	None	2026/1/2	-3,-1,2147483647,0
+day	44	All	None	2026/1/1	-2147483648,41,13,1
+day	44	All	Some(-1)	2026/1/2	-3,-1,2147483647,0
+day	44	All	Some(-1)	2026/1/1	-2147483648,41,13,1
+day	44	MyPayments	Some(-1)	2026/1/2	-3,0
+day	44	MyPayments	Some(-1)	2026/1/1	1
+day	44	MyDebts	Some(-1)	2026/1/2	-3
+day	44	MyDebts	Some(-1)	2026/1/1	-2147483648,41,13,1
+groups	45			-2147483648,4,-2147483647
+groups	46	2147483646:1.5099999999999998	3:-4.51,-1:-4.5	
+day	46	All	None	2026/1/2	2147483647
+day	46	All	None	2026/1/1	-2147483648,-1,2
+day	46	All	None	2025/12/31	-3
+day	46	All	Some(-1)	2026/1/2	2147483647
+day	46	All	Some(-1)	2026/1/1	-2147483648,-1,2
+day	46	All	Some(-1)	2025/12/31	-3
+day	46	MyPayments	Some(-1)	2026/1/1	2
+day	46	MyDebts	Some(-1)	2026/1/2	2147483647
+day	46	MyDebts	Some(-1)	2026/1/1	-2147483648,-1,2
+groups	47	-5:2.3899999999999997	11:-3.1100000000000003	
+day	47	All	None	2026/1/2	1000,13
+day	47	All	None	2026/1/1	-1000
+day	47	All	Some(11)	2026/1/2	1000,13
+day	47	All	Some(11)	2026/1/1	-1000
+day	47	MyDebts	Some(11)	2026/1/2	1000
+day	47	MyDebts	Some(11)	2026/1/1	-1000
+groups	48			2,10,1,100
+groups	49	2:1.6599999999999997,-1:1.6500000000000004,-2147483647:0.8300000000000001	1:-1.4300000000000002,-2147483648:-1.35,4:-0.3500000000000001	
+day	49	All	None	2026/1/2	40
+day	49	All	None	2026/1/1	-2147483648,41,21
+day	49	All	None	2025/12/31	2147483647
+day	49	All	Some(2)	2026/1/2	40
+day	49	All	Some(2)	2026/1/1	-2147483648,41,21
+day	49	All	Some(2)	2025/12/31	2147483647
+day	49	MyPayments	Some(2)	2026/1/1	-2147483648,41
+day	49	MyDebts	Some(2)	2026/1/1	-2147483648
+day	49	MyDebts	Some(2)	2025/12/31	2147483647
+groups	50	-5:0.45,0:0.45	2000000000:-0.30000000000000004	
+day	50	All	None	2026/1/1	41,40
+day	50	All	Some(2000000000)	2026/1/1	41,40
+day	50	MyPayments	Some(2000000000)	2026/1/1	41
+day	50	MyDebts	Some(2000000000)	2026/1/1	41,40
+groups	51		10:-0.5	
+day	51	All	None	2026/1/2	-3,1000,3
+day	51	All	Some(10)	2026/1/2	-3,1000,3
+day	51	MyPayments	Some(10)	2026/1/2	-3
+day	51	MyDebts	Some(10)	2026/1/2	-3
+groups	52	2:3.5,-2147483647:1.35	3:-2.15,10:-1.75,1:-0.1499999999999999	
+day	52	All	None	2026/1/2	8
+day	52	All	None	2026/1/1	2147483647,41
+day	52	All	None	2025/12/31	21
+day	52	All	Some(-2147483647)	2026/1/2	8
+day	52	All	Some(-2147483647)	2026/1/1	2147483647,41
+day	52	All	Some(-2147483647)	2025/12/31	21
+day	52	MyPayments	Some(-2147483647)	2025/12/31	21
+day	52	MyDebts	Some(-2147483647)	2026/1/2	8
+day	52	MyDebts	Some(-2147483647)	2026/1/1	2147483647,41
+groups	53		2147483646:-0.01	2147483647,2000000000
+day	53	All	None	2026/1/2	3
+day	53	All	Some(2147483647)	2026/1/2	3
+groups	54	-1:1.33,2:0.6699999999999999,2000000000:0.6600000000000001	-5:-2.24,100:-0.41999999999999993	
+day	54	All	None	2026/1/2	41,1
+day	54	All	None	2026/1/1	-3,1000,13
+day	54	All	None	2025/12/31	8
+day	54	All	Some(-1)	2026/1/2	41,1
+day	54	All	Some(-1)	2026/1/1	-3,1000,13
+day	54	All	Some(-1)	2025/12/31	8
+day	54	MyPayments	Some(-1)	2025/12/31	8
+day	54	MyDebts	Some(-1)	2026/1/2	41,1
+groups	55	-2147483648:1.2400000000000002,7:1.08	2147483647:-3.09,4:-0.55,11:-0.09000000000000008	
+day	55	All	None	2026/1/2	-1000,-3,0
+day	55	All	None	2026/1/1	-2,8
+day	55	All	Some(4)	2026/1/2	-1000,-3,0
+day	55	All	Some(4)	2026/1/1	-2,8
+day	55	MyDebts	Some(4)	2026/1/2	-3
+groups	56	0:2.25	1:-2.25	2,-5,2000000000
+day	56	All	None	2026/1/2	5
+day	56	All	Some(1)	2026/1/2	5
+day	56	MyPayments	Some(1)	2026/1/2	5
+day	56	MyDebts	Some(1)	2026/1/2	5
+groups	57	-2147483647:2.09	-1:-2.0	
+day	57	All	None	2026/1/2	2147483647
+day	57	All	None	2026/1/1	-2,-1000,5
+day	57	All	None	2025/12/31	13
+day	57	All	Some(-2147483647)	2026/1/2	2147483647
+day	57	All	Some(-2147483647)	2026/1/1	-2,-1000,5
+day	57	All	Some(-2147483647)	2025/12/31	13
+day	57	MyPayments	Some(-2147483647)	2026/1/2	2147483647
+day	57	MyPayments	Some(-2147483647)	2026/1/1	-1000,5
+day	57	MyPayments	Some(-2147483647)	2025/12/31	13
+day	57	MyDebts	Some(-2147483647)	2026/1/2	2147483647
+day	57	MyDebts	Some(-2147483647)	2026/1/1	-2,-1000,5
+day	57	MyDebts	Some(-2147483647)	2025/12/31	13
+groups	58			2147483646,-2147483648,7,3,-5
+groups	59	-2147483648:1.91,10:0.6599999999999999	-5:-2.9,0:-1.65,1:-0.5900000000000001	
+day	59	All	None	2026/1/2	1000,21
+day	59	All	None	2026/1/1	-1000,-2
+day	59	All	None	2025/12/31	-3
+day	59	All	Some(-5)	2026/1/2	1000,21
+day	59	All	Some(-5)	2026/1/1	-1000,-2
+day	59	All	Some(-5)	2025/12/31	-3
+day	59	MyPayments	Some(-5)	2025/12/31	-3
+day	59	MyDebts	Some(-5)	2026/1/2	1000
+day	59	MyDebts	Some(-5)	2026/1/1	-1000,-2
+day	59	MyDebts	Some(-5)	2025/12/31	-3
+groups	60	7:5.8,2147483646:1.75,10:0.55,2:0.19	1:-3.55,3:-1.25	
+day	60	All	None	2026/1/2	-1000,8
+day	60	All	None	2026/1/1	1000,13,3
+day	60	All	None	2025/12/31	5,1,0
+day	60	All	Some(7)	2026/1/2	-1000,8
+day	60	All	Some(7)	2026/1/1	1000,13,3
+day	60	All	Some(7)	2025/12/31	5,1,0
+day	60	MyPayments	Some(7)	2026/1/1	13,3
+day	60	MyPayments	Some(7)	2025/12/31	5
+day	60	MyDebts	Some(7)	2026/1/2	-1000
+day	60	MyDebts	Some(7)	2026/1/1	1000
+day	60	MyDebts	Some(7)	2025/12/31	5,0
+groups	61	11:3.0,7:1.9100000000000001	-2147483648:-3.35	
+day	61	All	None	2026/1/2	-1000,-1,13,0
+day	61	All	None	2026/1/1	-2147483648
+day	61	All	None	2025/12/31	-2
+day	61	All	Some(-2147483648)	2026/1/2	-1000,-1,13,0
+day	61	All	Some(-2147483648)	2026/1/1	-2147483648
+day	61	All	Some(-2147483648)	2025/12/31	-2
+day	61	MyDebts	Some(-2147483648)	2026/1/2	-1000,-1,13
+day	61	MyDebts	Some(-2147483648)	2026/1/1	-2147483648
+day	61	MyDebts	Some(-2147483648)	2025/12/31	-2
+groups	62			-2147483647,0,-2147483648,1
+groups	63		2147483647:-4.15,3:-0.9,-2147483647:-0.4900000000000002,2000000000:-0.4900000000000002	
+day	63	All	None	2026/1/2	-2147483648,-1,41,21
+day	63	All	None	2026/1/1	-2,1
+day	63	All	Some(3)	2026/1/2	-2147483648,-1,41,21
+day	63	All	Some(3)	2026/1/1	-2,1
+day	63	MyPayments	Some(3)	2026/1/1	1
+day	63	MyDebts	Some(3)	2026/1/2	-2147483648,-1,41
+groups	64	-5:5.5,7:3.33	-2147483648:-3.6000000000000005,4:-2.01,2147483646:-1.61	
+day	64	All	None	2026/1/2	-2,-2147483648,5
+day	64	All	None	2026/1/1	-3,2147483647,40,0
+day	64	All	Some(4)	2026/1/2	-2,-2147483648,5
+day	64	All	Some(4)	2026/1/1	-3,2147483647,40,0
+day	64	MyPayments	Some(4)	2026/1/1	0
+day	64	MyDebts	Some(4)	2026/1/2	-2
+day	64	MyDebts	Some(4)	2026/1/1	40
+groups	65	2000000000:4.0	-2147483648:-2.0,0:-2.0	
+day	65	All	None	2026/1/1	1000
+day	65	All	Some(-2147483648)	2026/1/1	1000
+day	65	MyDebts	Some(-2147483648)	2026/1/1	1000
+groups	66			10,2000000000,-2147483648
+groups	67	-2147483647:0.5,4:0.5	2:-0.34,-2147483648:-0.33,2147483647:-0.33	3
+day	67	All	None	2026/1/1	-1000
+day	67	All	Some(2)	2026/1/1	-1000
+day	67	MyDebts	Some(2)	2026/1/1	-1000
+groups	68	100:1.0	2147483647:-1.0000000000000002	
+day	68	All	None	2026/1/2	1000
+day	68	All	None	2026/1/1	-1,-2147483648,-2,40,21,5
+day	68	All	None	2025/12/31	-3
+day	68	All	Some(2147483647)	2026/1/2	1000
+day	68	All	Some(2147483647)	2026/1/1	-1,-2147483648,-2,40,21,5
+day	68	All	Some(2147483647)	2025/12/31	-3
+day	68	MyPayments	Some(2147483647)	2026/1/1	-2147483648,-2,40,21,5
+day	68	MyDebts	Some(2147483647)	2026/1/2	1000
+day	68	MyDebts	Some(2147483647)	2026/1/1	-1,-2147483648,-2,40,21,5
+groups	69	10:3.83,4:3.08,2147483647:2.07,2000000000:0.22999999999999998	11:-5.85,-2147483648:-1.35	
+day	69	All	None	2026/1/2	41,13
+day	69	All	None	2026/1/1	-2147483648,2147483647,2
+day	69	All	None	2025/12/31	3
+day	69	All	Some(11)	2026/1/2	41,13
+day	69	All	Some(11)	2026/1/1	-2147483648,2147483647,2
+day	69	All	Some(11)	2025/12/31	3
+day	69	MyDebts	Some(11)	2026/1/2	13
+day	69	MyDebts	Some(11)	2026/1/1	-2147483648,2
+groups	70	0:6.0,100:1.0	2147483647:-7.0	10
+day	70	All	None	2026/1/2	21,13,0
+day	70	All	None	2026/1/1	1000,8,2
+day	70	All	Some(10)	2026/1/2	21,13,0
+day	70	All	Some(10)	2026/1/1	1000,8,2
+day	70	MyPayments	Some(10)	2026/1/2	21,0
+day	70	MyPayments	Some(10)	2026/1/1	2
+day	70	MyDebts	Some(10)	2026/1/2	21,0
+day	70	MyDebts	Some(10)	2026/1/1	1000
+groups	71			10,11,2147483646
+day	71	All	None	2026/1/1	41
+day	71	All	Some(10)	2026/1/1	41
+groups	72	3:1.8399999999999999,-2147483648:0.33000000000000007	2147483646:-5.5,2:-0.5	
+day	72	All	None	2026/1/1	2147483647,1000,21,3
+day	72	All	None	2025/12/31	-1
+day	72	All	Some(2)	2026/1/1	2147483647,1000,21,3
+day	72	All	Some(2)	2025/12/31	-1
+day	72	MyPayments	Some(2)	2026/1/1	2147483647,21
+day	72	MyDebts	Some(2)	2026/1/1	21,3
+groups	73	2147483647:0.8,-2147483648:0.55,2:0.55	7:-0.95,2000000000:-0.95	-1
+day	73	All	None	2026/1/2	-2
+day	73	All	None	2025/12/31	8
+day	73	All	Some(2000000000)	2026/1/2	-2
+day	73	All	Some(2000000000)	2025/12/31	8
+day	73	MyDebts	Some(2000000000)	2026/1/2	-2
+day	73	MyDebts	Some(2000000000)	2025/12/31	8
+groups	74			4,2147483646,0,-2147483647,1
+groups	75			1,2,0,-2147483648,10,100
+groups	76	11:3.2800000000000002,2147483647:0.54,-5:0.29000000000000004	3:-1.72,1:-0.21999999999999997,-2147483648:-0.21	
+day	76	All	None	2026/1/2	1000,41
+day	76	All	None	2025/12/31	-3,21
+day	76	All	Some(3)	2026/1/2	1000,41
+day	76	All	Some(3)	2025/12/31	-3,21
+day	76	MyDebts	Some(3)	2026/1/2	41
+day	76	MyDebts	Some(3)	2025/12/31	21
+groups	77	2147483647:4.3	2147483646:-1.69,10:-1.5,-5:-0.2,2:-0.01	
+day	77	All	None	2026/1/2	-1
+day	77	All	None	2026/1/1	1
+day	77	All	None	2025/12/31	13
+day	77	All	Some(10)	2026/1/2	-1
+day	77	All	Some(10)	2026/1/1	1
+day	77	All	Some(10)	2025/12/31	13
+day	77	MyDebts	Some(10)	2026/1/1	1
+day	77	MyDebts	Some(10)	2025/12/31	13
+groups	78	3:3.75,2000000000:3.0,2:1.7400000000000002,100:1.5	4:-7.91,1:-2.08	
+day	78	All	None	2026/1/2	-1,8,2
+day	78	All	None	2026/1/1	1000
+day	78	All	None	2025/12/31	0
+day	78	All	Some(2)	2026/1/2	-1,8,2
+day	78	All	Some(2)	2026/1/1	1000
+day	78	All	Some(2)	2025/12/31	0
+day	78	MyPayments	Some(2)	2026/1/2	-1,2
+day	78	MyPayments	Some(2)	2025/12/31	0
+day	78	MyDebts	Some(2)	2026/1/2	-1,8
+day	78	MyDebts	Some(2)	2025/12/31	0
+groups	79	11:3.74,4:1.0	-5:-4.25,2:-0.49	
+day	79	All	None	2026/1/2	-1000,13,3
+day	79	All	None	2026/1/1	8
+day	79	All	None	2025/12/31	-3
+day	79	All	Some(11)	2026/1/2	-1000,13,3
+day	79	All	Some(11)	2026/1/1	8
+day	79	All	Some(11)	2025/12/31	-3
+day	79	MyPayments	Some(11)	2026/1/2	-1000
+day	79	MyPayments	Some(11)	2025/12/31	-3
+day	79	MyDebts	Some(11)	2026/1/2	13,3
+day	79	MyDebts	Some(11)	2026/1/1	8
+groups	80	10:5.0,1:2.76	-1:-7.75,3:-0.009999999999999787	
+day	80	All	None	2026/1/2	-1000,-3,21
+day	80	All	None	2026/1/1	-2147483648
+day	80	All	None	2025/12/31	8
+day	80	All	Some(10)	2026/1/2	-1000,-3,21
+day	80	All	Some(10)	2026/1/1	-2147483648
+day	80	All	Some(10)	2025/12/31	8
+day	80	MyPayments	Some(10)	2026/1/1	-2147483648
+day	80	MyPayments	Some(10)	2025/12/31	8
+day	80	MyDebts	Some(10)	2025/12/31	8
+groups	81	-2147483647:3.1100000000000003,2:2.84,7:1.12	100:-4.41,2147483647:-2.66	
+day	81	All	None	2026/1/2	-1000,-3,40
+day	81	All	None	2026/1/1	-2147483648,1
+day	81	All	Some(7)	2026/1/2	-1000,-3,40
+day	81	All	Some(7)	2026/1/1	-2147483648,1
+day	81	MyPayments	Some(7)	2026/1/2	-3,40
+day	81	MyPayments	Some(7)	2026/1/1	1
+day	81	MyDebts	Some(7)	2026/1/2	-1000,-3
+day	81	MyDebts	Some(7)	2026/1/1	-2147483648
+groups	82	3:1.63,0:1.1100000000000003	-2147483647:-0.87	
+day	82	All	None	2026/1/2	40,13,5,1
+day	82	All	None	2025/12/31	41,21
+day	82	All	Some(0)	2026/1/2	40,13,5,1
+day	82	All	Some(0)	2025/12/31	41,21
+day	82	MyPayments	Some(0)	2026/1/2	40,13,5
+day	82	MyPayments	Some(0)	2025/12/31	41
+day	82	MyDebts	Some(0)	2026/1/2	13,5,1
+day	82	MyDebts	Some(0)	2025/12/31	41,21
+groups	83	-2147483647:5.58,1:2.5,2147483647:0.75	-1:-8.83	
+day	83	All	None	2026/1/2	2147483647,41,1
+day	83	All	None	2026/1/1	-3,-2147483648,5,0
+day	83	All	Some(-2147483647)	2026/1/2	2147483647,41,1
+day	83	All	Some(-2147483647)	2026/1/1	-3,-2147483648,5,0
+day	83	MyPayments	Some(-2147483647)	2026/1/2	41,1
+day	83	MyPayments	Some(-2147483647)	2026/1/1	-3,5
+day	83	MyDebts	Some(-2147483647)	2026/1/2	1
+day	83	MyDebts	Some(-2147483647)	2026/1/1	-3,-2147483648,0
+groups	84		4:-2.25,11:-0.75	
+day	84	All	None	2026/1/2	-1000,2
+day	84	All	None	2026/1/1	0
+day	84	All	None	2025/12/31	2147483647
+day	84	All	Some(11)	2026/1/2	-1000,2
+day	84	All	Some(11)	2026/1/1	0
+day	84	All	Some(11)	2025/12/31	2147483647
+day	84	MyPayments	Some(11)	2026/1/2	2
+day	84	MyPayments	Some(11)	2026/1/1	0
+day	84	MyPayments	Some(11)	2025/12/31	2147483647
+day	84	MyDebts	Some(11)	2026/1/2	-1000,2
+day	84	MyDebts	Some(11)	2026/1/1	0
+day	84	MyDebts	Some(11)	2025/12/31	2147483647
+groups	85	2000000000:2.5,-2147483647:1.3800000000000001,-1:1.0899999999999999,2147483647:0.09999999999999998	2147483646:-2.54,100:-2.25	
+day	85	All	None	2026/1/2	-3
+day	85	All	None	2026/1/1	1
+day	85	All	None	2025/12/31	-1000,2147483647,8
+day	85	All	Some(2147483646)	2026/1/2	-3
+day	85	All	Some(2147483646)	2026/1/1	1
+day	85	All	Some(2147483646)	2025/12/31	-1000,2147483647,8
+day	85	MyPayments	Some(2147483646)	2026/1/2	-3
+day	85	MyPayments	Some(2147483646)	2026/1/1	1
+day	85	MyDebts	Some(2147483646)	2026/1/2	-3
+day	85	MyDebts	Some(2147483646)	2025/12/31	2147483647,8
+groups	86	3:1.17	-2147483648:-5.84,1:-1.5	
+day	86	All	None	2026/1/2	2147483647,2
+day	86	All	None	2025/12/31	-1,5
+day	86	All	Some(1)	2026/1/2	2147483647,2
+day	86	All	Some(1)	2025/12/31	-1,5
+day	86	MyPayments	Some(1)	2026/1/2	2147483647
+day	86	MyDebts	Some(1)	2025/12/31	-1,5
+groups	87			1
+groups	88	-5:2.03,-2147483647:1.27	2147483646:-0.97,3:-0.37	
+day	88	All	None	2026/1/2	-3,-2,1
+day	88	All	None	2026/1/1	8
+day	88	All	Some(-5)	2026/1/2	-3,-2,1
+day	88	All	Some(-5)	2026/1/1	8
+day	88	MyPayments	Some(-5)	2026/1/2	-3
+day	88	MyDebts	Some(-5)	2026/1/2	-3,1
+day	88	MyDebts	Some(-5)	2026/1/1	8
+groups	89	-2147483647:0.37	100:-0.38	
+day	89	All	None	2026/1/2	-1,40,2
+day	89	All	None	2026/1/1	8,1
+day	89	All	Some(100)	2026/1/2	-1,40,2
+day	89	All	Some(100)	2026/1/1	8,1
+day	89	MyPayments	Some(100)	2026/1/2	2
+day	89	MyPayments	Some(100)	2026/1/1	1
+day	89	MyDebts	Some(100)	2026/1/2	-1,40,2
+day	89	MyDebts	Some(100)	2026/1/1	8,1
+groups	90	2:1.4299999999999997,100:1.42,2000000000:0.42999999999999994,2147483647:0.42000000000000015		
+day	90	All	None	2026/1/1	13
+day	90	All	None	2025/12/31	-1000,40
+day	90	All	Some(100)	2026/1/1	13
+day	90	All	Some(100)	2025/12/31	-1000,40
+day	90	MyPayments	Some(100)	2025/12/31	-1000,40
+day	90	MyDebts	Some(100)	2026/1/1	13
+day	90	MyDebts	Some(100)	2025/12/31	40
+groups	91	-1:1.0599999999999998	-5:-4.94,10:-2.73,11:-0.03000000000000025	
+day	91	All	None	2026/1/2	-1,1000,0
+day	91	All	None	2026/1/1	-1000,-2,40,13
+day	91	All	None	2025/12/31	-2147483648
+day	91	All	Some(10)	2026/1/2	-1,1000,0
+day	91	All	Some(10)	2026/1/1	-1000,-2,40,13
+day	91	All	Some(10)	2025/12/31	-2147483648
+day	91	MyPayments	Some(10)	2026/1/2	0
+day	91	MyPayments	Some(10)	2026/1/1	13
+day	91	MyPayments	Some(10)	2025/12/31	-2147483648
+day	91	MyDebts	Some(10)	2026/1/2	-1,1000,0
+day	91	MyDebts	Some(10)	2026/1/1	-1000,13
+groups	92	-5:2.0,2147483646:1.0	-2147483647:-0.5	
+day	92	All	None	2026/1/2	-1000
+day	92	All	None	2026/1/1	-2
+day	92	All	Some(-2147483647)	2026/1/2	-1000
+day	92	All	Some(-2147483647)	2026/1/1	-2
+day	92	MyDebts	Some(-2147483647)	2026/1/1	-2
+groups	93	11:3.75,-5:2.25	2147483646:-3.25,2:-2.5,-2147483647:-0.25	
+day	93	All	None	2026/1/2	1000,5
+day	93	All	None	2026/1/1	-2
+day	93	All	Some(11)	2026/1/2	1000,5
+day	93	All	Some(11)	2026/1/1	-2
+day	93	MyPayments	Some(11)	2026/1/2	1000
+day	93	MyPayments	Some(11)	2026/1/1	-2
+groups	94			1,10
+day	94	All	None	2026/1/1	40
+day	94	All	Some(1)	2026/1/1	40
+day	94	MyPayments	Some(1)	2026/1/1	40
+day	94	MyDebts	Some(1)	2026/1/1	40
+groups	95		3:-1.58,2147483646:-0.17999999999999972	
+day	95	All	None	2026/1/2	2147483647,3
+day	95	All	None	2026/1/1	-1,13,5
+day	95	All	None	2025/12/31	-3
+day	95	All	Some(3)	2026/1/2	2147483647,3
+day	95	All	Some(3)	2026/1/1	-1,13,5
+day	95	All	Some(3)	2025/12/31	-3
+day	95	MyPayments	Some(3)	2026/1/2	2147483647,3
+day	95	MyPayments	Some(3)	2026/1/1	-1
+day	95	MyDebts	Some(3)	2026/1/2	2147483647,3
+day	95	MyDebts	Some(3)	2026/1/1	13,5
+groups	96			2000000000
+day	96	All	None	2026/1/2	1000
+day	96	All	None	2026/1/1	40,21,13,2,0
+day	96	All	Some(2000000000)	2026/1/2	1000
+day	96	All	Some(2000000000)	2026/1/1	40,21,13,2,0
+day	96	MyPayments	Some(2000000000)	2026/1/2	1000
+day	96	MyPayments	Some(2000000000)	2026/1/1	40,21,13,2,0
+day	96	MyDebts	Some(2000000000)	2026/1/2	1000
+day	96	MyDebts	Some(2000000000)	2026/1/1	40,21,13,2,0
+groups	97	-2147483648:0.6799999999999999,2147483647:0.6699999999999999	4:-0.5700000000000001,-1:-0.38,1:-0.2,100:-0.2	
+day	97	All	None	2026/1/2	1
+day	97	All	None	2025/12/31	-2
+day	97	All	Some(-1)	2026/1/2	1
+day	97	All	Some(-1)	2025/12/31	-2
+day	97	MyDebts	Some(-1)	2026/1/2	1
+groups	98	2000000000:1.76		
+day	98	All	None	2026/1/2	-2147483648,-1000
+day	98	All	None	2026/1/1	40,3
+day	98	All	None	2025/12/31	13
+day	98	All	Some(2000000000)	2026/1/2	-2147483648,-1000
+day	98	All	Some(2000000000)	2026/1/1	40,3
+day	98	All	Some(2000000000)	2025/12/31	13
+day	98	MyPayments	Some(2000000000)	2026/1/2	-2147483648,-1000
+day	98	MyPayments	Some(2000000000)	2026/1/1	40
+day	98	MyPayments	Some(2000000000)	2025/12/31	13
+day	98	MyDebts	Some(2000000000)	2026/1/2	-2147483648,-1000
+day	98	MyDebts	Some(2000000000)	2026/1/1	40,3
+day	98	MyDebts	Some(2000000000)	2025/12/31	13
+groups	99	7:1.0	11:-0.5,2147483646:-0.5	
+day	99	All	None	2026/1/1	21
+day	99	All	Some(2147483646)	2026/1/1	21
+day	99	MyDebts	Some(2147483646)	2026/1/1	21
+groups	100	3:3.0	-1:-3.0	
+day	100	All	None	2025/12/31	-2147483648
+day	100	All	Some(-1)	2025/12/31	-2147483648
+day	100	MyPayments	Some(-1)	2025/12/31	-2147483648
+day	100	MyDebts	Some(-1)	2025/12/31	-2147483648
+groups	101	3:3.9,11:3.7399999999999998	7:-5.7700000000000005,1:-1.77,4:-0.1000000000000002	
+day	101	All	None	2026/1/2	-3,-1,5,1
+day	101	All	None	2026/1/1	13,8
+day	101	All	Some(7)	2026/1/2	-3,-1,5,1
+day	101	All	Some(7)	2026/1/1	13,8
+day	101	MyPayments	Some(7)	2026/1/2	-1
+day	101	MyDebts	Some(7)	2026/1/2	-3,-1,5,1
+day	101	MyDebts	Some(7)	2026/1/1	13,8
+groups	102			1
+day	102	All	None	2026/1/2	-3,13
+day	102	All	None	2025/12/31	-2147483648,2147483647,5,2,1
+day	102	All	Some(1)	2026/1/2	-3,13
+day	102	All	Some(1)	2025/12/31	-2147483648,2147483647,5,2,1
+day	102	MyPayments	Some(1)	2026/1/2	-3,13
+day	102	MyPayments	Some(1)	2025/12/31	-2147483648,2147483647,5,2,1
+day	102	MyDebts	Some(1)	2026/1/2	-3,13
+day	102	MyDebts	Some(1)	2025/12/31	-2147483648,2147483647,5,2,1
+groups	103	0:8.16,2147483647:1.17	-2147483648:-5.5,2147483646:-1.5	1
+day	103	All	None	2026/1/2	0
+day	103	All	None	2026/1/1	-1,-1000,-3,5
+day	103	All	Some(2147483647)	2026/1/2	0
+day	103	All	Some(2147483647)	2026/1/1	-1,-1000,-3,5
+day	103	MyPayments	Some(2147483647)	2026/1/2	0
+day	103	MyPayments	Some(2147483647)	2026/1/1	5
+day	103	MyDebts	Some(2147483647)	2026/1/1	-1,-3,5
+groups	104	-2147483648:1.5,-2147483647:0.25	2:-1.25	7
+day	104	All	None	2026/1/2	40
+day	104	All	None	2026/1/1	41
+day	104	All	Some(2)	2026/1/2	40
+day	104	All	Some(2)	2026/1/1	41
+day	104	MyDebts	Some(2)	2026/1/2	40
+day	104	MyDebts	Some(2)	2026/1/1	41
+groups	105	-1:2.74	1:-2.59,-2147483647:-0.1499999999999999	
+day	105	All	None	2026/1/2	-1000,41,21,13,5,0
+day	105	All	None	2025/12/31	-2,-2147483648
+day	105	All	Some(1)	2026/1/2	-1000,41,21,13,5,0
+day	105	All	Some(1)	2025/12/31	-2,-2147483648
+day	105	MyPayments	Some(1)	2026/1/2	13
+day	105	MyPayments	Some(1)	2025/12/31	-2
+day	105	MyDebts	Some(1)	2026/1/2	41,13,5,0
+day	105	MyDebts	Some(1)	2025/12/31	-2,-2147483648
+groups	106	-2147483648:4.449999999999999,100:1.8099999999999998	2147483646:-3.88,10:-1.12,1:-0.8600000000000001,11:-0.11000000000000004	
+day	106	All	None	2026/1/2	-2147483648,2147483647,40,1
+day	106	All	None	2026/1/1	-2,21
+day	106	All	Some(-2147483648)	2026/1/2	-2147483648,2147483647,40,1
+day	106	All	Some(-2147483648)	2026/1/1	-2,21
+day	106	MyPayments	Some(-2147483648)	2026/1/2	-2147483648,2147483647
+day	106	MyPayments	Some(-2147483648)	2026/1/1	-2,21
+day	106	MyDebts	Some(-2147483648)	2026/1/2	-2147483648
+day	106	MyDebts	Some(-2147483648)	2026/1/1	-2
+groups	107			-5,-1,10,100,1,2000000000
+groups	108			4,0
+day	108	All	None	2026/1/2	-2147483648,2
+day	108	All	None	2026/1/1	8
+day	108	All	None	2025/12/31	-1000,40
+day	108	All	Some(4)	2026/1/2	-2147483648,2
+day	108	All	Some(4)	2026/1/1	8
+day	108	All	Some(4)	2025/12/31	-1000,40
+day	108	MyPayments	Some(4)	2026/1/2	-2147483648,2
+day	108	MyPayments	Some(4)	2026/1/1	8
+day	108	MyPayments	Some(4)	2025/12/31	40
+day	108	MyDebts	Some(4)	2026/1/2	-2147483648,2
+day	108	MyDebts	Some(4)	2026/1/1	8
+day	108	MyDebts	Some(4)	2025/12/31	40
+groups	109	1:1.33,10:1.0	11:-0.6699999999999999	2147483647,-5
+day	109	All	None	2026/1/2	3,2
+day	109	All	None	2026/1/1	-2
+day	109	All	Some(1)	2026/1/2	3,2
+day	109	All	Some(1)	2026/1/1	-2
+day	109	MyPayments	Some(1)	2026/1/2	2
+day	109	MyDebts	Some(1)	2026/1/2	3
+groups	110	10:0.6699999999999999	-1:-0.8300000000000001	
+day	110	All	None	2026/1/2	-3,41,40,0
+day	110	All	Some(10)	2026/1/2	-3,41,40,0
+day	110	MyPayments	Some(10)	2026/1/2	41,40
+day	110	MyDebts	Some(10)	2026/1/2	-3,0
+groups	111	-2147483648:4.5		
+day	111	All	None	2026/1/2	-2147483648
+day	111	All	None	2026/1/1	13
+day	111	All	None	2025/12/31	-3,5,3
+day	111	All	Some(-2147483648)	2026/1/2	-2147483648
+day	111	All	Some(-2147483648)	2026/1/1	13
+day	111	All	Some(-2147483648)	2025/12/31	-3,5,3
+day	111	MyPayments	Some(-2147483648)	2026/1/2	-2147483648
+day	111	MyPayments	Some(-2147483648)	2026/1/1	13
+day	111	MyPayments	Some(-2147483648)	2025/12/31	-3,5,3
+day	111	MyDebts	Some(-2147483648)	2026/1/2	-2147483648
+day	111	MyDebts	Some(-2147483648)	2026/1/1	13
+day	111	MyDebts	Some(-2147483648)	2025/12/31	-3,5,3
+groups	112	-2147483647:2.99	-1:-2.99	
+day	112	All	None	2026/1/2	41,40,21,5,2,1
+day	112	All	None	2026/1/1	13
+day	112	All	None	2025/12/31	8
+day	112	All	Some(-1)	2026/1/2	41,40,21,5,2,1
+day	112	All	Some(-1)	2026/1/1	13
+day	112	All	Some(-1)	2025/12/31	8
+day	112	MyPayments	Some(-1)	2026/1/2	41,40,21,5,2,1
+day	112	MyPayments	Some(-1)	2026/1/1	13
+day	112	MyPayments	Some(-1)	2025/12/31	8
+day	112	MyDebts	Some(-1)	2026/1/2	41,40,21,5,2
+day	112	MyDebts	Some(-1)	2026/1/1	13
+day	112	MyDebts	Some(-1)	2025/12/31	8
+groups	113	-2147483647:2.2199999999999998	1:-1.12	-5
+day	113	All	None	2026/1/2	-2147483648,-1
+day	113	All	None	2025/12/31	21
+day	113	All	Some(1)	2026/1/2	-2147483648,-1
+day	113	All	Some(1)	2025/12/31	21
+day	113	MyDebts	Some(1)	2026/1/2	-2147483648,-1
+day	113	MyDebts	Some(1)	2025/12/31	21
+groups	114			4
+day	114	All	None	2026/1/1	21
+day	114	All	None	2025/12/31	3
+day	114	All	Some(4)	2026/1/1	21
+day	114	All	Some(4)	2025/12/31	3
+day	114	MyPayments	Some(4)	2026/1/1	21
+day	114	MyPayments	Some(4)	2025/12/31	3
+day	114	MyDebts	Some(4)	2026/1/1	21
+day	114	MyDebts	Some(4)	2025/12/31	3
+groups	115	4:6.3999999999999995	2147483646:-2.7199999999999998,0:-1.5,7:-0.43000000000000016,1:-0.3900000000000001,-2147483648:-0.35	
+day	115	All	None	2026/1/2	13,1
+day	115	All	None	2026/1/1	21
+day	115	All	None	2025/12/31	-2147483648,-2,1000,3
+day	115	All	Some(4)	2026/1/2	13,1
+day	115	All	Some(4)	2026/1/1	21
+day	115	All	Some(4)	2025/12/31	-2147483648,-2,1000,3
+day	115	MyPayments	Some(4)	2026/1/2	13
+day	115	MyPayments	Some(4)	2025/12/31	-2147483648,-2
+day	115	MyDebts	Some(4)	2026/1/2	1
+day	115	MyDebts	Some(4)	2026/1/1	21
+day	115	MyDebts	Some(4)	2025/12/31	-2147483648,-2,3
+groups	116	0:5.25	-2147483647:-2.25,-2147483648:-1.5,3:-1.5	
+day	116	All	None	2026/1/1	1000
+day	116	All	None	2025/12/31	-2
+day	116	All	Some(3)	2026/1/1	1000
+day	116	All	Some(3)	2025/12/31	-2
+day	116	MyDebts	Some(3)	2026/1/1	1000
+groups	117		-1:-2.25	
+day	117	All	None	2026/1/2	41,21,5,2,1,0
+day	117	All	None	2025/12/31	40,13
+day	117	All	Some(-1)	2026/1/2	41,21,5,2,1,0
+day	117	All	Some(-1)	2025/12/31	40,13
+day	117	MyPayments	Some(-1)	2026/1/2	41,21,5,2,0
+day	117	MyPayments	Some(-1)	2025/12/31	13
+day	117	MyDebts	Some(-1)	2026/1/2	41,21,5,2,1,0
+groups	118	-2147483647:1.5,2147483646:1.5,10:0.9000000000000004,100:0.9	0:-0.6000000000000001,1:-0.6	
+day	118	All	None	2026/1/2	13,2
+day	118	All	None	2026/1/1	-1000
+day	118	All	Some(1)	2026/1/2	13,2
+day	118	All	Some(1)	2026/1/1	-1000
+day	118	MyDebts	Some(1)	2026/1/1	-1000
+groups	119	2147483646:3.75,100:2.0,7:0.25	2000000000:-6.0	
+day	119	All	None	2026/1/2	-1000,40
+day	119	All	None	2026/1/1	1000,8,5,0
+day	119	All	None	2025/12/31	-2147483648
+day	119	All	Some(2000000000)	2026/1/2	-1000,40
+day	119	All	Some(2000000000)	2026/1/1	1000,8,5,0
+day	119	All	Some(2000000000)	2025/12/31	-2147483648
+day	119	MyPayments	Some(2000000000)	2026/1/1	8,0
+day	119	MyPayments	Some(2000000000)	2025/12/31	-2147483648
+day	119	MyDebts	Some(2000000000)	2026/1/1	1000,5,0
+day	119	MyDebts	Some(2000000000)	2025/12/31	-2147483648
+groups	120	-5:1.66,100:0.84	4:-0.83	
+day	120	All	None	2026/1/2	5
+day	120	All	Some(-5)	2026/1/2	5
+day	120	MyPayments	Some(-5)	2026/1/2	5
+groups	121			2147483646
+groups	122			3,2147483646
+groups	123	0:6.39,-2147483647:0.8899999999999997		
+day	123	All	None	2026/1/2	-3,40
+day	123	All	None	2026/1/1	-2147483648,1,0
+day	123	All	None	2025/12/31	1000
+day	123	All	Some(0)	2026/1/2	-3,40
+day	123	All	Some(0)	2026/1/1	-2147483648,1,0
+day	123	All	Some(0)	2025/12/31	1000
+day	123	MyPayments	Some(0)	2026/1/2	-3
+day	123	MyPayments	Some(0)	2026/1/1	-2147483648,0
+day	123	MyDebts	Some(0)	2026/1/2	-3,40
+day	123	MyDebts	Some(0)	2026/1/1	-2147483648,1
+day	123	MyDebts	Some(0)	2025/12/31	1000
+groups	124	-2147483648:4.25,7:0.5	-1:-1.75,2000000000:-1.75	
+day	124	All	None	2026/1/2	13,3
+day	124	All	Some(2000000000)	2026/1/2	13,3
+day	124	MyDebts	Some(2000000000)	2026/1/2	13,3
+groups	125	-1:6.59,2:4.57,2147483647:0.5999999999999999,1:0.5700000000000001	10:-3.74,0:-2.75	
+day	125	All	None	2026/1/2	2147483647,1000,2
+day	125	All	None	2026/1/1	-1,-3,40
+day	125	All	None	2025/12/31	-1000,3
+day	125	All	Some(2)	2026/1/2	2147483647,1000,2
+day	125	All	Some(2)	2026/1/1	-1,-3,40
+day	125	All	Some(2)	2025/12/31	-1000,3
+day	125	MyPayments	Some(2)	2026/1/2	2147483647,1000,2
+day	125	MyPayments	Some(2)	2026/1/1	-3
+day	125	MyPayments	Some(2)	2025/12/31	-1000
+day	125	MyDebts	Some(2)	2026/1/1	-1,-3,40
+groups	126	1:3.88,2:0.14		
+day	126	All	None	2026/1/2	-2147483648,-2,3
+day	126	All	None	2026/1/1	2
+day	126	All	None	2025/12/31	-1,1000,1
+day	126	All	Some(1)	2026/1/2	-2147483648,-2,3
+day	126	All	Some(1)	2026/1/1	2
+day	126	All	Some(1)	2025/12/31	-1,1000,1
+day	126	MyPayments	Some(1)	2026/1/2	-2,3
+day	126	MyPayments	Some(1)	2025/12/31	-1,1000,1
+day	126	MyDebts	Some(1)	2026/1/2	-2147483648,-2,3
+day	126	MyDebts	Some(1)	2026/1/1	2
+day	126	MyDebts	Some(1)	2025/12/31	1000
+groups	127	2000000000:1.0		2,2147483647
+day	127	All	None	2026/1/2	21
+day	127	All	Some(2)	2026/1/2	21
+groups	128		100:-4.34,10:-3.25	
+day	128	All	None	2026/1/1	2147483647,41,0
+day	128	All	None	2025/12/31	-2,40,8
+day	128	All	Some(100)	2026/1/1	2147483647,41,0
+day	128	All	Some(100)	2025/12/31	-2,40,8
+day	128	MyPayments	Some(100)	2025/12/31	8
+day	128	MyDebts	Some(100)	2026/1/1	2147483647,41
+day	128	MyDebts	Some(100)	2025/12/31	-2,40,8
+groups	129	11:5.77,2147483646:3.7300000000000004	2:-1.48,4:-0.9700000000000002	
+day	129	All	None	2026/1/2	-3,-1,41,21,2,1,0
+day	129	All	Some(11)	2026/1/2	-3,-1,41,21,2,1,0
+day	129	MyPayments	Some(11)	2026/1/2	-3,41,21,2
+day	129	MyDebts	Some(11)	2026/1/2	21
+groups	130	2000000000:1.49,-2147483648:1.26,3:0.25,-1:0.15999999999999998	4:-3.58	11
+day	130	All	None	2026/1/2	-1,40,13
+day	130	All	None	2026/1/1	-2147483648
+day	130	All	Some(-2147483648)	2026/1/2	-1,40,13
+day	130	All	Some(-2147483648)	2026/1/1	-2147483648
+day	130	MyPayments	Some(-2147483648)	2026/1/2	-1
+day	130	MyPayments	Some(-2147483648)	2026/1/1	-2147483648
+day	130	MyDebts	Some(-2147483648)	2026/1/2	40
+groups	131	100:4.1,2:2.62,-2147483647:0.78	4:-8.61,7:-0.6100000000000001	
+day	131	All	None	2026/1/2	-2,1000,40,13
+day	131	All	None	2026/1/1	-2147483648,8,5
+day	131	All	None	2025/12/31	-3
+day	131	All	Some(2)	2026/1/2	-2,1000,40,13
+day	131	All	Some(2)	2026/1/1	-2147483648,8,5
+day	131	All	Some(2)	2025/12/31	-3
+day	131	MyPayments	Some(2)	2026/1/2	1000,40,13
+day	131	MyPayments	Some(2)	2026/1/1	5
+day	131	MyDebts	Some(2)	2026/1/2	-2,1000,13
+day	131	MyDebts	Some(2)	2026/1/1	8
+groups	132			4
+groups	133	11:3.01,-5:2.25	1:-4.51,2:-4.5	
+day	133	All	None	2026/1/2	-1000,-2147483648,1000
+day	133	All	None	2026/1/1	-2
+day	133	All	None	2025/12/31	-1,-3,2147483647
+day	133	All	Some(1)	2026/1/2	-1000,-2147483648,1000
+day	133	All	Some(1)	2026/1/1	-2
+day	133	All	Some(1)	2025/12/31	-1,-3,2147483647
+day	133	MyDebts	Some(1)	2026/1/2	-1000,1000
+day	133	MyDebts	Some(1)	2026/1/1	-2
+day	133	MyDebts	Some(1)	2025/12/31	-1
+groups	134	-2147483647:0.01	2000000000:-0.01	-2147483648,2147483647,3
+day	134	All	None	2026/1/2	-1000
+day	134	All	Some(-2147483648)	2026/1/2	-1000
+groups	135	-1:0.25	10:-0.25,11:-0.25	
+day	135	All	None	2026/1/1	2147483647
+day	135	All	Some(10)	2026/1/1	2147483647
+day	135	MyDebts	Some(10)	2026/1/1	2147483647
+groups	136			-1
+day	136	All	None	2026/1/2	1
+day	136	All	None	2026/1/1	-1000,5
+day	136	All	Some(-1)	2026/1/2	1
+day	136	All	Some(-1)	2026/1/1	-1000,5
+day	136	MyPayments	Some(-1)	2026/1/2	1
+day	136	MyPayments	Some(-1)	2026/1/1	-1000,5
+day	136	MyDebts	Some(-1)	2026/1/2	1
+day	136	MyDebts	Some(-1)	2026/1/1	-1000,5
+groups	137		2147483647:-2.0	
+day	137	All	None	2026/1/2	41,1
+day	137	All	None	2026/1/1	1000,40,8
+day	137	All	Some(2147483647)	2026/1/2	41,1
+day	137	All	Some(2147483647)	2026/1/1	1000,40,8
+day	137	MyPayments	Some(2147483647)	2026/1/2	1
+day	137	MyPayments	Some(2147483647)	2026/1/1	1000
+day	137	MyDebts	Some(2147483647)	2026/1/2	1
+day	137	MyDebts	Some(2147483647)	2026/1/1	1000,40
+groups	138	0:4.21,7:0.5500000000000002	3:-4.96	
+day	138	All	None	2026/1/2	-2147483648,-3,2
+day	138	All	None	2026/1/1	2147483647,1000,1
+day	138	All	None	2025/12/31	5
+day	138	All	Some(7)	2026/1/2	-2147483648,-3,2
+day	138	All	Some(7)	2026/1/1	2147483647,1000,1
+day	138	All	Some(7)	2025/12/31	5
+day	138	MyPayments	Some(7)	2026/1/2	-3
+day	138	MyPayments	Some(7)	2026/1/1	1000,1
+day	138	MyDebts	Some(7)	2026/1/2	-2147483648,2
+day	138	MyDebts	Some(7)	2026/1/1	2147483647
+day	138	MyDebts	Some(7)	2025/12/31	5
+groups	139	7:7.71,4:4.9399999999999995,2000000000:2.54	1:-14.59,-5:-1.6400000000000003	
+day	139	All	None	2026/1/2	8,2
+day	139	All	None	2026/1/1	-2,3
+day	139	All	None	2025/12/31	-1000,41,40,13,1
+day	139	All	Some(1)	2026/1/2	8,2
+day	139	All	Some(1)	2026/1/1	-2,3
+day	139	All	Some(1)	2025/12/31	-1000,41,40,13,1
+day	139	MyPayments	Some(1)	2026/1/2	2
+day	139	MyPayments	Some(1)	2026/1/1	3
+day	139	MyPayments	Some(1)	2025/12/31	41
+day	139	MyDebts	Some(1)	2026/1/2	8,2
+day	139	MyDebts	Some(1)	2026/1/1	-2,3
+day	139	MyDebts	Some(1)	2025/12/31	41,40,13,1
+groups	140	3:2.87,2147483646:0.01	11:-1.13,2000000000:-1.12,-5:-0.6299999999999999	
+day	140	All	None	2026/1/2	-2147483648,21,5
+day	140	All	Some(3)	2026/1/2	-2147483648,21,5
+day	140	MyPayments	Some(3)	2026/1/2	5
+day	140	MyDebts	Some(3)	2026/1/2	-2147483648,21,5
+groups	141	10:2.8899999999999997	3:-3.12	
+day	141	All	None	2026/1/2	-2147483648,-2,3
+day	141	All	None	2026/1/1	41,0
+day	141	All	None	2025/12/31	-3
+day	141	All	Some(10)	2026/1/2	-2147483648,-2,3
+day	141	All	Some(10)	2026/1/1	41,0
+day	141	All	Some(10)	2025/12/31	-3
+day	141	MyPayments	Some(10)	2026/1/1	41,0
+day	141	MyPayments	Some(10)	2025/12/31	-3
+day	141	MyDebts	Some(10)	2026/1/2	-2,3
+day	141	MyDebts	Some(10)	2026/1/1	0
+groups	142	11:10.200000000000001	7:-10.639999999999999,-2147483648:-4.14	
+day	142	All	None	2026/1/2	-3,-2,1000,40,21
+day	142	All	None	2026/1/1	-2147483648,13,5
+day	142	All	Some(11)	2026/1/2	-3,-2,1000,40,21
+day	142	All	Some(11)	2026/1/1	-2147483648,13,5
+day	142	MyPayments	Some(11)	2026/1/2	1000,40
+day	142	MyPayments	Some(11)	2026/1/1	5
+day	142	MyDebts	Some(11)	2026/1/2	1000,40
+groups	143	1:9.26	7:-4.84,4:-3.34	
+day	143	All	None	2026/1/2	-3
+day	143	All	None	2026/1/1	-2,40,2
+day	143	All	None	2025/12/31	8
+day	143	All	Some(4)	2026/1/2	-3
+day	143	All	Some(4)	2026/1/1	-2,40,2
+day	143	All	Some(4)	2025/12/31	8
+day	143	MyDebts	Some(4)	2026/1/2	-3
+day	143	MyDebts	Some(4)	2026/1/1	-2,2
+day	143	MyDebts	Some(4)	2025/12/31	8
+groups	144	2147483646:2.5		
+day	144	All	None	2026/1/2	-1,1000,41
+day	144	All	None	2026/1/1	2147483647,40,21,13,2
+day	144	All	Some(2147483646)	2026/1/2	-1,1000,41
+day	144	All	Some(2147483646)	2026/1/1	2147483647,40,21,13,2
+day	144	MyPayments	Some(2147483646)	2026/1/2	1000,41
+day	144	MyPayments	Some(2147483646)	2026/1/1	2147483647,40,21,2
+day	144	MyDebts	Some(2147483646)	2026/1/2	1000,41
+day	144	MyDebts	Some(2147483646)	2026/1/1	21,13,2
+groups	145	2147483647:1.3399999999999999,-1:1.3199999999999998	1:-2.66	
+day	145	All	None	2026/1/2	-2,1000,3
+day	145	All	Some(-1)	2026/1/2	-2,1000,3
+day	145	MyPayments	Some(-1)	2026/1/2	1000
+day	145	MyDebts	Some(-1)	2026/1/2	3
+groups	146			10
+day	146	All	None	2026/1/2	-1000,2147483647,13,0
+day	146	All	None	2026/1/1	-1,1000,8
+day	146	All	None	2025/12/31	40,21
+day	146	All	Some(10)	2026/1/2	-1000,2147483647,13,0
+day	146	All	Some(10)	2026/1/1	-1,1000,8
+day	146	All	Some(10)	2025/12/31	40,21
+day	146	MyPayments	Some(10)	2026/1/2	-1000,2147483647,13,0
+day	146	MyPayments	Some(10)	2026/1/1	-1,1000,8
+day	146	MyPayments	Some(10)	2025/12/31	40,21
+day	146	MyDebts	Some(10)	2026/1/2	-1000,2147483647,13,0
+day	146	MyDebts	Some(10)	2026/1/1	-1,1000,8
+day	146	MyDebts	Some(10)	2025/12/31	40,21
+groups	147			100
+day	147	All	None	2026/1/2	5
+day	147	All	Some(100)	2026/1/2	5
+day	147	MyPayments	Some(100)	2026/1/2	5
+day	147	MyDebts	Some(100)	2026/1/2	5
+groups	148	-1:9.33	-2147483647:-4.6000000000000005,2147483647:-4.3500000000000005,7:-1.85	
+day	148	All	None	2026/1/2	41,40,1
+day	148	All	None	2026/1/1	2147483647,3,0
+day	148	All	Some(-2147483647)	2026/1/2	41,40,1
+day	148	All	Some(-2147483647)	2026/1/1	2147483647,3,0
+day	148	MyPayments	Some(-2147483647)	2026/1/1	2147483647
+day	148	MyDebts	Some(-2147483647)	2026/1/2	41,40
+day	148	MyDebts	Some(-2147483647)	2026/1/1	2147483647,0
+groups	149	2147483647:0.2500000000000001	-5:-2.0600000000000005	
+day	149	All	None	2026/1/2	-1000,2147483647
+day	149	All	None	2026/1/1	-1,-2147483648,13,8
+day	149	All	None	2025/12/31	3
+day	149	All	Some(2147483647)	2026/1/2	-1000,2147483647
+day	149	All	Some(2147483647)	2026/1/1	-1,-2147483648,13,8
+day	149	All	Some(2147483647)	2025/12/31	3
+day	149	MyPayments	Some(2147483647)	2026/1/1	-1
+day	149	MyDebts	Some(2147483647)	2026/1/2	-1000
+day	149	MyDebts	Some(2147483647)	2026/1/1	-1,-2147483648,13
+day	149	MyDebts	Some(2147483647)	2025/12/31	3
+groups	150	10:3.88	3:-2.12,11:-1.13,7:-0.6299999999999999	
+day	150	All	None	2026/1/2	2
+day	150	All	None	2026/1/1	21,0
+day	150	All	Some(11)	2026/1/2	2
+day	150	All	Some(11)	2026/1/1	21,0
+day	150	MyDebts	Some(11)	2026/1/1	0
+groups	151	7:1.7199999999999998	3:-3.34,2:-0.75,11:-0.6100000000000001	
+day	151	All	None	2026/1/2	-1000,-3,41,21,0
+day	151	All	None	2026/1/1	-2,40,5
+day	151	All	Some(3)	2026/1/2	-1000,-3,41,21,0
+day	151	All	Some(3)	2026/1/1	-2,40,5
+day	151	MyPayments	Some(3)	2026/1/2	0
+day	151	MyPayments	Some(3)	2026/1/1	5
+day	151	MyDebts	Some(3)	2026/1/2	-1000,41,21,0
+day	151	MyDebts	Some(3)	2026/1/1	-2,5
+groups	152	2147483646:3.51		
+day	152	All	None	2026/1/2	3
+day	152	All	None	2026/1/1	-1,1000
+day	152	All	None	2025/12/31	-2147483648,2147483647,21,8
+day	152	All	Some(2147483646)	2026/1/2	3
+day	152	All	Some(2147483646)	2026/1/1	-1,1000
+day	152	All	Some(2147483646)	2025/12/31	-2147483648,2147483647,21,8
+day	152	MyPayments	Some(2147483646)	2026/1/2	3
+day	152	MyPayments	Some(2147483646)	2026/1/1	1000
+day	152	MyPayments	Some(2147483646)	2025/12/31	-2147483648,2147483647,21,8
+day	152	MyDebts	Some(2147483646)	2025/12/31	-2147483648,2147483647,21,8
+groups	153	3:8.99	2147483646:-8.99	
+day	153	All	None	2026/1/2	-2
+day	153	All	None	2026/1/1	2147483647,2
+day	153	All	None	2025/12/31	-3,3
+day	153	All	Some(2147483646)	2026/1/2	-2
+day	153	All	Some(2147483646)	2026/1/1	2147483647,2
+day	153	All	Some(2147483646)	2025/12/31	-3,3
+day	153	MyPayments	Some(2147483646)	2026/1/1	2147483647,2
+day	153	MyPayments	Some(2147483646)	2025/12/31	-3
+day	153	MyDebts	Some(2147483646)	2026/1/2	-2
+day	153	MyDebts	Some(2147483646)	2026/1/1	2147483647,2
+day	153	MyDebts	Some(2147483646)	2025/12/31	-3,3
+groups	154	100:1.5		
+day	154	All	None	2026/1/2	-2147483648,-1000,1
+day	154	All	Some(100)	2026/1/2	-2147483648,-1000,1
+day	154	MyPayments	Some(100)	2026/1/2	-2147483648,-1000,1
+day	154	MyDebts	Some(100)	2026/1/2	-2147483648,-1000
+groups	155			10,-2147483648
+groups	156	-1:2.52,10:0.8400000000000002,11:0.8399999999999997	2147483647:-1.37,2147483646:-0.43000000000000005	
+day	156	All	None	2026/1/2	-3,-1,1000,40
+day	156	All	None	2026/1/1	0
+day	156	All	Some(11)	2026/1/2	-3,-1,1000,40
+day	156	All	Some(11)	2026/1/1	0
+day	156	MyPayments	Some(11)	2026/1/1	0
+day	156	MyDebts	Some(11)	2026/1/2	-3,-1,40
+day	156	MyDebts	Some(11)	2026/1/1	0
+groups	157	7:3.6899999999999995,2147483646:3.21,1:2.8	-1:-4.5600000000000005	
+day	157	All	None	2026/1/2	-3,40,21,13,8
+day	157	All	None	2026/1/1	-1,-1000,3,0
+day	157	All	Some(2147483646)	2026/1/2	-3,40,21,13,8
+day	157	All	Some(2147483646)	2026/1/1	-1,-1000,3,0
+day	157	MyPayments	Some(2147483646)	2026/1/2	-3,21
+day	157	MyPayments	Some(2147483646)	2026/1/1	-1
+day	157	MyDebts	Some(2147483646)	2026/1/2	21
+day	157	MyDebts	Some(2147483646)	2026/1/1	3,0
+groups	158	7:2.4799999999999995,2:2.2199999999999998	-2147483647:-4.7	
+day	158	All	None	2026/1/2	-2147483648,-2,13
+day	158	All	None	2026/1/1	-3,1000,3,0
+day	158	All	None	2025/12/31	40,1
+day	158	All	Some(-2147483647)	2026/1/2	-2147483648,-2,13
+day	158	All	Some(-2147483647)	2026/1/1	-3,1000,3,0
+day	158	All	Some(-2147483647)	2025/12/31	40,1
+day	158	MyPayments	Some(-2147483647)	2026/1/2	-2147483648
+day	158	MyPayments	Some(-2147483647)	2026/1/1	1000
+day	158	MyPayments	Some(-2147483647)	2025/12/31	1
+day	158	MyDebts	Some(-2147483647)	2026/1/2	-2147483648,-2
+day	158	MyDebts	Some(-2147483647)	2026/1/1	-3,1000,3
+day	158	MyDebts	Some(-2147483647)	2025/12/31	40,1
+groups	159	2147483646:4.33	-1:-1.6600000000000001	
+day	159	All	None	2026/1/1	-2
+day	159	All	None	2025/12/31	-3
+day	159	All	Some(2147483646)	2026/1/1	-2
+day	159	All	Some(2147483646)	2025/12/31	-3
+day	159	MyPayments	Some(2147483646)	2026/1/1	-2
+day	159	MyPayments	Some(2147483646)	2025/12/31	-3
+day	159	MyDebts	Some(2147483646)	2026/1/1	-2
+day	159	MyDebts	Some(2147483646)	2025/12/31	-3
+groups	160	100:3.0	0:-1.5,2000000000:-1.5	
+day	160	All	None	2026/1/2	-2147483648
+day	160	All	Some(2000000000)	2026/1/2	-2147483648
+day	160	MyDebts	Some(2000000000)	2026/1/2	-2147483648
+groups	161	10:0.75,100:0.25	-2147483648:-2.75,2000000000:-0.75	
+day	161	All	None	2026/1/2	-1
+day	161	All	None	2026/1/1	-1000,1000
+day	161	All	None	2025/12/31	-2147483648,40
+day	161	All	Some(-2147483648)	2026/1/2	-1
+day	161	All	Some(-2147483648)	2026/1/1	-1000,1000
+day	161	All	Some(-2147483648)	2025/12/31	-2147483648,40
+day	161	MyDebts	Some(-2147483648)	2026/1/2	-1
+day	161	MyDebts	Some(-2147483648)	2026/1/1	-1000
+groups	162			2000000000
+day	162	All	None	2026/1/1	-1000
+day	162	All	Some(2000000000)	2026/1/1	-1000
+day	162	MyPayments	Some(2000000000)	2026/1/1	-1000
+day	162	MyDebts	Some(2000000000)	2026/1/1	-1000
+groups	163	1:5.45,3:0.5699999999999998	0:-3.7199999999999998,-5:-1.71,100:-0.59	
+day	163	All	None	2026/1/2	-1
+day	163	All	None	2026/1/1	-2147483648,40
+day	163	All	None	2025/12/31	-1000
+day	163	All	Some(100)	2026/1/2	-1
+day	163	All	Some(100)	2026/1/1	-2147483648,40
+day	163	All	Some(100)	2025/12/31	-1000
+day	163	MyPayments	Some(100)	2025/12/31	-1000
+day	163	MyDebts	Some(100)	2026/1/1	40
+day	163	MyDebts	Some(100)	2025/12/31	-1000
+groups	164	2147483646:0.5899999999999999	1:-0.5900000000000001	
+day	164	All	None	2026/1/1	-2,21,5
+day	164	All	None	2025/12/31	-1000,3,2
+day	164	All	Some(2147483646)	2026/1/1	-2,21,5
+day	164	All	Some(2147483646)	2025/12/31	-1000,3,2
+day	164	MyPayments	Some(2147483646)	2026/1/1	-2,21,5
+day	164	MyPayments	Some(2147483646)	2025/12/31	-1000,3,2
+day	164	MyDebts	Some(2147483646)	2025/12/31	-1000,3
+groups	165	11:0.07000000000000017	-2147483648:-3.79,2147483647:-3.5,2:-3.02,100:-1.63	
+day	165	All	None	2026/1/2	-2147483648,1,0
+day	165	All	None	2026/1/1	-3,13,8,2
+day	165	All	None	2025/12/31	-1,40
+day	165	All	Some(-2147483648)	2026/1/2	-2147483648,1,0
+day	165	All	Some(-2147483648)	2026/1/1	-3,13,8,2
+day	165	All	Some(-2147483648)	2025/12/31	-1,40
+day	165	MyDebts	Some(-2147483648)	2026/1/2	-2147483648,0
+day	165	MyDebts	Some(-2147483648)	2026/1/1	13,8
+day	165	MyDebts	Some(-2147483648)	2025/12/31	-1,40
+groups	166	2:2.5700000000000003,3:2.5700000000000003,-2147483648:1.46	100:-4.55,-1:-1.5599999999999998,7:-0.43	
+day	166	All	None	2026/1/2	40,21,5
+day	166	All	None	2026/1/1	-3
+day	166	All	None	2025/12/31	-1000,2147483647
+day	166	All	Some(7)	2026/1/2	40,21,5
+day	166	All	Some(7)	2026/1/1	-3
+day	166	All	Some(7)	2025/12/31	-1000,2147483647
+day	166	MyDebts	Some(7)	2026/1/2	21
+groups	167	0:1.5,3:0.01	2000000000:-1.5	100,10,2147483647
+day	167	All	None	2026/1/2	-1
+day	167	All	None	2025/12/31	1
+day	167	All	Some(3)	2026/1/2	-1
+day	167	All	Some(3)	2025/12/31	1
+day	167	MyPayments	Some(3)	2025/12/31	1
+groups	168	-2147483647:0.24,10:0.22999999999999998	2147483647:-1.27,11:-1.26	
+day	168	All	None	2026/1/2	-1000
+day	168	All	None	2026/1/1	-1
+day	168	All	Some(2147483647)	2026/1/2	-1000
+day	168	All	Some(2147483647)	2026/1/1	-1
+day	168	MyDebts	Some(2147483647)	2026/1/2	-1000
+day	168	MyDebts	Some(2147483647)	2026/1/1	-1
+groups	169			2147483646
+day	169	All	None	2026/1/1	41
+day	169	All	Some(2147483646)	2026/1/1	41
+day	169	MyPayments	Some(2147483646)	2026/1/1	41
+day	169	MyDebts	Some(2147483646)	2026/1/1	41
+groups	170	1:3.6,11:0.8500000000000001	100:-6.15	
+day	170	All	None	2026/1/2	2147483647,2
+day	170	All	None	2026/1/1	-2,5,3
+day	170	All	None	2025/12/31	41,0
+day	170	All	Some(100)	2026/1/2	2147483647,2
+day	170	All	Some(100)	2026/1/1	-2,5,3
+day	170	All	Some(100)	2025/12/31	41,0
+day	170	MyDebts	Some(100)	2026/1/2	2
+day	170	MyDebts	Some(100)	2026/1/1	5
+day	170	MyDebts	Some(100)	2025/12/31	41,0
+groups	171	1:1.5,7:0.5800000000000001,3:0.5700000000000001	-2147483647:-2.43,2:-0.43,100:-0.43	
+day	171	All	None	2026/1/2	2147483647,40
+day	171	All	Some(1)	2026/1/2	2147483647,40
+day	171	MyPayments	Some(1)	2026/1/2	2147483647
+groups	172	11:3.5,2147483647:1.17	0:-4.67	
+day	172	All	None	2026/1/2	-1
+day	172	All	None	2026/1/1	41,0
+day	172	All	Some(11)	2026/1/2	-1
+day	172	All	Some(11)	2026/1/1	41,0
+day	172	MyPayments	Some(11)	2026/1/1	41,0
+day	172	MyDebts	Some(11)	2026/1/1	0
+groups	173	7:2.0,3:0.6,100:0.5,4:0.10999999999999999	11:-1.4100000000000001,2:-0.4	
+day	173	All	None	2026/1/2	1000,21,3,1
+day	173	All	None	2025/12/31	13
+day	173	All	Some(100)	2026/1/2	1000,21,3,1
+day	173	All	Some(100)	2025/12/31	13
+day	173	MyPayments	Some(100)	2026/1/2	3
+day	173	MyDebts	Some(100)	2026/1/2	1000
+groups	174			2000000000,-2147483648
+day	174	All	None	2026/1/2	1000,1
+day	174	All	Some(2000000000)	2026/1/2	1000,1
+day	174	MyPayments	Some(2000000000)	2026/1/2	1000,1
+day	174	MyDebts	Some(2000000000)	2026/1/2	1000,1
+groups	175	-2147483648:2.69,-1:0.43999999999999995	100:-1.6800000000000002,7:-1.6700000000000002	
+day	175	All	None	2026/1/2	-1000,13
+day	175	All	None	2026/1/1	-2147483648
+day	175	All	Some(-1)	2026/1/2	-1000,13
+day	175	All	Some(-1)	2026/1/1	-2147483648
+day	175	MyPayments	Some(-1)	2026/1/2	13
+day	175	MyDebts	Some(-1)	2026/1/1	-2147483648
+groups	176			2147483647,2147483646,-2147483648,7
+groups	177		2147483647:-4.5,1:-3.5	
+day	177	All	None	2026/1/2	-1000,-1,5,2
+day	177	All	None	2026/1/1	-2
+day	177	All	Some(2147483647)	2026/1/2	-1000,-1,5,2
+day	177	All	Some(2147483647)	2026/1/1	-2
+day	177	MyDebts	Some(2147483647)	2026/1/2	5,2
+day	177	MyDebts	Some(2147483647)	2026/1/1	-2
+groups	178	-1:0.6600000000000001		
+day	178	All	None	2026/1/2	21,2
+day	178	All	None	2026/1/1	41
+day	178	All	None	2025/12/31	-1000
+day	178	All	Some(-1)	2026/1/2	21,2
+day	178	All	Some(-1)	2026/1/1	41
+day	178	All	Some(-1)	2025/12/31	-1000
+day	178	MyPayments	Some(-1)	2026/1/2	2
+day	178	MyPayments	Some(-1)	2026/1/1	41
+day	178	MyPayments	Some(-1)	2025/12/31	-1000
+day	178	MyDebts	Some(-1)	2026/1/2	2
+day	178	MyDebts	Some(-1)	2026/1/1	41
+day	178	MyDebts	Some(-1)	2025/12/31	-1000
+groups	179	-1:1.6600000000000001	3:-1.6600000000000001	
+day	179	All	None	2026/1/1	1,0
+day	179	All	Some(3)	2026/1/1	1,0
+day	179	MyPayments	Some(3)	2026/1/1	1,0
+day	179	MyDebts	Some(3)	2026/1/1	1,0
+groups	180	4:3.24	2147483647:-4.25,-5:-3.0	
+day	180	All	None	2026/1/2	40,0
+day	180	All	None	2026/1/1	1000,21,8
+day	180	All	None	2025/12/31	-1
+day	180	All	Some(2147483647)	2026/1/2	40,0
+day	180	All	Some(2147483647)	2026/1/1	1000,21,8
+day	180	All	Some(2147483647)	2025/12/31	-1
+day	180	MyPayments	Some(2147483647)	2026/1/1	8
+day	180	MyDebts	Some(2147483647)	2026/1/2	40,0
+day	180	MyDebts	Some(2147483647)	2026/1/1	21,8
+groups	181	3:4.58,2147483646:0.2599999999999999,11:0.07999999999999999	-1:-2.9000000000000004,-2147483648:-1.5699999999999998	
+day	181	All	None	2026/1/2	-3,21,3
+day	181	All	None	2026/1/1	-2147483648,41
+day	181	All	None	2025/12/31	2147483647,13,0
+day	181	All	Some(-1)	2026/1/2	-3,21,3
+day	181	All	Some(-1)	2026/1/1	-2147483648,41
+day	181	All	Some(-1)	2025/12/31	2147483647,13,0
+day	181	MyPayments	Some(-1)	2025/12/31	2147483647
+day	181	MyDebts	Some(-1)	2026/1/2	-3,3
+day	181	MyDebts	Some(-1)	2026/1/1	-2147483648
+day	181	MyDebts	Some(-1)	2025/12/31	13
+groups	182	3:2.65,4:1.6500000000000001,2000000000:0.09999999999999998	0:-2.45,-2147483647:-1.0999999999999999,7:-0.8499999999999999	
+day	182	All	None	2026/1/2	-3,5
+day	182	All	None	2026/1/1	-2147483648,8
+day	182	All	None	2025/12/31	0
+day	182	All	Some(0)	2026/1/2	-3,5
+day	182	All	Some(0)	2026/1/1	-2147483648,8
+day	182	All	Some(0)	2025/12/31	0
+day	182	MyDebts	Some(0)	2026/1/2	5
+day	182	MyDebts	Some(0)	2026/1/1	-2147483648,8
+day	182	MyDebts	Some(0)	2025/12/31	0
+groups	183		7:-3.5	
+day	183	All	None	2026/1/2	1000,41,0
+day	183	All	None	2026/1/1	40,2
+day	183	All	None	2025/12/31	-2147483648
+day	183	All	Some(7)	2026/1/2	1000,41,0
+day	183	All	Some(7)	2026/1/1	40,2
+day	183	All	Some(7)	2025/12/31	-2147483648
+day	183	MyPayments	Some(7)	2026/1/2	41,0
+day	183	MyPayments	Some(7)	2026/1/1	40,2
+day	183	MyPayments	Some(7)	2025/12/31	-2147483648
+day	183	MyDebts	Some(7)	2026/1/2	1000,41,0
+day	183	MyDebts	Some(7)	2026/1/1	40
+day	183	MyDebts	Some(7)	2025/12/31	-2147483648
+groups	184	-1:1.01	11:-0.8400000000000001,2:-0.1700000000000001	
+day	184	All	None	2026/1/2	-1000
+day	184	All	None	2026/1/1	-1,-2147483648,40,13,2
+day	184	All	Some(11)	2026/1/2	-1000
+day	184	All	Some(11)	2026/1/1	-1,-2147483648,40,13,2
+day	184	MyPayments	Some(11)	2026/1/2	-1000
+day	184	MyPayments	Some(11)	2026/1/1	-1
+day	184	MyDebts	Some(11)	2026/1/2	-1000
+day	184	MyDebts	Some(11)	2026/1/1	-1,2
+groups	185	-5:1.75,1:1.67,2147483646:0.5800000000000001	-2147483648:-4.0	2000000000
+day	185	All	None	2026/1/2	-3
+day	185	All	None	2026/1/1	-2147483648,21
+day	185	All	Some(1)	2026/1/2	-3
+day	185	All	Some(1)	2026/1/1	-2147483648,21
+day	185	MyPayments	Some(1)	2026/1/1	-2147483648
+groups	186			3
+groups	187			2147483646,-2147483648,100,2147483647,3,10
+groups	188	2000000000:2.42		
+day	188	All	None	2026/1/2	-1,1000,5
+day	188	All	None	2026/1/1	41,21,3,1
+day	188	All	None	2025/12/31	40
+day	188	All	Some(2000000000)	2026/1/2	-1,1000,5
+day	188	All	Some(2000000000)	2026/1/1	41,21,3,1
+day	188	All	Some(2000000000)	2025/12/31	40
+day	188	MyPayments	Some(2000000000)	2026/1/2	1000
+day	188	MyPayments	Some(2000000000)	2026/1/1	3,1
+day	188	MyPayments	Some(2000000000)	2025/12/31	40
+day	188	MyDebts	Some(2000000000)	2026/1/2	-1,5
+day	188	MyDebts	Some(2000000000)	2026/1/1	41,1
+groups	189	11:3.9299999999999997	4:-2.4299999999999997,0:-0.75,3:-0.75	
+day	189	All	None	2026/1/2	1000,1,0
+day	189	All	None	2025/12/31	-3
+day	189	All	Some(11)	2026/1/2	1000,1,0
+day	189	All	Some(11)	2025/12/31	-3
+day	189	MyPayments	Some(11)	2026/1/2	1000,1,0
+day	189	MyPayments	Some(11)	2025/12/31	-3
+day	189	MyDebts	Some(11)	2026/1/2	1000,1,0
+day	189	MyDebts	Some(11)	2025/12/31	-3
+groups	190	2:8.69,11:5.52	100:-5.65,-2147483647:-5.0,-5:-2.23,-2147483648:-1.33	
+day	190	All	None	2026/1/2	-3,21
+day	190	All	None	2026/1/1	-2147483648,41,8,3,0
+day	190	All	Some(100)	2026/1/2	-3,21
+day	190	All	Some(100)	2026/1/1	-2147483648,41,8,3,0
+day	190	MyDebts	Some(100)	2026/1/2	-3,21
+day	190	MyDebts	Some(100)	2026/1/1	41,8,3,0
+groups	191	-1:4.01,-5:1.89	1:-3.5100000000000002,7:-2.69,-2147483647:-2.19	
+day	191	All	None	2026/1/2	-2,2147483647,1000,41,21,2
+day	191	All	None	2026/1/1	40,3
+day	191	All	Some(-1)	2026/1/2	-2,2147483647,1000,41,21,2
+day	191	All	Some(-1)	2026/1/1	40,3
+day	191	MyPayments	Some(-1)	2026/1/2	41
+day	191	MyPayments	Some(-1)	2026/1/1	40,3
+day	191	MyDebts	Some(-1)	2026/1/2	-2,1000,41
+day	191	MyDebts	Some(-1)	2026/1/1	3
+groups	192	3:2.5,2000000000:1.0	11:-3.0,-2147483648:-0.5	-2147483647
+day	192	All	None	2026/1/2	-2147483648,-2
+day	192	All	None	2026/1/1	-3
+day	192	All	None	2025/12/31	8
+day	192	All	Some(2000000000)	2026/1/2	-2147483648,-2
+day	192	All	Some(2000000000)	2026/1/1	-3
+day	192	All	Some(2000000000)	2025/12/31	8
+day	192	MyPayments	Some(2000000000)	2026/1/2	-2147483648
+groups	193	3:0.5		2000000000,2147483647
+day	193	All	None	2026/1/1	-3,-2147483648
+day	193	All	Some(2000000000)	2026/1/1	-3,-2147483648
+groups	194	2000000000:0.83	2147483646:-1.5899999999999999	
+day	194	All	None	2026/1/2	-2
+day	194	All	None	2026/1/1	13
+day	194	All	Some(2000000000)	2026/1/2	-2
+day	194	All	Some(2000000000)	2026/1/1	13
+day	194	MyPayments	Some(2000000000)	2026/1/2	-2
+groups	195	100:1.21,2000000000:1.1800000000000002	-2147483647:-6.3999999999999995	
+day	195	All	None	2026/1/2	-2,-1,3,1
+day	195	All	None	2026/1/1	1000,41
+day	195	All	None	2025/12/31	-3,-1000,40
+day	195	All	Some(-2147483647)	2026/1/2	-2,-1,3,1
+day	195	All	Some(-2147483647)	2026/1/1	1000,41
+day	195	All	Some(-2147483647)	2025/12/31	-3,-1000,40
+day	195	MyPayments	Some(-2147483647)	2026/1/2	3
+day	195	MyPayments	Some(-2147483647)	2026/1/1	1000
+day	195	MyPayments	Some(-2147483647)	2025/12/31	-1000
+day	195	MyDebts	Some(-2147483647)	2026/1/2	-2,3,1
+day	195	MyDebts	Some(-2147483647)	2026/1/1	41
+day	195	MyDebts	Some(-2147483647)	2025/12/31	-3,-1000,40
+groups	196	7:15.34	2147483647:-0.9199999999999999	
+day	196	All	None	2026/1/2	-1000,13,3,2,1
+day	196	All	None	2026/1/1	-3,40
+day	196	All	None	2025/12/31	-2,0
+day	196	All	Some(7)	2026/1/2	-1000,13,3,2,1
+day	196	All	Some(7)	2026/1/1	-3,40
+day	196	All	Some(7)	2025/12/31	-2,0
+day	196	MyPayments	Some(7)	2026/1/2	-1000,13,2,1
+day	196	MyPayments	Some(7)	2026/1/1	-3,40
+day	196	MyPayments	Some(7)	2025/12/31	0
+day	196	MyDebts	Some(7)	2026/1/2	13,2
+day	196	MyDebts	Some(7)	2026/1/1	-3,40
+day	196	MyDebts	Some(7)	2025/12/31	-2
+groups	197	2147483647:5.62	2:-1.8,10:-1.5600000000000003,100:-1.56,2000000000:-0.7	
+day	197	All	None	2026/1/2	-2,2147483647,41,21
+day	197	All	None	2026/1/1	-1,-2147483648,-3,3,2
+day	197	All	Some(2)	2026/1/2	-2,2147483647,41,21
+day	197	All	Some(2)	2026/1/1	-1,-2147483648,-3,3,2
+day	197	MyPayments	Some(2)	2026/1/2	41,21
+day	197	MyPayments	Some(2)	2026/1/1	-1
+day	197	MyDebts	Some(2)	2026/1/2	-2,2147483647,41
+day	197	MyDebts	Some(2)	2026/1/1	2
+groups	198	3:1.87,-2147483647:0.8700000000000001	11:-6.04	
+day	198	All	None	2026/1/2	40,8,5
+day	198	All	None	2026/1/1	13
+day	198	All	None	2025/12/31	2147483647
+day	198	All	Some(-2147483647)	2026/1/2	40,8,5
+day	198	All	Some(-2147483647)	2026/1/1	13
+day	198	All	Some(-2147483647)	2025/12/31	2147483647
+day	198	MyPayments	Some(-2147483647)	2026/1/1	13
+day	198	MyDebts	Some(-2147483647)	2026/1/2	8
+day	198	MyDebts	Some(-2147483647)	2026/1/1	13
+groups	199	2:2.0,7:0.02	1:-1.01,2000000000:-1.0,2147483646:-0.01	
+day	199	All	None	2026/1/2	2147483647
+day	199	All	None	2026/1/1	1000,13
+day	199	All	Some(2)	2026/1/2	2147483647
+day	199	All	Some(2)	2026/1/1	1000,13
+day	199	MyPayments	Some(2)	2026/1/2	2147483647
+day	199	MyDebts	Some(2)	2026/1/1	1000
+groups	200			1,2,3,4,5,6,7,8,9,10
+day	200	All	None	2025/3/28	923,839,755,671,587,503,419,335,251,167,83
+day	200	All	None	2025/3/27	950,866,782,698,614,530,446,362,278,194,110,26
+day	200	All	None	2025/3/26	977,893,809,725,641,557,473,389,305,221,137,53
+day	200	All	None	2025/3/25	920,836,752,668,584,500,416,332,248,164,80
+day	200	All	None	2025/3/24	947,863,779,695,611,527,443,359,275,191,107,23
+day	200	All	None	2025/3/23	974,890,806,722,638,554,470,386,302,218,134,50
+day	200	All	None	2025/3/22	917,833,749,665,581,497,413,329,245,161,77
+day	200	All	None	2025/3/21	944,860,776,692,608,524,440,356,272,188,104,20
+day	200	All	None	2025/3/20	971,887,803,719,635,551,467,383,299,215,131,47
+day	200	All	None	2025/3/19	998,914,830,746,662,578,494,410,326,242,158,74
+day	200	All	None	2025/3/18	941,857,773,689,605,521,437,353,269,185,101,17
+day	200	All	None	2025/3/17	968,884,800,716,632,548,464,380,296,212,128,44
+day	200	All	None	2025/3/16	995,911,827,743,659,575,491,407,323,239,155,71
+day	200	All	None	2025/3/15	938,854,770,686,602,518,434,350,266,182,98,14
+day	200	All	None	2025/3/14	965,881,797,713,629,545,461,377,293,209,125,41
+day	200	All	None	2025/3/13	992,908,824,740,656,572,488,404,320,236,152,68
+day	200	All	None	2025/3/12	935,851,767,683,599,515,431,347,263,179,95,11
+day	200	All	None	2025/3/11	962,878,794,710,626,542,458,374,290,206,122,38
+day	200	All	None	2025/3/10	989,905,821,737,653,569,485,401,317,233,149,65
+day	200	All	None	2025/3/9	932,848,764,680,596,512,428,344,260,176,92,8
+day	200	All	None	2025/3/8	959,875,791,707,623,539,455,371,287,203,119,35
+day	200	All	None	2025/3/7	986,902,818,734,650,566,482,398,314,230,146,62
+day	200	All	None	2025/3/6	929,845,761,677,593,509,425,341,257,173,89,5
+day	200	All	None	2025/3/5	956,872,788,704,620,536,452,368,284,200,116,32
+day	200	All	None	2025/3/4	983,899,815,731,647,563,479,395,311,227,143,59
+day	200	All	None	2025/3/3	926,842,758,674,590,506,422,338,254,170,86,2
+day	200	All	None	2025/3/2	953,869,785,701,617,533,449,365,281,197,113,29
+day	200	All	None	2025/3/1	980,896,812,728,644,560,476,392,308,224,140,56
+day	200	All	None	2025/2/28	979,895,811,727,643,559,475,391,307,223,139,55
+day	200	All	None	2025/2/27	922,838,754,670,586,502,418,334,250,166,82
+day	200	All	None	2025/2/26	949,865,781,697,613,529,445,361,277,193,109,25
+day	200	All	None	2025/2/25	976,892,808,724,640,556,472,388,304,220,136,52
+day	200	All	None	2025/2/24	919,835,751,667,583,499,415,331,247,163,79
+day	200	All	None	2025/2/23	946,862,778,694,610,526,442,358,274,190,106,22
+day	200	All	None	2025/2/22	973,889,805,721,637,553,469,385,301,217,133,49
+day	200	All	None	2025/2/21	1000,916,832,748,664,580,496,412,328,244,160,76
+day	200	All	None	2025/2/20	943,859,775,691,607,523,439,355,271,187,103,19
+day	200	All	None	2025/2/19	970,886,802,718,634,550,466,382,298,214,130,46
+day	200	All	None	2025/2/18	997,913,829,745,661,577,493,409,325,241,157,73
+day	200	All	None	2025/2/17	940,856,772,688,604,520,436,352,268,184,100,16
+day	200	All	None	2025/2/16	967,883,799,715,631,547,463,379,295,211,127,43
+day	200	All	None	2025/2/15	994,910,826,742,658,574,490,406,322,238,154,70
+day	200	All	None	2025/2/14	937,853,769,685,601,517,433,349,265,181,97,13
+day	200	All	None	2025/2/13	964,880,796,712,628,544,460,376,292,208,124,40
+day	200	All	None	2025/2/12	991,907,823,739,655,571,487,403,319,235,151,67
+day	200	All	None	2025/2/11	934,850,766,682,598,514,430,346,262,178,94,10
+day	200	All	None	2025/2/10	961,877,793,709,625,541,457,373,289,205,121,37
+day	200	All	None	2025/2/9	988,904,820,736,652,568,484,400,316,232,148,64
+day	200	All	None	2025/2/8	931,847,763,679,595,511,427,343,259,175,91,7
+day	200	All	None	2025/2/7	958,874,790,706,622,538,454,370,286,202,118,34
+day	200	All	None	2025/2/6	985,901,817,733,649,565,481,397,313,229,145,61
+day	200	All	None	2025/2/5	928,844,760,676,592,508,424,340,256,172,88,4
+day	200	All	None	2025/2/4	955,871,787,703,619,535,451,367,283,199,115,31
+day	200	All	None	2025/2/3	982,898,814,730,646,562,478,394,310,226,142,58
+day	200	All	None	2025/2/2	925,841,757,673,589,505,421,337,253,169,85,1
+day	200	All	None	2025/2/1	952,868,784,700,616,532,448,364,280,196,112,28
+day	200	All	None	2025/1/28	951,867,783,699,615,531,447,363,279,195,111,27
+day	200	All	None	2025/1/27	978,894,810,726,642,558,474,390,306,222,138,54
+day	200	All	None	2025/1/26	921,837,753,669,585,501,417,333,249,165,81
+day	200	All	None	2025/1/25	948,864,780,696,612,528,444,360,276,192,108,24
+day	200	All	None	2025/1/24	975,891,807,723,639,555,471,387,303,219,135,51
+day	200	All	None	2025/1/23	918,834,750,666,582,498,414,330,246,162,78
+day	200	All	None	2025/1/22	945,861,777,693,609,525,441,357,273,189,105,21
+day	200	All	None	2025/1/21	972,888,804,720,636,552,468,384,300,216,132,48
+day	200	All	None	2025/1/20	999,915,831,747,663,579,495,411,327,243,159,75
+day	200	All	None	2025/1/19	942,858,774,690,606,522,438,354,270,186,102,18
+day	200	All	None	2025/1/18	969,885,801,717,633,549,465,381,297,213,129,45
+day	200	All	None	2025/1/17	996,912,828,744,660,576,492,408,324,240,156,72
+day	200	All	None	2025/1/16	939,855,771,687,603,519,435,351,267,183,99,15
+day	200	All	None	2025/1/15	966,882,798,714,630,546,462,378,294,210,126,42
+day	200	All	None	2025/1/14	993,909,825,741,657,573,489,405,321,237,153,69
+day	200	All	None	2025/1/13	936,852,768,684,600,516,432,348,264,180,96,12
+day	200	All	None	2025/1/12	963,879,795,711,627,543,459,375,291,207,123,39
+day	200	All	None	2025/1/11	990,906,822,738,654,570,486,402,318,234,150,66
+day	200	All	None	2025/1/10	933,849,765,681,597,513,429,345,261,177,93,9
+day	200	All	None	2025/1/9	960,876,792,708,624,540,456,372,288,204,120,36
+day	200	All	None	2025/1/8	987,903,819,735,651,567,483,399,315,231,147,63
+day	200	All	None	2025/1/7	930,846,762,678,594,510,426,342,258,174,90,6
+day	200	All	None	2025/1/6	957,873,789,705,621,537,453,369,285,201,117,33
+day	200	All	None	2025/1/5	984,900,816,732,648,564,480,396,312,228,144,60
+day	200	All	None	2025/1/4	927,843,759,675,591,507,423,339,255,171,87,3
+day	200	All	None	2025/1/3	954,870,786,702,618,534,450,366,282,198,114,30
+day	200	All	None	2025/1/2	981,897,813,729,645,561,477,393,309,225,141,57
+day	200	All	None	2025/1/1	924,840,756,672,588,504,420,336,252,168,84
+day	200	All	Some(1)	2025/3/28	923,839,755,671,587,503,419,335,251,167,83
+day	200	All	Some(1)	2025/3/27	950,866,782,698,614,530,446,362,278,194,110,26
+day	200	All	Some(1)	2025/3/26	977,893,809,725,641,557,473,389,305,221,137,53
+day	200	All	Some(1)	2025/3/25	920,836,752,668,584,500,416,332,248,164,80
+day	200	All	Some(1)	2025/3/24	947,863,779,695,611,527,443,359,275,191,107,23
+day	200	All	Some(1)	2025/3/23	974,890,806,722,638,554,470,386,302,218,134,50
+day	200	All	Some(1)	2025/3/22	917,833,749,665,581,497,413,329,245,161,77
+day	200	All	Some(1)	2025/3/21	944,860,776,692,608,524,440,356,272,188,104,20
+day	200	All	Some(1)	2025/3/20	971,887,803,719,635,551,467,383,299,215,131,47
+day	200	All	Some(1)	2025/3/19	998,914,830,746,662,578,494,410,326,242,158,74
+day	200	All	Some(1)	2025/3/18	941,857,773,689,605,521,437,353,269,185,101,17
+day	200	All	Some(1)	2025/3/17	968,884,800,716,632,548,464,380,296,212,128,44
+day	200	All	Some(1)	2025/3/16	995,911,827,743,659,575,491,407,323,239,155,71
+day	200	All	Some(1)	2025/3/15	938,854,770,686,602,518,434,350,266,182,98,14
+day	200	All	Some(1)	2025/3/14	965,881,797,713,629,545,461,377,293,209,125,41
+day	200	All	Some(1)	2025/3/13	992,908,824,740,656,572,488,404,320,236,152,68
+day	200	All	Some(1)	2025/3/12	935,851,767,683,599,515,431,347,263,179,95,11
+day	200	All	Some(1)	2025/3/11	962,878,794,710,626,542,458,374,290,206,122,38
+day	200	All	Some(1)	2025/3/10	989,905,821,737,653,569,485,401,317,233,149,65
+day	200	All	Some(1)	2025/3/9	932,848,764,680,596,512,428,344,260,176,92,8
+day	200	All	Some(1)	2025/3/8	959,875,791,707,623,539,455,371,287,203,119,35
+day	200	All	Some(1)	2025/3/7	986,902,818,734,650,566,482,398,314,230,146,62
+day	200	All	Some(1)	2025/3/6	929,845,761,677,593,509,425,341,257,173,89,5
+day	200	All	Some(1)	2025/3/5	956,872,788,704,620,536,452,368,284,200,116,32
+day	200	All	Some(1)	2025/3/4	983,899,815,731,647,563,479,395,311,227,143,59
+day	200	All	Some(1)	2025/3/3	926,842,758,674,590,506,422,338,254,170,86,2
+day	200	All	Some(1)	2025/3/2	953,869,785,701,617,533,449,365,281,197,113,29
+day	200	All	Some(1)	2025/3/1	980,896,812,728,644,560,476,392,308,224,140,56
+day	200	All	Some(1)	2025/2/28	979,895,811,727,643,559,475,391,307,223,139,55
+day	200	All	Some(1)	2025/2/27	922,838,754,670,586,502,418,334,250,166,82
+day	200	All	Some(1)	2025/2/26	949,865,781,697,613,529,445,361,277,193,109,25
+day	200	All	Some(1)	2025/2/25	976,892,808,724,640,556,472,388,304,220,136,52
+day	200	All	Some(1)	2025/2/24	919,835,751,667,583,499,415,331,247,163,79
+day	200	All	Some(1)	2025/2/23	946,862,778,694,610,526,442,358,274,190,106,22
+day	200	All	Some(1)	2025/2/22	973,889,805,721,637,553,469,385,301,217,133,49
+day	200	All	Some(1)	2025/2/21	1000,916,832,748,664,580,496,412,328,244,160,76
+day	200	All	Some(1)	2025/2/20	943,859,775,691,607,523,439,355,271,187,103,19
+day	200	All	Some(1)	2025/2/19	970,886,802,718,634,550,466,382,298,214,130,46
+day	200	All	Some(1)	2025/2/18	997,913,829,745,661,577,493,409,325,241,157,73
+day	200	All	Some(1)	2025/2/17	940,856,772,688,604,520,436,352,268,184,100,16
+day	200	All	Some(1)	2025/2/16	967,883,799,715,631,547,463,379,295,211,127,43
+day	200	All	Some(1)	2025/2/15	994,910,826,742,658,574,490,406,322,238,154,70
+day	200	All	Some(1)	2025/2/14	937,853,769,685,601,517,433,349,265,181,97,13
+day	200	All	Some(1)	2025/2/13	964,880,796,712,628,544,460,376,292,208,124,40
+day	200	All	Some(1)	2025/2/12	991,907,823,739,655,571,487,403,319,235,151,67
+day	200	All	Some(1)	2025/2/11	934,850,766,682,598,514,430,346,262,178,94,10
+day	200	All	Some(1)	2025/2/10	961,877,793,709,625,541,457,373,289,205,121,37
+day	200	All	Some(1)	2025/2/9	988,904,820,736,652,568,484,400,316,232,148,64
+day	200	All	Some(1)	2025/2/8	931,847,763,679,595,511,427,343,259,175,91,7
+day	200	All	Some(1)	2025/2/7	958,874,790,706,622,538,454,370,286,202,118,34
+day	200	All	Some(1)	2025/2/6	985,901,817,733,649,565,481,397,313,229,145,61
+day	200	All	Some(1)	2025/2/5	928,844,760,676,592,508,424,340,256,172,88,4
+day	200	All	Some(1)	2025/2/4	955,871,787,703,619,535,451,367,283,199,115,31
+day	200	All	Some(1)	2025/2/3	982,898,814,730,646,562,478,394,310,226,142,58
+day	200	All	Some(1)	2025/2/2	925,841,757,673,589,505,421,337,253,169,85,1
+day	200	All	Some(1)	2025/2/1	952,868,784,700,616,532,448,364,280,196,112,28
+day	200	All	Some(1)	2025/1/28	951,867,783,699,615,531,447,363,279,195,111,27
+day	200	All	Some(1)	2025/1/27	978,894,810,726,642,558,474,390,306,222,138,54
+day	200	All	Some(1)	2025/1/26	921,837,753,669,585,501,417,333,249,165,81
+day	200	All	Some(1)	2025/1/25	948,864,780,696,612,528,444,360,276,192,108,24
+day	200	All	Some(1)	2025/1/24	975,891,807,723,639,555,471,387,303,219,135,51
+day	200	All	Some(1)	2025/1/23	918,834,750,666,582,498,414,330,246,162,78
+day	200	All	Some(1)	2025/1/22	945,861,777,693,609,525,441,357,273,189,105,21
+day	200	All	Some(1)	2025/1/21	972,888,804,720,636,552,468,384,300,216,132,48
+day	200	All	Some(1)	2025/1/20	999,915,831,747,663,579,495,411,327,243,159,75
+day	200	All	Some(1)	2025/1/19	942,858,774,690,606,522,438,354,270,186,102,18
+day	200	All	Some(1)	2025/1/18	969,885,801,717,633,549,465,381,297,213,129,45
+day	200	All	Some(1)	2025/1/17	996,912,828,744,660,576,492,408,324,240,156,72
+day	200	All	Some(1)	2025/1/16	939,855,771,687,603,519,435,351,267,183,99,15
+day	200	All	Some(1)	2025/1/15	966,882,798,714,630,546,462,378,294,210,126,42
+day	200	All	Some(1)	2025/1/14	993,909,825,741,657,573,489,405,321,237,153,69
+day	200	All	Some(1)	2025/1/13	936,852,768,684,600,516,432,348,264,180,96,12
+day	200	All	Some(1)	2025/1/12	963,879,795,711,627,543,459,375,291,207,123,39
+day	200	All	Some(1)	2025/1/11	990,906,822,738,654,570,486,402,318,234,150,66
+day	200	All	Some(1)	2025/1/10	933,849,765,681,597,513,429,345,261,177,93,9
+day	200	All	Some(1)	2025/1/9	960,876,792,708,624,540,456,372,288,204,120,36
+day	200	All	Some(1)	2025/1/8	987,903,819,735,651,567,483,399,315,231,147,63
+day	200	All	Some(1)	2025/1/7	930,846,762,678,594,510,426,342,258,174,90,6
+day	200	All	Some(1)	2025/1/6	957,873,789,705,621,537,453,369,285,201,117,33
+day	200	All	Some(1)	2025/1/5	984,900,816,732,648,564,480,396,312,228,144,60
+day	200	All	Some(1)	2025/1/4	927,843,759,675,591,507,423,339,255,171,87,3
+day	200	All	Some(1)	2025/1/3	954,870,786,702,618,534,450,366,282,198,114,30
+day	200	All	Some(1)	2025/1/2	981,897,813,729,645,561,477,393,309,225,141,57
+day	200	All	Some(1)	2025/1/1	924,840,756,672,588,504,420,336,252,168,84
+day	200	MyPayments	Some(1)	2025/3/27	950,530,110
+day	200	MyPayments	Some(1)	2025/3/25	920,500,80
+day	200	MyPayments	Some(1)	2025/3/23	890,470,50
+day	200	MyPayments	Some(1)	2025/3/21	860,440,20
+day	200	MyPayments	Some(1)	2025/3/19	830,410
+day	200	MyPayments	Some(1)	2025/3/17	800,380
+day	200	MyPayments	Some(1)	2025/3/15	770,350
+day	200	MyPayments	Some(1)	2025/3/13	740,320
+day	200	MyPayments	Some(1)	2025/3/11	710,290
+day	200	MyPayments	Some(1)	2025/3/9	680,260
+day	200	MyPayments	Some(1)	2025/3/7	650,230
+day	200	MyPayments	Some(1)	2025/3/5	620,200
+day	200	MyPayments	Some(1)	2025/3/3	590,170
+day	200	MyPayments	Some(1)	2025/3/1	980,560,140
+day	200	MyPayments	Some(1)	2025/2/27	670,250
+day	200	MyPayments	Some(1)	2025/2/25	640,220
+day	200	MyPayments	Some(1)	2025/2/23	610,190
+day	200	MyPayments	Some(1)	2025/2/21	1000,580,160
+day	200	MyPayments	Some(1)	2025/2/19	970,550,130
+day	200	MyPayments	Some(1)	2025/2/17	940,520,100
+day	200	MyPayments	Some(1)	2025/2/15	910,490,70
+day	200	MyPayments	Some(1)	2025/2/13	880,460,40
+day	200	MyPayments	Some(1)	2025/2/11	850,430,10
+day	200	MyPayments	Some(1)	2025/2/9	820,400
+day	200	MyPayments	Some(1)	2025/2/7	790,370
+day	200	MyPayments	Some(1)	2025/2/5	760,340
+day	200	MyPayments	Some(1)	2025/2/3	730,310
+day	200	MyPayments	Some(1)	2025/2/1	700,280
+day	200	MyPayments	Some(1)	2025/1/27	810,390
+day	200	MyPayments	Some(1)	2025/1/25	780,360
+day	200	MyPayments	Some(1)	2025/1/23	750,330
+day	200	MyPayments	Some(1)	2025/1/21	720,300
+day	200	MyPayments	Some(1)	2025/1/19	690,270
+day	200	MyPayments	Some(1)	2025/1/17	660,240
+day	200	MyPayments	Some(1)	2025/1/15	630,210
+day	200	MyPayments	Some(1)	2025/1/13	600,180
+day	200	MyPayments	Some(1)	2025/1/11	990,570,150
+day	200	MyPayments	Some(1)	2025/1/9	960,540,120
+day	200	MyPayments	Some(1)	2025/1/7	930,510,90
+day	200	MyPayments	Some(1)	2025/1/5	900,480,60
+day	200	MyPayments	Some(1)	2025/1/3	870,450,30
+day	200	MyPayments	Some(1)	2025/1/1	840,420
+day	200	MyDebts	Some(1)	2025/3/28	839,587,419,167
+day	200	MyDebts	Some(1)	2025/3/27	950,698,530,278,110
+day	200	MyDebts	Some(1)	2025/3/26	977,809,557,389,137
+day	200	MyDebts	Some(1)	2025/3/25	920,668,500,248,80
+day	200	MyDebts	Some(1)	2025/3/24	947,779,527,359,107
+day	200	MyDebts	Some(1)	2025/3/23	890,638,470,218,50
+day	200	MyDebts	Some(1)	2025/3/22	917,749,497,329,77
+day	200	MyDebts	Some(1)	2025/3/21	860,608,440,188,20
+day	200	MyDebts	Some(1)	2025/3/20	887,719,467,299,47
+day	200	MyDebts	Some(1)	2025/3/19	998,830,578,410,158
+day	200	MyDebts	Some(1)	2025/3/18	857,689,437,269,17
+day	200	MyDebts	Some(1)	2025/3/17	968,800,548,380,128
+day	200	MyDebts	Some(1)	2025/3/16	827,659,407,239
+day	200	MyDebts	Some(1)	2025/3/15	938,770,518,350,98
+day	200	MyDebts	Some(1)	2025/3/14	797,629,377,209
+day	200	MyDebts	Some(1)	2025/3/13	908,740,488,320,68
+day	200	MyDebts	Some(1)	2025/3/12	767,599,347,179
+day	200	MyDebts	Some(1)	2025/3/11	878,710,458,290,38
+day	200	MyDebts	Some(1)	2025/3/10	989,737,569,317,149
+day	200	MyDebts	Some(1)	2025/3/9	848,680,428,260,8
+day	200	MyDebts	Some(1)	2025/3/8	959,707,539,287,119
+day	200	MyDebts	Some(1)	2025/3/7	818,650,398,230
+day	200	MyDebts	Some(1)	2025/3/6	929,677,509,257,89
+day	200	MyDebts	Some(1)	2025/3/5	788,620,368,200
+day	200	MyDebts	Some(1)	2025/3/4	899,647,479,227,59
+day	200	MyDebts	Some(1)	2025/3/3	758,590,338,170
+day	200	MyDebts	Some(1)	2025/3/2	869,617,449,197,29
+day	200	MyDebts	Some(1)	2025/3/1	980,728,560,308,140
+day	200	MyDebts	Some(1)	2025/2/28	979,727,559,307,139
+day	200	MyDebts	Some(1)	2025/2/27	838,670,418,250
+day	200	MyDebts	Some(1)	2025/2/26	949,697,529,277,109
+day	200	MyDebts	Some(1)	2025/2/25	808,640,388,220
+day	200	MyDebts	Some(1)	2025/2/24	919,667,499,247,79
+day	200	MyDebts	Some(1)	2025/2/23	778,610,358,190
+day	200	MyDebts	Some(1)	2025/2/22	889,637,469,217,49
+day	200	MyDebts	Some(1)	2025/2/21	1000,748,580,328,160
+day	200	MyDebts	Some(1)	2025/2/20	859,607,439,187,19
+day	200	MyDebts	Some(1)	2025/2/19	970,718,550,298,130
+day	200	MyDebts	Some(1)	2025/2/18	997,829,577,409,157
+day	200	MyDebts	Some(1)	2025/2/17	940,688,520,268,100
+day	200	MyDebts	Some(1)	2025/2/16	967,799,547,379,127
+day	200	MyDebts	Some(1)	2025/2/15	910,658,490,238,70
+day	200	MyDebts	Some(1)	2025/2/14	937,769,517,349,97
+day	200	MyDebts	Some(1)	2025/2/13	880,628,460,208,40
+day	200	MyDebts	Some(1)	2025/2/12	907,739,487,319,67
+day	200	MyDebts	Some(1)	2025/2/11	850,598,430,178,10
+day	200	MyDebts	Some(1)	2025/2/10	877,709,457,289,37
+day	200	MyDebts	Some(1)	2025/2/9	988,820,568,400,148
+day	200	MyDebts	Some(1)	2025/2/8	847,679,427,259,7
+day	200	MyDebts	Some(1)	2025/2/7	958,790,538,370,118
+day	200	MyDebts	Some(1)	2025/2/6	817,649,397,229
+day	200	MyDebts	Some(1)	2025/2/5	928,760,508,340,88
+day	200	MyDebts	Some(1)	2025/2/4	787,619,367,199
+day	200	MyDebts	Some(1)	2025/2/3	898,730,478,310,58
+day	200	MyDebts	Some(1)	2025/2/2	757,589,337,169
+day	200	MyDebts	Some(1)	2025/2/1	868,700,448,280,28
+day	200	MyDebts	Some(1)	2025/1/28	867,699,447,279,27
+day	200	MyDebts	Some(1)	2025/1/27	978,810,558,390,138
+day	200	MyDebts	Some(1)	2025/1/26	837,669,417,249
+day	200	MyDebts	Some(1)	2025/1/25	948,780,528,360,108
+day	200	MyDebts	Some(1)	2025/1/24	807,639,387,219
+day	200	MyDebts	Some(1)	2025/1/23	918,750,498,330,78
+day	200	MyDebts	Some(1)	2025/1/22	777,609,357,189
+day	200	MyDebts	Some(1)	2025/1/21	888,720,468,300,48
+day	200	MyDebts	Some(1)	2025/1/20	999,747,579,327,159
+day	200	MyDebts	Some(1)	2025/1/19	858,690,438,270,18
+day	200	MyDebts	Some(1)	2025/1/18	969,717,549,297,129
+day	200	MyDebts	Some(1)	2025/1/17	828,660,408,240
+day	200	MyDebts	Some(1)	2025/1/16	939,687,519,267,99
+day	200	MyDebts	Some(1)	2025/1/15	798,630,378,210
+day	200	MyDebts	Some(1)	2025/1/14	909,657,489,237,69
+day	200	MyDebts	Some(1)	2025/1/13	768,600,348,180
+day	200	MyDebts	Some(1)	2025/1/12	879,627,459,207,39
+day	200	MyDebts	Some(1)	2025/1/11	990,738,570,318,150
+day	200	MyDebts	Some(1)	2025/1/10	849,597,429,177,9
+day	200	MyDebts	Some(1)	2025/1/9	960,708,540,288,120
+day	200	MyDebts	Some(1)	2025/1/8	987,819,567,399,147
+day	200	MyDebts	Some(1)	2025/1/7	930,678,510,258,90
+day	200	MyDebts	Some(1)	2025/1/6	957,789,537,369,117
+day	200	MyDebts	Some(1)	2025/1/5	900,648,480,228,60
+day	200	MyDebts	Some(1)	2025/1/4	927,759,507,339,87
+day	200	MyDebts	Some(1)	2025/1/3	870,618,450,198,30
+day	200	MyDebts	Some(1)	2025/1/2	897,729,477,309,57
+day	200	MyDebts	Some(1)	2025/1/1	840,588,420,168

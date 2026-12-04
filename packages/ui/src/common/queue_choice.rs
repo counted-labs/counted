@@ -13,9 +13,9 @@ use uuid::Uuid;
 
 use super::haptics::Haptic;
 use super::local_storage::{cached_project_row, key_of, previous_keys_of, LocalStorageState};
-use super::offline_queue::{Build, Entry, OpKind, RemoveOp, Slot, WriteOp};
-use super::queue_store::{leave, takes_version, write_version, Snapshot, Store};
-use super::write_fresh::{adopt, Looked, NextVersion, Outcome, Park, Pending, Resolution, Sealer, Seen};
+use super::offline_queue::{pending_rows, Build, Entry, Gone, OpKind, RemoveOp, Slot, WriteOp};
+use super::queue_store::{discard_move, drop_arrived, leave, takes_version, write_change_as, write_chosen, MoveDiscard, Snapshot, Store};
+use super::write_fresh::{adopt, Later, Looked, NextVersion, Outcome, Park, Pending, Read, Resolution, Sealer, Seen};
 
 /// A pair as this build's typed payload reads it.
 pub fn opened(sealer: &impl Sealer, slot: Slot, pair: &EncryptedPair) -> Option<Payload> {
@@ -44,6 +44,7 @@ pub fn kind_of(entry: &Entry) -> Option<Kind> {
         OpKind::Write(_) if entry.creates() => Some(Kind::Add),
         OpKind::Write(_) => Some(Kind::Edit),
         OpKind::Remove(_) => Some(Kind::Delete),
+        OpKind::Arrive(_) => Some(Kind::Add),
         _ => None,
     }
 }
@@ -93,19 +94,25 @@ pub fn row_name(entry: &Entry, state: &LocalStorageState) -> Option<String> {
         Kind::Edit | Kind::Delete => {
             let id = i32::try_from(entry.row()?).ok()?;
             let row = held.cached_expenses.as_ref()?.iter().find(|e| e.id == id)?;
-            keys.iter().find_map(|k| crate::decrypted::decrypt_expense(k, row).ok())?.name
+            keys.iter().find_map(|k| crate::decrypted::decrypt_expense(k, &crate::ids::Directory::build(), row).ok())?.name
         }
         Kind::Add => return None,
     };
     Some(name).filter(|n| !n.is_empty())
 }
 
-/// The rows of `project_id` an entry waits on its user for, each with that entry's id.
+/// The rows of `project_id` an entry waits on its user for, each with that entry's id; a parked
+/// `arrive` badges its pending row (M9).
 pub fn badged_rows(queue: &[Entry], project_id: Uuid) -> HashMap<i32, Uuid> {
+    let pending: HashMap<Uuid, i32> = pending_rows(queue, project_id).into_iter().collect();
     queue
         .iter()
-        .filter(|e| e.parked() && e.project == Some(project_id) && matches!(kind_of(e), Some(Kind::Edit | Kind::Delete)))
-        .filter_map(|e| Some((i32::try_from(e.row()?).ok()?, e.id?)))
+        .filter(|e| e.parked() && e.project == Some(project_id))
+        .filter_map(|e| match kind_of(e) {
+            Some(Kind::Edit | Kind::Delete) => Some((i32::try_from(e.row()?).ok()?, e.id?)),
+            Some(Kind::Add) => Some((*pending.get(&e.id?)?, e.id?)),
+            _ => None,
+        })
         .collect()
 }
 
@@ -236,9 +243,19 @@ pub fn haptic_after_discard(discarded: Option<Discarded>) -> Option<Haptic> {
     }
 }
 
+/// What a sheet keeps of the read it opens on, in one storage step: the `l`, `x` and `s` keys of
+/// `shown` storage holds, as `ends` names them, while `shown` is the live version and parked.
+pub fn opened_on(store: &mut dyn Store, build: Build, shown: &Entry) -> Option<BTreeSet<String>> {
+    let snap = Snapshot::read_as(build, store);
+    let id = shown.id?;
+    let live = snap.entries().into_iter().find(|e| e.id == Some(id))?;
+    (live.key == shown.key && live.parked()).then(|| snap.ends_of(id))
+}
+
 /// The choice `op`, written as the next version of `shown` only while `shown` is still the live
-/// version and parked.
-pub fn write_choice(store: &mut dyn Store, build: Build, shown: &Entry, op: &OpKind, rid: Uuid) -> Written {
+/// version and parked, its `ends` the keys `read` holds (`opened_on`, when its sheet opened): a key
+/// that reached storage since parks it again (SPEC 15.9.5).
+pub fn write_choice(store: &mut dyn Store, build: Build, shown: &Entry, op: &OpKind, read: Option<&BTreeSet<String>>, rid: Uuid) -> Written {
     let snap = Snapshot::read_as(build, store);
     let Some(live) = snap.entries().into_iter().find(|e| e.id.is_some() && e.id == shown.id) else { return Written::Gone };
     if live.key != shown.key || !live.parked() {
@@ -247,7 +264,8 @@ pub fn write_choice(store: &mut dyn Store, build: Build, shown: &Entry, op: &OpK
     if !takes_version(&snap, &live, op, None) {
         return Written::Rejected;
     }
-    match write_version(store, &snap, &live, op, None, rid) {
+    let Some(read) = read else { return Written::Moved };
+    match write_chosen(store, &snap, &live, op, read, rid) {
         true => Written::Done,
         false => Written::Failed,
     }
@@ -328,6 +346,31 @@ pub enum View {
     RemovedGone,
     DiscardOnly,
     Unreachable(super::write_fresh::Later),
+    /// M8, sheet 13: the original changed, or not, before the copy was committed.
+    Move(Box<Removal>),
+    /// M8, sheet 14: the copy landed in another project, then the original changed here.
+    Moved(Box<Moved>),
+    /// M8: the copy is parked, and its own sheet opens instead.
+    Redirect(Uuid),
+}
+
+/// Sheet 14: the move's `remove` the user may confirm (`removal`), the project and row the copy
+/// landed as, and `cancel`, the `remove` of that copy on the row read there now.
+#[derive(Clone, Debug)]
+pub struct Moved {
+    pub removal: Removal,
+    pub project: String,
+    pub into: Uuid,
+    pub row: i64,
+    pub cancel: OpKind,
+}
+
+impl PartialEq for Moved {
+    fn eq(&self, other: &Self) -> bool {
+        self.removal == other.removal
+            && (self.project.as_str(), self.into, self.row) == (other.project.as_str(), other.into, other.row)
+            && serde_json::to_value(&self.cancel).ok() == serde_json::to_value(&other.cancel).ok()
+    }
 }
 
 impl View {
@@ -345,6 +388,7 @@ pub fn view_of(entry: &Entry, material: Material, label: &str, check: impl Fn(&P
         View::Conflict(Box::new(Asked { basis, slot, name: if name.is_empty() { label.to_string() } else { name }, again: asked_again(entry), on_device }))
     };
     match (kind_of(entry), material) {
+        (Some(Kind::Add), Material::Creation(Some(mine))) if entry.gone() == Some(Gone::Row) => View::GoneExpense(mine),
         (Some(Kind::Add), Material::Creation(Some(mine))) => View::NotAdded(mine),
         (Some(Kind::Add) | None, _) => View::DiscardOnly,
         (Some(Kind::Delete), _) if moving(entry) => View::DiscardOnly,
@@ -390,9 +434,176 @@ fn removal(entry: &Entry, own: &OpKind, looked: Looked, sealer: &impl Sealer) ->
     Some(View::Remove(Box::new(Removal { row, op, changed, again: changed && asked_again(entry) })))
 }
 
-/// A move's remove, which names its creation in `after`: only discarded until moves have a sheet.
+/// A move's remove read before 3.5.0, which names its creation in `after`: only discarded.
 fn moving(entry: &Entry) -> bool {
-    kind_of(entry) == Some(Kind::Delete) && entry.after.is_some()
+    kind_of(entry) == Some(Kind::Delete) && entry.after.is_some() && !entry.whole_move()
+}
+
+/// M8: what storage holds of the copy a parked move's `remove` names, read when its sheet opens and
+/// again in the step that acts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MoveCopy {
+    Live { committed: bool },
+    Parked(Uuid),
+    /// Landed as `row`, `None` when stored once and deleted since; `into` the project its `a` key
+    /// names, `None` without one (F4).
+    Landed { row: Option<i64>, into: Option<Uuid> },
+    Ended,
+}
+
+/// `None` for an entry that is no move read from 3.5.0, and for a move queued before it, whose copy
+/// is an `add_expense` (F4): those keep 3.4.1's sheet, discard only.
+pub fn move_copy(snap: &Snapshot, remove: &Entry) -> Option<MoveCopy> {
+    let (true, Some(copy)) = (remove.whole_move(), remove.after) else { return None };
+    if let Some(live) = snap.entries().into_iter().find(|e| e.id == Some(copy)) {
+        if live.of() != remove.id {
+            return None;
+        }
+        return Some(match live.parked() {
+            true => MoveCopy::Parked(copy),
+            false => MoveCopy::Live { committed: snap.committed(copy) },
+        });
+    }
+    Some(match snap.landing(copy) {
+        Some(row) => MoveCopy::Landed { row, into: snap.arrived_in(copy) },
+        None => MoveCopy::Ended,
+    })
+}
+
+/// The copy as read in its project for sheet 14.
+#[derive(Clone, Debug, PartialEq)]
+pub enum CopyRead {
+    Exists(Seen),
+    Gone,
+    /// Refused, or it does not open: nothing to cancel it on.
+    Unreadable,
+    Later(Later),
+}
+
+pub fn copy_read(read: Read, sealer: &impl Sealer) -> CopyRead {
+    match read {
+        Read::Row(served) => match opened(sealer, Slot::Expense, &served.payload) {
+            Some(payload) => CopyRead::Exists(Seen { pair: served.payload, payload, rev: served.rev, eid: served.eid }),
+            None => CopyRead::Unreadable,
+        },
+        Read::Gone => CopyRead::Gone,
+        Read::Rotating => CopyRead::Later(Later::Rotating),
+        Read::Unreachable => CopyRead::Later(Later::Unreachable),
+        Read::Refused { .. } => CopyRead::Unreadable,
+    }
+}
+
+/// R': the `remove` of the copy, row `row` of `into`, on the copy as read there now.
+pub fn copy_removal(into: Uuid, row: i64, seen: &Seen) -> OpKind {
+    OpKind::Remove(RemoveOp { project_id: into, slot: Slot::Expense, eid: seen.eid, row: Some(row), base_rev: seen.rev, base: Some(seen.pair.clone()) })
+}
+
+/// Sheets 13 and 14 ask only on a look that found the original changed, or not: the row read is
+/// what a "Move anyway" removes, as a choice on the `remove`.
+fn changed_or_unchanged(entry: &Entry, own: &OpKind, looked: &Looked, sealer: &impl Sealer) -> Option<Removal> {
+    match looked {
+        Looked::Now(Outcome::Parked(Park::ChangedSinceRemoved(_))) | Looked::WouldSend => match removal(entry, own, looked.clone(), sealer)? {
+            View::Remove(removal) => Some(*removal),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// M8, row by row, for a parked move's `remove` read from 3.5.0: `copy` from storage, `looked` the
+/// look on the original, `read` the copy read in its project when it landed there, `project` that
+/// project's name.
+pub fn move_view(entry: &Entry, copy: MoveCopy, looked: Looked, read: Option<CopyRead>, project: &str, sealer: &impl Sealer) -> View {
+    let Some(own) = entry.op.as_ref().map(|q| q.op.clone()) else { return View::DiscardOnly };
+    if let MoveCopy::Parked(id) = copy {
+        return View::Redirect(id);
+    }
+    if let Looked::Now(Outcome::RetryLater(later)) = looked {
+        return View::Unreachable(later);
+    }
+    match copy {
+        MoveCopy::Live { committed: true } => View::Unreachable(Later::Unreachable),
+        MoveCopy::Live { committed: false } => changed_or_unchanged(entry, &own, &looked, sealer).map_or(View::DiscardOnly, |r| View::Move(Box::new(r))),
+        MoveCopy::Landed { row: Some(row), into: Some(into) } => match (changed_or_unchanged(entry, &own, &looked, sealer), read) {
+            (Some(removal), Some(CopyRead::Exists(seen))) => {
+                View::Moved(Box::new(Moved { removal, project: project.to_string(), into, row, cancel: copy_removal(into, row, &seen) }))
+            }
+            (Some(_), Some(CopyRead::Later(later))) => View::Unreachable(later),
+            (Some(_), _) => View::DiscardOnly,
+            (None, _) => match looked {
+                Looked::Now(Outcome::Landed { sent: false, .. }) => View::RemovedGone,
+                _ => View::DiscardOnly,
+            },
+        },
+        MoveCopy::Landed { row: Some(_), into: None } => View::DiscardOnly,
+        MoveCopy::Landed { row: None, .. } => removal(entry, &own, looked, sealer).unwrap_or(View::DiscardOnly),
+        MoveCopy::Ended | MoveCopy::Parked(_) => View::DiscardOnly,
+    }
+}
+
+fn shown_live(snap: &Snapshot, shown: &Entry) -> Result<Entry, Discarded> {
+    let live = snap.entries().into_iter().find(|e| e.id.is_some() && e.id == shown.id).ok_or(Discarded::NothingLeft)?;
+    match live.key == shown.key && live.parked() {
+        true => Ok(live),
+        false => Err(Discarded::Moved),
+    }
+}
+
+/// M6 from a sheet, one storage step: the discard of a parked move's `remove` whose copy the sheet
+/// showed live is the copy's `x`. If the copy is committed or no longer live, nothing is written
+/// and the sheet derives its state again.
+pub fn discard_move_choice(store: &mut dyn Store, build: Build, shown: &Entry) -> Discarded {
+    let snap = Snapshot::read_as(build, store);
+    let live = match shown_live(&snap, shown) {
+        Ok(live) => live,
+        Err(discarded) => return discarded,
+    };
+    match live.id.map(|id| discard_move(store, build, id)) {
+        Some(MoveDiscard::CopyLeft) => Discarded::Done,
+        Some(MoveDiscard::Failed) => Discarded::Failed,
+        _ => Discarded::Moved,
+    }
+}
+
+/// M8, sheet 14 "Cancel the move", one storage step: the `remove`'s `x` first, then `copy_remove`
+/// (R') written as `build` writes an entry. A step cut between the two leaves the expense in both
+/// projects, never in neither; R' failing once the `x` is written is no failed discard: the
+/// `remove` has left, the sheet is derived again, and the copy is left behind for the undo (U2).
+/// With R' written, the copy's `a` key is removed too (U4), so no undo queues a second R'.
+pub fn cancel_after_copy(store: &mut dyn Store, build: Build, shown: &Entry, copy_remove: &Value) -> Discarded {
+    let snap = Snapshot::read_as(build, store);
+    let live = match shown_live(&snap, shown) {
+        Ok(live) => live,
+        Err(discarded) => return discarded,
+    };
+    if !leave(store, &snap, &live) {
+        return Discarded::Failed;
+    }
+    if !write_change_as(build, store, std::slice::from_ref(copy_remove)) {
+        return Discarded::Moved;
+    }
+    if let Some(copy) = live.after {
+        drop_arrived(store, copy);
+    }
+    Discarded::Done
+}
+
+/// M6: a sheet of a move read from 3.5.0 that storage moved under it is derived again from storage,
+/// as M8 gives it now; any other reload keeps the sheet as it is.
+pub fn rederives(entry: &Entry, then: Then) -> bool {
+    then == Then::Reload && entry.whole_move()
+}
+
+/// M8, sheet 14 "Move anyway": the choice `op` on the `remove`, refused while a removal of the copy,
+/// row `row` of `into`, is live; its `ends` as [`write_choice`] takes them.
+#[allow(clippy::too_many_arguments)]
+pub fn write_move_anyway(store: &mut dyn Store, build: Build, shown: &Entry, op: &OpKind, into: Uuid, row: i64, read: Option<&BTreeSet<String>>, rid: Uuid) -> Written {
+    let snap = Snapshot::read_as(build, store);
+    let removing = snap.entries().into_iter().any(|e| e.project == Some(into) && e.row() == Some(row) && (kind_of(&e) == Some(Kind::Delete) || e.raw()["op"]["type"] == "delete_expense"));
+    if removing {
+        return Written::Rejected;
+    }
+    write_choice(store, build, shown, op, read, rid)
 }
 
 /// Whether the sheet reads the row as it is now.

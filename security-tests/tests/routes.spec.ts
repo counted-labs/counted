@@ -52,6 +52,7 @@ const coverage: Record<string, Coverage> = {
   'POST /api/v1/friends/requests': { tested: ['A1', 'A2'] },
   'POST /api/v1/friends/requests/from-project': { pending: 'A2 through a project participant' },
   'GET /api/v1/friends': { tested: ['A1', 'A2'] },
+  'GET /api/v1/friends/in-project/{project_id}': { tested: ['A1'] },
   'POST /api/v1/friends/requests/{id}/accept': { tested: ['A1', 'A2'] },
   'DELETE /api/v1/friends/requests/{id}': { tested: ['A1', 'A2'] },
   'DELETE /api/v1/friends/{id}': { tested: ['A1'] },

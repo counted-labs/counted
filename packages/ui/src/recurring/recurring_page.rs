@@ -45,7 +45,7 @@ fn payer_names(rule: &DecryptedRule, data: &ProjectData) -> String {
         .payers
         .entries
         .iter()
-        .map(|(id, _)| data.user_names.get(id).cloned().unwrap_or_else(|| "?".to_string()))
+        .map(|(id, _)| data.user_names.get(&data.directory.participant(*id)).cloned().unwrap_or_else(|| "?".to_string()))
         .collect::<Vec<_>>()
         .join(", ")
 }
@@ -403,7 +403,7 @@ fn RuleSheet(
     let p = &rule.payload;
     let t = &p.template;
     let currency = data.currency.clone();
-    let name_of = |id: i32| data.user_names.get(&id).cloned().unwrap_or_else(|| "?".to_string());
+    let name_of = |id: i32| data.user_names.get(&data.directory.participant(id)).cloned().unwrap_or_else(|| "?".to_string());
     let payers = side_amounts(&t.payers, t.amount, p.next);
     let debtors = side_amounts(&t.debtors, t.amount, p.next);
     let next_dates = upcoming(&p.rule, p.next, 3);

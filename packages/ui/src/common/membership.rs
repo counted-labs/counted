@@ -73,6 +73,24 @@ struct KeyOffer {
 
 static KEY_OFFER: GlobalSignal<Option<KeyOffer>> = Signal::global(|| None);
 static OFFERS: AtomicU64 = AtomicU64::new(0);
+/// One key in place of another for a project: what a question is about.
+#[derive(Clone, Copy, PartialEq)]
+struct Swap {
+    project_id: Uuid,
+    held: [u8; 32],
+    candidate: [u8; 32],
+}
+
+/// A swap its user declined, and how many questions had been answered once it was.
+#[derive(Clone, Copy, PartialEq)]
+struct Declined {
+    swap: Swap,
+    at: u64,
+}
+
+/// The last swap declined, for this run of the app.
+static DECLINED: std::sync::Mutex<Option<Declined>> = std::sync::Mutex::new(None);
+static ANSWERS: AtomicU64 = AtomicU64::new(0);
 const ANSWER_POLL_MS: u32 = 150;
 
 /// The project name to ask about, while a question waits for its answer.
@@ -80,13 +98,17 @@ pub fn key_offer_shown() -> Option<String> {
     KEY_OFFER.read().as_ref().filter(|o| o.answer.is_none()).map(|o| o.name.clone())
 }
 
-/// "Use this key" stores the candidate, "Cancel" writes nothing: the held key, its `key_opened`
+/// "Open" stores the candidate, "Cancel" writes nothing: the held key, its `key_opened`
 /// and its `chain_seen` stay as they were.
 pub fn answer_key_offer(ls_ctx: Signal<LocalStorageState>, use_it: bool) {
     let Some(offer) = KEY_OFFER.peek().clone().filter(|o| o.answer.is_none()) else { return };
     let mut taken = false;
+    let at = ANSWERS.fetch_add(1, Ordering::Relaxed) + 1;
     if use_it {
         update_ls(ls_ctx, |state| taken = take_offer(state, &offer));
+    } else if let Ok(mut declined) = DECLINED.lock() {
+        let swap = Swap { project_id: offer.project_id, held: offer.held, candidate: offer.candidate };
+        *declined = Some(Declined { swap, at });
     }
     if let Some(waiting) = KEY_OFFER.write().as_mut().filter(|o| o.id == offer.id) {
         waiting.answer = Some(taken);
@@ -104,6 +126,30 @@ fn take_offer(state: &mut LocalStorageState, offer: &KeyOffer) -> bool {
         store_key(state, offer.project_id, &offer.candidate);
     }
     unchanged
+}
+
+/// How many questions have been answered: what a call notes as it begins.
+pub fn key_answers() -> u64 {
+    ANSWERS.load(Ordering::Relaxed)
+}
+
+/// The swap declined once more than `since` questions had been answered, whoever asked it: the
+/// one decline that answers a call begun at `since`, and the page's runs of an opening begun then.
+fn declined_since(declined: Option<Declined>, since: u64) -> Option<Swap> {
+    declined.filter(|d| d.at > since).map(|d| d.swap)
+}
+
+/// The answer a question already has when it is about to be asked, the device state read again
+/// after the requests: the stored key is no longer `held`, so a confirmed answer or another way in
+/// replaced it and nothing is left to ask; the held key opened the project meanwhile, so it stays;
+/// or `declined`, the decline that answers this call ([`declined_since`]), is this very swap.
+fn already_answered(state: &LocalStorageState, declined: Option<Swap>, asked: Swap) -> Option<bool> {
+    let entry = state.projects.iter().find(|p| p.project_id == asked.project_id);
+    let stored = entry.and_then(key_of);
+    if stored != Some(asked.held) {
+        return Some(stored == Some(asked.candidate));
+    }
+    (entry.is_some_and(|e| e.key_opened) || declined == Some(asked)).then_some(false)
 }
 
 fn store_key(state: &mut LocalStorageState, project_id: Uuid, key: &[u8; 32]) {
@@ -139,11 +185,19 @@ async fn served_under(project_id: Uuid, candidate: &[u8; 32]) -> Option<ProjectD
 /// Stores `candidate` as the project's key, under [`adoption`], asking the user when it says so.
 /// Fetches the project only when a different key is held; offline, an unproven held key stays
 /// unless the cached row settles the question. True when `candidate` is now the key.
-pub async fn adopt_project_key(
-    ls_ctx: Signal<LocalStorageState>,
-    project_id: Uuid,
-    candidate: [u8; 32],
-) -> bool {
+pub async fn adopt_project_key(ls_ctx: Signal<LocalStorageState>, project_id: Uuid, candidate: [u8; 32]) -> bool {
+    adopt(ls_ctx, project_id, candidate, key_answers()).await
+}
+
+/// [`adopt_project_key`] for the project page when its effect runs again on the link it was
+/// opened with, as it does each time the account or its key resolves. `opened` is
+/// [`key_answers`] as the page opened the project: a swap declined since is not asked again,
+/// one declined in an earlier opening is.
+pub async fn adopt_page_key(ls_ctx: Signal<LocalStorageState>, project_id: Uuid, candidate: [u8; 32], opened: u64) -> bool {
+    adopt(ls_ctx, project_id, candidate, opened).await
+}
+
+async fn adopt(ls_ctx: Signal<LocalStorageState>, project_id: Uuid, candidate: [u8; 32], since: u64) -> bool {
     let state = read_from_ls();
     let entry = state.projects.iter().find(|p| p.project_id == project_id);
     let held = entry.and_then(key_of);
@@ -172,9 +226,11 @@ pub async fn adopt_project_key(
         });
         return true;
     }
-    match decision {
-        Adoption::Ask(name) => ask(project_id, name, held, candidate).await,
-        _ => false,
+    let Adoption::Ask(name) = decision else { return false };
+    let declined = declined_since(DECLINED.lock().ok().and_then(|declined| *declined), since);
+    match already_answered(&read_from_ls(), declined, Swap { project_id, held, candidate }) {
+        Some(taken) => taken,
+        None => ask(project_id, name, held, candidate).await,
     }
 }
 
@@ -277,7 +333,7 @@ async fn ensure_anonymous_membership(ls_ctx: Signal<LocalStorageState>, project_
 
 /// Whether this participant is spoken for by *someone else's* account: claimed, and not the
 /// identity this device already holds, so a person's own claim stays selectable.
-pub fn identity_locked(user: &DecryptedUser, my_user_id: Option<i32>) -> bool {
+pub fn identity_locked(user: &DecryptedUser, my_user_id: Option<crate::ids::ParticipantId>) -> bool {
     user.claimed && Some(user.id) != my_user_id
 }
 
@@ -446,9 +502,56 @@ mod tests {
         }
     }
 
+    /// Two calls read the same held key before either asked: the one that asks second finds its
+    /// question answered, by the key now stored.
+    #[test]
+    fn a_question_is_not_asked_once_the_held_key_was_replaced() {
+        let (mut state, offer) = holding(&WRONG, false);
+        let asked = Swap { project_id: offer.project_id, held: WRONG, candidate: GOOD };
+        assert_eq!(already_answered(&state, None, asked), None);
+        assert!(take_offer(&mut state, &offer));
+        assert_eq!(already_answered(&state, None, asked), Some(true));
+        assert_eq!(already_answered(&state, None, Swap { candidate: SERVERS, ..asked }), Some(false));
+        state.projects.clear();
+        assert_eq!(already_answered(&state, None, asked), Some(false));
+    }
+
+    /// A held key that opened the project while the candidate was read is never replaced, so the
+    /// question has nothing left to offer.
+    #[test]
+    fn a_question_is_not_asked_once_the_held_key_opened_the_project() {
+        let (state, offer) = holding(&WRONG, true);
+        let asked = Swap { project_id: offer.project_id, held: WRONG, candidate: GOOD };
+        assert_eq!(already_answered(&state, None, asked), Some(false));
+    }
+
+    #[test]
+    fn a_decline_answers_that_very_swap_and_no_other() {
+        let (state, offer) = holding(&WRONG, false);
+        let asked = Swap { project_id: offer.project_id, held: WRONG, candidate: GOOD };
+        assert_eq!(already_answered(&state, Some(asked), asked), Some(false));
+        assert_eq!(already_answered(&state, Some(asked), Swap { candidate: SERVERS, ..asked }), None);
+        assert_eq!(already_answered(&state, Some(Swap { project_id: Uuid::new_v4(), ..asked }), asked), None);
+        assert_eq!(already_answered(&state, Some(Swap { held: SERVERS, ..asked }), asked), None);
+        assert_eq!(already_answered(&state, None, asked), None);
+    }
+
+    /// A call, or an opening and its runs, is answered by a decline given since it began, even to
+    /// the question of a run that began after it, and by none given before.
+    #[test]
+    fn a_decline_answers_what_began_before_it_and_nothing_after() {
+        let swap = Swap { project_id: Uuid::new_v4(), held: WRONG, candidate: GOOD };
+        let declined = Some(Declined { swap, at: 3 });
+        assert!(declined_since(declined, 2) == Some(swap));
+        assert!(declined_since(declined, 0) == Some(swap));
+        assert!(declined_since(declined, 3).is_none());
+        assert!(declined_since(declined, 4).is_none());
+        assert!(declined_since(None, 0).is_none());
+    }
+
     fn user(id: i32, claimed: bool) -> DecryptedUser {
         DecryptedUser {
-            id,
+            id: crate::ids::ParticipantId::from_row(id),
             name: "Alice".into(),
             created_at: None,
             claimed,
@@ -462,19 +565,19 @@ mod tests {
     #[test]
     fn an_unclaimed_participant_is_never_locked() {
         assert!(!identity_locked(&user(1, false), None));
-        assert!(!identity_locked(&user(1, false), Some(2)));
+        assert!(!identity_locked(&user(1, false), Some(crate::ids::ParticipantId::from_row(2))));
     }
 
     #[test]
     fn a_participant_claimed_by_someone_else_is_locked() {
         assert!(identity_locked(&user(1, true), None));
-        assert!(identity_locked(&user(1, true), Some(2)));
+        assert!(identity_locked(&user(1, true), Some(crate::ids::ParticipantId::from_row(2))));
     }
 
     /// The case that matters most: locking someone out of their own identity would make the picker
     /// unusable for exactly the people who claimed correctly.
     #[test]
     fn my_own_claim_stays_selectable() {
-        assert!(!identity_locked(&user(1, true), Some(1)));
+        assert!(!identity_locked(&user(1, true), Some(crate::ids::ParticipantId::from_row(1))));
     }
 }

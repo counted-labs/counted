@@ -56,6 +56,8 @@ fn heading(view: &Option<View>, kind: Option<Kind>) -> (String, Option<String>) 
         Some(View::RemovedGone) => (tid!("choice-gone-title"), None),
         Some(View::NotAdded(_)) => (tid!("choice-gone-new-title"), Some(tid!("choice-gone-new-body"))),
         Some(View::GoneProject(_)) => (tid!("choice-gone-project-title"), Some(tid!("choice-gone-project-body"))),
+        Some(View::Move(_)) => (tid!("choice-remove-title"), Some(tid!("choice-move-body"))),
+        Some(View::Moved(moved)) => (tid!("choice-remove-title"), Some(tid!("choice-moved-body", project: moved.project.clone()))),
         _ => (kind_title(kind), None),
     }
 }
@@ -83,7 +85,7 @@ fn ChoiceSheet(entry: Entry) -> Element {
                 }
                 FailureLine { failure: *choice.failure.read() }
                 match view {
-                    None => rsx! {
+                    None | Some(View::Redirect(_)) => rsx! {
                         div { class: "flex-1 flex flex-col gap-3 px-5 pt-1 pb-6",
                             NameLine { name: choice.label() }
                             p { id: "choice-loading", role: "status", class: "flex items-center justify-center gap-2 text-sm text-base-content/70",
@@ -103,6 +105,12 @@ fn ChoiceSheet(entry: Entry) -> Element {
                     },
                     Some(View::Remove(removal)) => rsx! {
                         RemoveBody { choice, removal: *removal, body: body.clone().unwrap_or_default() }
+                    },
+                    Some(View::Move(removal)) => rsx! {
+                        MoveBody { choice, removal: *removal, body: body.clone().unwrap_or_default() }
+                    },
+                    Some(View::Moved(moved)) => rsx! {
+                        MoveBody { choice, removal: moved.removal, body: body.clone().unwrap_or_default() }
                     },
                     Some(View::DiscardOnly | View::RemovedGone) => rsx! {
                         DiscardOnlyBody { choice }
@@ -185,26 +193,60 @@ fn ChangedAgain() -> Element {
 }
 
 #[component]
-fn RemoveBody(choice: Choice, removal: Removal, body: String) -> Element {
+fn RowNow(choice: Choice, row: shared::merge::Payload) -> Element {
     let shown = choice.shown.read().clone();
-    let rows: Vec<(String, String)> = entered(Slot::Expense, &removal.row).iter().map(|f| (field_label(f), field_value(f, &shown))).filter(|(_, v)| !v.is_empty()).collect();
+    let rows: Vec<(String, String)> = entered(Slot::Expense, &row).iter().map(|f| (field_label(f), field_value(f, &shown))).filter(|(_, v)| !v.is_empty()).collect();
+    rsx! {
+        section { class: "flex flex-col",
+            h3 { id: "choice-now", class: "list-header", {tid!("choice-theirs")} }
+            ul { class: "list-group", aria_labelledby: "choice-now",
+                for (i, (label, value)) in rows.into_iter().enumerate() {
+                    li { key: "{i}", class: "flex flex-col pl-4 pr-1 py-1.5 min-h-11",
+                        span { class: "text-xs text-base-content/70", "{label}" }
+                        span { class: "text-[0.9375rem] break-words", "{value}" }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Sheets 13 and 14 (boards M1, M2): the expense as it is now, "Cancel the move" and "Move anyway".
+#[component]
+fn MoveBody(choice: Choice, removal: Removal, body: String) -> Element {
+    rsx! {
+        div { class: "flex-1 overflow-y-auto flex flex-col gap-3 px-5 pt-1 pb-4",
+            p { id: "choice-body", class: "text-sm text-base-content/70", "{body}" }
+            RowNow { choice, row: removal.row.clone() }
+        }
+        SheetFooter { on_cancel: move |_| choice.close(),
+            button {
+                id: "choice-move-cancel",
+                r#type: "button",
+                class: "btn bg-base-200 border-0 h-auto min-h-10 py-2 leading-tight",
+                onclick: move |_| choice.cancel_move(),
+                {tid!("choice-move-cancel")}
+            }
+            button {
+                id: "choice-move-anyway",
+                r#type: "button",
+                class: "btn btn-primary h-auto min-h-10 py-2 leading-tight",
+                onclick: move |_| choice.move_anyway(),
+                {tid!("choice-move-anyway")}
+            }
+        }
+    }
+}
+
+#[component]
+fn RemoveBody(choice: Choice, removal: Removal, body: String) -> Element {
     rsx! {
         div { class: "flex-1 overflow-y-auto flex flex-col gap-3 px-5 pt-1 pb-4",
             if removal.again {
                 ChangedAgain {}
             }
             p { id: "choice-body", class: "text-sm text-base-content/70", "{body}" }
-            section { class: "flex flex-col",
-                h3 { id: "choice-now", class: "list-header", {tid!("choice-theirs")} }
-                ul { class: "list-group", aria_labelledby: "choice-now",
-                    for (i, (label, value)) in rows.into_iter().enumerate() {
-                        li { key: "{i}", class: "flex flex-col pl-4 pr-1 py-1.5 min-h-11",
-                            span { class: "text-xs text-base-content/70", "{label}" }
-                            span { class: "text-[0.9375rem] break-words", "{value}" }
-                        }
-                    }
-                }
-            }
+            RowNow { choice, row: removal.row.clone() }
         }
         SheetFooter { on_cancel: move |_| choice.close(),
             button {
@@ -830,9 +872,79 @@ mod tests {
         }
     }
 
+    #[component]
+    fn Moving(entry: Entry, view: View) -> Element {
+        crate::i18n::use_test_i18n();
+        let choice = crate::common::use_choice::use_test_choice(entry, view.clone(), Picks::new(), Shown::default());
+        let (title, body) = heading(&Some(view.clone()), Some(Kind::Delete));
+        let removal = match view {
+            View::Move(removal) => *removal,
+            View::Moved(moved) => moved.removal,
+            other => panic!("{other:?}"),
+        };
+        rsx! {
+            "{title}"
+            MoveBody { choice, removal, body: body.unwrap_or_default() }
+        }
+    }
+
+    /// Boards M1 (sheet 13) and M2 (sheet 14): the existing texts, the expense as it is now, and
+    /// the two actions; sheet 14 names the project the copy is in.
+    fn moving_sheet(copied: bool) -> (Vec<String>, usize) {
+        use crate::common::queue_choice::{move_view, CopyRead, MoveCopy};
+        use crate::common::write_fresh::{KeySealer, Looked, Outcome, Park, Seen};
+        let (remove_id, copy_id, target) = (ENTRY, Uuid::from_u128(0x9a2b0000_0000_4000_8000_0000000000c1), Uuid::from_u128(6));
+        let pair = crate::crypto::encrypt_padded_json(&TEST_KEY, &priced(None)).unwrap();
+        let remove = json!({ "id": remove_id, "label": "", "after": copy_id, "op": { "type": "remove", "project_id": Uuid::from_u128(5), "slot": "expense", "eid": null, "row": 41, "base_rev": 1, "base": pair } });
+        let arrive = json!({ "id": copy_id, "label": "", "op": { "type": "arrive", "project_id": target, "slot": "expense", "eid": copy_id, "intent": pair, "of": remove_id } });
+        let mut store = MemStore::new();
+        assert!(crate::common::queue_store::write_change_as(Build::V350, &mut store, &[remove, arrive]));
+        let live = Snapshot::read_as(Build::V350, &mut store).queue().into_iter().find(|e| e.id == Some(remove_id)).unwrap();
+        assert_eq!(crate::common::queue_send::park_move(&mut store, Build::V350, &live, Uuid::from_u128(1)), crate::common::queue_send::Settled::Parked);
+        let entry = Snapshot::read_as(Build::V350, &mut store).queue().into_iter().find(|e| e.id == Some(remove_id)).unwrap();
+        let row = priced(Some("transport"));
+        let seen = Seen { pair: crate::crypto::encrypt_padded_json(&TEST_KEY, &row).unwrap(), payload: row, rev: Some(2), eid: None };
+        let looked = Looked::Now(Outcome::Parked(Park::ChangedSinceRemoved(seen.clone())));
+        let view = match copied {
+            false => move_view(&entry, MoveCopy::Live { committed: false }, looked, None, "", &KeySealer(&TEST_KEY)),
+            true => move_view(&entry, MoveCopy::Landed { row: Some(100), into: Some(target) }, looked, Some(CopyRead::Exists(seen)), "Corse", &KeySealer(&TEST_KEY)),
+        };
+        let mut dom = VirtualDom::new_with_props(Moving, MovingProps { entry, view });
+        let m = dom.rebuild_to_vec();
+        (texts(&m), crate::common::test_dom::listener_ids(&m, "click").len())
+    }
+
     #[test]
-    fn production_reads_the_queue_as_3_4_1() {
-        assert_eq!(BUILD, Build::V341);
+    fn sheet_13_says_nothing_was_moved_and_offers_cancel_or_move_anyway() {
+        let (shown, taps) = moving_sheet(false);
+        for text in [
+            "This expense was changed",
+            "It was changed on the project before your move could be sent. Nothing was moved. Here is the expense as it is now. If you move it anyway, that change will be lost.",
+            "On the project now",
+            BOUCHON,
+            "Cancel the move",
+            "Move anyway",
+        ] {
+            assert!(shown.iter().any(|t| t == text), "{text}: {shown:?}");
+        }
+        assert!(!shown.iter().any(|t| t == "Delete anyway" || t == "Keep the expense"), "{shown:?}");
+        assert_eq!(taps, 3, "the centred dialog's cancel, cancel the move and move anyway");
+    }
+
+    #[test]
+    fn sheet_14_names_the_project_the_copy_is_in() {
+        let (shown, taps) = moving_sheet(true);
+        let body = shown.iter().find(|t| t.starts_with("It was copied to")).unwrap_or_else(|| panic!("{shown:?}"));
+        assert!(body.contains("Corse") && body.ends_with("If you move it anyway, that change will be lost."), "{body}");
+        for text in ["This expense was changed", "On the project now", BOUCHON, "Cancel the move", "Move anyway"] {
+            assert!(shown.iter().any(|t| t == text), "{text}: {shown:?}");
+        }
+        assert_eq!(taps, 3);
+    }
+
+    #[test]
+    fn production_reads_the_queue_as_3_5_0() {
+        assert_eq!(BUILD, Build::V350);
     }
 
     /// The row's tap and the list's line are the only ways in; even with the id set, the stored

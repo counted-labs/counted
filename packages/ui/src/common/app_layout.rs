@@ -106,7 +106,7 @@ pub fn AppLayout() -> Element {
         let now: std::collections::HashSet<uuid::Uuid> = pending_ops
             .read()
             .iter()
-            .filter(|e| matches!(e.op.as_ref().map(|q| &q.op), Some(crate::common::OpKind::AddExpense(_))))
+            .filter(|e| matches!(e.op.as_ref().map(|q| &q.op), Some(crate::common::OpKind::AddExpense(_) | crate::common::OpKind::Arrive(_))))
             .filter_map(|e| e.id)
             .collect();
         let elsewhere = shown_adds.borrow().iter().any(|id| !now.contains(id) && !crate::common::queue_replay::landed_here(*id));
@@ -185,7 +185,7 @@ pub fn AppLayout() -> Element {
     // Drain the queue when online with pending ops and not already replaying.
     use_effect(move || {
         if is_online()
-            && !pending_ops.read().is_empty()
+            && (!pending_ops.read().is_empty() || crate::common::queue_replay::undo_waiting())
             && !replaying()
             && !still_blocked(replay_blocked.read().as_ref(), &ls.read())
         {

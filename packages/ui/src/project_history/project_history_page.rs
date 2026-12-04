@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use crate::common::{error_message, format_date, pending, project_key, AppHeader, PullToRefresh};
 use crate::entity_ids::decrypt_row;
+use crate::ids::{Directory, ParticipantId};
 use crate::expenses::hooks::use_project_store::ProjectStore;
 use crate::icons::{PencilIcon, PlusIcon, TrashIcon, ICON_INLINE};
 use crate::route::Route;
@@ -22,7 +23,8 @@ struct DecryptedEntry {
 fn decrypt_history(
     key: &[u8; 32],
     history_list: &[shared::HistoryEntry],
-    names: Option<&std::collections::HashMap<i32, String>>,
+    directory: &Directory,
+    names: Option<&std::collections::HashMap<ParticipantId, String>>,
 ) -> Vec<DecryptedEntry> {
     history_list
         .iter()
@@ -32,7 +34,7 @@ fn decrypt_history(
                 .as_ref()
                 .and_then(|p| p.actor_user_id)
                 .or(e.actor_user_id)
-                .and_then(|id| names.and_then(|m| m.get(&id).cloned()))
+                .and_then(|id| names.and_then(|m| m.get(&directory.participant(id)).cloned()))
                 .unwrap_or_else(|| "?".to_string());
             let action = payload.as_ref().and_then(|p| p.action.clone()).unwrap_or_else(|| e.action.clone());
             let summary = payload.map(|p| p.summary).unwrap_or_default();
@@ -55,9 +57,14 @@ pub fn ProjectHistoryPage(project_id: Uuid) -> Element {
     let store = use_context::<ProjectStore>();
     // A memo, not the body: the history is unbounded and the body re-runs on every sync state.
     let entries = use_memo(use_reactive!(|project_id| {
-        let names = store.data_for(project_id).map(|d| d.user_names.clone());
+        let data = store.data_for(project_id);
         match (key(), &*history.read()) {
-            (Some(k), Some(Ok(history_list))) => decrypt_history(&k, history_list, names.as_ref()),
+            (Some(k), Some(Ok(history_list))) => {
+                match data.as_ref() {
+                    Some(d) => decrypt_history(&k, history_list, &d.directory, Some(&d.user_names)),
+                    None => decrypt_history(&k, history_list, &Directory::build(), None),
+                }
+            }
             _ => vec![],
         }
     }));
@@ -229,7 +236,9 @@ fn HistoryItem(props: HistoryItemProps) -> Element {
 
 #[cfg(any(test, fuzzing))]
 pub(crate) fn exercise_hostile(entries: &[shared::HistoryEntry], names: &std::collections::HashMap<i32, String>) {
-    assert_eq!(decrypt_history(&crate::common::test_fixtures::TEST_KEY, entries, Some(names)).len(), entries.len());
+    let directory = Directory::build();
+    let names = names.iter().map(|(row, name)| (directory.participant(*row), name.clone())).collect();
+    assert_eq!(decrypt_history(&crate::common::test_fixtures::TEST_KEY, entries, &directory, Some(&names)).len(), entries.len());
 }
 
 #[cfg(test)]
@@ -268,6 +277,7 @@ mod tests {
                 entry(format!(r#","eid":"{eid}","slot":"expense""#)),
                 entry(r#","slot":"history""#.to_string()),
             ],
+            &Directory::build(),
             None,
         );
         let summaries: Vec<&str> = shown.iter().map(|e| e.summary.as_str()).collect();

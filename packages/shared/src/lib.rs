@@ -1046,6 +1046,26 @@ pub struct FriendRequestFromProject {
     pub amk_epoch: Option<i32>,
 }
 
+/// `GET /friends/in-project/{project_id}`: where the caller stands with one claimed participant.
+/// A participant with none of these is left out of the list.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MemberFriendship {
+    pub user_id: i32,
+    pub status: FriendshipStatus,
+    /// The request to accept, for `Incoming` only.
+    pub request_id: Option<Uuid>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum FriendshipStatus {
+    Friend,
+    Incoming,
+    /// Asked from a project. A request by email never reads as sent here.
+    Sent,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "server", derive(sqlx::FromRow))]
@@ -2059,18 +2079,11 @@ pub struct NewPayment {
 
 // Balance / summary: computed client-side after decryption.
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct UserSummary {
-    pub reimbursement_suggestions: Vec<ReimbursementSuggestion>,
-    pub summary: HashMap<i32, f64>,
-}
-
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
-pub struct UserBalance {
+pub struct UserBalance<K = i32> {
     pub amount: f64,
-    pub user_id: i32,
+    pub user_id: K,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -2081,10 +2094,10 @@ pub struct UserBalanceComputation {
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
-pub struct ReimbursementSuggestion {
+pub struct ReimbursementSuggestion<K = i32> {
     pub amount: f64,
-    pub user_id_debtor: i32,
-    pub user_id_payer: i32,
+    pub user_id_debtor: K,
+    pub user_id_payer: K,
 }
 
 #[cfg(test)]

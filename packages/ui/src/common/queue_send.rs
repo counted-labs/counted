@@ -15,12 +15,12 @@ use shared::{
 };
 use uuid::Uuid;
 
-use super::offline_queue::{Build, Entry, OpKind, ProjectEdit, QueuedOp, RemoveOp, Slot, Status, WriteOp, NEEDS_CHOICE};
-use super::queue_store::{land, takes_version, write_version, Snapshot, Store};
+use super::offline_queue::{ArriveOp, Build, Entry, Gone, MoveOf, Moving, OpKind, ProjectEdit, QueuedOp, RemoveOp, Slot, Status, WriteOp, NEEDS_CHOICE};
+use super::queue_store::{land, leave, park_arrive, takes_version, write_version, CopyEnd, Committed, LeftBehind, Snapshot, Store};
 use crate::crypto::{decrypt_json, encrypt_padded_json};
 use super::write_fresh::{
-    self, check_for, expense_check, refused_or_later, write_fresh, Address, Answer, Deletion, Landing, Later, Op, Outcome, Outgoing, Park, Read,
-    Refusal, Rows, Sealer,
+    self, check_for, expense_check, look, refused_or_later, write_fresh, Address, Answer, Deletion, Landing, Later, Looked, Op, Outcome, Outgoing, Park,
+    Read, Refusal, Rows, Sealer,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -60,7 +60,7 @@ pub enum Recheck {
 /// of its id, under the same key, ready, and not overtaken (SPEC 15.9.5, "The latest choice wins").
 /// A version without `ends` follows the Q rules alone.
 pub fn before_attempt(store: &mut dyn Store, build: Build, entry: &Entry) -> Recheck {
-    if build != Build::V341 || entry.id.is_none() {
+    if build < Build::V341 || entry.id.is_none() {
         return Recheck::Moot;
     }
     let now = Snapshot::read_as(build, store);
@@ -77,6 +77,285 @@ pub fn before_attempt(store: &mut dyn Store, build: Build, entry: &Entry) -> Rec
     }
 }
 
+/// M4, from 3.5.0: the read in the same step as the request of an `arrive`. It goes out only while
+/// storage holds `copy` live at the version drained, ready, committed, and the `remove` it names in
+/// `of` live. Ready depends on that `remove` (M1).
+pub fn before_arrive(store: &mut dyn Store, build: Build, copy: &Entry) -> Recheck {
+    if build < Build::V350 || copy.id.is_none() {
+        return Recheck::Moot;
+    }
+    let now = Snapshot::read_as(build, store);
+    let Some(live) = now.entries().into_iter().find(|e| e.id == copy.id) else { return Recheck::Moot };
+    match (live.key == copy.key && live.gen == copy.gen && live.status == Status::Ready, live.moving) {
+        (true, Some(Moving { remove: MoveOf::Live, committed: true, .. })) => Recheck::Send,
+        _ => Recheck::Moot,
+    }
+}
+
+/// M3: a move's `remove` that waits on its `arrive` alone, parked for its user from storage read
+/// now. `park` refuses it, since it is not ready. Moot unless storage still holds `remove` live at
+/// that version, waiting, and the `arrive` it names in `after` live and not committed.
+pub fn park_move(store: &mut dyn Store, build: Build, remove: &Entry, rid: Uuid) -> Settled {
+    let Some(own) = remove.op.as_ref().map(|queued| queued.op.clone()) else { return Settled::Storage };
+    let now = Snapshot::read_as(build, store);
+    let entries = now.entries();
+    let Some(live) = entries.iter().find(|e| e.id == remove.id && e.key == remove.key && e.gen == remove.gen && e.status == Status::Waits) else {
+        return Settled::Moot;
+    };
+    let copy = entries.iter().find(|c| c.id.is_some() && c.id == live.after && c.of() == remove.id);
+    if !copy.is_some_and(|c| c.moving.is_some_and(|m| !m.committed)) {
+        return Settled::Moot;
+    }
+    if !takes_version(&now, live, &own, Some(NEEDS_CHOICE)) {
+        return Settled::Rejected;
+    }
+    match write_version(store, &now, live, &own, Some(NEEDS_CHOICE), rid) {
+        true => Settled::Parked,
+        false => Settled::Storage,
+    }
+}
+
+/// SPEC 15.9.5, a version parked again once a key its `ends` does not name is read: a move's
+/// `remove` that waits on its live `arrive`, not committed, is never picked, and M2 skips that
+/// `arrive` while the `remove` is overtaken, so the drain finds it here, from its own read, and
+/// parks it again through [`park_move`]. `skip` names the entries this replay set aside.
+pub fn overtaken_move(queue: &[Entry], skip: impl Fn(&Entry) -> bool) -> Option<&Entry> {
+    let copy_of = |r: &Entry| queue.iter().any(|c| c.id.is_some() && c.id == r.after && c.of() == r.id && c.moving.is_some_and(|m| !m.committed));
+    queue.iter().find(|r| r.status == Status::Waits && r.overtaken && !skip(r) && copy_of(r))
+}
+
+/// M3, M5, F1: an `arrive` parked as gone, its reason stored, while storage holds it live and ready
+/// at the version drained.
+pub fn park_copy(store: &mut dyn Store, build: Build, copy: &Entry, gone: Gone, rid: Uuid) -> Settled {
+    if before_attempt(store, build, copy) != Recheck::Send {
+        return Settled::Moot;
+    }
+    let now = Snapshot::read_as(build, store);
+    match park_arrive(store, &now, copy, gone, rid) {
+        true => Settled::Parked,
+        false => Settled::Storage,
+    }
+}
+
+/// M5 after the `remove` ended: the copy is in no row of its project, so the `arrive` leaves, while
+/// storage holds it live at the version drained. False only when its `x` key could not be written.
+pub fn leave_unsent(store: &mut dyn Store, build: Build, copy: &Entry) -> bool {
+    let now = Snapshot::read_as(build, store);
+    match now.entries().into_iter().find(|e| e.id == copy.id && e.key == copy.key && e.gen == copy.gen) {
+        Some(live) => leave(store, &now, &live),
+        None => true,
+    }
+}
+
+/// What the list of a project's expenses answered (M5). `Gone` is a 404 `PROJECT_NOT_FOUND`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Listed {
+    Rows(Vec<shared::Expense>),
+    Gone,
+    Rotating,
+    Unreachable,
+    Refused { status: u16, code: String },
+}
+
+/// The server, as the look in a move's target project needs it: the list of its expenses, never a
+/// read by the copy's id (M5).
+pub trait Listing {
+    fn list(&mut self, project_id: Uuid) -> impl Future<Output = Listed>;
+}
+
+/// M5, the look in B for the copy `id`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum InTarget {
+    /// One row's clear id is the copy's id.
+    Found(shared::Expense),
+    /// Every row was served with a `rev` and none has the copy's id, or the project is gone.
+    NotFound,
+    Wait(Later),
+    /// A row was served without a `rev`: this server may serve no clear id, so nothing is known.
+    Unknown,
+    Refused(Refusal),
+}
+
+/// M5: a row created before 3.4.0 has no clear id, so "not found" is judged on `rev`, which a server
+/// that serves clear ids serves on every row; a row with no clear id is never the copy.
+pub fn look_in(listed: Listed, id: Uuid) -> InTarget {
+    match listed {
+        Listed::Rows(rows) => match rows.iter().find(|row| row.eid == Some(id)) {
+            Some(row) => InTarget::Found(row.clone()),
+            None if rows.iter().all(|row| row.rev.is_some()) => InTarget::NotFound,
+            None => InTarget::Unknown,
+        },
+        Listed::Gone => InTarget::NotFound,
+        Listed::Rotating => InTarget::Wait(Later::Rotating),
+        Listed::Unreachable => InTarget::Wait(Later::Unreachable),
+        Listed::Refused { status, code } => match refused_or_later(status, code) {
+            Outcome::RetryLater(later) => InTarget::Wait(later),
+            Outcome::Refused(refusal) => InTarget::Refused(refusal),
+            _ => InTarget::Wait(Later::Unreachable),
+        },
+    }
+}
+
+/// What the look at a copy left behind found (U3).
+#[derive(Clone, Debug, PartialEq)]
+pub enum UndoLook {
+    /// The original is served in its project and the copy is listed at `rev` 1: remove the copy.
+    Undo(shared::Expense),
+    /// Nothing to undo, now or later: the original is gone, the copy was changed or is gone, or a
+    /// request in flight has had the time to land. Its `a` key goes.
+    Drop,
+    /// Nothing written: looked at again by a later replay, or the key leaves with `tidy`.
+    Keep,
+}
+
+/// U3: the read of the original, row `row` of `from`, whatever its content, then the list of the
+/// copy's project, judged as M5 judges it. "Not found" after the copy ended by its `x` is believed
+/// only once that `x` is `settled_after_ms` old at `now_ms`: a request in flight can land until
+/// then. An `x` with no `seq` is past it.
+pub async fn look_left_behind<A: Rows, T: Listing>(origin: &mut A, target: &mut T, left: &LeftBehind, now_ms: i64, settled_after_ms: i64) -> UndoLook {
+    let Ok(row) = i32::try_from(left.row) else { return UndoLook::Keep };
+    match origin.read(Address::Expense { project_id: left.from, row }).await {
+        Read::Row(_) => {}
+        Read::Gone => return UndoLook::Drop,
+        Read::Refused { status, code } => return refused_here(status, code),
+        Read::Rotating | Read::Unreachable => return UndoLook::Keep,
+    }
+    match look_in(target.list(left.into).await, left.copy) {
+        InTarget::Found(copy) if copy.rev == Some(1) => UndoLook::Undo(copy),
+        InTarget::Found(_) => UndoLook::Drop,
+        InTarget::NotFound => match left.copy_end {
+            CopyEnd::Left { at: Some(at) } if now_ms.saturating_sub(at) < settled_after_ms => UndoLook::Keep,
+            CopyEnd::Landed | CopyEnd::Left { .. } => UndoLook::Drop,
+        },
+        InTarget::Refused(_) => UndoLook::Drop,
+        InTarget::Unknown | InTarget::Wait(_) => UndoLook::Keep,
+    }
+}
+
+/// A refusal for good of the read of the original, or of the list of the copy's project (403 after
+/// a key change, removed from the project): this device cannot undo there, and the design leaves
+/// it so ("No access"). Its `a` key goes, so no replay asks again; a refusal that is not for good
+/// is tried again later.
+fn refused_here(status: u16, code: String) -> UndoLook {
+    match refused_or_later(status, code) {
+        Outcome::RetryLater(_) => UndoLook::Keep,
+        _ => UndoLook::Drop,
+    }
+}
+
+/// What an attempt of an `arrive` comes to (M3, M5); the drain writes it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Arrival {
+    /// The copy's request went out, or the look in B found it (a landing as that row): settled as
+    /// any creation.
+    Sent(Step),
+    /// The move's `remove` is parked for its user ([`park_move`]).
+    ParkMove,
+    /// The `arrive` is parked as gone ([`park_copy`]).
+    ParkCopy(Gone),
+    /// Its `remove` ended and the copy is not in B: the `arrive` leaves ([`leave_unsent`]).
+    NotFound,
+    /// The look on the `remove` was refused: that `remove` is refused here and listed.
+    RemoveRefused(Refusal),
+    CopyRefused(Refusal),
+    /// The look in B could not tell: tried again later, nothing listed.
+    Unknown,
+    Later(Later),
+    Moot,
+    /// The commit could not be written (Q2c).
+    Storage,
+}
+
+enum Check {
+    Send,
+    Changed,
+    Gone,
+    NoBase,
+    Refused(Refusal),
+    Later(Later),
+}
+
+fn check_of(looked: Looked) -> Check {
+    match looked {
+        Looked::WouldSend => Check::Send,
+        Looked::Now(Outcome::Parked(Park::ChangedSinceRemoved(_))) => Check::Changed,
+        Looked::Now(Outcome::Landed { sent: false, .. }) => Check::Gone,
+        Looked::Now(Outcome::Parked(Park::NoBase { .. })) => Check::NoBase,
+        Looked::Now(Outcome::Refused(refusal)) => Check::Refused(refusal),
+        Looked::Now(Outcome::RetryLater(later)) => Check::Later(later),
+        Looked::Now(_) => Check::Refused(Refusal::EntryUnreadable),
+    }
+}
+
+/// One attempt of the `arrive` `copy`, from 3.5.0: `sent` is its op resealed under its project's
+/// current key, which `sealer` seals under and `target` sends with. While its `remove` is live, the
+/// check runs first (M3): `look` on that `remove`, `look_on` holding its project's rows and sealer and
+/// the `remove` as `write_fresh` takes it, `None` when it cannot be prepared (refused). Not committed,
+/// a would-send look commits (`commit`, M4) and only then is the request built; changed or `NoBase`
+/// parks the `remove`, gone parks the copy, refused refuses the `remove`. Committed, every look but
+/// gone or later sends the copy, and gone looks in B (M5). Once its `remove` has ended, a committed
+/// copy is only looked for in B. `recheck` runs before the request ([`before_arrive`]).
+#[allow(clippy::too_many_arguments)]
+pub async fn send_arrive<A: Rows, SA: Sealer, T: Creations + Listing, ST: Sealer>(
+    look_on: Option<(&mut A, &SA, &write_fresh::Entry)>,
+    target: &mut T,
+    sealer: &ST,
+    build: Build,
+    copy: &Entry,
+    sent: &QueuedOp,
+    history: &History,
+    commit: impl FnOnce() -> Committed,
+    recheck: impl FnMut() -> Recheck,
+) -> Arrival {
+    let (true, Some(moving), OpKind::Arrive(arrive)) = (build >= Build::V350 && copy.id == Some(sent.id), copy.moving, &sent.op) else {
+        return Arrival::CopyRefused(Refusal::EntryUnreadable);
+    };
+    match (moving.remove, moving.committed) {
+        (MoveOf::Live, _) => {}
+        (MoveOf::Ended, true) => return in_target(target, arrive, sent.id, Arrival::NotFound).await,
+        _ => return Arrival::Moot,
+    }
+    let check = match look_on {
+        Some((rows, sealer_on, fresh)) => check_of(look(rows, sealer_on, fresh, expense_check).await),
+        None => Check::Refused(Refusal::EntryDoesNotOpen),
+    };
+    match (moving.committed, check) {
+        (_, Check::Later(later)) => Arrival::Later(later),
+        (false, Check::Send) => match commit() {
+            Committed::Done => send_copy(target, sealer, sent.id, arrive, history, recheck).await,
+            Committed::Moot => Arrival::Moot,
+            Committed::Storage => Arrival::Storage,
+        },
+        (false, Check::Changed | Check::NoBase) => Arrival::ParkMove,
+        (false, Check::Gone) => Arrival::ParkCopy(Gone::Row),
+        (false, Check::Refused(refusal)) => Arrival::RemoveRefused(refusal),
+        (true, Check::Gone) => in_target(target, arrive, sent.id, Arrival::ParkCopy(Gone::Row)).await,
+        (true, _) => send_copy(target, sealer, sent.id, arrive, history, recheck).await,
+    }
+}
+
+async fn in_target<T: Listing>(target: &mut T, arrive: &ArriveOp, id: Uuid, not_found: Arrival) -> Arrival {
+    match look_in(target.list(arrive.project_id).await, id) {
+        InTarget::Found(row) => Arrival::Sent(Step::Landed { sent: true, created: Some(ExpenseWithPayments { expense: row, payments: Vec::new() }) }),
+        InTarget::NotFound => not_found,
+        InTarget::Wait(later) => Arrival::Later(later),
+        InTarget::Unknown => Arrival::Unknown,
+        InTarget::Refused(refusal) => Arrival::CopyRefused(refusal),
+    }
+}
+
+/// The copy's `add_expense`, as a creation's: its id in clear once, its history built now.
+async fn send_copy<T: Creations, F: FnMut() -> Recheck>(target: &mut T, sealer: &impl Sealer, id: Uuid, arrive: &ArriveOp, history: &History, recheck: F) -> Arrival {
+    let write = WriteOp { project_id: arrive.project_id, slot: Slot::Expense, eid: Some(id), row: None, base_rev: None, base: None, intent: arrive.intent.clone() };
+    let mut guarded = Guarded { server: target, recheck, stopped: None };
+    let step = create(&mut guarded, sealer, id, &write, history).await;
+    Arrival::Sent(match guarded.stopped {
+        Some(Recheck::Overtaken) => Step::Parked(Parked::Overtaken),
+        Some(_) => Step::Moot,
+        None => step,
+    })
+}
+
 /// Sends generation `entry.gen` of `sent`, the entry as `queue_replay::prepare` resealed it under
 /// the project's current key, which `sealer` opens and seals under, and whose token `server`
 /// sends with. `recheck` is called before each request; anything but [`Recheck::Send`] sends
@@ -90,7 +369,7 @@ pub async fn send<R: Rows + Creations, S: Sealer>(
     history: &History,
     recheck: impl FnMut() -> Recheck,
 ) -> Step {
-    if build != Build::V341 || entry.id != Some(sent.id) {
+    if build < Build::V341 || entry.id != Some(sent.id) {
         return Step::Refused(Refusal::EntryUnreadable);
     }
     let mut guarded = Guarded { server, recheck, stopped: None };
@@ -390,7 +669,11 @@ pub enum Settled {
 /// A park keeps the entry's own `op`, never the one resealed for the request (Q5).
 pub fn settle(store: &mut dyn Store, build: Build, entry: &Entry, step: &Step, rid: Uuid) -> Settled {
     let own = entry.op.as_ref().map(|queued| queued.op.clone());
-    let parked = |store: &mut dyn Store| own.as_ref().map_or(Settled::Storage, |op| park(store, build, entry, op, rid));
+    let parked = |store: &mut dyn Store| match (&own, step) {
+        (Some(OpKind::Arrive(_)), Step::Parked(Parked::CreationGone)) => park_copy(store, build, entry, Gone::Project, rid),
+        (Some(op), _) => park(store, build, entry, op, rid),
+        (None, _) => Settled::Storage,
+    };
     match step {
         Step::Landed { sent: true, created } => landed(store, build, entry, created.as_ref().map(|c| i64::from(c.expense.id))),
         Step::Landed { sent: false, .. } => match before_attempt(store, build, entry) {

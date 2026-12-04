@@ -1,0 +1,1592 @@
+ledger	0	true	0	-1.5
+balance	1	-1.0
+balance	3	0.75
+balance	7	-1.0
+balance	100	-1.75
+balance	2147483646	3.0
+suggest	1	2147483646	1.0
+suggest	7	2147483646	1.0
+suggest	100	3	0.75
+suggest	100	2147483646	1.0
+ledger	1	false	0	3.0
+balance	-2147483647	0.65
+balance	-5	-0.6
+balance	0	0.9
+balance	1	-0.25
+balance	4	-0.25
+balance	100	0.4
+balance	2000000000	-0.85
+suggest	2000000000	100	0.4
+suggest	-5	-2147483647	0.6
+suggest	2000000000	-2147483647	0.05
+suggest	1	0	0.25
+suggest	4	0	0.25
+suggest	2000000000	0	0.4
+ledger	2	false	0	7.0
+balance	-2147483648	-1.06
+balance	0	-1.0499999999999998
+balance	3	1.56
+balance	10	2.06
+balance	11	-1.69
+balance	100	0.93
+balance	2000000000	-0.18999999999999995
+balance	2147483647	-0.56
+suggest	11	100	0.93
+suggest	-2147483648	3	1.06
+suggest	0	3	0.5
+suggest	0	10	0.55
+suggest	11	10	0.76
+suggest	2147483647	10	0.56
+suggest	2000000000	10	0.19
+ledger	3	false	1	17.52
+balance	-5	4.25
+balance	1	-2.6399999999999997
+balance	2	0.8799999999999999
+balance	3	6.0
+balance	4	-0.3700000000000001
+balance	2000000000	-8.120000000000001
+suggest	2000000000	2	0.88
+suggest	2000000000	-5	4.25
+suggest	1	3	2.64
+suggest	2000000000	3	2.99
+suggest	4	3	0.37
+ledger	4	true	1	-0.5
+balance	-1	-1.5
+balance	10	1.5
+balance	11	-0.5
+balance	2000000000	0.5
+suggest	-1	10	1.5
+suggest	11	2000000000	0.5
+ledger	5	false	1	8.83
+balance	-2147483648	2.66
+balance	2	-0.08999999999999997
+balance	7	-2.24
+balance	100	1.17
+balance	2147483647	-1.5
+suggest	7	100	1.17
+suggest	2	-2147483648	0.09
+suggest	7	-2147483648	1.07
+suggest	2147483647	-2147483648	1.5
+ledger	6	false	1	4.5
+balance	-1	0.5
+balance	11	-0.5
+suggest	11	-1	0.5
+ledger	7	false	0	9.01
+balance	-2147483647	-4.390000000000001
+balance	-5	2.36
+balance	-1	-0.64
+balance	1	3.8599999999999994
+balance	3	-0.65
+balance	4	0.09999999999999998
+balance	10	-0.64
+suggest	-1	1	0.64
+suggest	10	1	0.64
+suggest	3	1	0.65
+suggest	-2147483647	-5	2.36
+suggest	-2147483647	1	1.93
+suggest	-2147483647	4	0.1
+ledger	8	false	0	10.51
+balance	-1	2.25
+balance	2147483647	-2.25
+suggest	2147483647	-1	2.25
+ledger	9	false	0	1.5
+balance	-5	-2.25
+balance	1	0.75
+balance	7	-1.5
+balance	2147483646	3.0
+suggest	7	2147483646	1.5
+suggest	-5	1	0.75
+suggest	-5	2147483646	1.5
+ledger	10	false	1	3.01
+balance	2147483646	0.0
+ledger	11	true	0	-1.0
+balance	-2147483648	-0.5
+balance	0	0.5
+balance	4	0.5
+balance	11	-0.5
+suggest	-2147483648	0	0.5
+suggest	11	4	0.5
+ledger	12	false	1	10.52
+balance	-2147483648	-7.66
+balance	3	0.8300000000000001
+balance	4	6.83
+suggest	-2147483648	3	0.83
+suggest	-2147483648	4	6.83
+ledger	13	false	1	4.84
+balance	0	-2.1100000000000003
+balance	7	2.2199999999999998
+balance	2147483647	-0.11000000000000032
+suggest	0	7	2.11
+suggest	2147483647	7	0.11
+ledger	14	false	2	9.33
+balance	-1	3.16
+balance	7	-1.8199999999999998
+balance	10	-1.67
+balance	11	0.32999999999999996
+suggest	10	-1	1.67
+suggest	7	-1	1.49
+suggest	7	11	0.33
+ledger	15	true	0	3.67
+balance	11	0.0
+ledger	16	true	0	1.51
+balance	-2147483647	1.5
+balance	0	0.0
+balance	1	0.01
+balance	11	0.0
+balance	2147483646	-1.51
+suggest	2147483646	-2147483647	1.5
+suggest	2147483646	1	0.01
+ledger	17	false	0	-0.0
+ledger	18	true	0	2.0
+balance	-2147483648	1.0
+balance	-2147483647	-0.01
+balance	1	0.01
+balance	100	-1.0
+balance	2147483647	0.0
+suggest	100	-2147483648	1.0
+suggest	-2147483647	1	0.01
+ledger	19	true	0	9.02
+balance	-2147483648	-0.6
+balance	2	-0.5800000000000005
+balance	10	3.89
+balance	11	-2.11
+balance	2147483647	-0.6
+suggest	-2147483648	10	0.6
+suggest	2	10	0.58
+suggest	11	10	2.11
+suggest	2147483647	10	0.6
+ledger	20	false	1	3.0
+balance	-2147483648	0.33999999999999997
+balance	3	-0.92
+balance	4	-0.42000000000000004
+balance	7	1.58
+balance	11	-0.42000000000000004
+balance	2147483646	-0.16000000000000003
+suggest	3	-2147483648	0.34
+suggest	3	7	0.58
+suggest	4	7	0.42
+suggest	11	7	0.42
+suggest	2147483646	7	0.16
+ledger	21	false	0	8.0
+balance	-2147483647	3.0
+balance	0	-6.0
+balance	2000000000	3.0
+suggest	0	-2147483647	3.0
+suggest	0	2000000000	3.0
+ledger	22	false	0	9.0
+balance	-1	-0.75
+balance	0	-0.75
+balance	10	-1.5
+balance	11	3.0
+suggest	-1	11	0.75
+suggest	0	11	0.75
+suggest	10	11	1.5
+ledger	23	false	1	8.0
+balance	-2147483648	-1.6600000000000001
+balance	0	1.66
+balance	4	1.0
+balance	11	5.33
+balance	2000000000	-0.67
+balance	2147483647	-5.66
+suggest	-2147483648	0	1.66
+suggest	2147483647	4	1.0
+suggest	2147483647	11	4.66
+suggest	2000000000	11	0.67
+ledger	24	false	0	5.33
+balance	-2147483648	-0.01000000000000012
+balance	0	0.09999999999999998
+balance	2	0.6499999999999998
+balance	11	-0.4
+balance	100	-0.3400000000000002
+suggest	11	0	0.1
+suggest	-2147483648	2	0.01
+suggest	11	2	0.3
+suggest	100	2	0.34
+ledger	25	false	1	5.0
+balance	-2147483648	0.44999999999999996
+balance	-2147483647	-0.050000000000000044
+balance	-1	-1.7200000000000002
+balance	3	0.25
+balance	2000000000	-1.71
+balance	2147483647	2.7800000000000002
+suggest	-1	3	0.25
+suggest	2000000000	-2147483648	0.45
+suggest	-1	2147483647	1.47
+suggest	2000000000	2147483647	1.26
+suggest	-2147483647	2147483647	0.05
+ledger	26	false	0	4.0
+balance	0	0.24
+balance	3	0.76
+balance	11	-1.0
+balance	100	0.0
+suggest	11	0	0.24
+suggest	11	3	0.76
+ledger	27	true	1	10.83
+balance	1	-0.9
+balance	4	1.35
+balance	10	2.43
+balance	2000000000	-0.31999999999999984
+balance	2147483647	-2.56
+suggest	2147483647	4	1.35
+suggest	1	10	0.9
+suggest	2000000000	10	0.32
+suggest	2147483647	10	1.21
+ledger	28	false	0	7.5
+balance	-2147483647	-0.41000000000000003
+balance	3	1.75
+balance	7	-0.41999999999999993
+balance	2000000000	-0.9199999999999999
+suggest	-2147483647	3	0.41
+suggest	7	3	0.42
+suggest	2000000000	3	0.92
+ledger	29	true	2	-10.83
+balance	-2147483648	-6.76
+balance	-5	-1.6600000000000001
+balance	0	0.010000000000000009
+balance	4	0.74
+balance	7	2.25
+balance	11	0.0
+balance	2147483647	5.42
+suggest	-5	2147483647	1.66
+suggest	-2147483648	0	0.01
+suggest	-2147483648	4	0.74
+suggest	-2147483648	7	2.25
+suggest	-2147483648	2147483647	3.76
+ledger	30	true	0	1.83
+balance	-1	-2.84
+balance	100	-1.66
+balance	2147483647	4.5
+suggest	-1	2147483647	2.84
+suggest	100	2147483647	1.66
+ledger	31	false	1	3.0
+balance	-2147483648	-0.75
+balance	0	-0.75
+balance	4	-0.75
+balance	2147483646	-0.75
+balance	2147483647	3.0
+suggest	-2147483648	2147483647	0.75
+suggest	0	2147483647	0.75
+suggest	4	2147483647	0.75
+suggest	2147483646	2147483647	0.75
+ledger	32	false	1	1.0
+balance	100	1.0
+balance	2147483647	-1.0
+suggest	2147483647	100	1.0
+ledger	33	true	0	4.33
+balance	-2147483648	0.97
+balance	-1	-0.6900000000000001
+balance	0	-0.7000000000000001
+balance	1	1.52
+balance	11	-0.55
+balance	2000000000	-0.14
+balance	2147483646	-0.7100000000000001
+balance	2147483647	0.29999999999999993
+suggest	2147483646	2147483647	0.3
+suggest	0	-2147483648	0.7
+suggest	-1	-2147483648	0.27
+suggest	-1	1	0.42
+suggest	11	1	0.55
+suggest	2000000000	1	0.14
+suggest	2147483646	1	0.41
+ledger	34	true	1	16.5
+balance	2000000000	4.25
+balance	2147483647	-4.25
+suggest	2147483647	2000000000	4.25
+ledger	35	true	0	6.0
+balance	4	6.0
+balance	100	-6.0
+suggest	100	4	6.0
+ledger	36	false	1	8.0
+balance	-2147483648	-3.0
+balance	-2147483647	0.5
+balance	-1	0.0
+balance	0	-2.5
+balance	11	2.0
+balance	2147483647	3.0
+suggest	-2147483648	2147483647	3.0
+suggest	0	-2147483647	0.5
+suggest	0	11	2.0
+ledger	37	false	0	8.33
+balance	-5	-0.7000000000000001
+balance	-1	0.35
+balance	0	-1.04
+balance	4	-1.32
+balance	100	1.6199999999999999
+balance	2000000000	-0.21000000000000008
+balance	2147483646	1.2999999999999998
+suggest	4	-1	0.35
+suggest	0	2147483646	1.04
+suggest	4	2147483646	0.26
+suggest	-5	100	0.7
+suggest	4	100	0.71
+suggest	2000000000	100	0.21
+ledger	38	false	1	6.34
+balance	-2147483648	4.08
+balance	-5	1.42
+balance	-1	0.75
+balance	2	-3.84
+balance	3	-7.15
+balance	7	-0.84
+balance	100	-0.75
+balance	2147483646	6.33
+suggest	100	-1	0.75
+suggest	3	-5	1.42
+suggest	3	-2147483648	4.08
+suggest	2	2147483646	3.84
+suggest	3	2147483646	1.65
+suggest	7	2147483646	0.84
+ledger	39	true	1	-0.8300000000000001
+balance	-2147483647	-4.41
+balance	3	4.41
+suggest	-2147483647	3	4.41
+ledger	40	false	0	4.0
+balance	-2147483648	2.9799999999999995
+balance	-1	0.4700000000000002
+balance	1	-3.53
+balance	11	-1.52
+balance	2147483646	1.6
+suggest	11	-2147483648	1.52
+suggest	1	-2147483648	1.46
+suggest	1	2147483646	1.6
+suggest	1	-1	0.47
+ledger	41	false	0	0.0
+balance	-2147483647	-0.16
+balance	-1	-0.17
+balance	0	0.83
+balance	2	-0.16
+balance	4	-0.17
+balance	2147483647	-0.17
+suggest	-2147483647	0	0.16
+suggest	-1	0	0.17
+suggest	4	0	0.17
+suggest	2147483647	0	0.17
+suggest	2	0	0.16
+ledger	42	false	0	0.01
+balance	0	0.0
+balance	2000000000	0.0
+ledger	43	false	0	13.18
+balance	2	-0.1200000000000001
+balance	3	1.45
+balance	4	3.54
+balance	7	0.6999999999999998
+balance	11	-1.38
+balance	2000000000	2.0900000000000003
+balance	2147483646	-6.28
+suggest	2147483646	7	0.7
+suggest	2147483646	3	1.45
+suggest	2147483646	2000000000	2.09
+suggest	2	4	0.12
+suggest	11	4	1.38
+suggest	2147483646	4	2.04
+ledger	44	false	0	19.16
+balance	-1	-2.85
+balance	3	-2.1100000000000003
+balance	4	4.96
+suggest	-1	4	2.85
+suggest	3	4	2.11
+ledger	45	true	0	-0.0
+ledger	46	true	1	12.0
+balance	-1	-4.5
+balance	0	7.5
+balance	3	-4.51
+balance	2147483646	1.5099999999999998
+suggest	-1	0	4.5
+suggest	3	0	3.0
+suggest	3	2147483646	1.51
+ledger	47	false	0	7.0
+balance	-5	2.3899999999999997
+balance	11	-3.1100000000000003
+balance	2147483647	0.7199999999999998
+suggest	11	-5	2.39
+suggest	11	2147483647	0.72
+ledger	48	false	0	-0.0
+ledger	49	false	0	16.84
+balance	-2147483648	-1.35
+balance	-2147483647	0.8300000000000001
+balance	-5	0.9999999999999999
+balance	-1	1.6500000000000004
+balance	1	-1.4300000000000002
+balance	2	1.6599999999999997
+balance	4	-0.3500000000000001
+balance	7	-2.01
+suggest	7	-2147483647	0.83
+suggest	1	-5	1.0
+suggest	-2147483648	-1	1.35
+suggest	7	-1	0.3
+suggest	1	2	0.43
+suggest	7	2	0.88
+suggest	4	2	0.35
+ledger	50	false	1	2.5
+balance	-5	0.45
+balance	0	0.45
+balance	11	-0.3
+balance	2000000000	-0.30000000000000004
+balance	2147483647	-0.3
+suggest	11	-5	0.3
+suggest	2000000000	-5	0.15
+suggest	2000000000	0	0.15
+suggest	2147483647	0	0.3
+ledger	51	true	0	-0.01
+balance	-1	2.25
+balance	7	-1.75
+balance	10	-0.5
+suggest	7	-1	1.75
+suggest	10	-1	0.5
+ledger	52	false	0	9.5
+balance	-2147483647	1.35
+balance	1	-0.1499999999999999
+balance	2	3.5
+balance	3	-2.15
+balance	4	-0.1499999999999999
+balance	10	-1.75
+balance	2147483646	-0.65
+suggest	3	-2147483647	1.35
+suggest	1	2	0.15
+suggest	3	2	0.8
+suggest	10	2	1.75
+suggest	2147483646	2	0.65
+suggest	4	2	0.15
+ledger	53	true	0	-0.01
+balance	10	0.01
+balance	2000000000	0.0
+balance	2147483646	-0.01
+suggest	2147483646	10	0.01
+ledger	54	false	2	14.33
+balance	-5	-2.24
+balance	-1	1.33
+balance	2	0.6699999999999999
+balance	100	-0.41999999999999993
+balance	2000000000	0.6600000000000001
+suggest	-5	2000000000	0.66
+suggest	-5	2	0.67
+suggest	-5	-1	0.91
+suggest	100	-1	0.42
+ledger	55	true	2	5.33
+balance	-2147483648	1.2400000000000002
+balance	0	1.4100000000000001
+balance	4	-0.55
+balance	7	1.08
+balance	11	-0.09000000000000008
+balance	2147483647	-3.09
+suggest	2147483647	7	1.08
+suggest	2147483647	-2147483648	1.24
+suggest	4	0	0.55
+suggest	2147483647	0	0.77
+suggest	11	0	0.09
+ledger	56	true	0	4.5
+balance	0	2.25
+balance	1	-2.25
+suggest	1	0	2.25
+ledger	57	false	1	9.5
+balance	-2147483647	2.09
+balance	-1	-2.0
+balance	4	1.08
+balance	11	-1.17
+suggest	11	-2147483647	1.17
+suggest	-1	4	1.08
+suggest	-1	-2147483647	0.92
+ledger	58	true	0	-0.0
+ledger	59	false	1	8.5
+balance	-2147483648	1.91
+balance	-5	-2.9
+balance	0	-1.65
+balance	1	-0.5900000000000001
+balance	4	1.91
+balance	10	0.6599999999999999
+balance	2147483647	0.6599999999999999
+suggest	-5	10	0.66
+suggest	-5	2147483647	0.66
+suggest	0	-2147483648	1.65
+suggest	-5	-2147483648	0.26
+suggest	-5	4	1.32
+suggest	1	4	0.59
+ledger	60	true	1	12.01
+balance	1	-3.55
+balance	2	0.19
+balance	3	-1.25
+balance	7	5.8
+balance	10	0.55
+balance	100	0.01
+balance	2000000000	-3.5
+balance	2147483646	1.75
+suggest	3	7	1.25
+suggest	2000000000	7	3.5
+suggest	1	2	0.19
+suggest	1	7	1.05
+suggest	1	10	0.55
+suggest	1	2147483646	1.75
+suggest	1	100	0.01
+ledger	61	false	0	8.51
+balance	-2147483648	-3.35
+balance	-1	-0.32
+balance	7	1.9100000000000001
+balance	11	3.0
+balance	2147483646	-1.24
+suggest	-2147483648	7	1.91
+suggest	-2147483648	11	1.44
+suggest	-1	11	0.32
+suggest	2147483646	11	1.24
+ledger	62	false	0	-0.0
+ledger	63	true	1	7.34
+balance	-2147483648	6.03
+balance	-2147483647	-0.4900000000000002
+balance	3	-0.9
+balance	2000000000	-0.4900000000000002
+balance	2147483647	-4.15
+suggest	-2147483647	-2147483648	0.49
+suggest	3	-2147483648	0.9
+suggest	2147483647	-2147483648	4.15
+suggest	2000000000	-2147483648	0.49
+ledger	64	false	0	15.66
+balance	-2147483648	-3.6000000000000005
+balance	-5	5.5
+balance	-1	-1.61
+balance	4	-2.01
+balance	7	3.33
+balance	2147483646	-1.61
+suggest	-2147483648	7	3.33
+suggest	-2147483648	-5	0.27
+suggest	-1	-5	1.61
+suggest	4	-5	2.01
+suggest	2147483646	-5	1.61
+ledger	65	false	1	0.0
+balance	-2147483648	-2.0
+balance	0	-2.0
+balance	2000000000	4.0
+suggest	-2147483648	2000000000	2.0
+suggest	0	2000000000	2.0
+ledger	66	true	0	-0.0
+ledger	67	true	0	1.0
+balance	-2147483648	-0.33
+balance	-2147483647	0.5
+balance	2	-0.34
+balance	4	0.5
+balance	2147483647	-0.33
+suggest	2	-2147483647	0.34
+suggest	-2147483648	-2147483647	0.16
+suggest	2147483647	4	0.33
+suggest	-2147483648	4	0.17
+ledger	68	true	0	5.51
+balance	100	1.0
+balance	2147483647	-1.0000000000000002
+suggest	2147483647	100	1.0
+ledger	69	false	0	15.34
+balance	-2147483648	-1.35
+balance	-5	-2.0100000000000002
+balance	4	3.08
+balance	10	3.83
+balance	11	-5.85
+balance	2000000000	0.22999999999999998
+balance	2147483647	2.07
+suggest	-2147483648	10	1.35
+suggest	-5	4	2.01
+suggest	11	4	1.07
+suggest	11	10	2.48
+suggest	11	2147483647	2.07
+suggest	11	2000000000	0.23
+ledger	70	false	3	15.5
+balance	0	6.0
+balance	10	0.0
+balance	100	1.0
+balance	2147483647	-7.0
+suggest	2147483647	0	6.0
+suggest	2147483647	100	1.0
+ledger	71	false	0	3.33
+balance	4	3.33
+balance	2000000000	-3.33
+suggest	2000000000	4	3.33
+ledger	72	true	0	0.6699999999999999
+balance	-2147483648	0.33000000000000007
+balance	2	-0.5
+balance	3	1.8399999999999999
+balance	10	3.83
+balance	2147483646	-5.5
+suggest	2	10	0.5
+suggest	2147483646	3	1.84
+suggest	2147483646	10	3.33
+suggest	2147483646	-2147483648	0.33
+ledger	73	false	0	3.0
+balance	-2147483648	0.55
+balance	2	0.55
+balance	7	-0.95
+balance	2000000000	-0.95
+balance	2147483647	0.8
+suggest	7	2147483647	0.8
+suggest	7	-2147483648	0.15
+suggest	2000000000	2	0.55
+suggest	2000000000	-2147483648	0.4
+ledger	74	true	0	-0.0
+ledger	75	false	0	-0.0
+ledger	76	false	0	6.0
+balance	-2147483648	-0.21
+balance	-5	0.29000000000000004
+balance	1	-0.21999999999999997
+balance	3	-1.72
+balance	10	-1.96
+balance	11	3.2800000000000002
+balance	2147483647	0.54
+suggest	10	-5	0.29
+suggest	3	2147483647	0.54
+suggest	1	11	0.22
+suggest	3	11	1.18
+suggest	10	11	1.67
+suggest	-2147483648	11	0.21
+ledger	77	false	0	4.5
+balance	-5	-0.2
+balance	0	0.8
+balance	2	-0.01
+balance	7	-1.7
+balance	10	-1.5
+balance	2147483646	-1.69
+balance	2147483647	4.3
+suggest	7	0	0.8
+suggest	-5	2147483647	0.2
+suggest	7	2147483647	0.9
+suggest	10	2147483647	1.5
+suggest	2147483646	2147483647	1.69
+suggest	2	2147483647	0.01
+ledger	78	true	1	4.83
+balance	1	-2.08
+balance	2	1.7400000000000002
+balance	3	3.75
+balance	4	-7.91
+balance	100	1.5
+balance	2000000000	3.0
+suggest	1	3	2.08
+suggest	4	2	1.74
+suggest	4	3	1.67
+suggest	4	100	1.5
+suggest	4	2000000000	3.0
+ledger	79	false	0	18.009999999999998
+balance	-5	-4.25
+balance	2	-0.49
+balance	4	1.0
+balance	11	3.74
+suggest	-5	4	1.0
+suggest	-5	11	3.25
+suggest	2	11	0.49
+ledger	80	true	1	13.51
+balance	-1	-7.75
+balance	1	2.76
+balance	3	-0.009999999999999787
+balance	10	5.0
+suggest	-1	1	2.76
+suggest	-1	10	4.99
+suggest	3	10	0.01
+ledger	81	false	0	1.5
+balance	-2147483647	3.1100000000000003
+balance	2	2.84
+balance	7	1.12
+balance	100	-4.41
+balance	2147483647	-2.66
+suggest	2147483647	-2147483647	2.66
+suggest	100	-2147483647	0.45
+suggest	100	2	2.84
+suggest	100	7	1.12
+ledger	82	false	0	8.51
+balance	-2147483647	-0.87
+balance	0	1.1100000000000003
+balance	3	1.63
+balance	2147483646	-1.87
+suggest	2147483646	0	1.11
+suggest	-2147483647	3	0.87
+suggest	2147483646	3	0.76
+ledger	83	false	1	14.34
+balance	-2147483647	5.58
+balance	-1	-8.83
+balance	1	2.5
+balance	2147483647	0.75
+suggest	-1	-2147483647	5.58
+suggest	-1	1	2.5
+suggest	-1	2147483647	0.75
+ledger	84	false	0	10.5
+balance	-1	4.0
+balance	3	-1.0
+balance	4	-2.25
+balance	11	-0.75
+suggest	3	-1	1.0
+suggest	4	-1	2.25
+suggest	11	-1	0.75
+ledger	85	true	2	-3.66
+balance	-2147483648	-0.28
+balance	-2147483647	1.3800000000000001
+balance	-1	1.0899999999999999
+balance	100	-2.25
+balance	2000000000	2.5
+balance	2147483646	-2.54
+balance	2147483647	0.09999999999999998
+suggest	-2147483648	2000000000	0.28
+suggest	100	2000000000	2.22
+suggest	100	-2147483647	0.03
+suggest	2147483646	-2147483647	1.35
+suggest	2147483646	-1	1.09
+suggest	2147483646	2147483647	0.1
+ledger	86	false	2	8.0
+balance	-2147483648	-5.84
+balance	1	-1.5
+balance	3	1.17
+balance	7	-0.33
+balance	2147483646	6.5
+suggest	-2147483648	3	1.17
+suggest	-2147483648	2147483646	4.67
+suggest	1	2147483646	1.5
+suggest	7	2147483646	0.33
+ledger	87	false	1	-0.0
+ledger	88	true	0	7.51
+balance	-2147483647	1.27
+balance	-5	2.03
+balance	3	-0.37
+balance	4	0.14
+balance	10	-2.1
+balance	2147483646	-0.97
+suggest	3	-5	0.37
+suggest	2147483646	-5	0.97
+suggest	10	-2147483647	1.27
+suggest	10	-5	0.69
+suggest	10	4	0.14
+ledger	89	false	0	2.5
+balance	-2147483647	0.37
+balance	11	-0.36
+balance	100	-0.38
+balance	2147483647	0.37
+suggest	100	-2147483647	0.37
+suggest	11	2147483647	0.36
+suggest	100	2147483647	0.01
+ledger	90	true	1	-1.0
+balance	2	1.4299999999999997
+balance	10	-3.7
+balance	100	1.42
+balance	2000000000	0.42999999999999994
+balance	2147483647	0.42000000000000015
+suggest	10	2	1.43
+suggest	10	100	1.42
+suggest	10	2000000000	0.43
+suggest	10	2147483647	0.42
+ledger	91	true	1	8.0
+balance	-5	-4.94
+balance	-1	1.0599999999999998
+balance	3	6.319999999999999
+balance	10	-2.73
+balance	11	-0.03000000000000025
+balance	100	0.32
+suggest	-5	100	0.32
+suggest	-5	-1	1.06
+suggest	-5	3	3.56
+suggest	10	3	2.73
+suggest	11	3	0.03
+ledger	92	false	0	2.0
+balance	-2147483647	-0.5
+balance	-5	2.0
+balance	-1	-2.5
+balance	2147483646	1.0
+suggest	-1	2147483646	1.0
+suggest	-2147483647	-5	0.5
+suggest	-1	-5	1.5
+ledger	93	false	2	4.5
+balance	-2147483647	-0.25
+balance	-5	2.25
+balance	2	-2.5
+balance	11	3.75
+balance	2147483646	-3.25
+suggest	2147483646	-5	2.25
+suggest	-2147483647	11	0.25
+suggest	2	11	2.5
+suggest	2147483646	11	1.0
+ledger	94	false	1	0.0
+balance	1	0.0
+balance	10	0.0
+ledger	95	false	2	1.02
+balance	3	-1.58
+balance	7	0.5
+balance	2147483646	-0.17999999999999972
+balance	2147483647	1.26
+suggest	3	7	0.5
+suggest	3	2147483647	1.08
+suggest	2147483646	2147483647	0.18
+ledger	96	false	0	9.5
+balance	2000000000	0.0
+ledger	97	false	0	1.5
+balance	-2147483648	0.6799999999999999
+balance	-1	-0.38
+balance	1	-0.2
+balance	4	-0.5700000000000001
+balance	100	-0.2
+balance	2147483647	0.6699999999999999
+suggest	4	2147483647	0.57
+suggest	-1	2147483647	0.1
+suggest	-1	-2147483648	0.28
+suggest	1	-2147483648	0.2
+suggest	100	-2147483648	0.2
+ledger	98	false	1	8.51
+balance	2000000000	1.76
+balance	2147483647	-1.76
+suggest	2147483647	2000000000	1.76
+ledger	99	false	0	0.0
+balance	7	1.0
+balance	11	-0.5
+balance	2147483646	-0.5
+suggest	11	7	0.5
+suggest	2147483646	7	0.5
+ledger	100	false	0	0.0
+balance	-1	-3.0
+balance	3	3.0
+suggest	-1	3	3.0
+ledger	101	false	0	13.0
+balance	1	-1.77
+balance	3	3.9
+balance	4	-0.1000000000000002
+balance	7	-5.7700000000000005
+balance	11	3.7399999999999998
+suggest	7	11	3.74
+suggest	1	3	1.77
+suggest	4	3	0.1
+suggest	7	3	2.03
+ledger	102	true	0	2.84
+balance	1	0.0
+ledger	103	false	0	11.5
+balance	-2147483648	-5.5
+balance	0	8.16
+balance	1	0.0
+balance	7	-2.33
+balance	2147483646	-1.5
+balance	2147483647	1.17
+suggest	2147483646	0	1.5
+suggest	7	0	2.33
+suggest	-2147483648	0	4.33
+suggest	-2147483648	2147483647	1.17
+ledger	104	true	2	0.5
+balance	-2147483648	1.5
+balance	-2147483647	0.25
+balance	2	-1.25
+balance	3	-0.5
+suggest	3	-2147483648	0.5
+suggest	2	-2147483648	1.0
+suggest	2	-2147483647	0.25
+ledger	105	true	0	17.330000000000002
+balance	-2147483647	-0.1499999999999999
+balance	-1	2.74
+balance	1	-2.59
+suggest	-2147483647	-1	0.15
+suggest	1	-1	2.59
+ledger	106	false	0	10.17
+balance	-2147483648	4.449999999999999
+balance	1	-0.8600000000000001
+balance	10	-1.12
+balance	11	-0.11000000000000004
+balance	100	1.8099999999999998
+balance	2147483646	-3.88
+balance	2147483647	-0.29
+suggest	2147483646	100	1.81
+suggest	1	-2147483648	0.86
+suggest	10	-2147483648	1.12
+suggest	11	-2147483648	0.11
+suggest	2147483646	-2147483648	2.07
+suggest	2147483647	-2147483648	0.29
+ledger	107	true	0	-0.0
+ledger	108	false	1	7.83
+balance	0	0.0
+balance	4	0.0
+ledger	109	false	0	5.33
+balance	1	1.33
+balance	10	1.0
+balance	11	-0.6699999999999999
+balance	2000000000	-1.66
+suggest	2000000000	10	1.0
+suggest	11	1	0.67
+suggest	2000000000	1	0.66
+ledger	110	true	5	9.33
+balance	-2147483648	0.15999999999999992
+balance	-1	-0.8300000000000001
+balance	10	0.6699999999999999
+suggest	-1	10	0.67
+suggest	-1	-2147483648	0.16
+ledger	111	false	1	9.33
+balance	-2147483648	4.5
+balance	1	-4.5
+suggest	1	-2147483648	4.5
+ledger	112	false	0	9.51
+balance	-2147483647	2.99
+balance	-1	-2.99
+suggest	-1	-2147483647	2.99
+ledger	113	false	1	0.01
+balance	-2147483647	2.2199999999999998
+balance	-5	0.0
+balance	1	-1.12
+balance	3	-1.1
+balance	2147483646	0.0
+suggest	3	-2147483647	1.1
+suggest	1	-2147483647	1.12
+ledger	114	false	0	4.33
+balance	4	0.0
+ledger	115	true	2	14.84
+balance	-2147483648	-0.35
+balance	0	-1.5
+balance	1	-0.3900000000000001
+balance	4	6.3999999999999995
+balance	7	-0.43000000000000016
+balance	11	-1.0099999999999998
+balance	2147483646	-2.7199999999999998
+suggest	-2147483648	4	0.35
+suggest	0	4	1.5
+suggest	1	4	0.39
+suggest	7	4	0.43
+suggest	11	4	1.01
+suggest	2147483646	4	2.72
+ledger	116	false	0	1.5
+balance	-2147483648	-1.5
+balance	-2147483647	-2.25
+balance	0	5.25
+balance	3	-1.5
+suggest	-2147483648	0	1.5
+suggest	-2147483647	0	2.25
+suggest	3	0	1.5
+ledger	117	true	1	-2.0
+balance	-1	-2.25
+balance	2147483647	2.25
+suggest	-1	2147483647	2.25
+ledger	118	true	0	-6.0
+balance	-2147483647	1.5
+balance	0	-0.6000000000000001
+balance	1	-0.6
+balance	10	0.9000000000000004
+balance	100	0.9
+balance	2147483646	1.5
+balance	2147483647	-3.6
+suggest	2147483647	10	0.9
+suggest	2147483647	100	0.9
+suggest	2147483647	-2147483647	1.5
+suggest	0	2147483646	0.6
+suggest	1	2147483646	0.6
+suggest	2147483647	2147483646	0.3
+ledger	119	false	0	12.51
+balance	7	0.25
+balance	100	2.0
+balance	2000000000	-6.0
+balance	2147483646	3.75
+suggest	2000000000	7	0.25
+suggest	2000000000	100	2.0
+suggest	2000000000	2147483646	3.75
+ledger	120	false	0	0.0
+balance	-2147483647	-0.84
+balance	-5	1.66
+balance	1	-0.83
+balance	4	-0.83
+balance	100	0.84
+suggest	-2147483647	100	0.84
+suggest	1	-5	0.83
+suggest	4	-5	0.83
+ledger	121	false	0	-0.0
+ledger	122	false	0	-0.0
+ledger	123	false	1	15.33
+balance	-2147483647	0.8899999999999997
+balance	-5	0.08000000000000007
+balance	0	6.39
+balance	100	-7.36
+suggest	100	-2147483647	0.89
+suggest	100	-5	0.08
+suggest	100	0	6.39
+ledger	124	true	2	4.5
+balance	-2147483648	4.25
+balance	-1	-1.75
+balance	3	-1.75
+balance	4	0.5
+balance	7	0.5
+balance	2000000000	-1.75
+suggest	-1	-2147483648	1.75
+suggest	3	-2147483648	1.75
+suggest	2000000000	-2147483648	0.75
+suggest	2000000000	4	0.5
+suggest	2000000000	7	0.5
+ledger	125	true	0	9.0
+balance	-5	-3.1799999999999997
+balance	-1	6.59
+balance	0	-2.75
+balance	1	0.5700000000000001
+balance	2	4.57
+balance	4	-2.66
+balance	10	-3.74
+balance	2147483647	0.5999999999999999
+suggest	4	-1	2.66
+suggest	0	2	2.75
+suggest	-5	-1	3.18
+suggest	10	-1	0.75
+suggest	10	1	0.57
+suggest	10	2	1.82
+suggest	10	2147483647	0.6
+ledger	126	false	0	3.0199999999999996
+balance	1	3.88
+balance	2	0.14
+balance	4	1.12
+balance	2147483646	-5.14
+suggest	2147483646	1	3.88
+suggest	2147483646	4	1.12
+suggest	2147483646	2	0.14
+ledger	127	false	0	0.0
+balance	100	-1.0
+balance	2000000000	1.0
+balance	2147483647	0.0
+suggest	100	2000000000	1.0
+ledger	128	true	1	13.51
+balance	2	11.42
+balance	10	-3.25
+balance	100	-4.34
+balance	2000000000	-3.83
+suggest	10	2	3.25
+suggest	100	2	4.34
+suggest	2000000000	2	3.83
+ledger	129	true	1	14.5
+balance	-2147483647	-0.7399999999999998
+balance	-1	-6.3100000000000005
+balance	2	-1.48
+balance	4	-0.9700000000000002
+balance	11	5.77
+balance	2147483646	3.7300000000000004
+suggest	-1	2147483646	3.73
+suggest	-1	11	2.58
+suggest	2	11	1.48
+suggest	4	11	0.97
+suggest	-2147483647	11	0.74
+ledger	130	false	1	5.01
+balance	-2147483648	1.26
+balance	-1	0.15999999999999998
+balance	0	0.16999999999999998
+balance	1	0.25
+balance	3	0.25
+balance	4	-3.58
+balance	11	0.0
+balance	2000000000	1.49
+suggest	4	-2147483648	1.26
+suggest	4	0	0.17
+suggest	4	1	0.25
+suggest	4	3	0.25
+suggest	4	2000000000	1.49
+suggest	4	-1	0.16
+ledger	131	true	0	1.33
+balance	-2147483647	0.78
+balance	2	2.62
+balance	3	1.72
+balance	4	-8.61
+balance	7	-0.6100000000000001
+balance	100	4.1
+suggest	4	-2147483647	0.78
+suggest	4	3	1.72
+suggest	4	2	2.62
+suggest	4	100	3.49
+suggest	7	100	0.61
+ledger	132	true	0	-0.0
+ledger	133	false	2	15.01
+balance	-5	2.25
+balance	0	6.0
+balance	1	-4.51
+balance	2	-4.5
+balance	11	3.01
+balance	2147483646	-2.25
+suggest	2147483646	-5	2.25
+suggest	2	0	4.5
+suggest	1	0	1.5
+suggest	1	11	3.01
+ledger	134	true	1	0.01
+balance	-2147483647	0.01
+balance	3	0.0
+balance	2000000000	-0.01
+suggest	2000000000	-2147483647	0.01
+ledger	135	false	0	1.0
+balance	-2147483647	0.25
+balance	-1	0.25
+balance	10	-0.25
+balance	11	-0.25
+suggest	10	-2147483647	0.25
+suggest	11	-1	0.25
+ledger	136	true	1	8.0
+balance	-1	0.0
+ledger	137	false	0	11.5
+balance	-2147483647	3.25
+balance	3	-1.25
+balance	2147483647	-2.0
+suggest	3	-2147483647	1.25
+suggest	2147483647	-2147483647	2.0
+ledger	138	false	1	9.34
+balance	0	4.21
+balance	1	0.20000000000000007
+balance	3	-4.96
+balance	7	0.5500000000000002
+suggest	3	0	4.21
+suggest	3	7	0.55
+suggest	3	1	0.2
+ledger	139	true	0	20.340000000000003
+balance	-2147483647	1.04
+balance	-5	-1.6400000000000003
+balance	1	-14.59
+balance	4	4.9399999999999995
+balance	7	7.71
+balance	2000000000	2.54
+suggest	-5	7	1.64
+suggest	1	4	4.94
+suggest	1	7	6.07
+suggest	1	2000000000	2.54
+suggest	1	-2147483647	1.04
+ledger	140	false	0	4.51
+balance	-5	-0.6299999999999999
+balance	3	2.87
+balance	11	-1.13
+balance	2000000000	-1.12
+balance	2147483646	0.01
+suggest	-5	3	0.63
+suggest	2000000000	3	1.12
+suggest	11	3	1.12
+suggest	11	2147483646	0.01
+ledger	141	true	1	11.84
+balance	3	-3.12
+balance	10	2.8899999999999997
+balance	11	0.22999999999999998
+suggest	3	10	2.89
+suggest	3	11	0.23
+ledger	142	false	1	10.51
+balance	-2147483648	-4.14
+balance	2	-4.61
+balance	7	-10.639999999999999
+balance	11	10.200000000000001
+balance	2147483646	9.190000000000001
+suggest	7	2147483646	9.19
+suggest	-2147483648	11	4.14
+suggest	2	11	4.61
+suggest	7	11	1.45
+ledger	143	false	0	5.83
+balance	1	9.26
+balance	4	-3.34
+balance	7	-4.84
+balance	2147483646	-1.08
+suggest	4	1	3.34
+suggest	7	1	4.84
+suggest	2147483646	1	1.08
+ledger	144	false	0	19.84
+balance	2147483646	2.5
+balance	2147483647	-2.5
+suggest	2147483647	2147483646	2.5
+ledger	145	false	1	3.33
+balance	-1	1.3199999999999998
+balance	1	-2.66
+balance	2147483647	1.3399999999999999
+suggest	1	-1	1.32
+suggest	1	2147483647	1.34
+ledger	146	false	0	28.840000000000003
+balance	10	0.0
+ledger	147	false	0	0.0
+balance	100	0.0
+ledger	148	false	0	15.0
+balance	-2147483648	-2.0100000000000002
+balance	-2147483647	-4.6000000000000005
+balance	-1	9.33
+balance	7	-1.85
+balance	2147483646	3.48
+balance	2147483647	-4.3500000000000005
+suggest	-2147483647	2147483646	3.48
+suggest	-2147483648	-1	2.01
+suggest	-2147483647	-1	1.12
+suggest	7	-1	1.85
+suggest	2147483647	-1	4.35
+ledger	149	true	0	14.34
+balance	-2147483647	1.91
+balance	-5	-2.0600000000000005
+balance	11	-0.09999999999999996
+balance	2147483647	0.2500000000000001
+suggest	-5	2147483647	0.25
+suggest	-5	-2147483647	1.81
+suggest	11	-2147483647	0.1
+ledger	150	false	0	6.5
+balance	3	-2.12
+balance	7	-0.6299999999999999
+balance	10	3.88
+balance	11	-1.13
+suggest	3	10	2.12
+suggest	11	10	1.13
+suggest	7	10	0.63
+ledger	151	false	1	18.35
+balance	-1	2.9799999999999995
+balance	2	-0.75
+balance	3	-3.34
+balance	7	1.7199999999999998
+balance	11	-0.6100000000000001
+suggest	3	7	1.72
+suggest	2	-1	0.75
+suggest	3	-1	1.62
+suggest	11	-1	0.61
+ledger	152	true	1	3.51
+balance	2000000000	-3.51
+balance	2147483646	3.51
+suggest	2000000000	2147483646	3.51
+ledger	153	false	0	10.83
+balance	3	8.99
+balance	2147483646	-8.99
+suggest	2147483646	3	8.99
+ledger	154	true	0	2.51
+balance	3	-1.5
+balance	7	0.0
+balance	100	1.5
+suggest	3	100	1.5
+ledger	155	false	0	-0.0
+ledger	156	false	1	7.83
+balance	-1	2.52
+balance	1	-1.12
+balance	2	-1.28
+balance	10	0.8400000000000002
+balance	11	0.8399999999999997
+balance	2147483646	-0.43000000000000005
+balance	2147483647	-1.37
+suggest	2147483647	10	0.84
+suggest	2	11	0.84
+suggest	1	-1	1.12
+suggest	2	-1	0.44
+suggest	2147483647	-1	0.53
+suggest	2147483646	-1	0.43
+ledger	157	true	0	7.34
+balance	-1	-4.5600000000000005
+balance	1	2.8
+balance	7	3.6899999999999995
+balance	2147483646	3.21
+balance	2147483647	-5.140000000000001
+suggest	-1	7	3.69
+suggest	-1	2147483646	0.87
+suggest	2147483647	1	2.8
+suggest	2147483647	2147483646	2.34
+ledger	158	false	0	24.16
+balance	-2147483647	-4.7
+balance	2	2.2199999999999998
+balance	7	2.4799999999999995
+suggest	-2147483647	2	2.22
+suggest	-2147483647	7	2.48
+ledger	159	false	0	2.0
+balance	-1	-1.6600000000000001
+balance	2	-2.67
+balance	2147483646	4.33
+suggest	-1	2147483646	1.66
+suggest	2	2147483646	2.67
+ledger	160	false	1	3.0
+balance	0	-1.5
+balance	100	3.0
+balance	2000000000	-1.5
+suggest	0	100	1.5
+suggest	2000000000	100	1.5
+ledger	161	false	0	12.0
+balance	-2147483648	-2.75
+balance	0	2.5
+balance	10	0.75
+balance	100	0.25
+balance	2000000000	-0.75
+suggest	2000000000	10	0.75
+suggest	-2147483648	0	2.5
+suggest	-2147483648	100	0.25
+ledger	162	false	1	0.01
+balance	4	0.01
+balance	100	-0.01
+balance	2000000000	0.0
+suggest	100	4	0.01
+ledger	163	false	0	6.0
+balance	-5	-1.71
+balance	0	-3.7199999999999998
+balance	1	5.45
+balance	3	0.5699999999999998
+balance	100	-0.59
+suggest	100	1	0.59
+suggest	-5	1	1.71
+suggest	0	1	3.15
+suggest	0	3	0.57
+ledger	164	false	1	16.83
+balance	1	-0.5900000000000001
+balance	2147483646	0.5899999999999999
+suggest	1	2147483646	0.59
+ledger	165	false	0	23.490000000000002
+balance	-2147483648	-3.79
+balance	2	-3.02
+balance	3	2.4099999999999997
+balance	4	9.46
+balance	11	0.07000000000000017
+balance	100	-1.63
+balance	2147483647	-3.5
+suggest	100	4	1.63
+suggest	2	4	3.02
+suggest	2147483647	4	3.5
+suggest	-2147483648	3	2.41
+suggest	-2147483648	4	1.31
+suggest	-2147483648	11	0.07
+ledger	166	false	0	15.01
+balance	-2147483648	1.46
+balance	-1	-1.5599999999999998
+balance	0	-0.05999999999999983
+balance	2	2.5700000000000003
+balance	3	2.5700000000000003
+balance	7	-0.43
+balance	100	-4.55
+suggest	100	-2147483648	1.46
+suggest	100	2	2.57
+suggest	-1	3	1.56
+suggest	7	3	0.43
+suggest	100	3	0.52
+suggest	0	3	0.06
+ledger	167	false	0	1.51
+balance	0	1.5
+balance	3	0.01
+balance	11	-0.01
+balance	100	0.0
+balance	2000000000	-1.5
+suggest	2000000000	0	1.5
+suggest	11	3	0.01
+ledger	168	false	0	3.0
+balance	-2147483647	0.24
+balance	10	0.22999999999999998
+balance	11	-1.26
+balance	2147483646	2.06
+balance	2147483647	-1.27
+suggest	11	2147483646	1.26
+suggest	2147483647	-2147483647	0.24
+suggest	2147483647	2147483646	0.8
+suggest	2147483647	10	0.23
+ledger	169	true	0	6.0
+balance	2147483646	0.0
+ledger	170	false	1	15.0
+balance	1	3.6
+balance	2	1.1
+balance	10	0.6000000000000001
+balance	11	0.8500000000000001
+balance	100	-6.15
+suggest	100	1	3.6
+suggest	100	2	1.1
+suggest	100	10	0.6
+suggest	100	11	0.85
+ledger	171	false	0	3.0
+balance	-2147483647	-2.43
+balance	-5	-0.43
+balance	1	1.5
+balance	2	-0.43
+balance	3	0.5700000000000001
+balance	7	0.5800000000000001
+balance	100	-0.43
+balance	2147483647	1.07
+suggest	-2147483647	3	0.57
+suggest	-2147483647	7	0.58
+suggest	-2147483647	2147483647	1.07
+suggest	-2147483647	1	0.21
+suggest	-5	1	0.43
+suggest	2	1	0.43
+suggest	100	1	0.43
+ledger	172	false	0	5.33
+balance	0	-4.67
+balance	11	3.5
+balance	2147483647	1.17
+suggest	0	11	3.5
+suggest	0	2147483647	1.17
+ledger	173	true	0	4.01
+balance	2	-0.4
+balance	3	0.6
+balance	4	0.10999999999999999
+balance	7	2.0
+balance	10	-1.4
+balance	11	-1.4100000000000001
+balance	100	0.5
+suggest	2	7	0.4
+suggest	10	7	1.4
+suggest	11	3	0.6
+suggest	11	7	0.2
+suggest	11	100	0.5
+suggest	11	4	0.11
+ledger	174	true	0	6.01
+balance	-2147483648	0.0
+balance	2000000000	0.0
+ledger	175	false	0	6.5
+balance	-2147483648	2.69
+balance	-1	0.43999999999999995
+balance	0	1.6500000000000001
+balance	2	-1.43
+balance	7	-1.6700000000000002
+balance	100	-1.6800000000000002
+suggest	2	-2147483648	1.43
+suggest	7	0	1.65
+suggest	7	-2147483648	0.02
+suggest	100	-2147483648	1.24
+suggest	100	-1	0.44
+ledger	176	false	0	-0.0
+ledger	177	false	4	13.0
+balance	-5	6.25
+balance	1	-3.5
+balance	4	1.75
+balance	2147483647	-4.5
+suggest	1	-5	3.5
+suggest	2147483647	-5	2.75
+suggest	2147483647	4	1.75
+ledger	178	true	1	4.34
+balance	-1	0.6600000000000001
+balance	11	-0.34
+balance	2147483646	-0.32
+suggest	11	-1	0.34
+suggest	2147483646	-1	0.32
+ledger	179	false	0	4.83
+balance	-1	1.6600000000000001
+balance	3	-1.6600000000000001
+suggest	3	-1	1.66
+ledger	180	false	2	12.0
+balance	-5	-3.0
+balance	4	3.24
+balance	2147483646	4.01
+balance	2147483647	-4.25
+suggest	2147483647	4	3.24
+suggest	-5	2147483646	3.0
+suggest	2147483647	2147483646	1.01
+ledger	181	false	0	15.33
+balance	-2147483648	-1.5699999999999998
+balance	-2147483647	1.4700000000000006
+balance	-1	-2.9000000000000004
+balance	2	-1.92
+balance	3	4.58
+balance	11	0.07999999999999999
+balance	2147483646	0.2599999999999999
+suggest	-2147483648	3	1.57
+suggest	2	3	1.92
+suggest	-1	-2147483647	1.47
+suggest	-1	3	1.09
+suggest	-1	2147483646	0.26
+suggest	-1	11	0.08
+ledger	182	false	0	9.5
+balance	-2147483647	-1.0999999999999999
+balance	0	-2.45
+balance	3	2.65
+balance	4	1.6500000000000001
+balance	7	-0.8499999999999999
+balance	2000000000	0.09999999999999998
+suggest	7	3	0.85
+suggest	-2147483647	3	1.1
+suggest	0	3	0.7
+suggest	0	4	1.65
+suggest	0	2000000000	0.1
+ledger	183	false	0	7.01
+balance	-2147483647	3.5
+balance	7	-3.5
+suggest	7	-2147483647	3.5
+ledger	184	false	0	5.34
+balance	-1	1.01
+balance	2	-0.1700000000000001
+balance	11	-0.8400000000000001
+suggest	2	-1	0.17
+suggest	11	-1	0.84
+ledger	185	false	1	3.33
+balance	-2147483648	-4.0
+balance	-5	1.75
+balance	1	1.67
+balance	2147483646	0.5800000000000001
+suggest	-2147483648	-5	1.75
+suggest	-2147483648	1	1.67
+suggest	-2147483648	2147483646	0.58
+ledger	186	false	0	-0.0
+ledger	187	false	1	-0.0
+ledger	188	false	0	14.33
+balance	0	-1.8399999999999999
+balance	2	-0.5800000000000001
+balance	2000000000	2.42
+suggest	0	2000000000	1.84
+suggest	2	2000000000	0.58
+ledger	189	false	1	6.34
+balance	0	-0.75
+balance	3	-0.75
+balance	4	-2.4299999999999997
+balance	11	3.9299999999999997
+suggest	0	11	0.75
+suggest	3	11	0.75
+suggest	4	11	2.43
+ledger	190	false	1	18.009999999999998
+balance	-2147483648	-1.33
+balance	-2147483647	-5.0
+balance	-5	-2.23
+balance	2	8.69
+balance	11	5.52
+balance	100	-5.65
+suggest	100	11	5.52
+suggest	-2147483648	2	1.33
+suggest	-2147483647	2	5.0
+suggest	-5	2	2.23
+suggest	100	2	0.13
+ledger	191	false	0	18.009999999999998
+balance	-2147483647	-2.19
+balance	-5	1.89
+balance	-1	4.01
+balance	1	-3.5100000000000002
+balance	4	2.4899999999999998
+balance	7	-2.69
+suggest	-2147483647	-1	2.19
+suggest	7	4	2.49
+suggest	7	-5	0.2
+suggest	1	-1	1.82
+suggest	1	-5	1.69
+ledger	192	true	0	10.0
+balance	-2147483648	-0.5
+balance	3	2.5
+balance	11	-3.0
+balance	2000000000	1.0
+suggest	11	2000000000	1.0
+suggest	-2147483648	3	0.5
+suggest	11	3	2.0
+ledger	193	false	0	5.5
+balance	0	-2.75
+balance	3	0.5
+balance	2147483646	2.25
+suggest	0	3	0.5
+suggest	0	2147483646	2.25
+ledger	194	true	0	-3.33
+balance	-5	0.84
+balance	11	-0.07999999999999996
+balance	2000000000	0.83
+balance	2147483646	-1.5899999999999999
+suggest	2147483646	2000000000	0.83
+suggest	2147483646	-5	0.76
+suggest	11	-5	0.08
+ledger	195	false	0	21.66
+balance	-2147483647	-6.3999999999999995
+balance	0	4.01
+balance	100	1.21
+balance	2000000000	1.1800000000000002
+suggest	-2147483647	0	4.01
+suggest	-2147483647	100	1.21
+suggest	-2147483647	2000000000	1.18
+ledger	196	false	0	14.0
+balance	-1	-14.42
+balance	7	15.34
+balance	2147483647	-0.9199999999999999
+suggest	-1	7	14.42
+suggest	2147483647	7	0.92
+ledger	197	false	0	6.51
+balance	2	-1.8
+balance	10	-1.5600000000000003
+balance	100	-1.56
+balance	2000000000	-0.7
+balance	2147483647	5.62
+suggest	2	2147483647	1.8
+suggest	10	2147483647	1.56
+suggest	100	2147483647	1.56
+suggest	2000000000	2147483647	0.7
+ledger	198	false	0	13.33
+balance	-2147483647	0.8700000000000001
+balance	3	1.87
+balance	10	3.3
+balance	11	-6.04
+suggest	11	-2147483647	0.87
+suggest	11	3	1.87
+suggest	11	10	3.3
+ledger	199	true	0	0.02
+balance	1	-1.01
+balance	2	2.0
+balance	7	0.02
+balance	2000000000	-1.0
+balance	2147483646	-0.01
+suggest	1	7	0.02
+suggest	1	2	0.99
+suggest	2000000000	2	1.0
+suggest	2147483646	2	0.01
+ledger	200	false	0	100000.0
+balance	1	0.0
+balance	2	0.0
+balance	3	0.0
+balance	4	0.0
+balance	5	0.0
+balance	6	0.0
+balance	7	0.0
+balance	8	0.0
+balance	9	0.0
+balance	10	0.0

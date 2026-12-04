@@ -280,14 +280,16 @@ pub(crate) fn app_transcript() -> String {
     out
 }
 
-fn fixture_path(name: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures").join("time").join(name)
+pub(crate) fn fixture_path(dir: &str, name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures").join(dir).join(name)
 }
 
-/// Compares a transcript with its committed fixture, which chrono printed before it was replaced
-/// (docs/plans/chrono-to-jiff.md §5.1). Frozen: a difference is a change of behaviour, never a fixture to rewrite.
-pub(crate) fn check_golden(name: &str, actual: &str) {
-    let path = fixture_path(name);
+/// Compares a transcript with its committed fixture in `tests/fixtures/<dir>`: under `time`, what
+/// chrono printed before it was replaced (docs/plans/chrono-to-jiff.md §5.1); under `ids`, what the
+/// bare `i32` ids printed before the typed ids. Frozen: a difference is a change of behaviour, never
+/// a fixture to rewrite.
+pub(crate) fn check_golden(dir: &str, name: &str, actual: &str) {
+    let path = fixture_path(dir, name);
     let expected = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     let expected = expected.replace("\r\n", "\n");
     if expected == actual {
@@ -312,7 +314,7 @@ pub(crate) fn check_golden(name: &str, actual: &str) {
 
 #[test]
 fn app_date_behaviour_matches_golden() {
-    check_golden("app.tsv", &app_transcript());
+    check_golden("time", "app.tsv", &app_transcript());
 }
 
 #[cfg(target_os = "linux")]
@@ -365,5 +367,5 @@ fn local_zone_matches_golden() {
             }
         }
     }
-    check_golden(&format!("tz-{}.tsv", zone.replace('/', "-")), &out);
+    check_golden("time", &format!("tz-{}.tsv", zone.replace('/', "-")), &out);
 }

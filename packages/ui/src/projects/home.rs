@@ -45,7 +45,7 @@ pub fn BalanceCard(
             if open() && !debts.is_empty() {
                 ul { id: "home-debts", class: "border-t border-base-200 bg-well flex flex-col py-1",
                     for debt in debts.iter().cloned() {
-                        DebtRow { key: "{debt.project_id}-{debt.person_id}", debt, on_pay, on_remind }
+                        DebtRow { key: "{debt.project_id}-{debt.person_id.legacy_row().unwrap_or_default()}", debt, on_pay, on_remind }
                     }
                 }
             }
@@ -77,9 +77,10 @@ fn DebtRow(debt: Debt, on_pay: EventHandler<Uuid>, on_remind: EventHandler<Debt>
     let tone = if debt.owed_to_me { OWED } else { OWE };
     let project_id = debt.project_id;
     let remind = debt.clone();
+    let person_row = debt.person_id.legacy_row().unwrap_or_default();
     rsx! {
         li { class: "flex items-center gap-2.5 py-2 pl-4 pr-2.5",
-            Avatar { initials: initials(&debt.person), color_class: user_color_class(debt.person_id).to_string() }
+            Avatar { initials: initials(&debt.person), color_class: user_color_class(person_row).to_string() }
             span { class: "flex-1 min-w-0 flex flex-col",
                 span { class: "text-sm truncate",
                     "{debt.person} · "
@@ -89,7 +90,7 @@ fn DebtRow(debt: Debt, on_pay: EventHandler<Uuid>, on_remind: EventHandler<Debt>
             }
             if debt.owed_to_me {
                 button {
-                    id: "home-remind-{project_id}-{debt.person_id}",
+                    id: "home-remind-{project_id}-{person_row}",
                     r#type: "button",
                     class: "btn btn-sm h-9 min-h-9 rounded-full border-0 bg-secondary text-secondary-content px-3.5",
                     onclick: move |_| on_remind.call(remind.clone()),
@@ -97,7 +98,7 @@ fn DebtRow(debt: Debt, on_pay: EventHandler<Uuid>, on_remind: EventHandler<Debt>
                 }
             } else {
                 button {
-                    id: "home-pay-{project_id}-{debt.person_id}",
+                    id: "home-pay-{project_id}-{person_row}",
                     r#type: "button",
                     class: "btn btn-sm h-9 min-h-9 rounded-full border-0 btn-primary px-3.5",
                     onclick: move |_| on_pay.call(project_id),

@@ -32,6 +32,7 @@ use crate::decrypted::{
 };
 use crate::expenses::helpers::export::{csv_field, CSV_BOM};
 use crate::expenses::helpers::my_spending::sync_all;
+use crate::ids::{Directory, ExpenseId};
 use crate::route::Route;
 use crate::tid;
 
@@ -68,8 +69,8 @@ pub fn export_csv_string(expenses: &[DecryptedExpense], users: &[DecryptedUser],
 struct ChartData {
     expenses: Vec<DecryptedExpense>,
     payments: Vec<DecryptedPayment>,
-    my_share: HashMap<i32, f64>,
-    my_paid: HashMap<i32, f64>,
+    my_share: HashMap<ExpenseId, f64>,
+    my_paid: HashMap<ExpenseId, f64>,
     categories: HashMap<Uuid, ProjectCategories>,
     gain_rule: GainRule,
     /// Projects whose payments could not be read, or where I am nobody: their expenses are
@@ -210,7 +211,8 @@ fn add_project(
     personal: Option<Uuid>,
 ) {
     let Some(key) = key_of(p) else { return };
-    let (decrypted_expenses, decrypted): (_, Vec<DecryptedPayment>) = decrypt_ledger(&key, &expenses, &payments);
+    let directory = Directory::build();
+    let (decrypted_expenses, decrypted): (_, Vec<DecryptedPayment>) = decrypt_ledger(&key, &directory, &expenses, &payments);
     let payload = project.and_then(|d| decrypt_json::<ProjectPayload>(&key, &d.payload).ok());
     data.categories.insert(p.project_id, payload.as_ref().map(ProjectCategories::from_payload).unwrap_or_default());
     if personal != Some(p.project_id) && crate::expenses::helpers::gain_rule::applies(payload.as_ref(), p.gains_debit_receiver) {
@@ -219,8 +221,8 @@ fn add_project(
     data.expenses.extend(decrypted_expenses);
     match p.user_id {
         Some(user_id) => {
-            data.my_share.extend(sum_by_expense(&decrypted, user_id, true));
-            data.my_paid.extend(sum_by_expense(&decrypted, user_id, false));
+            data.my_share.extend(sum_by_expense(&decrypted, directory.participant(user_id), true));
+            data.my_paid.extend(sum_by_expense(&decrypted, directory.participant(user_id), false));
         }
         None => data.left_out += 1,
     }
@@ -279,7 +281,7 @@ async fn load_users(project: Option<Uuid>) -> Vec<DecryptedUser> {
     let Ok(users) = get_users_by_project_id(pid).await else {
         return vec![];
     };
-    users.into_iter().filter_map(|u| decrypt_user(&key, &u).ok()).collect()
+    users.into_iter().filter_map(|u| decrypt_user(&key, &Directory::build(), &u).ok()).collect()
 }
 
 #[component]
@@ -334,7 +336,7 @@ pub fn ChartsPage() -> Element {
         Some(p) => HashSet::from([p.id]),
         None => projects_list.iter().filter(|p| p.currency == currency).map(|p| p.id).collect(),
     };
-    let my_user_id = selected_info.as_ref().and_then(|p| p.my_user_id);
+    let my_user_id = selected_info.as_ref().and_then(|p| p.my_user_id).map(|id| Directory::build().participant(id));
     let effective_scope = if all_mode {
         Scope::Me
     } else if my_user_id.is_some() {
@@ -544,7 +546,7 @@ pub fn ChartsPage() -> Element {
                                                 PersonView {
                                                     initials: initials(&name),
                                                     name,
-                                                    color_class: user_color_class(r.user_id).to_string(),
+                                                    color_class: user_color_class(r.user_id.legacy_row().unwrap_or_default()).to_string(),
                                                     paid: r.paid,
                                                     share: r.share,
                                                     is_me: Some(r.user_id) == my_user_id,
@@ -624,12 +626,12 @@ pub(crate) fn exercise_hostile(expenses: Vec<Expense>, payments: Vec<shared::Pay
     use super::model::{aggregate_by_category, expenses_in_category, folded_category, percent};
     use crate::common::test_fixtures::TEST_KEY;
 
-    let (expenses, payments) = decrypt_ledger(&TEST_KEY, &expenses, &payments);
-    let users: Vec<DecryptedUser> = users.iter().filter_map(|u| decrypt_user(&TEST_KEY, u).ok()).collect();
+    let (expenses, payments) = decrypt_ledger(&TEST_KEY, &Directory::build(), &expenses, &payments);
+    let users: Vec<DecryptedUser> = users.iter().filter_map(|u| decrypt_user(&TEST_KEY, &Directory::build(), u).ok()).collect();
     let today = Date::from_ymd_opt(2026, 11, 1).unwrap();
     let group = in_projects(&filter_by_date_range(&expenses, from, to), &HashSet::from([Uuid::nil()]));
-    let my_share = sum_by_expense(&payments, me, true);
-    let my_paid = sum_by_expense(&payments, me, false);
+    let my_share = sum_by_expense(&payments, Directory::build().participant(me), true);
+    let my_paid = sum_by_expense(&payments, Directory::build().participant(me), false);
     let from = from.or_else(|| earliest_date(&group)).unwrap_or(today);
     let to = to.unwrap_or(today).max(from);
     for rule in [GainRule::new(), GainRule::from([Uuid::nil()])] {
@@ -646,7 +648,7 @@ pub(crate) fn exercise_hostile(expenses: Vec<Expense>, payments: Vec<shared::Pay
         let spend = sum_by_bucket(&group, &starts, bucket, rule);
         let _ = (label_every(starts.len(), 12), peak(&spend));
         let _ = (running_total(&spend), average(&spend));
-        let _ = balance_by_bucket(&expenses, &payments, me, &starts, auto, rule);
+        let _ = balance_by_bucket(&expenses, &payments, Directory::build().participant(me), &starts, auto, rule);
     }
     let categories = HashMap::from([(Uuid::nil(), ProjectCategories::from_payload(&project))]);
     for roll_up in [false, true] {
@@ -758,7 +760,7 @@ mod tests {
 
         let other = Uuid::from_u128(6);
         let bigger = ["Nourriture", "Transport", "Hébergement", "Loisirs", "Shopping"].iter().enumerate().map(|(i, c)| DecryptedExpense {
-            id: 10 + i as i32,
+            id: crate::ids::ExpenseId::from_row(10 + i as i32),
             project_id: other,
             category: Some(c.to_string()),
             ..make_expense("x", 50.0 - i as f64, ExpenseType::Expense, Some(1))
@@ -779,8 +781,8 @@ mod tests {
 
     fn make_expense(name: &str, amount: f64, expense_type: ExpenseType, author_id: Option<i32>) -> DecryptedExpense {
         DecryptedExpense {
-            id: 0,
-            author_id,
+            id: crate::ids::ExpenseId::from_row(0),
+            author_id: author_id.map(crate::ids::ParticipantId::from_row),
             project_id: Uuid::nil(),
             created_at: DateTime::default(),
             name: name.to_string(),
@@ -901,7 +903,7 @@ mod tests {
     fn an_expense_dated_at_the_calendar_floor_charts_by_week() {
         let key = test_key();
         let expenses = vec![make_row(&key, 1, "x", 1.0, ExpenseType::Expense, "-9999-01-01")];
-        let (expenses, _) = decrypt_ledger(&key, &expenses, &[]);
+        let (expenses, _) = decrypt_ledger(&key, &Directory::build(), &expenses, &[]);
         let from = earliest_date(&expenses).expect("the date parses");
         let to = Date::from_ymd_opt(2026, 11, 1).unwrap();
         assert!(bucket_count(from, to, Bucket::Week) > MAX_BUCKETS);
@@ -914,7 +916,7 @@ mod tests {
     fn a_date_below_the_calendar_floor_is_left_unparsed() {
         let key = test_key();
         let expenses = vec![make_row(&key, 1, "x", 1.0, ExpenseType::Expense, "-262143-01-01")];
-        let (expenses, _) = decrypt_ledger(&key, &expenses, &[]);
+        let (expenses, _) = decrypt_ledger(&key, &Directory::build(), &expenses, &[]);
         assert_eq!(earliest_date(&expenses), None);
     }
 

@@ -52,7 +52,7 @@ const READ_PAUSE_MS: u32 = 1_000;
 /// more reaches nginx: it reads a body for at most 15 s (`client_body_timeout`) and connects
 /// upstream within 10 s (`proxy_connect_timeout`); the backend takes a connection within 5 s and
 /// runs each of the creation's ten or so statements within 5 s (`db.rs`). About 80 s, rounded up.
-const SETTLED_AFTER_MS: i64 = 120_000;
+pub(crate) const SETTLED_AFTER_MS: i64 = 120_000;
 
 /// A send of this record may still commit, so a 404 for it says nothing yet.
 pub fn still_confirming(record: &PendingCreation, now_ms: i64) -> bool {

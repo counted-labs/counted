@@ -12,7 +12,7 @@ use std::collections::{BTreeSet, HashSet};
 use uuid::Uuid;
 
 use super::local_storage::{key_of, project_key, read_from_ls};
-use super::queue_store::{device_store, discard_live, erase_device, forget, in_one_step, leave, r0_allows, write_change_as, Snapshot, Store, OLD_KEY};
+use super::queue_store::{device_store, discard_live, discard_move, erase_device, forget, in_one_step, leave, r0_allows, write_change_as, MoveDiscard, Snapshot, Store, OLD_KEY};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct QueuedOp {
@@ -69,6 +69,8 @@ pub enum OpKind {
     /// From 3.4.1 (SPEC §15.9.5): what the user meant, built only when it is replayed.
     Write(WriteOp),
     Remove(RemoveOp),
+    /// From 3.5.0 (F1): the copy's creation in the project a move goes to, read by no build before.
+    Arrive(ArriveOp),
 }
 
 impl OpKind {
@@ -81,6 +83,7 @@ impl OpKind {
             OpKind::EditProject(e) => e.project_id,
             OpKind::Write(w) => w.project_id,
             OpKind::Remove(r) => r.project_id,
+            OpKind::Arrive(a) => a.project_id,
         }
     }
 
@@ -95,15 +98,16 @@ impl OpKind {
     }
 }
 
-/// The builds a reader can stand for. Everything production runs reads as 3.4.0: 3.4.1's
-/// vocabulary is read by the tests and the model check only, until its replay exists.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The builds a reader can stand for, in the order they shipped: a rule that holds "from 3.4.1"
+/// is a comparison. Production runs [`BUILD`]; the tests and the model check read as the others.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Build {
     V340,
     V341,
+    V350,
 }
 
-pub const BUILD: Build = Build::V341;
+pub const BUILD: Build = Build::V350;
 
 /// The key a value was read under (Q1): an `e` key holds generation 0, a `v` key 1 or more.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -143,6 +147,58 @@ pub struct RemoveOp {
     pub row: Option<i64>,
     pub base_rev: Option<i64>,
     pub base: Option<EncryptedPair>,
+}
+
+/// F1, F3: written only with the move's `remove`, which names it in `after` as it names that
+/// `remove` in `of`; `eid` is its own id and `intent` the copy's payload, sealed under the key of
+/// `project_id`, the project the expense goes to.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ArriveOp {
+    pub project_id: Uuid,
+    pub slot: Slot,
+    pub eid: Uuid,
+    pub intent: EncryptedPair,
+    pub of: Uuid,
+}
+
+/// F1: why a parked `arrive` is parked, stored at its top level since no later read can tell once
+/// its `remove` has ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gone {
+    /// The original was deleted.
+    Row,
+    /// The project it goes to is gone.
+    Project,
+}
+
+impl Gone {
+    pub fn name(self) -> &'static str {
+        match self {
+            Gone::Row => "row",
+            Gone::Project => "project",
+        }
+    }
+}
+
+/// M1: what a read from 3.5.0 knows of the `remove` an `arrive` names in `of`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MoveOf {
+    Live,
+    /// Ended without landing: an `x` key at its greatest generation, or keys a `p` or `z` key ended.
+    Ended,
+    /// No key of it at all: the `arrive` waits and is listed.
+    Unknown,
+    /// Landed, or replaced: no build writes either before its `arrive` has ended.
+    Other,
+}
+
+/// What a snapshot read from 3.5.0 adds to an `arrive`: its `remove`'s state and whether its `a`
+/// key is stored ("committed", F2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Moving {
+    pub of: Uuid,
+    pub remove: MoveOf,
+    pub committed: bool,
 }
 
 /// The `state` of an entry its replay could not decide alone.
@@ -238,6 +294,14 @@ pub struct Entry {
     /// `ends`, read by 3.4.1 only: the `l`, `x` and `s` keys of its own id that its writer read,
     /// each named without the prefix.
     ends: Option<BTreeSet<String>>,
+    /// The `remove` an `arrive` names in `of`, read from 3.5.0 only.
+    of: Option<Uuid>,
+    /// Why a parked `arrive` is parked, read from 3.5.0 only.
+    gone: Option<Gone>,
+    /// Set by a snapshot read from 3.5.0 on an `arrive` (M1).
+    pub moving: Option<Moving>,
+    /// Set by a snapshot read from 3.5.0: a key of its id that its `ends` does not name is stored.
+    pub overtaken: bool,
     pub op: Option<QueuedOp>,
     /// The storage key of this version, its generation and its place in the queue.
     pub key: String,
@@ -282,23 +346,39 @@ impl Entry {
     /// `ends` is known on a `write` or a `remove` only: an array of names `<l|x|s>.<id>.<g>`, all of
     /// the entry's own id, a creation's included. Anything else under `ends` holds the entry; 3.4.0
     /// does not know the key (Q7).
+    ///
+    /// From 3.5.0 an `arrive` is known under an `e` and a `v` key (F1), with `"needs_choice"` as its
+    /// one `state`, `of` naming another id, its `eid` its own id, a top-level `gone` of `"row"` or
+    /// `"project"` or none, and no `ends`; it creates a row. Every build before holds it.
     pub fn read_as(build: Build, raw: Value, under: Under) -> Self {
         let in_op = |key: &str| raw.get("op").and_then(|op| op.get(key));
         let kind = in_op("type").and_then(Value::as_str);
         let new_type = matches!(kind, Some("write" | "remove"));
-        let v341 = build == Build::V341;
+        let v341 = build >= Build::V341;
+        let arrive = kind == Some("arrive");
+        let v350 = build >= Build::V350;
         let known_state = match raw.get("state") {
             None => true,
-            Some(state) => v341 && new_type && state.as_str() == Some(NEEDS_CHOICE),
+            Some(state) => v341 && (new_type || (v350 && arrive)) && state.as_str() == Some(NEEDS_CHOICE),
         };
-        let known_gen = match (build, under) {
-            (Build::V341, Under::VersionKey) => raw.get("gen").and_then(Value::as_i64).is_some_and(|g| g >= 1),
+        let known_gen = match under {
+            Under::VersionKey if v341 => raw.get("gen").and_then(Value::as_i64).is_some_and(|g| g >= 1),
             _ => raw.get("gen").is_none_or(|g| g.as_i64() == Some(0)),
         };
-        let known_type = match (build, under) {
-            (Build::V340, _) => !new_type,
-            (Build::V341, Under::VersionKey) => new_type,
-            (Build::V341, _) => true,
+        let known_type = match under {
+            _ if arrive && !v350 => false,
+            _ if !v341 => !new_type,
+            Under::VersionKey => new_type || arrive,
+            _ => true,
+        };
+        let gone = match raw.get("gone") {
+            None => Some(None),
+            Some(reason) if v350 && arrive => match reason.as_str() {
+                Some("row") => Some(Some(Gone::Row)),
+                Some("project") => Some(Some(Gone::Project)),
+                _ => None,
+            },
+            Some(_) => Some(None),
         };
         let ends = match raw.get("ends") {
             None => Some(None),
@@ -310,9 +390,11 @@ impl Entry {
             && known_gen
             && known_type
             && ends.is_some()
+            && gone.is_some()
             && raw.get("seq").is_none_or(Value::is_i64)
             && well_formed(&raw);
         let ends = ends.flatten();
+        let gone = gone.flatten();
         let op = readable
             .then(|| serde_json::from_value::<QueuedOp>(raw.clone()).ok())
             .flatten()
@@ -338,6 +420,7 @@ impl Entry {
                     && in_op("row").is_none_or(Value::is_null)
                     && uuid_in(in_op("eid")).is_some_and(|eid| Some(eid) == uuid_in(raw.get("id")))
             }
+            Some("arrive") => v350,
             _ => false,
         };
         Self {
@@ -348,6 +431,10 @@ impl Entry {
             creates,
             parked,
             ends: if op.is_some() { ends } else { None },
+            of: uuid_in(in_op("of")).filter(|_| v350 && arrive),
+            gone: if op.is_some() { gone } else { None },
+            moving: None,
+            overtaken: false,
             status: match (&op, parked) {
                 (None, _) => Status::Held,
                 (Some(_), true) => Status::Parked,
@@ -377,8 +464,25 @@ impl Entry {
     }
 
     /// A parked creation, which only a 404 parks, its project gone: its one choice is its discard.
+    /// From 3.5.0 a parked `arrive` too.
     pub fn discard_only(&self) -> bool {
         self.creates && self.parked
+    }
+
+    /// The `remove` this `arrive` names in `of` (F1), read from 3.5.0 only.
+    pub fn of(&self) -> Option<Uuid> {
+        self.of
+    }
+
+    /// Why this parked `arrive` is parked (F1).
+    pub fn gone(&self) -> Option<Gone> {
+        self.gone
+    }
+
+    /// A `remove` naming another entry in `after`, read from 3.5.0: a move whose sheets are those of
+    /// M8, not 3.4.1's discard only.
+    pub fn whole_move(&self) -> bool {
+        self.build >= Build::V350 && self.after.is_some() && matches!(self.op.as_ref().map(|q| &q.op), Some(OpKind::Remove(_)))
     }
 
     /// The content of this entry's next version (Q7): every key of the entry kept but `op`,
@@ -440,17 +544,19 @@ fn uuid_in(value: Option<&Value>) -> Option<Uuid> {
     value.and_then(Value::as_str).and_then(|s| Uuid::parse_str(s).ok())
 }
 
-/// The values of a `write` or a `remove` 3.4.1 knows (SPEC §15.9.5); the older types as they parse.
+/// The values of a `write` or a `remove` 3.4.1 knows (SPEC §15.9.5), of an `arrive` 3.5.0 knows;
+/// the older types as they parse.
 fn known_shape(raw: &Value, queued: &QueuedOp) -> bool {
-    let (write, slot, eid, row, base_rev, has_base) = match &queued.op {
-        OpKind::Write(w) => (true, w.slot, w.eid, w.row, w.base_rev, w.base.is_some()),
-        OpKind::Remove(r) => (false, r.slot, r.eid, r.row, r.base_rev, r.base.is_some()),
-        _ => return true,
-    };
     let canonical = match raw.get("op").and_then(|op| op.get("eid")) {
         None | Some(Value::Null) => true,
         Some(Value::String(s)) => shared::entity::entity_id(s).is_some(),
         Some(_) => false,
+    };
+    let (write, slot, eid, row, base_rev, has_base) = match &queued.op {
+        OpKind::Write(w) => (true, w.slot, w.eid, w.row, w.base_rev, w.base.is_some()),
+        OpKind::Remove(r) => (false, r.slot, r.eid, r.row, r.base_rev, r.base.is_some()),
+        OpKind::Arrive(a) => return canonical && a.slot == Slot::Expense && a.eid == queued.id && a.of != queued.id,
+        _ => return true,
     };
     let creation = write && slot == Slot::Expense && row.is_none() && eid == Some(queued.id);
     let addressed = match slot {
@@ -522,26 +628,36 @@ fn pending_id(entry: &Entry, taken: &mut HashSet<i32>) -> i32 {
     id
 }
 
+/// From 3.5.0 a move's `arrive` is listed in its project like an add (M9), parked or not.
 fn queued_rows(queue: &[Entry], project_id: Uuid, now: DateTime) -> Vec<(Option<Uuid>, Expense)> {
     let mut taken = HashSet::new();
     queue
         .iter()
-        .filter_map(|entry| match entry.op.as_ref().map(|q| &q.op) {
-            Some(OpKind::AddExpense(c)) if c.project_id == project_id => Some((
+        .filter_map(|entry| {
+            let (author_id, payload) = match entry.op.as_ref().map(|q| &q.op) {
+                Some(OpKind::AddExpense(c)) if c.project_id == project_id => (c.author_id, &c.payload),
+                Some(OpKind::Arrive(a)) if a.project_id == project_id => (None, &a.intent),
+                _ => return None,
+            };
+            Some((
                 entry.id,
                 Expense {
                     id: pending_id(entry, &mut taken),
-                    author_id: c.author_id,
+                    author_id,
                     project_id,
                     created_at: DateTime::from_unix_millis(entry.seq).filter(|_| entry.seq < i64::MAX).unwrap_or(now),
-                    payload: c.payload.clone(),
+                    payload: payload.clone(),
                     eid: None,
                     rev: None,
                 },
-            )),
-            _ => None,
+            ))
         })
         .collect()
+}
+
+/// The pending row of each entry `queued_expenses` lists in `project_id`, by entry id.
+pub fn pending_rows(queue: &[Entry], project_id: Uuid) -> Vec<(Uuid, i32)> {
+    queued_rows(queue, project_id, DateTime::default()).into_iter().filter_map(|(id, row)| Some((id?, row.id))).collect()
 }
 
 /// The expenses queued offline for `project_id`, as rows the page lists like any other: the queued
@@ -666,13 +782,17 @@ pub fn enqueue(pending: Signal<Queue>, op: QueuedOp) -> bool {
 
 /// 3.4.0 ends the generation it was shown; 3.4.1 the one storage holds live now (SPEC 15.9.5),
 /// and an entry of the old key no move has written yet as 3.4.0 does, at generation 0, which the
-/// move then skips (Q0).
+/// move then skips (Q0). From 3.5.0 a move's `remove` whose `arrive` is live and not committed is
+/// discarded as that `arrive`'s `x` (M6); with the `arrive` committed, nothing is written and
+/// nothing failed: the list is read again.
 fn discard_stored(build: Build, entry: &Entry) -> bool {
     in_one_step(|store| {
-        let live = match (build, entry.id) {
-            (Build::V341, Some(id)) => Some(discard_live(store, build, id)),
-            _ => None,
-        };
+        match entry.id.map(|id| discard_move(store, build, id)) {
+            Some(MoveDiscard::CopyLeft | MoveDiscard::Committed) => return true,
+            Some(MoveDiscard::Failed) => return false,
+            Some(MoveDiscard::NoCopy) | None => {}
+        }
+        let live = entry.id.filter(|_| build >= Build::V341).map(|id| discard_live(store, build, id));
         match live {
             Some(true) => true,
             Some(false) if entry.key != OLD_KEY => false,
@@ -799,6 +919,37 @@ mod tests {
         Entry::read(raw)
     }
 
+    /// F2, M6 from the unsent list through the device store: a move's `remove` whose `arrive` is not
+    /// committed is discarded as that `arrive`; once it is committed nothing is written and nothing
+    /// failed, so no "could not be discarded" message.
+    #[test]
+    fn the_unsent_list_discards_a_move_as_m6_says_and_a_committed_copy_fails_nothing() {
+        use crate::common::queue_store::arrived_key;
+        let (r, c, a, b) = (Uuid::from_u128(0x9a2b0000_0000_4000_8000_0000000000e1), Uuid::from_u128(0x9a2b0000_0000_4000_8000_0000000000c1), Uuid::from_u128(0xa0), Uuid::from_u128(0xb0));
+        let remove = json!({ "id": r, "label": "", "after": c, "op": { "type": "remove", "project_id": a, "slot": "expense", "eid": null, "row": 41, "base_rev": 1, "base": ep() } });
+        let arrive = json!({ "id": c, "label": "", "op": { "type": "arrive", "project_id": b, "slot": "expense", "eid": c, "intent": ep(), "of": r } });
+        for committed in [false, true] {
+            crate::common::test_fixtures::with_data_dir(&format!("m6_list_{committed}"), |_| {
+                let shown = in_one_step(|store| {
+                    assert!(write_change_as(Build::V350, store, &[remove.clone(), arrive.clone()]));
+                    if committed {
+                        assert!(store.set(&arrived_key(c), &json!({ "seq": 3, "project": b }).to_string()));
+                    }
+                    Snapshot::read_as(Build::V350, store).queue().into_iter().find(|e| e.id == Some(r)).unwrap()
+                })
+                .unwrap();
+                let keys = || in_one_step(|store| store.all().into_iter().map(|(k, _)| k).collect::<Vec<_>>()).unwrap();
+                let before = keys();
+                assert!(discard_stored(Build::V350, &shown), "committed {committed}: nothing failed");
+                let copy_left = keys().contains(&format!("counted_q.x.{c}.0"));
+                assert_eq!(copy_left, !committed);
+                if committed {
+                    assert_eq!(keys(), before, "nothing written");
+                }
+            });
+        }
+    }
+
     /// The idempotency key must survive the round trip through storage, or a replay after a
     /// restart would be the duplicate it exists to prevent.
     #[test]
@@ -864,8 +1015,8 @@ mod tests {
         ];
         let rows = queued_expenses(&queue, Uuid::nil(), DateTime::now_utc());
         assert_eq!(rows.len(), 4);
-        let (read, _) = crate::decrypted::decrypt_ledger(&key, &rows, &[]);
-        assert_eq!(read.iter().map(|e| e.id).collect::<Vec<_>>(), [rows[0].id, rows[3].id]);
+        let (read, _) = crate::decrypted::decrypt_ledger(&key, &crate::ids::Directory::build(), &rows, &[]);
+        assert_eq!(read.iter().map(|e| e.id.legacy_row().unwrap()).collect::<Vec<_>>(), [rows[0].id, rows[3].id]);
     }
 
     #[test]

@@ -8,7 +8,8 @@ use crate::common::{
     haptic, initials, use_modal_focus, user_color_class, Avatar, AvatarGroup, Haptic, SheetBar, SizeClass, SHEET_TITLE,
 };
 use crate::decrypted::user_name_opt;
-use crate::icons::{ChevronRightIcon, ICON_INLINE};
+use crate::friends::{use_member_friends, MemberRelation};
+use crate::icons::{CheckIcon, ChevronRightIcon, ClockIcon, UserPlusIcon, ICON_INLINE};
 use crate::tid;
 
 type Shown = Option<(&'static str, u8)>;
@@ -52,7 +53,8 @@ pub fn MembersButton(users: Vec<User>, encryption_key: [u8; 32], on_open: EventH
 }
 
 /// Names and, at most, the one badge each member chose to show, once both of the server's
-/// signatures hold for that very membership. No amount, no action.
+/// signatures hold for that very membership. No amount; on another claimed member, where this
+/// account stands with them: friends, request sent, Accept, or Add.
 #[component]
 pub fn MembersSheet(users: Vec<User>, project_id: Uuid, encryption_key: [u8; 32], me: Option<i32>, on_close: EventHandler<()>) -> Element {
     use_modal_focus("members-sheet");
@@ -60,14 +62,16 @@ pub fn MembersSheet(users: Vec<User>, project_id: Uuid, encryption_key: [u8; 32]
     let mut opened = use_signal(|| Shown::None);
     let now = DateTime::now_utc().unix_secs();
     let keys_now = keys.read().clone().flatten();
-    let rows: Vec<(User, String, Shown)> = users
+    let friends = use_member_friends(project_id);
+    let rows: Vec<(User, String, Shown, Option<MemberRelation>)> = users
         .iter()
         .map(|u| {
             let badge = keys_now.as_ref().and_then(|k| shown::verified(k, u, project_id, &encryption_key, now));
-            (u.clone(), user_name_opt(Some(&encryption_key), u), badge)
+            let relation = if u.claimed && Some(u.id) != me { friends.relation(u.id) } else { None };
+            (u.clone(), user_name_opt(Some(&encryption_key), u), badge, relation)
         })
         .collect();
-    let any_badge = rows.iter().any(|(_, _, b)| b.is_some());
+    let any_badge = rows.iter().any(|(_, _, b, _)| b.is_some());
 
     rsx! {
         div {
@@ -83,7 +87,7 @@ pub fn MembersSheet(users: Vec<User>, project_id: Uuid, encryption_key: [u8; 32]
                 }
                 div { class: "flex-1 overflow-y-auto flex flex-col gap-2 px-5 pt-1 pb-6",
                     ul { class: "list-group",
-                        for (user , name , badge) in rows {
+                        for (user , name , badge , relation) in rows {
                             li { key: "{user.id}", class: "flex items-center gap-3 px-4 py-2.5",
                                 Avatar { initials: initials(&name), color_class: user_color_class(user.id).to_string(), size: SizeClass::W8 }
                                 span { class: "flex-1 min-w-0 flex flex-wrap items-center gap-1.5",
@@ -104,6 +108,48 @@ pub fn MembersSheet(users: Vec<User>, project_id: Uuid, encryption_key: [u8; 32]
                                             {label(id, years)}
                                         }
                                     }
+                                }
+                                match relation {
+                                    Some(MemberRelation::Friend) => rsx! {
+                                        span { id: "member-friend-{user.id}", class: "badge badge-soft badge-success gap-1 shrink-0",
+                                            CheckIcon { size: 14 }
+                                            {tid!("friends-status-friend")}
+                                        }
+                                    },
+                                    Some(MemberRelation::Sent) => rsx! {
+                                        span { id: "member-sent-{user.id}", class: "badge badge-ghost gap-1 shrink-0 text-base-content/70",
+                                            ClockIcon { size: 14 }
+                                            {tid!("friends-status-sent")}
+                                        }
+                                    },
+                                    Some(MemberRelation::Incoming(request_id)) => rsx! {
+                                        button {
+                                            id: "member-accept-friend-{user.id}",
+                                            r#type: "button",
+                                            class: "btn btn-sm btn-primary rounded-full shrink-0 relative after:absolute after:-inset-1.5",
+                                            aria_label: tid!("friends-accept-label", email: name.clone()),
+                                            onclick: move |_| {
+                                                haptic(Haptic::Light);
+                                                friends.accept(request_id);
+                                            },
+                                            {tid!("friends-accept")}
+                                        }
+                                    },
+                                    Some(MemberRelation::Addable) => rsx! {
+                                        button {
+                                            id: "member-add-friend-{user.id}",
+                                            r#type: "button",
+                                            class: "btn btn-sm btn-soft btn-primary rounded-full gap-1 shrink-0 relative after:absolute after:-inset-1.5",
+                                            aria_label: format!("{}, {name}", tid!("friends-add-from-project")),
+                                            onclick: move |_| {
+                                                haptic(Haptic::Light);
+                                                friends.add(user.id, name.clone());
+                                            },
+                                            UserPlusIcon { size: ICON_INLINE }
+                                            {tid!("friends-add-short")}
+                                        }
+                                    },
+                                    None => rsx! {},
                                 }
                             }
                         }

@@ -17,7 +17,7 @@ use crate::expenses::hooks::use_project_store::ProjectStore;
 use crate::recurring::requests::{create_request, history};
 use crate::recurring::split::side_from_entries;
 use crate::recurring::view::{new_payload, template_from_form, Repeat};
-use super::super::helpers::expense_form_helpers::{seed_entries, UserEntry};
+use super::super::helpers::expense_form_helpers::{late_seed, seed_entries, UserEntry};
 use super::super::helpers::expense_modal_helpers::{
     conversion_matches_total, expense_payload, resolve_conversion, validate_expense_form,
     with_shares, Conversion, ValidatedExpense,
@@ -74,10 +74,10 @@ pub struct AddExpenseModalProps {
     /// "From A to B": the form is moving an expense here, so it says so and offers no repeat.
     #[props(default)]
     pub move_banner: Option<String>,
-    /// A move's delete at the source, given the add's id: written with the add, before it, in the
-    /// same handler (SPEC §15.9.5 Q2d).
+    /// A move: given the add, the entries to write in its place, the delete at the source first, in
+    /// the same handler (SPEC §15.9.5 Q2d).
     #[props(default)]
-    pub move_delete: Option<Callback<Uuid, QueuedOp>>,
+    pub move_ops: Option<Callback<QueuedOp, Vec<QueuedOp>>>,
 }
 
 #[component]
@@ -124,6 +124,22 @@ pub fn AddExpenseModal(props: AddExpenseModalProps) -> Element {
         seed_entries(&init_debtors, &init_debtor_names, initial_debtor_id, init_amount, true)
     });
 
+    // A project just created or joined shows its page before its first sync has answered.
+    let late_users = props.users.clone();
+    let late_names = names.clone();
+    use_effect(use_reactive!(|(late_users, late_names, initial_payer_id, initial_debtor_id)| {
+        let (mut payers, mut debtors) = (payers, debtors);
+        let amount = *total_amount.peek();
+        let late_payers = late_seed(&payers.peek(), &late_users, &late_names, initial_payer_id, amount, false);
+        let late_debtors = late_seed(&debtors.peek(), &late_users, &late_names, initial_debtor_id, amount, true);
+        if let Some(seeded) = late_payers {
+            payers.set(seeded);
+        }
+        if let Some(seeded) = late_debtors {
+            debtors.set(seeded);
+        }
+    }));
+
     let mut error_msg: Signal<Option<String>> = use_signal(|| None);
     let mut loading = use_signal(|| false);
     let is_online = use_context::<Signal<bool>>();
@@ -153,7 +169,7 @@ pub fn AddExpenseModal(props: AddExpenseModalProps) -> Element {
     let users_for_author = props.users.clone();
     let currency_for_submit = props.currency.clone();
     let on_created = props.on_created;
-    let move_delete = props.move_delete;
+    let move_ops = props.move_ops;
     let on_close_submit = props.on_close;
     let carried = props.carried.clone();
 
@@ -279,8 +295,8 @@ pub fn AddExpenseModal(props: AddExpenseModalProps) -> Element {
             }
         };
         let add = QueuedOp::new(op_id, &name_val, OpKind::AddExpense(payload));
-        let ops = match move_delete {
-            Some(delete) => vec![QueuedOp { after: Some(op_id), ..delete.call(op_id) }, add],
+        let ops = match move_ops {
+            Some(moving) => moving.call(add),
             None => vec![add],
         };
         if !enqueue_all(pending_ops, ops) {

@@ -17,7 +17,7 @@ use crate::expenses::helpers::expenses_page_helpers::For;
 use crate::expenses::helpers::project_data::ProjectData;
 use crate::tid;
 
-type Sync = Resource<Option<Result<For<ProjectSync>, ServerFnError>>>;
+type Sync = Resource<Option<For<Result<ProjectSync, ServerFnError>>>>;
 
 struct Job {
     claim: (Uuid, i64),

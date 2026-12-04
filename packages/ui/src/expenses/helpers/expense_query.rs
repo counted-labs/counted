@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::categories::{normalize, ShownCategory};
 use crate::expenses::helpers::project_data::{ProjectData, RowExpense};
+use crate::ids::{ExpenseId, ParticipantId};
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum ExpenseFilter {
@@ -33,10 +34,10 @@ impl ExpenseQuery {
     pub fn select<'a>(
         &self,
         data: &'a ProjectData,
-        user_id: Option<i32>,
+        user_id: Option<ParticipantId>,
         label: impl Fn(&ShownCategory) -> String,
     ) -> Vec<&'a RowExpense> {
-        let scoped: Option<HashSet<i32>> = match (self.scope, user_id) {
+        let scoped: Option<HashSet<ExpenseId>> = match (self.scope, user_id) {
             (ExpenseFilter::All, _) | (_, None) => None,
             (scope, Some(uid)) => {
                 let want_debt = scope == ExpenseFilter::MyDebts;
@@ -185,7 +186,7 @@ mod tests {
 
     fn ids(q: &ExpenseQuery, user_id: Option<i32>) -> Vec<i32> {
         let d = sample();
-        let mut ids: Vec<i32> = q.select(&d, user_id, english).iter().map(|r| r.expense.id).collect();
+        let mut ids: Vec<i32> = q.select(&d, user_id.map(ParticipantId::from_row), english).iter().map(|r| r.expense.id.legacy_row().unwrap()).collect();
         ids.sort();
         ids
     }
@@ -200,7 +201,7 @@ mod tests {
         let list = serde_json::json!([{ "id": "c-0000000a", "name": "Courses bio", "parent": "Nourriture" }]);
         let categories = crate::categories::ProjectCategories::from_value(Some(&list));
         let expense = crate::common::test_fixtures::make_expense_with_category(&k, 1, "Biocoop", "c-0000000a");
-        let rows = [RowExpense::new(crate::decrypted::decrypt_expense(&k, &expense).unwrap(), &categories)];
+        let rows = [RowExpense::new(crate::decrypted::decrypt_expense(&k, &crate::ids::Directory::build(), &expense).unwrap(), &categories)];
         assert_eq!(search("courses").search(rows.iter(), english).len(), 1);
         assert_eq!(search("food").search(rows.iter(), english).len(), 0);
     }
@@ -263,7 +264,7 @@ mod tests {
         };
         let mine = ExpenseQuery { scope: ExpenseFilter::MyPayments, ..Default::default() };
         let owed = ExpenseQuery { scope: ExpenseFilter::MyDebts, ..Default::default() };
-        let scoped = |d: &ProjectData, q: &ExpenseQuery, viewer: i32| q.select(d, Some(viewer), english).len();
+        let scoped = |d: &ProjectData, q: &ExpenseQuery, viewer: i32| q.select(d, Some(ParticipantId::from_row(viewer)), english).len();
 
         let (expenses, payments) = gift();
         let before = data(expenses, payments);

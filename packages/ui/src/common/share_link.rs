@@ -43,6 +43,12 @@ pub fn share_link_for(project_id: Uuid, key: &[u8; 32]) -> String {
     share_url(current_origin().as_deref(), project_id, key)
 }
 
+/// What the share sheet sends: a line that says what the link is, then the link. Never the
+/// project's name, which would leave the device in clear.
+pub fn share_note(url: &str) -> String {
+    format!("{}\n{url}", crate::tid!("share-preview-title"))
+}
+
 /// `counted://projects/<uuid>#<key>` - the custom-scheme twin of `share_url`, and the web "open in
 /// the app" button's only handoff where universal links are unavailable (AltStore-resigned iOS
 /// builds carry no associated-domains entitlement).
@@ -57,9 +63,16 @@ pub fn scheme_link_for(project_id: Uuid, key: &[u8; 32]) -> String {
 /// Goes through `Route::from_str`, the parser `share_url` formats with, so the two cannot drift.
 /// Only `ExpensesPage` is accepted: the Android app-link filter claims every path on the host,
 /// so everything else must fall through to "not a share link" rather than be guessed at.
+///
+/// The link may sit in a message: the share sheet sends it under a line of words, and a pasted
+/// message is that whole text.
 pub fn parse_share_link(input: &str) -> Option<(Uuid, [u8; 32])> {
-    let (before, fragment) = input.trim().split_once('#')?;
-    let key = key_from_fragment(fragment.trim()).ok()?;
+    input.split_whitespace().find_map(link_parts)
+}
+
+fn link_parts(link: &str) -> Option<(Uuid, [u8; 32])> {
+    let (before, fragment) = link.split_once('#')?;
+    let key = key_from_fragment(fragment).ok()?;
 
     // Strip the scheme, then the authority for http(s) only: `counted://projects/x` has no host
     // segment, so everything after the scheme is already the path.
@@ -353,6 +366,14 @@ mod tests {
         let id = Uuid::new_v4();
         let url = share_url(None, id, &KEY);
         assert_eq!(parse_share_link(&format!("  {url}\n")), Some((id, KEY)));
+    }
+
+    #[test]
+    fn a_link_under_a_line_of_words_is_read() {
+        let id = Uuid::new_v4();
+        let url = share_url(Some("https://counted.fr"), id, &KEY);
+        assert_eq!(parse_share_link(&format!("Nos comptes sur Counted\n{url}")), Some((id, KEY)));
+        assert_eq!(parse_share_link(&format!("Petit rappel sur #1 : il reste des remboursements.\n{url}\n")), Some((id, KEY)));
     }
 
     #[test]

@@ -13,6 +13,19 @@ pub async fn sleep(ms: u32) {
     dioxus::prelude::document::eval(&sleep_js(ms)).await.ok();
 }
 
+/// `work`'s output, or `None` once `ms` have passed first.
+pub async fn within<T>(ms: u32, work: impl std::future::Future<Output = T>) -> Option<T> {
+    use std::future::Future;
+    use std::task::Poll;
+    let mut work = std::pin::pin!(work);
+    let mut timer = std::pin::pin!(sleep(ms));
+    std::future::poll_fn(|cx| match work.as_mut().poll(cx) {
+        Poll::Ready(out) => Poll::Ready(Some(out)),
+        Poll::Pending => timer.as_mut().poll(cx).map(|_| None),
+    })
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::sleep_js;

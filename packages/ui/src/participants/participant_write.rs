@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 use crate::common::is_stale_rev_error;
 use crate::decrypted::{decrypt_user, DecryptedUser};
+use crate::ids::ParticipantId;
 use crate::entity_ids::participant_edit;
 
 /// One participant the form moves: its row id, and whether it ends up removed.
@@ -125,7 +126,7 @@ fn is_gone(e: &ServerFnError) -> bool {
 }
 
 /// The list the user put each participant in, `true` for removed.
-pub fn placement(kept: &[DecryptedUser], removed: &[DecryptedUser]) -> HashMap<i32, bool> {
+pub fn placement(kept: &[DecryptedUser], removed: &[DecryptedUser]) -> HashMap<ParticipantId, bool> {
     kept.iter().map(|u| (u.id, false)).chain(removed.iter().map(|u| (u.id, true))).collect()
 }
 
@@ -137,14 +138,14 @@ pub fn reloaded(
     key: &[u8; 32],
     before: &[User],
     fresh: &[User],
-    placed: impl Fn(i32) -> Option<bool>,
+    placed: impl Fn(ParticipantId) -> Option<bool>,
 ) -> Option<(Vec<DecryptedUser>, Vec<DecryptedUser>)> {
     let (mut kept, mut removed) = (Vec::new(), Vec::new());
     for row in fresh {
-        let user = decrypt_user(key, row).ok()?;
+        let user = decrypt_user(key, &crate::ids::Directory::build(), row).ok()?;
         let unchanged = before.iter().any(|b| b.id == row.id && b.payload == row.payload);
         let goes_removed = match unchanged {
-            true => placed(row.id).unwrap_or(user.removed),
+            true => placed(user.id).unwrap_or(user.removed),
             false => user.removed,
         };
         match goes_removed {
@@ -373,8 +374,8 @@ mod tests {
         let before = [row(1, "Ana", Some(1), None), row(2, "Ben", Some(1), None), row(3, "Cy", Some(1), None)];
         let changed = participant_edit(&TEST_KEY, P, &before[1], true).unwrap().payload;
         let fresh = [before[0].clone(), User { payload: changed, rev: Some(2), ..before[1].clone() }, row(4, "Dee", Some(1), None)];
-        let placed = |id| match id {
-            1 | 2 => Some(true),
+        let placed = |id: ParticipantId| match id.legacy_row() {
+            Some(1 | 2) => Some(true),
             _ => None,
         };
         let (kept, removed) = reloaded(&TEST_KEY, &before, &fresh, placed).unwrap();

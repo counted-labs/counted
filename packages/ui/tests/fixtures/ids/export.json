@@ -1,0 +1,208 @@
+{
+  "expenses": [
+    {
+      "amount": 30.0,
+      "category": "Nourriture",
+      "created_at": "2026-01-01 05:00:00",
+      "date": "2024-06-01",
+      "description": null,
+      "estimate": false,
+      "id": 1,
+      "name": "Dîner \"chez Zoé\"",
+      "rate": null,
+      "recurring_id": null,
+      "source_amount": null,
+      "source_currency": null,
+      "type": "Expense"
+    },
+    {
+      "amount": 92.0,
+      "category": "Hébergement",
+      "created_at": "2026-01-01 01:00:00",
+      "date": "2024-01-01",
+      "description": "two nights",
+      "estimate": false,
+      "id": 5,
+      "name": "Hotel",
+      "rate": 0.92,
+      "recurring_id": null,
+      "source_amount": 100.0,
+      "source_currency": "CHF",
+      "type": "Expense"
+    },
+    {
+      "amount": 12.5,
+      "category": "Autres",
+      "created_at": "2026-01-01 05:00:00",
+      "date": "2024-06-02",
+      "description": null,
+      "estimate": false,
+      "id": 6,
+      "name": "Cagnotte",
+      "rate": null,
+      "recurring_id": null,
+      "source_amount": null,
+      "source_currency": null,
+      "type": "Gain"
+    },
+    {
+      "id": 7
+    },
+    {
+      "amount": 20.0,
+      "category": "Autres",
+      "created_at": "2026-01-01 03:00:00",
+      "date": "2024-06-04",
+      "description": null,
+      "estimate": false,
+      "id": 8,
+      "name": "Remboursement",
+      "rate": null,
+      "recurring_id": null,
+      "source_amount": null,
+      "source_currency": null,
+      "type": "Transfer"
+    },
+    {
+      "amount": 9.99,
+      "category": "Autres",
+      "created_at": "2026-01-01 00:00:00",
+      "date": "2024-06-05",
+      "description": null,
+      "estimate": false,
+      "id": -3,
+      "name": "-en attente",
+      "rate": null,
+      "recurring_id": null,
+      "source_amount": null,
+      "source_currency": null,
+      "type": "Expense"
+    }
+  ],
+  "payments": [
+    {
+      "amount": 92.0,
+      "expense_id": 5,
+      "id": 0,
+      "is_debt": false,
+      "user_id": 7
+    },
+    {
+      "amount": 46.0,
+      "expense_id": 5,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 1
+    },
+    {
+      "amount": 46.0,
+      "expense_id": 5,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 3
+    },
+    {
+      "amount": 20.0,
+      "expense_id": 8,
+      "id": 0,
+      "is_debt": false,
+      "user_id": 2
+    },
+    {
+      "amount": 20.0,
+      "expense_id": 8,
+      "id": 0,
+      "is_debt": true,
+      "user_id": 1
+    },
+    {
+      "amount": 30.0,
+      "expense_id": 1,
+      "id": 1,
+      "is_debt": false,
+      "user_id": 1
+    },
+    {
+      "amount": 15.0,
+      "expense_id": 1,
+      "id": 2,
+      "is_debt": true,
+      "user_id": 1
+    },
+    {
+      "amount": 15.0,
+      "expense_id": 1,
+      "id": 3,
+      "is_debt": true,
+      "user_id": 2
+    },
+    {
+      "amount": 12.5,
+      "expense_id": 6,
+      "id": 4,
+      "is_debt": false,
+      "user_id": 0
+    },
+    {
+      "amount": 6.25,
+      "expense_id": 6,
+      "id": 5,
+      "is_debt": true,
+      "user_id": -4
+    },
+    {
+      "amount": 6.25,
+      "expense_id": 6,
+      "id": 6,
+      "is_debt": true,
+      "user_id": 2
+    },
+    {
+      "amount": 9.99,
+      "expense_id": -3,
+      "id": 10,
+      "is_debt": false,
+      "user_id": 99
+    },
+    {
+      "amount": 9.99,
+      "expense_id": -3,
+      "id": 11,
+      "is_debt": true,
+      "user_id": 3
+    }
+  ],
+  "project": {
+    "created_at": "1970-01-01 00:00:00",
+    "currency": "EUR",
+    "description": null,
+    "id": "00000000-0000-0000-0000-000000000000",
+    "name": "Voyage, été",
+    "status": "Ongoing"
+  },
+  "users": [
+    {
+      "id": 1,
+      "name": "Alice",
+      "removed": false
+    },
+    {
+      "id": 2,
+      "name": "Bob",
+      "removed": true
+    },
+    {
+      "id": 3
+    },
+    {
+      "id": 0,
+      "name": "Zoé",
+      "removed": false
+    },
+    {
+      "id": -4,
+      "name": "=Eve",
+      "removed": false
+    }
+  ]
+}

@@ -5,6 +5,7 @@ use uuid::Uuid;
 use super::model::{decrypt_rules, DecryptedRule};
 use super::view::{state, RuleState};
 use crate::expenses::helpers::project_data::ProjectData;
+use crate::ids::ExpenseId;
 
 /// The rules and the days from the last successful sync, tagged with their project like
 /// `LiveData`. Not cached offline: an offline device neither materializes nor edits rules.
@@ -46,7 +47,7 @@ pub fn member_day(
 }
 
 /// The rule an expense was written by, while that rule can still write more.
-pub fn live_rule_of(data: &ProjectData, expense_id: i32, rules: Option<&RecurringData>) -> Option<DecryptedRule> {
+pub fn live_rule_of(data: &ProjectData, expense_id: ExpenseId, rules: Option<&RecurringData>) -> Option<DecryptedRule> {
     let id = data.expenses.iter().find(|r| r.expense.id == expense_id)?.expense.recurring_id?;
     let rule = rules?.rule(id)?;
     (state(&rule.payload) != RuleState::Finished).then(|| rule.clone())

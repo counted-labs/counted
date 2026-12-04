@@ -1,9 +1,11 @@
 use dioxus::prelude::*;
-use shared::{User, UserSummary};
+use shared::User;
 
 use crate::common::{initials, user_color_class, Avatar, Mascot, MascotPose, ProjectKey, SizeClass};
 use crate::decrypted::user_name_opt;
 use crate::expenses::helpers::balance_groups::{balance_groups, BalanceRow};
+use crate::expenses::helpers::project_data::UserSummary;
+use crate::ids::Directory;
 use crate::icons::{CheckIcon, ICON_INLINE};
 use crate::tid;
 
@@ -11,6 +13,7 @@ use crate::tid;
 pub struct BalanceTabProps {
     pub summary: UserSummary,
     pub users: Vec<User>,
+    pub directory: Directory,
     pub currency: String,
     pub stored_user_id: Option<i32>,
 }
@@ -18,7 +21,7 @@ pub struct BalanceTabProps {
 #[component]
 pub fn BalanceTab(props: BalanceTabProps) -> Element {
     let key = use_context::<ProjectKey>().0();
-    let groups = balance_groups(&props.users, &props.summary.summary);
+    let groups = balance_groups(&props.users, &props.directory, &props.summary.summary);
     let name_of = |user: &User| user_name_opt(key.as_ref(), user);
     let settled_names = groups.settled.iter().map(name_of).collect::<Vec<_>>().join(", ");
 

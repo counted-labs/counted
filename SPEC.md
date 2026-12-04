@@ -335,7 +335,9 @@ counted://projects/<uuid>#<base64url(project_key)>          (app deep link)
     and only once the user confirms (`adoption`, `answer_key_offer`): the device names the project
     the candidate opens and asks whether to use the new key. Cancel writes nothing, so the held
     key, its `key_opened` and its `chain_seen` stay as they were, and opening the same link again
-    asks again. A confirmation is dropped if the held key changed or opened the project while the
+    asks again. One opening asks once: a check that began before the answer, or that the same
+    page runs again when the account or its key resolves, does not ask a declined swap again.
+    A confirmation is dropped if the held key changed or opened the project while the
     question was up. A candidate whose served row names the held key in `rotatedFrom` (8.5)
     switches without the question. Offline with nothing cached, the held key stays and nothing is
     asked.
@@ -1552,6 +1554,7 @@ and `<seq>` an integer, both in decimal, and `<p>` a project id.
 | `counted_q.t.<id>.<seq>` | `{}`: a stamp of the entry `<id>` of the old key. The smallest is its `seq` (Q0) |
 | `counted_q.p.<p>.<seq>` | `{}`: the project left the device |
 | `counted_q.z.<seq>` | `{}`: the device's data was erased |
+| `counted_q.a.<id>` | `{"seq": n, "project": <p>, "of": <r>, "from": <q>, "row": <n>}`: a request for the `arrive` `<id>`, of project `<p>`, may have been sent, for the move of row `<n>` of project `<q>` whose `remove` is `<r>`. Written from 3.5.0 |
 
 No build writes an `s` key, since no build adds a deleted row back (15.9.5). A build from 3.4.0
 reads one as Q3 says. A writer that is no build and can write under the prefix can end or replace
@@ -1572,6 +1575,7 @@ An entry is an object:
 | `label` | The same name in clear, in entries old builds wrote; the empty string since |
 | `state` | Absent: ready. `"needs_choice"`: parked, see below. Only on entries whose type was introduced from 3.4.1, since an older build ignores the key and would replay the entry |
 | `ends` | Written from 3.4.1 on a `write` or a `remove` its user chose on, or parked again: an array of the names `l.<id>.<g>`, `x.<id>.<g>` and `s.<id>.<g>` of the entry's own keys in the read its user decided on. 3.4.0 does not know the key and holds the entry as it holds every `write` and `remove` (Q1, Q7) |
+| `gone` | Written from 3.5.0 on a parked `arrive`: `"row"` when the original of its move was deleted, `"project"` when its own project is gone |
 
 Every number in an entry or a marker is an integer within 64 signed bits.
 
@@ -1736,6 +1740,8 @@ Every build from 3.4.0 follows these rules:
   id with no `e`, `v`, `l`, `x`, `s` or `i` key; those refused for good; and every entry of a cycle.
   A build from 3.4.1 also lists every entry parked for its user (`"state": "needs_choice"`).
   An entry stopped only by a listed entry is not listed.
+  From 3.5.0 an `arrive` not sent because the `remove` it names in `of` does not wait on it
+  alone stops nothing and is not listed either (below).
 
 The types up to 3.4.0 are `add_expense`, `edit_expense`, `delete_expense`, `update_project` and
 `edit_project`. The first four hold a finished request, with the field names of the wire; an
@@ -1784,6 +1790,141 @@ No build writes such an entry (R0). From 3.4.1 an entry names another in `after`
 edited, removed or moved. A build from 3.4.1 that reads such an entry does not address it by the row
 its creation landed as: it refuses it and lists it (Q9), and its user discards it.
 
+From 3.5.0 a move waits as a whole. Its creation is an entry of its own type, written with the
+`remove` of the original in one handler, the `remove` first (Q2d):
+
+```
+{ "type": "arrive", "project_id": "<uuid>", "slot": "expense",
+  "eid": "<entity id>", "intent": <pair>, "of": "<id>" }
+```
+
+`eid` is the entry's `id`, `intent` the payload the target's form produced, and `of` the `id` of
+the `remove`, which names the `arrive` in `after`. R0 from 3.5.0: an entry names another in `after`
+only as that `remove`, and an `arrive` is written only with it. An `arrive` creates a row (Q4). A
+build from 3.5.0 holds one (Q1) whose `slot` is not `expense`, whose `eid` is not its `id`, whose
+`of` is its own `id`, or that carries `ends`, a `state` other than `"needs_choice"` or a `gone`
+other than `"row"` or `"project"`. A build before 3.5.0 holds it (Q1) in every version and lists it
+(Q9), and its user may discard it there. A move queued by a build before 3.5.0, whose creation is
+an `add_expense`, is replayed as before: nothing below applies to it.
+
+The key `counted_q.a.<id>` is the commit of the `arrive` `<id>`: no request for it is sent before
+that key is stored, and the key is not written after one while a key of `<id>` is live. Its
+`project` is the `arrive`'s, `of` the id of the `remove`, `from` that `remove`'s project and `row`
+the row it names. A build removes it as Q2b removes a marker, once no key of `<id>` is stored and no
+stored entry names `<id>` in `after`, and as the rule of a copy left behind says below.
+
+An `arrive` follows the `remove` it names in `of`:
+
+- While that `remove` is live and the `arrive` has no `a` key, the `arrive` is sent only while the
+  `remove` waits on it alone: not parked, not held, not refused, its pairs opening under a key
+  held here (Q5), every `l`, `x` or `s` key of its id named in its `ends` when it has one, before
+  the `arrive` in the queue and stopped by no earlier entry (Q4). Otherwise the `arrive` is not
+  sent, stops nothing and is not listed (Q9). A `remove` that waits on its live `arrive`, itself
+  without its `a` key, while the build reads an `l`, `x` or `s` key of that `remove` which its
+  `ends` does not name, is parked again, as a version that cannot be sent is (15.9.5): its user
+  chooses once more, on a read that holds that key.
+- Before each attempt of the `arrive` the build reads the original, as a replay of the `remove`
+  would. If that replay would delete it, the build writes the `a` key, in one step with a read
+  that finds the `arrive` live and the `remove` live at the very version read against, not parked,
+  every `l`, `x` or `s` key of its id named in its `ends` when it has one; then it sends the
+  `arrive`, after a read in the same step as the request that finds the `arrive` live at that
+  version with its `a` key and the `remove` live. If the original changed, it parks the `remove`
+  and sends nothing: its user cancels the move, which writes the `x` key of the `arrive` and
+  nothing else, or moves it anyway, which writes the `remove`'s next version as any choice does.
+  If the original is gone,
+  it parks the `arrive` with `"gone": "row"`: deleted wins, and its user discards it. If the
+  read would ask its user to confirm (the `remove` has no `base`, or the row is of the old format
+  and the entry or the read has no `rev`), it parks the `remove`, which its user can only discard.
+  If the read is refused for good, the `remove` is refused in this build and listed (Q9), and
+  nothing is sent. If it is not answered, or answered unreachable, rotating, 5xx, 426 or 429,
+  nothing is written and the attempt is made again later.
+- With its `a` key the `arrive` is sent while the `remove` is live, whatever the original has
+  become, except gone: the build then lists the expenses of the `arrive`'s project. A row served
+  with the `arrive`'s `id` as its clear id lands it as that row. When every row is served with a
+  `rev` and none has that id, the `arrive` is parked with `"gone": "row"`; a 404
+  `PROJECT_NOT_FOUND` counts as a list with no row. A list refused for good refuses the `arrive`
+  in this build, which lists it (Q9). Otherwise the build waits: a server that serves no `rev`
+  serves no clear id (15.9.1).
+- Once the `remove` has left without landing (its `x` key, or a `p` or `z` key that ended it), an
+  `arrive` without its `a` key leaves by rule, as Q3 makes the `remove` leave with the `arrive`.
+  With its `a` key it is not sent: the same list lands it when its row is found, ends it with
+  its `x` key when not, refuses it in this build when refused for good, and waits otherwise.
+  While no key of the `remove` is stored the `arrive` waits and is listed (Q9): a tab can read the
+  `arrive` before the `remove`. It waits and is listed too while the `remove` has landed or was
+  replaced, which no build writes while its `arrive` is live.
+- A discard of the `remove` by a build from 3.5.0, while the `arrive` is live without its `a` key,
+  writes the `x` key of the `arrive`, in one step with that read; the `remove` leaves by Q3.
+  While the `arrive` has its `a` key, that discard writes nothing.
+- An `of` counts as an `after` wherever a rule asks whether a stored entry names an id (Q2b).
+
+A parked `arrive` is only discarded, as every parked creation; `"gone": "project"` is its park for
+a 404 `PROJECT_NOT_FOUND`.
+
+Once the `arrive` has landed, the `remove` is replayed as any other. Parked then, its user may
+cancel the move while the copy reads as it is under its project's key, held here: the build writes
+the `x` key of the `remove`, then queues a `remove` of the row the `arrive` landed as, in the
+project its `a` key names, with the `arrive`'s `id` as its `eid` and the copy as read at that
+moment as `base`, then removes the `a` key, in one step; a stop after the
+`x` key leaves the copy behind, as below. Or its user moves it anyway, which the build refuses
+while a `remove` of the copy's row is queued.
+
+**A copy left behind.** A move that ended after its copy reached the server leaves the expense in
+both projects: a build before 3.5.0 discarded the `arrive` or the `remove`, a build from 3.5.0
+discarded a listed `arrive` that had its `a` key, a cancel stopped after its `x` key, a tab
+cancelled beside another tab's landing, or the list above landed the `arrive` after its `remove`
+had ended. An `a` key that holds `seq`, `of`, `from` and `row` names such a copy while all of
+these hold:
+
+- the `remove` `of` has an `x` key at its greatest generation, no `l` key, no `s` key and no live
+  key; one with no key at all is not known to have ended;
+- no `p` key of either project has a `seq` equal to or above the `a` key's;
+- the `arrive` has an `l` or an `x` key and no live key;
+- no live entry names row `row` of project `from`;
+- no live entry names the copy, by `<id>` as its `eid` or by the row it landed as.
+
+A build from 3.5.0 that holds both project keys then looks, once per replay. It reads the original,
+row `row` of `from`. Deleted (404), or refused for good: it removes the `a` key and nothing else.
+Served: it lists the expenses of the `arrive`'s project.
+
+- A row with `<id>` as its clear id at `rev` 1: in one step with a read that finds the `a` key
+  stored and every condition above still true, it queues a `remove` of that row, `<id>` its
+  `eid`, the row as listed its `base` and `base_rev`, then removes the `a` key. That `remove` is
+  replayed as any other. A row whose payload does not open under its project's key: nothing is
+  written.
+- That row at a greater `rev`: someone changed the copy. It removes the `a` key and nothing else.
+- No such row, every row served with a `rev`: it removes the `a` key when the `arrive` has an `l`
+  key, or when the `x` key of its greatest `seq` is two minutes old, as a project creation is
+  believed absent in 15.9.1; until then the next replay lists again. An `x` key with no `seq` is
+  that old; one whose `seq` is ahead of the clock ages from the moment the running build first
+  reads it so, and a restart may start it again.
+- The list refused for good: it removes the `a` key and nothing else.
+
+Anything else is tried at a later replay. A copy left behind starts one replay of its own in a
+process, even with nothing queued.
+
+What these rules do not close:
+
+- A copy left behind stays, and the expense is in both projects, when: someone changed the copy
+  (`rev` above 1); this device no longer holds or may no longer read either project; its request
+  lands more than two minutes after its `arrive` ended; its `a` key is gone (Q2b's 30 days); or no
+  build from 3.5.0 replays on the device. A copy left by a build before 3.5.0 stays until one does.
+- The original deleted by someone else after the build read it and before the copy's `remove`
+  landed: the expense is in neither project (deleted wins).
+- The cancel of a move after its copy, stopped after the `x` key, is finished only for a copy at
+  `rev` 1. Stopped between a queued `remove` of the copy and the removal of the `a` key, by the
+  cancel or by this rule, that `remove` is queued once more if it is listed and discarded.
+- A change of the copy queued by a build before 3.4.1 names no `eid`: while the row the `arrive`
+  landed as is not known here, the copy's `remove` is queued beside it, and parks once that change
+  has landed.
+- A tab whose read of storage lags another tab's commit cancels the move beside a landing while
+  the `remove` is still live: the move completes all the same. Or it parks the `remove` beside the
+  commit: its user is asked after the copy. The lock of Q2e orders sends, not reads. Such a tab can
+  also write an `a` key again after its removal; the server stores a creation once (15.9.1).
+- A copy that landed and was deleted in its project since: the `remove` still removes the
+  original (deleted wins).
+- A move queued by a build before 3.5.0 has no `a` key.
+- Two devices that move one expense leave two copies.
+
 The replay reads the row as it is now, carries over from `intent` what the user changed since
 `base`, seals the result at that moment and sends it under 15.9.4; the history entry is built then
 too. How the two versions are merged is the client's policy and no part of the format.
@@ -1827,6 +1968,8 @@ user chooses once more, on a read that holds those keys.
 
 3.4.0 reads `write`, `remove`, `state`, `counted_q.v` keys and `s` keys, so as to list those entries
 as pending, to apply Q4 row by row and to resolve `after`. It holds them (Q1) and replays none.
+3.4.0 and 3.4.1 hold an `arrive` in every version, and keep an `a` key as a key whose form they do not
+know (Q1).
 
 #### 15.9.6 The gain rule
 

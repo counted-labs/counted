@@ -268,6 +268,17 @@ const MAX_CACHED_EXPENSES: usize = 300;
 #[cfg(not(target_arch = "wasm32"))]
 const MAX_CACHED_EXPENSES: usize = usize::MAX;
 
+/// Whether this device's cache holds a project of `expenses` rows whole, with its version claim.
+pub(crate) fn cache_holds(expenses: usize) -> bool {
+    #[cfg(target_arch = "wasm32")]
+    return expenses <= MAX_CACHED_EXPENSES;
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = expenses;
+        true
+    }
+}
+
 /// Only the tests need the resolved path; the read/write pair goes through `persist` by key.
 #[cfg(all(test, not(target_arch = "wasm32")))]
 fn storage_file() -> std::path::PathBuf {
@@ -506,6 +517,9 @@ fn most_recent(
 /// `data_version` is the client's claim to hold the whole project, stored only when true: callers
 /// pass `None` for patched or cached rows, and truncation drops it here. A false claim gets
 /// "unchanged" back forever and never receives the missing rows.
+///
+/// A held project the cached list lacks is added to it: one made or joined since the list last
+/// synced would be missing from an offline start.
 pub fn set_project_cache(
     state: &mut LocalStorageState,
     project_id: Uuid,
@@ -522,11 +536,15 @@ pub fn set_project_cache(
             e.gains_debit_receiver |= crate::crypto::decrypt_json::<shared::ProjectPayload>(&key, &project.payload)
                 .is_ok_and(|p| p.gains_debit_receiver());
         }
-        e.cached_project = Some(project);
+        e.cached_project = Some(project.clone());
         e.cached_users = Some(users);
         e.cached_expenses = Some(expenses);
         e.cached_payments = Some(payments);
         e.cached_data_version = data_version.filter(|_| complete);
+        let list = state.cached_projects_list.get_or_insert_with(Vec::new);
+        if !list.iter().any(|p| p.id == project_id) {
+            list.insert(0, project);
+        }
     }
 }
 
@@ -787,6 +805,26 @@ mod tests {
             let mut s = state_with(id);
             set_project_cache(&mut s, id, make_project_dto(id), vec![], vec![ex(1)], vec![], Some(7));
             assert_eq!(entry(&s, id).cached_data_version, Some(7));
+        }
+
+        #[test]
+        fn a_held_project_the_cached_list_lacks_is_added_to_it_once() {
+            let ids = |s: &LocalStorageState| s.cached_projects_list.as_ref().map(|l| l.iter().map(|p| p.id).collect::<Vec<_>>());
+            let (listed, made) = (Uuid::from_u128(8), Uuid::from_u128(9));
+
+            let mut s = state_with(made);
+            set_project_cache(&mut s, made, make_project_dto(made), vec![], vec![], vec![], Some(1));
+            assert_eq!(ids(&s), Some(vec![made]), "no list was ever synced");
+
+            let mut s = state_with(made);
+            set_cached_projects_list(&mut s, vec![make_project_dto(listed)]);
+            set_project_cache(&mut s, made, make_project_dto(made), vec![], vec![], vec![], Some(1));
+            set_project_cache(&mut s, made, make_project_dto(made), vec![], vec![], vec![], Some(2));
+            assert_eq!(ids(&s), Some(vec![made, listed]), "made since the list last synced");
+
+            let mut s = LocalStorageState::default();
+            set_project_cache(&mut s, made, make_project_dto(made), vec![], vec![], vec![], Some(1));
+            assert_eq!(ids(&s), None, "a project this device does not hold");
         }
 
         /// Rows carrying a local patch match no server version. Claiming the pre-patch one would

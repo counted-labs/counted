@@ -74,7 +74,7 @@ mod next_paint;
 pub use next_paint::next_paint;
 
 mod sleep;
-pub use sleep::sleep;
+pub use sleep::{sleep, within};
 
 mod select_focused;
 pub use select_focused::{a_field_has_focus, focus_field, select_focused_input};
@@ -126,7 +126,7 @@ pub use session_flush::{flush_session, set_session_flusher, SessionFlusher};
 mod share_sheet;
 pub use share_sheet::{
     open_external, set_native_file_sharer, set_native_opener, set_native_sharer, share_file,
-    share_message, share_text, NativeFileSharer, NativeOpener, NativeSharer,
+    share_message, NativeFileSharer, NativeOpener, NativeSharer,
 };
 
 mod mail_link;
@@ -182,7 +182,7 @@ pub use error_utils::{
 
 mod membership;
 pub use membership::{
-    adopt_project_key, answer_key_offer, ensure_membership, identity_locked, key_offer_shown, leave_project_and_forget, ClaimOutcome,
+    adopt_page_key, adopt_project_key, answer_key_offer, key_answers, ensure_membership, identity_locked, key_offer_shown, leave_project_and_forget, ClaimOutcome,
     LEAVE_CONFIRM_MESSAGE, LEAVE_CONFIRM_TITLE, LEAVE_UNSENT,
 };
 
@@ -250,7 +250,7 @@ pub use project_create::{add_project_fresh, resolve_pending, Unsent};
 
 mod app_contexts;
 pub use app_contexts::{
-    use_app_contexts, AcceptedInvite, AuthResolved, CheckFriend, MeAnswered, MeRetry, Flash, InviteRetry, ProjectKey, UpdateRequired,
+    use_app_contexts, use_reconnect, AcceptedInvite, AuthResolved, CheckFriend, MeAnswered, MeRetry, Flash, InviteRetry, ProjectKey, UpdateRequired,
 };
 
 mod skeletons;
@@ -268,7 +268,7 @@ pub mod web_dom;
 mod share_link;
 pub use share_link::{
     copy_js, copy_text, invited_email_from_fragment, parse_invite_link, parse_share_link, parse_verify_email_link,
-    scheme_link_for, share_link_for, APP_BASE_URL,
+    scheme_link_for, share_link_for, share_note, APP_BASE_URL,
     APP_SCHEME, READ_CLIPBOARD_JS,
 };
 
