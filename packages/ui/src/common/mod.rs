@@ -125,7 +125,7 @@ pub use session_flush::{flush_session, set_session_flusher, SessionFlusher};
 
 mod share_sheet;
 pub use share_sheet::{
-    open_external, set_native_file_sharer, set_native_opener, set_native_sharer, share_file,
+    can_share, open_external, set_native_file_sharer, set_native_opener, set_native_sharer, share_file,
     share_message, NativeFileSharer, NativeOpener, NativeSharer,
 };
 
@@ -267,7 +267,7 @@ pub mod web_dom;
 
 mod share_link;
 pub use share_link::{
-    copy_js, copy_text, invited_email_from_fragment, parse_invite_link, parse_share_link, parse_verify_email_link,
+    copy_js, copy_text, current_origin, invited_email_from_fragment, parse_invite_link, parse_share_link, parse_verify_email_link,
     scheme_link_for, share_link_for, share_note, APP_BASE_URL,
     APP_SCHEME, READ_CLIPBOARD_JS,
 };

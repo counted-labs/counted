@@ -38,6 +38,12 @@ pub fn route_depth(route: &Route) -> u8 {
         | Route::UnsubscribePage { .. }
         | Route::ResetPage { .. }
         | Route::DemoPage { .. }
+        | Route::SantaFr {}
+        | Route::SantaEn {}
+        | Route::SantaDe {}
+        | Route::SantaNl {}
+        | Route::SantaEs {}
+        | Route::SantaIt {}
         | Route::NotFoundPage { .. } => 0,
         Route::ExpensesPage { .. }
         | Route::FriendsPage {}

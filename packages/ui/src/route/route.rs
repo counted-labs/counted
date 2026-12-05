@@ -13,6 +13,7 @@ use crate::privacy::PrivacyPage;
 use crate::project_history::ProjectHistoryPage;
 use crate::projects::ProjectsPage;
 use crate::recurring::recurring_page::{RecurringPage, RecurringRulePage};
+use crate::santa::{SantaDe, SantaEn, SantaEs, SantaFr, SantaIt, SantaNl};
 use crate::unsubscribe::UnsubscribePage;
 use dioxus::prelude::*;
 use uuid::Uuid;
@@ -75,6 +76,19 @@ pub enum Route {
         // `/en/demo` is the site's path space, so nginx redirects it here with `?lang=en`.
         #[route("/demo?:lang")]
         DemoPage { lang: String },
+        // The Secret Santa organiser, one URL per language (docs/plans/secret-santa.md).
+        #[route("/tirage-au-sort-secret-santa")]
+        SantaFr {},
+        #[route("/secret-santa-generator")]
+        SantaEn {},
+        #[route("/wichteln-online")]
+        SantaDe {},
+        #[route("/lootjes-trekken")]
+        SantaNl {},
+        #[route("/amigo-invisible")]
+        SantaEs {},
+        #[route("/babbo-natale-segreto")]
+        SantaIt {},
         // A security control, not a nicety. Without a catch-all, Route::from_str fails, the router
         // throws ParseRouteError, and dioxus-fullstack writes the parse error - which quotes the
         // raw request path - into the 404 body with no Content-Type at all. Only `nosniff` kept
@@ -115,6 +129,12 @@ pub fn project_id_of(route: &Route) -> Option<Uuid> {
         | Route::LegalNoticePage {}
         | Route::LicensesPage {}
         | Route::DemoPage { .. }
+        | Route::SantaFr {}
+        | Route::SantaEn {}
+        | Route::SantaDe {}
+        | Route::SantaNl {}
+        | Route::SantaEs {}
+        | Route::SantaIt {}
         | Route::NotFoundPage { .. } => None,
     }
 }

@@ -30,6 +30,7 @@ pub mod recurring;
 pub mod rotation;
 pub mod rotation_flow;
 pub mod route;
+pub mod santa;
 pub mod unsubscribe;
 pub mod welcome;
 

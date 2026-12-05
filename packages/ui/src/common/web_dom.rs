@@ -294,6 +294,10 @@ fn navigator_with_share() -> Option<web_sys::Navigator> {
     share.is_function().then_some(nav)
 }
 
+pub fn can_share() -> bool {
+    navigator_with_share().is_some()
+}
+
 /// `navigator.share({ text })`. The user dismissing the sheet rejects with `AbortError` and counts
 /// as handled - only a sheet that could not open is a failure.
 pub async fn share_message(text: &str) -> bool {

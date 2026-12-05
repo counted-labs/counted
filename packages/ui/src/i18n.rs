@@ -406,6 +406,9 @@ fn resolve_request_lang() -> String {
         return FALLBACK.to_string();
     };
     let parts = ctx.parts_mut();
+    if let Some(lang) = crate::santa::lang_of_path(parts.uri.path()) {
+        return lang.to_string();
+    }
     let header = |name: &str| parts.headers.get(name).and_then(|v| v.to_str().ok());
 
     let picked = header("cookie")

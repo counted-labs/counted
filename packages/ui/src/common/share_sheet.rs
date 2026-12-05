@@ -29,6 +29,19 @@ pub async fn share_message(text: &str) -> bool {
     }
 }
 
+/// A share sheet exists here, so a Share button would not just copy. Browser-only on web: call it
+/// after hydration.
+pub fn can_share() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    {
+        super::web_dom::can_share()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        SHARER.get().is_some()
+    }
+}
+
 /// Hands a URL the webview cannot open to the OS, true when something took it.
 ///
 /// The native interpreter routes every link through `webbrowser::open`, which on Android and iOS

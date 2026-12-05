@@ -21,6 +21,9 @@
   };
   dark.addEventListener('change', paint);
   paint();
+  // A Secret Santa link carries its result in the fragment, which the server never sees: the
+  // server-rendered organiser stays hidden until the app shows the result, or the page blinks.
+  if (location.hash.slice(0, 4) === '#s2.') document.documentElement.dataset.santaLink = '';
   document.addEventListener('touchstart', function () {}, { passive: true });
   // Capture, because `scroll` does not bubble. Scoped to the element that scrolled: mid-transition
   // the exiting page overlay holds a header too, and only the live one may change.

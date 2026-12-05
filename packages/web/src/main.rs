@@ -149,6 +149,7 @@ async fn reject_outdated_clients(
 fn app() -> Element {
     use_app_contexts();
     let ready = use_client_ready();
+    let santa = use_hook(ui::santa::on_santa_page);
     // Native clipboard not available on web; the modal falls back to JS clipboard API
     use_context_provider(|| None::<NativeClipboardReader>);
 
@@ -167,7 +168,7 @@ fn app() -> Element {
 
         // Overlaid, not swapped: SSR still ships the real markup below (crawlers and no-JS
         // clients get content), and hydration removes one node instead of diffing the tree.
-        if !ready() {
+        if !ready() && !santa {
             SplashScreen { logo: ICON }
         }
 

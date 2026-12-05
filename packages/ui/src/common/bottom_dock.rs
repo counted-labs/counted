@@ -39,6 +39,12 @@ fn active_tab(route: &Route) -> Option<DockTab> {
         Route::VerifyEmailPage { .. }
         | Route::UnsubscribePage { .. }
         | Route::DemoPage { .. }
+        | Route::SantaFr {}
+        | Route::SantaEn {}
+        | Route::SantaDe {}
+        | Route::SantaNl {}
+        | Route::SantaEs {}
+        | Route::SantaIt {}
         | Route::NotFoundPage { .. } => None,
     }
 }
@@ -47,7 +53,18 @@ fn active_tab(route: &Route) -> Option<DockTab> {
 /// pages that are a step in a flow rather than a place go without: the e-mail check and the demo
 /// loader, both gone once they answer.
 fn shows_dock(route: &Route) -> bool {
-    !matches!(route, Route::VerifyEmailPage { .. } | Route::UnsubscribePage { .. } | Route::DemoPage { .. })
+    !matches!(
+        route,
+        Route::VerifyEmailPage { .. }
+            | Route::UnsubscribePage { .. }
+            | Route::DemoPage { .. }
+            | Route::SantaFr {}
+            | Route::SantaEn {}
+            | Route::SantaDe {}
+            | Route::SantaNl {}
+            | Route::SantaEs {}
+            | Route::SantaIt {}
+    )
 }
 
 /// Each tab keeps its own place, as on iOS and Android: leaving a project for another tab and
@@ -275,6 +292,7 @@ mod tests {
     fn the_flow_steps_have_no_dock() {
         assert!(!shows_dock(&Route::VerifyEmailPage { token: String::new() }));
         assert!(!shows_dock(&Route::DemoPage { lang: String::new() }));
+        assert!(!shows_dock(&Route::SantaFr {}));
     }
 
     #[test]

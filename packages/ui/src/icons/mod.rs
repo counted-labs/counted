@@ -1107,3 +1107,23 @@ pub fn RefreshIcon(#[props(default = ICON_ACTION)] size: u32) -> Element {
         }
     }
 }
+
+#[component]
+pub fn GiftIcon(#[props(default = ICON_ACTION)] size: u32) -> Element {
+    rsx! {
+        svg { xmlns: "http://www.w3.org/2000/svg", "aria-hidden": "true", width: rem(size), height: rem(size), view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "1.75", stroke_linecap: "round", stroke_linejoin: "round",
+            rect { x: "3", y: "8", width: "18", height: "4", rx: "1" }
+            path { d: "M5 12v8h14v-8M12 8v12M12 8c-2-4-6-4-6-1.5S9.5 8 12 8c2.5 0 6 1 6-1.5S14 4 12 8" }
+        }
+    }
+}
+
+#[component]
+pub fn InfoIcon(#[props(default = ICON_ACTION)] size: u32) -> Element {
+    rsx! {
+        svg { xmlns: "http://www.w3.org/2000/svg", "aria-hidden": "true", width: rem(size), height: rem(size), view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "1.75", stroke_linecap: "round", stroke_linejoin: "round",
+            circle { cx: "12", cy: "12", r: "9" }
+            path { d: "M12 8h.01M11 12h1v4h1" }
+        }
+    }
+}

@@ -229,3 +229,14 @@ html[data-theme="counted-dark"][data-plat="android"] .ptr .ptr-indicator {
     0 0 0 1px oklch(100% 0 0 / 0.08),
     0 8px 18px -6px oklch(0% 0 0 / 0.5);
 }
+
+/* A Secret Santa link (boot.js sets the attribute): the server-rendered organiser stays hidden
+   until the app swaps in the result, so the page does not blink. Shown again after 8 s, like the
+   splash, in case the wasm never boots. */
+html[data-santa-link] #santa-organiser-view {
+  visibility: hidden;
+  animation: santa-link-failsafe 0s 8s forwards;
+}
+@keyframes santa-link-failsafe {
+  to { visibility: visible; }
+}

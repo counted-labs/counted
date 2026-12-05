@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 const ORIGIN = "https://counted.fr";
-const APP_PAGES = ["/projects", "/login", "/register", "/settings", "/help", "/privacy", "/monitor-not-found"];
+const APP_PAGES = ["/projects", "/login", "/register", "/settings", "/help", "/privacy", "/tirage-au-sort-secret-santa", "/secret-santa-generator", "/wichteln-online", "/lootjes-trekken", "/amigo-invisible", "/babbo-natale-segreto", "/monitor-not-found"];
 const DX_BOOTSTRAP =
 	'window.hydrate_queue=[];window.dx_hydrate=(id,data,debug_types,debug_locations)=>{let decoded=atob(data),bytes=Uint8Array.from(decoded,(c)=>c.charCodeAt(0));if(window.hydration_callback)window.hydration_callback(id,bytes,debug_types,debug_locations);else window.hydrate_queue.push([id,bytes,debug_types,debug_locations])};';
 const HYDRATION_BLOCK = /^\s*type="text\/plain"\s+id="dioxus-hydration-data"\s*$/;
