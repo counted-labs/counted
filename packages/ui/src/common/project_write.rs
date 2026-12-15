@@ -1,7 +1,7 @@
 use api::projects::projects_controller::{get_project, update_project_by_id};
 use dioxus::fullstack::Json;
 use dioxus::prelude::*;
-use shared::{EditableProject, ProjectDto};
+use shared::{EditableProject, ProjectDto, ProjectPayload};
 use uuid::Uuid;
 
 use super::error_utils::{is_project_stale_error, is_stale_rev_error};
@@ -50,6 +50,56 @@ pub async fn replay_project_edit(
     edit: impl Fn(&ProjectDto) -> Result<EditableProject, String>,
 ) -> Result<ProjectDto, ServerFnError> {
     replayed(&Live { key: Some(key) }, build, project_id, seen, edit).await
+}
+
+/// What the payload writer ended on: whether its write landed, and the claim tag secret of the row
+/// it last read or wrote.
+#[derive(Debug, PartialEq)]
+pub struct PayloadKeys {
+    pub landed: bool,
+    pub claim_tag_secret: Option<[u8; 32]>,
+}
+
+/// SPEC 15.9.6 and backlog 25.18 S1: `true` into the payload of a project that lacks the gain
+/// rule, and a claim tag secret into one that has none (`pinned` if this device pinned one for
+/// `key`), on the row read a moment ago. Online only, never queued: no history line, no status,
+/// nothing a member is shown. Not landed when there was nothing to write - a read-only project, or
+/// the keys already there, written by another device that won the race, whose secret it returns.
+/// Any refusal but a stale one ends it, a key change under way included: the next sync tries again.
+pub async fn write_payload_keys(project_id: Uuid, key: [u8; 32], pinned: Option<[u8; 32]>) -> Result<PayloadKeys, ServerFnError> {
+    payload_keys(&Live { key: Some(key) }, project_id, &key, pinned).await
+}
+
+async fn payload_keys<W: ProjectRow>(w: &W, project_id: Uuid, key: &[u8; 32], pinned: Option<[u8; 32]>) -> Result<PayloadKeys, ServerFnError> {
+    let mut stale = None;
+    for _ in 0..ATTEMPTS {
+        let stored = w.read(project_id).await?;
+        if stored.read_only {
+            return Ok(PayloadKeys { landed: false, claim_tag_secret: None });
+        }
+        let mut payload: ProjectPayload = crate::crypto::decrypt_json(key, &stored.payload).map_err(ServerFnError::new)?;
+        let gain_rule = payload.take_gain_rule();
+        let secret = payload.take_claim_tag_secret(pinned);
+        let claim_tag_secret = payload.claim_tag_secret();
+        if !gain_rule && !secret {
+            return Ok(PayloadKeys { landed: false, claim_tag_secret });
+        }
+        let edit = EditableProject {
+            claim_secret_hash: None,
+            id: project_id,
+            payload: Some(crate::crypto::encrypt_padded_json(key, &payload).map_err(ServerFnError::new)?),
+            status: None,
+            history: None,
+            expected_iv: None,
+            notify_closed: false,
+            expected_rev: None,
+        };
+        match w.write(guarded(edit, &stored, Revision::Named)).await {
+            Err(e) if is_project_stale_error(&e) || is_stale_rev_error(&e) => stale = Some(e),
+            result => return result.map(|_| PayloadKeys { landed: true, claim_tag_secret }),
+        }
+    }
+    Err(stale.unwrap_or_else(|| ServerFnError::new(shared::errors::PROJECT_STALE)))
 }
 
 async fn replayed<W: ProjectRow>(
@@ -139,6 +189,7 @@ mod tests {
 
     const KEY: [u8; 32] = [7; 32];
     const ID: Uuid = Uuid::from_u128(0x5a1e);
+    const SECRET: [u8; 32] = [0x1c; 32];
 
     fn now<T>(f: impl Future<Output = T>) -> T {
         match pin!(f).poll(&mut Context::from_waker(Waker::noop())) {
@@ -204,6 +255,7 @@ mod tests {
 
     fn renamed(stored: &ProjectDto) -> Result<EditableProject, String> {
         Ok(EditableProject {
+            claim_secret_hash: None,
             id: stored.id,
             payload: Some(EncryptedPair { ct: "ct".into(), iv: format!("new-{}", stored.payload.iv) }),
             status: None,
@@ -296,6 +348,163 @@ mod tests {
             assert_eq!(w.named()[0].1, Some(iv), "{build:?}");
             assert_eq!(seen.borrow().as_ref().and_then(|row| row.rev), Some(5), "{build:?}: the row read last");
         }
+    }
+
+    fn opened(row: &ProjectDto) -> ProjectPayload {
+        crate::crypto::decrypt_json(&KEY, &row.payload).unwrap()
+    }
+
+    fn with_payload(w: &Fake, edit: impl FnOnce(&mut ProjectPayload)) {
+        let mut row = w.row.borrow_mut();
+        let mut payload = opened(&row);
+        edit(&mut payload);
+        row.payload = crate::crypto::encrypt_padded_json(&KEY, &payload).unwrap();
+    }
+
+    /// One write naming the row it read, `true` and a fresh claim tag secret added and everything
+    /// else in the payload kept, the status column and the history left alone.
+    #[test]
+    fn the_gain_rule_and_the_secret_are_written_once_on_the_row_just_read_and_nothing_else_moves() {
+        let w = Fake::new(Some(4));
+        with_payload(&w, |p| {
+            p.status = Some(ProjectStatus::Archived);
+            p.extra.insert("emoji".into(), "🎿".into());
+            p.extra.insert("fromANewerBuild".into(), serde_json::json!({"a": [1, 2]}));
+        });
+        let before = opened(&w.row.borrow());
+        let iv = w.row.borrow().payload.iv.clone();
+        let written = now(payload_keys(&w, ID, &KEY, None)).unwrap();
+        assert_eq!(w.named(), [(Some(4), Some(iv))]);
+        let sent = &w.sent.borrow()[0];
+        assert_eq!((sent.status.clone(), sent.history.is_none(), sent.notify_closed), (None, true, false));
+        let mut after = opened(&w.row.borrow());
+        assert!(written.landed);
+        assert_eq!(written.claim_tag_secret, after.claim_tag_secret());
+        assert!(written.claim_tag_secret.is_some());
+        assert!(after.extra.remove(shared::CLAIM_TAG_SECRET).is_some());
+        assert_eq!(after.extra.remove(shared::GAINS_DEBIT_RECEIVER), Some(serde_json::Value::Bool(true)));
+        assert_eq!(serde_json::to_value(&after).unwrap(), serde_json::to_value(&before).unwrap());
+    }
+
+    #[test]
+    fn nothing_is_written_where_both_keys_are_already_or_the_project_is_read_only() {
+        let w = Fake::new(Some(4));
+        with_payload(&w, |p| {
+            p.extra.insert(shared::GAINS_DEBIT_RECEIVER.into(), serde_json::json!(false));
+            p.take_claim_tag_secret(Some(SECRET));
+        });
+        let found = now(payload_keys(&w, ID, &KEY, Some([0xe; 32]))).unwrap();
+        assert_eq!(found, PayloadKeys { landed: false, claim_tag_secret: Some(SECRET) }, "the row's secret, not the pin");
+        let demo = Fake::new(Some(4));
+        demo.row.borrow_mut().read_only = true;
+        assert_eq!(now(payload_keys(&demo, ID, &KEY, None)).unwrap(), PayloadKeys { landed: false, claim_tag_secret: None });
+        assert!(w.sent.borrow().is_empty() && demo.sent.borrow().is_empty());
+    }
+
+    /// participant-tag.md §2.5: a device that pinned a secret for this key writes that one back
+    /// where the row has none, never a fresh one.
+    #[test]
+    fn a_row_without_a_secret_gets_the_one_this_device_pinned() {
+        let w = Fake::new(Some(4));
+        with_payload(&w, |p| {
+            p.take_gain_rule();
+        });
+        assert_eq!(now(payload_keys(&w, ID, &KEY, Some(SECRET))).unwrap(), PayloadKeys { landed: true, claim_tag_secret: Some(SECRET) });
+        assert_eq!(opened(&w.row.borrow()).claim_tag_secret(), Some(SECRET));
+    }
+
+    /// Another device's write lands between the read and the write, which is refused stale.
+    struct Interleaved<F: Fn(&mut ProjectPayload)> {
+        fake: Fake,
+        other: F,
+        landed: RefCell<bool>,
+    }
+
+    impl<F: Fn(&mut ProjectPayload)> ProjectRow for Interleaved<F> {
+        async fn read(&self, id: Uuid) -> Result<ProjectDto, ServerFnError> {
+            self.fake.read(id).await
+        }
+
+        async fn write(&self, edit: EditableProject) -> Result<ProjectDto, ServerFnError> {
+            if self.landed.replace(true) {
+                return self.fake.write(edit).await;
+            }
+            self.fake.sent.borrow_mut().push(edit);
+            with_payload(&self.fake, &self.other);
+            let mut row = self.fake.row.borrow_mut();
+            row.rev = row.rev.map(|r| r + 1);
+            Err(refusal(shared::errors::STALE_REV))
+        }
+    }
+
+    fn interleaved<F: Fn(&mut ProjectPayload)>(other: F) -> Interleaved<F> {
+        Interleaved { fake: Fake::new(Some(4)), other, landed: RefCell::new(false) }
+    }
+
+    /// Two devices race: the one that loses gets `STALE_REV`, reads again, finds the keys the other
+    /// wrote and stops, with no second write and nothing to choose; it adopts and pins the other's
+    /// secret, so both end on one.
+    #[test]
+    fn two_devices_writing_a_secret_at_once_end_on_one() {
+        let w = interleaved(|p| {
+            p.take_gain_rule();
+            p.take_claim_tag_secret(Some(SECRET));
+        });
+        let ended = now(payload_keys(&w, ID, &KEY, None)).unwrap();
+        assert_eq!((*w.fake.reads.borrow(), w.fake.sent.borrow().len()), (2, 1));
+        let refused: ProjectPayload = crate::crypto::decrypt_json(&KEY, w.fake.sent.borrow()[0].payload.as_ref().unwrap()).unwrap();
+        assert!(refused.claim_tag_secret().is_some_and(|s| s != SECRET), "the loser had drawn its own");
+        assert_eq!(ended, PayloadKeys { landed: false, claim_tag_secret: Some(SECRET) });
+        let row = opened(&w.fake.row.borrow());
+        assert!(row.gains_debit_receiver());
+        assert_eq!(row.claim_tag_secret(), Some(SECRET));
+
+        let mut state = crate::common::LocalStorageState::default();
+        crate::common::local_storage::upsert_project_key(&mut state, ID, crate::crypto::key_to_fragment(&KEY));
+        crate::common::local_storage::pin_claim_secret(&mut state, ID, &KEY, &ended.claim_tag_secret.unwrap(), false);
+        assert_eq!(crate::common::local_storage::claim_secret_pin(&state.projects[0], &KEY), Some(SECRET));
+    }
+
+    /// The race won by a build that writes the gain rule alone: the loser writes its secret on the
+    /// new row.
+    #[test]
+    fn a_stale_answer_from_an_older_writer_writes_the_secret_on_the_new_row() {
+        let w = interleaved(|p| {
+            p.take_gain_rule();
+        });
+        let ended = now(payload_keys(&w, ID, &KEY, None)).unwrap();
+        let revs: Vec<Option<i64>> = w.fake.named().into_iter().map(|(rev, _)| rev).collect();
+        assert_eq!(revs, [Some(4), Some(5)]);
+        assert!(ended.landed);
+        assert_eq!(opened(&w.fake.row.borrow()).claim_tag_secret(), ended.claim_tag_secret);
+    }
+
+    #[test]
+    fn a_stale_answer_from_another_edit_writes_again_on_the_new_row_and_keeps_that_edit() {
+        let w = interleaved(|p| p.name = "Renamed".into());
+        assert!(now(payload_keys(&w, ID, &KEY, None)).unwrap().landed);
+        let revs: Vec<Option<i64>> = w.fake.named().into_iter().map(|(rev, _)| rev).collect();
+        assert_eq!(revs, [Some(4), Some(5)]);
+        let after = opened(&w.fake.row.borrow());
+        assert_eq!((after.name.as_str(), after.gains_debit_receiver()), ("Renamed", true));
+    }
+
+    /// A key change under way, a key the server no longer takes: the writer stops at once and the
+    /// next sync tries again.
+    #[test]
+    fn any_other_refusal_ends_it_without_a_retry() {
+        for refused in [shared::errors::PROJECT_ROTATING, shared::errors::PROJECT_KEY_ROTATED, shared::errors::PROJECT_READ_ONLY] {
+            let w = Fake::new(Some(4)).refuse(&[refused]);
+            assert!(now(payload_keys(&w, ID, &KEY, None)).is_err(), "{refused}");
+            assert_eq!((*w.reads.borrow(), w.sent.borrow().len()), (1, 1), "{refused}");
+        }
+    }
+
+    #[test]
+    fn a_row_the_key_does_not_open_is_never_written() {
+        let w = Fake::new(Some(4));
+        assert!(now(payload_keys(&w, ID, &[8; 32], None)).is_err());
+        assert!(w.sent.borrow().is_empty());
     }
 
     #[test]

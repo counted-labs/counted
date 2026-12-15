@@ -372,7 +372,7 @@ fn swipe_row(
     };
 
     let offset = pull();
-    let transition = if settling() { "transform 180ms ease-out" } else { "none" };
+    let transition = if settling() { "transform var(--motion-swipe) ease-out" } else { "none" };
     let edit_opacity = affordance_opacity(offset);
     let delete_opacity = affordance_opacity(-offset);
 
@@ -500,11 +500,11 @@ pub fn ExpenseSwipe() -> Element {
         spawn(async move {
             let mut eval = document::eval(&format!(
                 "window._countedSwipeConst = [{REVEAL_WIDTH}, {AXIS_SLOP}, {EDGE_GUARD}, {FULL_SWIPE}];\
-                 window._countedSwipeArm = function () {{ dioxus.send(1); }};\
+                 window._countedSwipeArm = function (armed) {{ dioxus.send(armed ? 1 : 0); }};\
                  {ROW_SWIPE_JS}"
             ));
-            while eval.recv::<i32>().await.is_ok() {
-                haptic(Haptic::Medium);
+            while let Ok(armed) = eval.recv::<i32>().await {
+                haptic(Haptic::Threshold(armed == 1));
             }
         });
     });
@@ -539,7 +539,7 @@ pub fn ExpenseSwipe() -> Element {
 /// needed. The dominant axis past the slop decides, a vertical one lets go, the left edge belongs to
 /// the iOS back swipe, a forbidden direction (no `.swipe-commit-*` button) does not move, and the
 /// pull stops at the row's width. A release past half the row clicks the commit button (crossing
-/// that line calls `_countedSwipeArm`, a Medium haptic); past half the panel it holds the row open
+/// that line, either way, calls `_countedSwipeArm`, a threshold haptic); past half the panel it holds the row open
 /// at the panel's width, where a tap on the panel clicks the same button. While a row is open, a
 /// press anywhere else closes it and its click is eaten, and a drag on it carries on from where it
 /// rests. Clicks the browser synthesises after a swipe are swallowed in the capture phase, before
@@ -596,19 +596,19 @@ const ROW_SWIPE_JS: &str = r#"
     var armed = Math.abs(pull) >= full(s);
     if (armed !== s.armed) {
       s.armed = armed;
-      if (armed && window._countedSwipeArm) window._countedSwipeArm();
+      if (window._countedSwipeArm) window._countedSwipeArm(armed);
     }
   }
 
   function home(s) {
     if (!s.started) return;
-    s.fg.style.transition = 'transform 180ms ease-out';
+    s.fg.style.transition = 'transform var(--motion-swipe) ease-out';
     s.fg.style.transform = '';
     s.li._countedSettle = setTimeout(function () { finishSettle(s.li); }, 200);
   }
 
   function hold(s, pull) {
-    s.fg.style.transition = 'transform 180ms ease-out';
+    s.fg.style.transition = 'transform var(--motion-swipe) ease-out';
     s.armed = true;
     paint(s, pull);
     open = { fg: s.fg, li: s.li, w: s.w, pull: pull, started: true, armed: false };

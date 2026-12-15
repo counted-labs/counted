@@ -56,6 +56,7 @@ const coverage: Record<string, Coverage> = {
   'POST /api/v1/friends/requests/{id}/accept': { tested: ['A1', 'A2'] },
   'DELETE /api/v1/friends/requests/{id}': { tested: ['A1', 'A2'] },
   'DELETE /api/v1/friends/{id}': { tested: ['A1'] },
+  'PUT /api/v1/friends/pins': { tested: ['A1'] },
   'POST /api/v1/mail/unsubscribe': { tested: ['A9'] },
 
   'GET /api/v1/distinctions/keys': { publicByDesign: 'the public verification keys, same answer for everyone' },
@@ -69,7 +70,7 @@ const coverage: Record<string, Coverage> = {
   'DELETE /api/v1/projects/invitations/{id}': { tested: ['A1'] },
 
   'GET /api/v1/fx/rates': { publicByDesign: 'public exchange rates, same answer for everyone' },
-  'GET /api/v1/projects/{project_id}/history': { tested: ['B5'] },
+  'GET /api/v1/projects/{project_id}/history': { tested: ['B2', 'B5'] },
 
   'GET /api/v1/projects/{project_id}/expenses/{expense_id}/payments': { tested: ['B2'] },
   'GET /api/v1/projects/{project_id}/payments': { tested: ['B2', 'B5'] },
@@ -88,12 +89,12 @@ const coverage: Record<string, Coverage> = {
   'POST /api/v1/projects/admins/step-down': { pending: 'only the caller’s own role' },
   'POST /api/v1/projects/creator/claim': { pending: 'refused without the creator secret or once the project has an admin' },
 
-  'POST /api/v1/projects/rotation': { pending: 'admin only' },
-  'POST /api/v1/projects/rotation/rows': { pending: 'admin of a rotating project only' },
-  'PUT /api/v1/projects/rotation/rows': { pending: 'admin of a rotating project only; rows of that project only' },
-  'POST /api/v1/projects/rotation/members': { pending: 'admin only' },
-  'POST /api/v1/projects/rotation/commit': { pending: 'admin of a rotating project only' },
-  'POST /api/v1/projects/rotation/abort': { pending: 'admin of a rotating project only' },
+  'POST /api/v1/projects/rotation': { tested: ['B8'] },
+  'POST /api/v1/projects/rotation/rows': { tested: ['B8'] },
+  'PUT /api/v1/projects/rotation/rows': { pending: 'admin only is B8; rows of that project only is owed' },
+  'POST /api/v1/projects/rotation/members': { tested: ['B8'] },
+  'POST /api/v1/projects/rotation/commit': { tested: ['B8'] },
+  'POST /api/v1/projects/rotation/abort': { tested: ['B8'] },
   'GET /api/v1/account/rotation-boxes': { pending: 'A1: only boxes addressed to the caller' },
   'POST /api/v1/account/rotation-boxes/done': { pending: 'only the caller’s own box' },
   'PUT /api/v1/account/projects/member-key': { pending: 'A1: only for a project the caller is a member of' },
@@ -102,10 +103,15 @@ const coverage: Record<string, Coverage> = {
   'POST /api/v1/push/unregister': { pending: 'A4' },
   'POST /api/v1/push/verify': { pending: 'A4' },
 
-  'POST /api/v1/recurring': { pending: 'B2 for recurring rules' },
-  'PUT /api/v1/recurring': { pending: 'B2 for recurring rules' },
-  'POST /api/v1/recurring/delete': { pending: 'B2 for recurring rules' },
-  'POST /api/v1/recurring/materialize': { pending: 'B2 for recurring rules' },
+  'POST /api/v1/recurring': { tested: ['B2'] },
+  'PUT /api/v1/recurring': { tested: ['B2'] },
+  'POST /api/v1/recurring/delete': { tested: ['B2'] },
+  'POST /api/v1/recurring/materialize': { tested: ['B2'] },
+
+  'POST /api/v1/reminders': { tested: ['A1'] },
+  'GET /api/v1/reminders': { tested: ['A1'] },
+  'POST /api/v1/reminders/seen': { tested: ['A1'] },
+  'POST /api/v1/requests/ack': { publicByDesign: 'deletes only the outcome kept under the random UUID v4 its sender drew, same empty answer for any id (docs/auth.md)' },
 
   'POST /api/v1/fetch/tricount': { pending: 'D2: only the Tricount host is ever called' },
 

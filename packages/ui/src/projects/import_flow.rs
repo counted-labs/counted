@@ -8,6 +8,7 @@ use uuid::Uuid;
 use crate::common::{copy_text, ClipboardRead, Flash, ImportResume, LocalStorageState, NativeClipboardReader};
 use crate::projects::import_json::{ImportPlan, Problem, Refusal, PROMPT};
 use crate::projects::import_source::{pick_json, plan_off_thread, read_clipboard, Read, Source};
+use crate::projects::import_tricount::{fetch_plan, plan_digest};
 use crate::projects::import_view::refusal_text;
 use crate::projects::import_write::{create_from_plan, finish_import, new_resume, prime_cache, resume_import, source_digest, ImportFailure};
 use crate::route::Route;
@@ -104,8 +105,32 @@ impl JsonImport {
             return;
         }
         let source = if record.clipboard { Source::Clipboard } else { Source::File };
+        let tricount = record.tricount.clone();
         self.resuming.set(Some(Resuming { project_id, key, record, on_done }));
-        self.again(source);
+        match tricount {
+            Some(link) => self.fetch_again(link),
+            None => self.again(source),
+        }
+    }
+
+    /// A Tricount import's "Resume": the registry fetched again, and sent again only when it plans
+    /// the rows of the first try.
+    fn fetch_again(mut self, link: String) {
+        self.stage.set(Stage::Reading);
+        self.run(async move {
+            let Some(r) = self.resuming.peek().clone() else { return };
+            match fetch_plan(link).await {
+                Ok(plan) if plan_digest(&plan) == r.record.digest => {
+                    self.stage.set(Stage::Sending { plan: plan.clone(), sent: 0 });
+                    self.finish_resume(r, plan).await;
+                }
+                planned => {
+                    self.resuming.set(None);
+                    self.stage.set(Stage::Closed);
+                    self.flash.set(Some(Flash::err(planned.err().unwrap_or_else(|| tid!("import-resume-tricount-changed")))));
+                }
+            }
+        });
     }
 
     fn sent_counter(self) -> impl FnMut(usize) {

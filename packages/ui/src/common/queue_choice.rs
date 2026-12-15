@@ -127,11 +127,19 @@ pub fn sendable(queue: &[Entry]) -> usize {
     queue.iter().filter(|e| !e.parked()).count()
 }
 
+/// What the retry trigger compares: the entries the drain may send, and the parked ones.
+pub fn retry_mark(queue: &[Entry]) -> (usize, usize) {
+    let sendable = sendable(queue);
+    (sendable, queue.len() - sendable)
+}
+
 /// The retry trigger: true when more entries may be sent than at the last call, a choice included,
-/// which leaves the queue as long as it was.
-pub fn sendable_grew(last: &std::cell::Cell<usize>, queue: &[Entry]) -> bool {
-    let now = sendable(queue);
-    now > last.replace(now)
+/// which leaves the queue as long as it was, or when fewer are parked: a discard sends nothing
+/// itself and frees the entries stopped behind it (Q4).
+pub fn may_send_more(last: &std::cell::Cell<(usize, usize)>, queue: &[Entry]) -> bool {
+    let now = retry_mark(queue);
+    let (sendable, parked) = last.replace(now);
+    now.0 > sendable || now.1 < parked
 }
 
 /// The versions parked since the last call, by storage key; the first call only learns what is
@@ -237,7 +245,6 @@ pub fn haptic_after_write(written: Option<Written>) -> Option<Haptic> {
 
 pub fn haptic_after_discard(discarded: Option<Discarded>) -> Option<Haptic> {
     match after_discard(discarded) {
-        Then::Close => Some(Haptic::Warning),
         Then::Fail(_) => Some(Haptic::Error),
         _ => None,
     }
@@ -682,6 +689,8 @@ pub enum PartKind {
     ProjectName,
     Emoji,
     Status,
+    /// A participant's default share count (backlog 16.23), by row.
+    DefaultShares(i32),
     Newer,
 }
 
@@ -695,6 +704,7 @@ pub fn part_kind(slot: Slot, group: &Group) -> PartKind {
         (Slot::Project, Group::Known("name")) => PartKind::ProjectName,
         (Slot::Project, Group::Known("emoji")) => PartKind::Emoji,
         (Slot::Project, Group::Known("status")) => PartKind::Status,
+        (Slot::Project, Group::Unknown(key)) => shared::default_shares_row(key).map_or(PartKind::Newer, PartKind::DefaultShares),
         _ => PartKind::Newer,
     }
 }
@@ -753,6 +763,8 @@ pub enum Card {
     Emoji(Option<String>),
     /// `None` when the project's column holds it.
     Status(Option<shared::ProjectStatus>),
+    /// A participant row and its count.
+    Shares(i32, u32),
     Newer,
 }
 
@@ -788,6 +800,7 @@ pub fn card(kind: PartKind, side: &Payload) -> Card {
         PartKind::ProjectName => Card::Project { name: text(side, "name").unwrap_or_default(), description: text(side, "description") },
         PartKind::Emoji => Card::Emoji(text(side, "emoji")),
         PartKind::Status => Card::Status(side.get("status").and_then(|s| serde_json::from_value(s.clone()).ok())),
+        PartKind::DefaultShares(row) => Card::Shares(row, shared::default_shares_count(side.get(&shared::default_shares_key(row)))),
         PartKind::Newer => Card::Newer,
     }
 }

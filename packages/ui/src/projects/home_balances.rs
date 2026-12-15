@@ -34,6 +34,8 @@ pub struct Debt {
     pub amount: f64,
     pub currency: String,
     pub owed_to_me: bool,
+    /// My own participant's name there, which a reminder carries sealed.
+    pub my_name: String,
 }
 
 /// "On vous doit" and "Vous devez", in one currency.
@@ -95,6 +97,7 @@ pub fn debts(ledgers: &[GroupLedger]) -> Vec<Debt> {
                 amount: s.amount,
                 currency: ledger.data.currency.clone(),
                 owed_to_me,
+                my_name: ledger.data.user_names.get(&me).cloned().unwrap_or_default(),
             });
         }
     }

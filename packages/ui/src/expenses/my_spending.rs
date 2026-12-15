@@ -146,8 +146,7 @@ pub fn CountedGroupsSheet(
                     p { class: "text-sm text-base-content/70", {tid!("counted-groups-empty")} }
                 }
                 ul { class: "flex flex-col divide-y divide-base-200",
-                    for ledger in groups {
-                        {
+                    {groups.into_iter().map(|ledger| {
                             let id = ledger.project_id;
                             let counted = !uncounted.contains(&id);
                             let detail = if ledger.currency == currency {
@@ -178,8 +177,7 @@ pub fn CountedGroupsSheet(
                                     }
                                 }
                             }
-                        }
-                    }
+                        })}
                 }
                 p { class: "flex gap-2 items-start text-xs text-base-content/70",
                     span { class: "shrink-0 flex", LockIcon { size: 15 } }

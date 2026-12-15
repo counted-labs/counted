@@ -219,6 +219,13 @@ async fn adopt(ls_ctx: Signal<LocalStorageState>, project_id: Uuid, candidate: [
         Some(served) => Some(served),
         None => served_under(project_id, &candidate).await,
     };
+    if let Some(served) = served.as_ref() {
+        let mut replaced = false;
+        update_ls_if_changed(ls_ctx, |state| replaced = crate::server_fault::replace_forked(state, project_id, &candidate, served));
+        if replaced {
+            return true;
+        }
+    }
     if let Some(served) = served.filter(|s| crate::rotation::may_switch(&held, &candidate, s, chain_seen)) {
         let opened = crate::rotation::chain_len(&candidate, &served);
         update_ls(ls_ctx, |state| {
@@ -289,6 +296,7 @@ pub async fn ensure_membership(
         _ => (None, None),
     };
     let result = upsert_account_project(Json(UpsertAccountProject {
+        claim_tag: None,
         project_id,
         user_id,
         key,

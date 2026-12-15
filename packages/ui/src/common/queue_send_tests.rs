@@ -1068,9 +1068,9 @@ fn each_old_type_parks_as_spec_15_9_5_names_and_write_version_accepts_it() {
     let add = OpKind::AddExpense(CreatableExpense { project_id: PROJECT, author_id: Some(1), payload: payload.clone(), payers: vec![], debtors: vec![], history: None, client_op_id: None });
     let edit = OpKind::EditExpense(EditableExpense { id: 41, project_id: PROJECT, author_id: Some(1), payload: payload.clone(), payers: vec![], debtors: vec![], history: None, eid: None, expected_rev: None });
     let delete = OpKind::DeleteExpense(DeleteExpenseRequest { id: 41, project_id: PROJECT, history: None, eid: None, expected_rev: None });
-    let status = OpKind::UpdateProject(EditableProject { id: PROJECT, payload: None, status: Some(ProjectStatus::Closed), history: None, expected_iv: None, notify_closed: true, expected_rev: None });
+    let status = OpKind::UpdateProject(EditableProject { claim_secret_hash: None, id: PROJECT, payload: None, status: Some(ProjectStatus::Closed), history: None, expected_iv: None, notify_closed: true, expected_rev: None });
     let whole = sealed_under(&TEST_KEY, &p(json!({ "name": "Corse", "currency": "EUR" })));
-    let legacy = OpKind::UpdateProject(EditableProject { id: PROJECT, payload: Some(whole.clone()), status: None, history: None, expected_iv: None, notify_closed: false, expected_rev: None });
+    let legacy = OpKind::UpdateProject(EditableProject { claim_secret_hash: None, id: PROJECT, payload: Some(whole.clone()), status: None, history: None, expected_iv: None, notify_closed: false, expected_rev: None });
     let renamed = ProjectEdit { project_id: PROJECT, name_description: Some(encrypt_json(&TEST_KEY, &("Corsica", None::<String>)).unwrap()), status: None, history: None, emoji: None };
     let project_edit = OpKind::EditProject(renamed);
     let read = project_of("Corse");
@@ -1802,4 +1802,63 @@ fn a_move_after_an_unsent_edit_of_the_original_looks_unchanged_once_the_edit_lan
     assert!(crate::common::queue_store::write_change_as(Build::V350, &mut store, &raws));
     let mut target = Server::default();
     assert_eq!(landed_copy(&arriving(&mut store, &mut origin, &mut target)), Some((100, Some(COPY))));
+}
+
+const LEA: i32 = 21;
+const HUGO: i32 = 22;
+
+fn shares_project(counts: &[(i32, u32)]) -> Payload {
+    let mut project: shared::ProjectPayload = serde_json::from_value(json!({ "name": "Lisbonne", "currency": "EUR" })).unwrap();
+    for (row, count) in counts {
+        project.set_default_shares(*row, *count);
+    }
+    p(serde_json::to_value(project).unwrap())
+}
+
+/// Backlog 16.23, invariant 4: a default share count set offline is queued as a whole project
+/// `write` on the row the sheet stood on, replayed onto the row read then: Hugo's count, set on
+/// another device meanwhile, is kept with Léa's.
+#[test]
+fn a_default_share_count_set_offline_replays_merged_with_another_device_s() {
+    use crate::common::queue_intent::project_write_of;
+    let opened_pair = sealed_under(&TEST_KEY, &shares_project(&[]));
+    let served = ProjectDto { payload: opened_pair.clone(), rev: Some(1), ..project_of("Lisbonne") };
+    let op = project_write_of(crate::common::offline_queue::BUILD, &served, &TEST_KEY, |p| p.set_default_shares(LEA, 2)).unwrap();
+    let mut store = written(&[form_entry(ENTRY, op, None)]);
+    let entry = live(&mut store);
+    assert_eq!(entry.status, Status::Ready);
+
+    let mut server = Server { row: Some(Stored { pair: sealed_under(&TEST_KEY, &shares_project(&[(HUGO, 3)])), rev: 2, eid: None }), ..Default::default() };
+    assert_eq!(sending(&mut server, &entry), Step::Landed { sent: true, created: None });
+    assert_eq!(server.writes.pop().unwrap().expected_rev, Some(2));
+    let now: shared::ProjectPayload = serde_json::from_value(opened(&server.row.as_ref().unwrap().pair)).unwrap();
+    assert_eq!(now.default_shares_map(), [(LEA, 2), (HUGO, 3)].into_iter().collect());
+    assert_eq!(now.name, "Lisbonne");
+}
+
+/// The same person's count changed on both devices asks the user, as a part they can pick.
+#[test]
+fn the_same_person_s_count_changed_on_two_devices_asks() {
+    use crate::common::queue_choice::{part_kind, PartKind};
+    use crate::common::queue_intent::project_write_of;
+    use shared::merge::Reason;
+    let served = ProjectDto { payload: sealed_under(&TEST_KEY, &shares_project(&[])), rev: Some(1), ..project_of("Lisbonne") };
+    let op = project_write_of(crate::common::offline_queue::BUILD, &served, &TEST_KEY, |p| p.set_default_shares(LEA, 2)).unwrap();
+    let mut store = written(&[form_entry(ENTRY, op, None)]);
+    let entry = live(&mut store);
+    let mut server = Server { row: Some(Stored { pair: sealed_under(&TEST_KEY, &shares_project(&[(LEA, 3)])), rev: 2, eid: None }), ..Default::default() };
+    let Step::Parked(Parked::Fresh(Park::Conflict(pending))) = sending(&mut server, &entry) else { panic!("not asked") };
+    let conflict = &pending.choice.conflicts[..];
+    assert_eq!(conflict.len(), 1);
+    assert_eq!((conflict[0].group.clone(), conflict[0].reason), (Group::Unknown(shared::default_shares_key(LEA)), Reason::BothChanged));
+    assert_eq!(part_kind(Slot::Project, &conflict[0].group), PartKind::DefaultShares(LEA));
+    assert!(server.writes.is_empty());
+}
+
+#[test]
+fn a_project_write_is_never_queued_under_3_4_1() {
+    use crate::common::queue_intent::project_write_of;
+    let served = project_of("Lisbonne");
+    assert!(project_write_of(Build::V340, &served, &TEST_KEY, |p| p.set_default_shares(LEA, 2)).is_err());
+    assert!(project_write_of(Build::V341, &served, &OTHER_KEY, |p| p.set_default_shares(LEA, 2)).is_err(), "a row that does not open");
 }

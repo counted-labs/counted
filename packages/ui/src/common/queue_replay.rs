@@ -398,7 +398,7 @@ async fn drain<S: Rows + Creations + Listing>(
             continue;
         }
         let seen = RefCell::new(None);
-        let result = replay(&sealed.op, key, build, &seen).await;
+        let result = replay(&named(sealed.op.clone(), id, entry.gen), key, build, &seen).await;
         match answer(&sealed, result, build) {
             Answer::Landed(landed) => {
                 award_if_waited(&sealed);
@@ -873,6 +873,28 @@ async fn replay(op: &OpKind, key: [u8; 32], build: Build, seen: &RefCell<Option<
     }
 }
 
+/// A type up to 3.4.0 queued by a build before it names no entity id (SPEC 15.9.1): sent from 3.6.0
+/// with the entry's `id` as the creation's, its history entry under an id drawn at each send for a
+/// creation and derived from `id` and `gen` for any other type, whose `id` is never sent.
+fn named(mut op: OpKind, id: Uuid, gen: i64) -> OpKind {
+    let derived = || write_fresh::replayed_history_id(id, u64::try_from(gen).unwrap_or_default());
+    let (history, drawn) = match &mut op {
+        OpKind::AddExpense(c) => {
+            c.client_op_id.get_or_insert(id);
+            (&mut c.history, Uuid::new_v4())
+        }
+        OpKind::EditExpense(e) => (&mut e.history, derived()),
+        OpKind::DeleteExpense(d) => (&mut d.history, derived()),
+        OpKind::UpdateProject(p) => (&mut p.history, derived()),
+        OpKind::EditProject(e) => (&mut e.history, derived()),
+        OpKind::Write(_) | OpKind::Remove(_) | OpKind::Arrive(_) => return op,
+    };
+    if let Some(history) = history {
+        history.eid.get_or_insert(drawn);
+    }
+    op
+}
+
 /// A whole payload queued by a build before 3.2.5, the last to write `UpdateProject`. It carries no
 /// `expected_iv`, which the server refuses with a payload, and was built on a payload long replaced.
 fn is_legacy_overwrite(op: &OpKind) -> bool {
@@ -952,13 +974,16 @@ fn is_conflict(err: &ServerFnError) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_conflict, is_legacy_overwrite, OpKind};
+    use super::{is_conflict, is_legacy_overwrite, named, OpKind};
+    use crate::common::offline_queue::ProjectEdit;
+    use crate::common::write_fresh::replayed_history_id;
     use dioxus::prelude::ServerFnError;
-    use shared::{EditableProject, EncryptedPair, ProjectStatus};
+    use shared::{CreatableExpense, DeleteExpenseRequest, EditableExpense, EditableProject, EncryptedPair, HistoryContext, ProjectStatus};
     use uuid::Uuid;
 
     fn update_project(payload: Option<EncryptedPair>) -> OpKind {
         OpKind::UpdateProject(EditableProject {
+            claim_secret_hash: None,
             id: Uuid::nil(),
             payload,
             status: Some(ProjectStatus::Closed),
@@ -977,6 +1002,64 @@ mod tests {
     #[test]
     fn a_legacy_status_alone_still_replays() {
         assert!(!is_legacy_overwrite(&update_project(None)));
+    }
+
+    fn old_history() -> Option<HistoryContext> {
+        Some(HistoryContext { actor_user_id: Some(1), payload: EncryptedPair { ct: "h".into(), iv: "i".into() }, eid: None })
+    }
+
+    fn history_eid(op: &OpKind) -> Option<Uuid> {
+        let history = match op {
+            OpKind::AddExpense(c) => &c.history,
+            OpKind::EditExpense(e) => &e.history,
+            OpKind::DeleteExpense(d) => &d.history,
+            OpKind::UpdateProject(p) => &p.history,
+            OpKind::EditProject(e) => &e.history,
+            _ => &None,
+        };
+        history.as_ref().and_then(|h| h.eid)
+    }
+
+    /// SPEC 15.9.1 for an entry a build before 3.4.0 queued: its creation is sent under the entry's
+    /// id, its history entry under an id drawn at each send for a creation and derived from the
+    /// entry and its generation for any other type, and what already names an id is sent as it is.
+    #[test]
+    fn an_entry_queued_before_3_4_0_is_sent_with_every_entity_id() {
+        let (id, gen) = (Uuid::from_u128(0x5eed), 0);
+        let pair = EncryptedPair { ct: "c".into(), iv: "i".into() };
+        let add = OpKind::AddExpense(CreatableExpense { project_id: Uuid::nil(), author_id: Some(1), payload: pair.clone(), payers: vec![], debtors: vec![], history: old_history(), client_op_id: None });
+        let edit = OpKind::EditExpense(EditableExpense { id: 4, project_id: Uuid::nil(), author_id: Some(1), payload: pair.clone(), payers: vec![], debtors: vec![], history: old_history(), expected_rev: None, eid: None });
+        let delete = OpKind::DeleteExpense(DeleteExpenseRequest { id: 4, project_id: Uuid::nil(), history: old_history(), expected_rev: None, eid: None });
+        let status = OpKind::UpdateProject(EditableProject { history: old_history(), ..match update_project(None) { OpKind::UpdateProject(p) => p, _ => unreachable!() } });
+        let fields = OpKind::EditProject(ProjectEdit { project_id: Uuid::nil(), name_description: Some(pair.clone()), status: None, history: old_history(), emoji: None });
+        let derived = Some(replayed_history_id(id, 0));
+
+        let sent = named(add.clone(), id, gen);
+        let OpKind::AddExpense(creation) = &sent else { panic!("{sent:?}") };
+        assert_eq!(creation.client_op_id, Some(id));
+        let drawn = history_eid(&sent);
+        assert!(drawn.is_some_and(|eid| Some(eid) != derived && eid != id), "{drawn:?}");
+        assert_ne!(history_eid(&named(add, id, gen)), drawn, "drawn again at each send");
+
+        for op in [edit, delete, status, fields] {
+            assert_eq!(history_eid(&named(op.clone(), id, gen)), derived, "{op:?}");
+            assert_eq!(history_eid(&named(op.clone(), id, gen)), derived, "every attempt names one entry: {op:?}");
+            assert_ne!(history_eid(&named(op.clone(), id, 1)), derived, "another generation, another entry: {op:?}");
+        }
+
+        let named_already = OpKind::AddExpense(CreatableExpense {
+            project_id: Uuid::nil(),
+            author_id: None,
+            payload: pair,
+            payers: vec![],
+            debtors: vec![],
+            history: Some(HistoryContext { eid: Some(Uuid::from_u128(7)), ..old_history().unwrap() }),
+            client_op_id: Some(Uuid::from_u128(8)),
+        });
+        let sent = named(named_already, id, gen);
+        let OpKind::AddExpense(creation) = &sent else { panic!("{sent:?}") };
+        assert_eq!((creation.client_op_id, history_eid(&sent)), (Some(Uuid::from_u128(8)), Some(Uuid::from_u128(7))));
+        assert_eq!(history_eid(&named(update_project(None), id, gen)), None, "no history entry, none drawn");
     }
 
     fn server_error(message: &str, code: u16) -> ServerFnError {

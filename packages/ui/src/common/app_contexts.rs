@@ -230,9 +230,14 @@ pub fn use_app_contexts() {
                             crate::common::update_ls_if_changed(ls_ctx, |state| {
                                 crate::auth::account_key::adopt_owner(state, a.id);
                             });
-                            use crate::auth::account_key::{reconcile, remember, sign_out_stale, Reconciled};
-                            match reconcile(a, &key, read_from_ls().held_amk_epoch()) {
+                            use crate::auth::account_key::{note_fault, reconcile, remember, sign_out_stale, Reconciled};
+                            let reconciled = reconcile(a, &key, read_from_ls().held_amk_epoch());
+                            if reconciled != Reconciled::Lost {
+                                note_fault(ls_ctx, a, &reconciled, &key);
+                            }
+                            match reconciled {
                                 Reconciled::Unchanged => Some(key),
+                                Reconciled::Rewound | Reconciled::KeypairFault => None,
                                 Reconciled::CaughtUp(amk) => {
                                     remember(ls_ctx, a, &amk);
                                     account_enc_key.set(Some(amk));

@@ -65,6 +65,7 @@ fn WithKeyForm(token: String, info: shared::RecoveryStart) -> Element {
     let confirm = use_signal(String::new);
     let mut error: Signal<Option<String>> = use_signal(|| None);
     let mut busy = use_signal(|| false);
+    let mut held = use_signal(|| false);
 
     let on_submit = move |e: FormEvent| {
         e.prevent_default();
@@ -76,7 +77,7 @@ fn WithKeyForm(token: String, info: shared::RecoveryStart) -> Element {
         spawn(async move {
             busy.set(true);
             error.set(None);
-            match recover_with_key(token, &info, &key_text, &password).await {
+            match recover_with_key(token, &info, &key_text, &password, move || held.set(true)).await {
                 Ok((account, master)) => {
                     remember(ls_ctx, &account, &master);
                     key_ctx.set(Some(master));
@@ -87,6 +88,7 @@ fn WithKeyForm(token: String, info: shared::RecoveryStart) -> Element {
                 Err(e) => {
                     error.set(Some(error_message(&e)));
                     busy.set(false);
+                    held.set(false);
                 }
             }
         });
@@ -114,6 +116,12 @@ fn WithKeyForm(token: String, info: shared::RecoveryStart) -> Element {
                 }
                 PasswordPair { new, confirm }
             }
+            if held() {
+                p { id: "reset-pending", role: "status", class: "flex items-center gap-2 text-sm",
+                    crate::icons::ClockIcon {}
+                    {tid!("expense-pending")}
+                }
+            }
             button { id: "reset-submit-key", class: "btn btn-primary w-full", r#type: "submit", disabled: busy(),
                 if busy() {
                     span { class: "loading loading-spinner loading-sm", role: "status", aria_label: tid!("loading") }
@@ -132,6 +140,7 @@ fn WithoutKeyForm(token: String, info: shared::RecoveryStart) -> Element {
     let mut error: Signal<Option<String>> = use_signal(|| None);
     let mut busy = use_signal(|| false);
     let mut done: Signal<Option<DateTime>> = use_signal(|| None);
+    let mut held = use_signal(|| false);
 
     let on_submit = move |e: FormEvent| {
         e.prevent_default();
@@ -143,11 +152,12 @@ fn WithoutKeyForm(token: String, info: shared::RecoveryStart) -> Element {
         spawn(async move {
             busy.set(true);
             error.set(None);
-            match request_reset(token, &info, &name, &password).await {
+            match request_reset(token, &info, &name, &password, move || held.set(true)).await {
                 Ok(at) => done.set(Some(at)),
                 Err(e) => error.set(Some(error_message(&e))),
             }
             busy.set(false);
+            held.set(false);
         });
     };
 
@@ -175,6 +185,12 @@ fn WithoutKeyForm(token: String, info: shared::RecoveryStart) -> Element {
                         oninput: move |e| name.set(e.value()),
                     }
                     PasswordPair { new, confirm }
+                }
+                if held() {
+                    p { id: "reset-request-pending", role: "status", class: "flex items-center gap-2 text-sm",
+                        crate::icons::ClockIcon {}
+                        {tid!("expense-pending")}
+                    }
                 }
                 button { id: "reset-submit-request", class: "btn btn-warning w-full", r#type: "submit", disabled: busy(),
                     {tid!("reset-submit-request")}

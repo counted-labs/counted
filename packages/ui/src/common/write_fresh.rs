@@ -275,13 +275,17 @@ pub fn history_id(entry: &Entry) -> Option<Uuid> {
     if entry.eid == Some(entry.id) || (entry.slot == Slot::Expense && entry.row.is_none()) {
         return None;
     }
+    Some(replayed_history_id(entry.id, entry.gen))
+}
+
+pub fn replayed_history_id(id: Uuid, gen: u64) -> Uuid {
     let mut info = HISTORY_LABEL.to_vec();
-    info.extend_from_slice(&entry.gen.to_be_bytes());
+    info.extend_from_slice(&gen.to_be_bytes());
     let mut bytes = [0u8; 16];
-    Hkdf::<Sha256>::new(None, entry.id.as_bytes()).expand(&info, &mut bytes).expect("16 bytes is a valid HKDF-SHA256 length");
+    Hkdf::<Sha256>::new(None, id.as_bytes()).expand(&info, &mut bytes).expect("16 bytes is a valid HKDF-SHA256 length");
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    Some(Uuid::from_bytes(bytes))
+    Uuid::from_bytes(bytes)
 }
 
 /// Applies `entry` onto the row as it is now, rules 1 to 10 of item 0a.

@@ -7,10 +7,9 @@ use api::payments::payments_controller::sync_project_data;
 use dioxus::fullstack::Json;
 use dioxus::prelude::*;
 use shared::{
-    CreatableExpense, CreatableProject, EditableProject, EncryptedPair, ExpensePayload, ProjectPayload, ProjectStatus,
-    UpsertAccountProject, User, NO_CACHED_VERSION,
+    CreatableExpense, CreatableProject, EditableProject, ExpensePayload, ProjectPayload,
+    UpsertAccountProject, NO_CACHED_VERSION,
 };
-use std::collections::HashMap;
 use uuid::Uuid;
 
 use crate::common::creator_proof::new_creator_proof;
@@ -25,7 +24,7 @@ use crate::expenses::helpers::expense_modal_helpers::with_shares;
 use crate::projects::import_json::ImportPlan;
 
 /// The D8 marker: set in the project payload at creation, cleared once the last entry is stored.
-/// Its 7 days count from the project's server `created_at`.
+/// Its 7 days count from the project's server `created_at`, rounded up to the day: 7 to 8 days.
 pub const IMPORTING: &str = "importing";
 
 #[derive(Debug, Clone, PartialEq)]
@@ -65,7 +64,7 @@ fn derived_id(seed: &[u8; 32], kind: u8, index: usize) -> Uuid {
 /// The record of an import about to start: a fresh seed, the source's digest and kind.
 pub fn new_resume(digest: String, clipboard: bool) -> ImportResume {
     use base64::Engine;
-    ImportResume { seed: base64::engine::general_purpose::STANDARD.encode(generate_key()), digest, clipboard }
+    ImportResume { seed: base64::engine::general_purpose::STANDARD.encode(generate_key()), digest, clipboard, tricount: None }
 }
 
 fn seed_of(record: &ImportResume) -> Option<[u8; 32]> {
@@ -117,14 +116,6 @@ pub async fn send_expense_batches(
     Ok(())
 }
 
-/// Each row `add_user` returns carries the ciphertext it was sent, under a random IV, so the
-/// pairing holds whatever order the rows come back in and however many members share a name.
-pub fn ids_by_payload<K: Clone + Eq + std::hash::Hash>(sent: &[(K, EncryptedPair)], created: &[User]) -> HashMap<K, i32> {
-    sent.iter()
-        .filter_map(|(k, payload)| created.iter().find(|u| &u.payload == payload).map(|u| (k.clone(), u.id)))
-        .collect()
-}
-
 fn payload_of(entry: &crate::projects::import_json::PlannedEntry, ids: &[i32]) -> Option<ExpensePayload> {
     let cents = |c: i64| c as f64 / 100.0;
     let side = |list: &[(usize, i64)]| list.iter().map(|(who, c)| Some((*ids.get(*who)?, cents(*c)))).collect::<Option<Vec<_>>>();
@@ -173,15 +164,9 @@ pub fn payloads_fit(plan: &ImportPlan) -> bool {
 }
 
 pub fn importing_payload(plan: &ImportPlan) -> ProjectPayload {
-    let mut extra = shared::Unknown::new();
-    extra.insert(IMPORTING.to_string(), serde_json::Value::Bool(true));
-    ProjectPayload {
-        name: plan.name.clone(),
-        currency: plan.currency.clone(),
-        description: plan.description.clone(),
-        status: Some(ProjectStatus::Ongoing),
-        extra,
-    }
+    let mut payload = ProjectPayload::new_project(plan.name.clone(), plan.currency.clone(), plan.description.clone());
+    payload.extra.insert(IMPORTING.to_string(), serde_json::Value::Bool(true));
+    payload
 }
 
 pub fn is_importing(payload: &ProjectPayload) -> bool {
@@ -198,6 +183,7 @@ pub async fn clear_importing(project_id: Uuid, key: [u8; 32]) -> Result<(), Serv
         let mut payload: ProjectPayload = decrypt_json(&key, &stored.payload)?;
         payload.extra.remove(IMPORTING);
         Ok(EditableProject {
+            claim_secret_hash: None,
             id: project_id,
             payload: Some(encrypt_padded_json(&key, &payload)?),
             status: None,
@@ -232,11 +218,11 @@ async fn write_rows(project_id: Uuid, key: [u8; 32], plan: &ImportPlan, seed: &[
         })
         .collect::<Result<Vec<_>, _>>()?;
     let created = add_participants(&key, creatables.clone()).await.map_err(|e| error_message(&e))?;
-    let ids: Vec<i32> = match landed_participants(&key, &created, &creatables) {
-        Some(users) => users.iter().map(|u| u.id).collect(),
-        None if creatables.is_empty() => Vec::new(),
-        None => return Err(crate::tid!("error-generic")),
-    };
+    let (landed, rest) = landed_participants(&key, &created, &creatables);
+    if !rest.is_empty() {
+        return Err(crate::tid!("error-generic"));
+    }
+    let ids: Vec<i32> = landed.iter().map(|u| u.id).collect();
     let rows = sealed_expenses(&key, project_id, plan, &ids, seed)?;
     send_expense_batches(&key, expense_batches(rows), sent).await.map_err(|e| error_message(&e))?;
     clear_importing(project_id, key).await.map_err(|e| error_message(&e))
@@ -314,6 +300,7 @@ pub async fn prime_cache(ls_ctx: Signal<LocalStorageState>, project_id: Uuid, ke
 pub async fn finish_import(project_id: Uuid, key: [u8; 32], signed_in: bool, account_key: Option<[u8; 32]>) {
     if signed_in {
         let escrowed = upsert_account_project(Json(UpsertAccountProject {
+            claim_tag: None,
             key: account_key.and_then(|ak| wrap_key(&ak, WrapUse::Escrow(project_id), &key)),
             project_id,
             user_id: None,
@@ -374,9 +361,29 @@ mod tests {
         let sealed = encrypt_padded_json(&TEST_KEY, &payload).unwrap();
         let mut opened: ProjectPayload = decrypt_json(&TEST_KEY, &sealed).unwrap();
         assert!(is_importing(&opened));
+        assert!(opened.gains_debit_receiver() && !opened.predates_gain_rule());
         assert_eq!(opened.currency, p.currency);
         opened.extra.remove(IMPORTING);
         assert!(!is_importing(&opened));
+    }
+
+    /// Backlog 25.18 S1: an import is a new project with a secret of its own, never the one of the
+    /// project its file was exported from, which the export does not carry.
+    #[test]
+    fn an_import_does_not_carry_the_source_projects_secret() {
+        use crate::common::test_fixtures::make_user;
+        let source = ProjectPayload::new_project("Trip".into(), "EUR".into(), None);
+        let secret = source.claim_tag_secret().unwrap();
+        let row = shared::ProjectDto {
+            payload: encrypt_padded_json(&TEST_KEY, &source).unwrap(),
+            ..crate::common::test_fixtures::make_project(&TEST_KEY, Uuid::from_u128(1), "Trip", "EUR")
+        };
+        let exported = crate::expenses::helpers::export::to_json(&TEST_KEY, &row, &[make_user(&TEST_KEY, 1, "Ann")], &[], &[]);
+        let written = source.extra[shared::CLAIM_TAG_SECRET].as_str().unwrap();
+        assert!(!exported.contains(written), "{exported}");
+        let imported = importing_payload(&plan(exported.as_bytes()).unwrap());
+        assert!(imported.claim_tag_secret().is_some_and(|s| s != secret));
+        assert_ne!(importing_payload(&plan(exported.as_bytes()).unwrap()).claim_tag_secret(), imported.claim_tag_secret(), "each import draws its own");
     }
 
     #[test]
@@ -403,7 +410,11 @@ mod tests {
         assert_eq!(stored.import_resume, None);
         let with = crate::common::LocalStorageProject { import_resume: Some(record.clone()), ..stored };
         let back: crate::common::LocalStorageProject = serde_json::from_str(&serde_json::to_string(&with).unwrap()).unwrap();
-        assert_eq!(back.import_resume, Some(record));
+        assert_eq!(back.import_resume, Some(record.clone()));
+        let tricount = ImportResume { tricount: Some("https://tricount.com/AbCdEf123".into()), ..record };
+        let with = crate::common::LocalStorageProject { import_resume: Some(tricount.clone()), ..back };
+        let back: crate::common::LocalStorageProject = serde_json::from_str(&serde_json::to_string(&with).unwrap()).unwrap();
+        assert_eq!(back.import_resume, Some(tricount));
         assert_eq!(source_digest(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     }
 
@@ -428,14 +439,5 @@ mod tests {
         let batches = expense_batches(vec![wide; 500]);
         assert!(batches.len() >= 6, "500 rows of 8 KiB must not travel in one request");
         assert!(batches.iter().all(|b| b.iter().map(|r| r.payload.ct.len() + r.payload.iv.len() + 256).sum::<usize>() <= BATCH_BODY_BUDGET));
-    }
-
-    #[test]
-    fn participants_pair_back_whatever_order_the_server_returns() {
-        let pair = |iv: &str| EncryptedPair { ct: "same".into(), iv: iv.into() };
-        let sent = vec![(0usize, pair("a")), (1usize, pair("b"))];
-        let created = vec![User { id: 20, payload: pair("b"), ..Default::default() }, User { id: 10, payload: pair("a"), ..Default::default() }];
-        let ids = ids_by_payload(&sent, &created);
-        assert_eq!((ids.get(&0), ids.get(&1)), (Some(&10), Some(&20)));
     }
 }

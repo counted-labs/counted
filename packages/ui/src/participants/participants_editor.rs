@@ -20,8 +20,6 @@ pub struct ParticipantsEditorProps {
     pub signed_in: bool,
     /// Prefix of every element id: `add-project`, `edit-project`.
     pub id_prefix: String,
-    /// The create modal shows a "nobody yet" box; the edit modal lists saved rows above instead.
-    pub show_empty: bool,
     /// Drafts are marked "new" in the edit modal, next to the saved participants.
     #[props(default)]
     pub mark_new: bool,
@@ -148,10 +146,6 @@ pub fn ParticipantsEditor(props: ParticipantsEditorProps) -> Element {
                     }
                 }
             }
-        } else if props.show_empty {
-            p { class: "text-sm text-base-content/70 text-center border border-dashed border-base-300 rounded-box px-4 py-3",
-                {tid!("participants-empty")}
-            }
         }
 
         if let Some(NameError::Taken(name)) = error() {
@@ -170,8 +164,8 @@ pub fn ParticipantsEditor(props: ParticipantsEditorProps) -> Element {
                     role: if props.signed_in { "combobox" },
                     aria_expanded: if props.signed_in { if list_open { "true" } else { "false" } },
                     aria_controls: if props.signed_in { "{prefix}-suggestions" },
-                    aria_label: if props.signed_in { tid!("participants-input-label") } else { tid!("add-project-participant-name") },
-                    placeholder: if props.signed_in { tid!("participants-input-placeholder") } else { tid!("add-project-participant-name") },
+                    aria_label: if props.signed_in { tid!("participants-input-label") } else { tid!("participants-guest-name") },
+                    placeholder: if props.signed_in { tid!("participants-input-placeholder") } else { tid!("participants-guest-name") },
                     enterkeyhint: "done",
                     autocapitalize: "words",
                     autocomplete: "off",
@@ -306,8 +300,7 @@ pub fn ParticipantsEditor(props: ParticipantsEditorProps) -> Element {
             div { class: "flex flex-col gap-2 mt-1",
                 span { class: "text-xs font-semibold text-base-content/70", {tid!("participants-friends")} }
                 div { class: "flex flex-wrap gap-2",
-                    for (i, f) in chips.iter().cloned().enumerate() {
-                        {
+                    {chips.iter().cloned().enumerate().map(|(i, f)| {
                         let mut add_chip = add_for_chips.clone();
                         rsx! {
                         button {
@@ -322,8 +315,7 @@ pub fn ParticipantsEditor(props: ParticipantsEditorProps) -> Element {
                             "{email_local_part(&f.email)}"
                         }
                         }
-                        }
-                    }
+                        })}
                     button {
                         id: "{prefix}-all-friends",
                         r#type: "button",
@@ -338,9 +330,11 @@ pub fn ParticipantsEditor(props: ParticipantsEditorProps) -> Element {
 
         if !props.signed_in {
             Link {
-                class: "link link-primary text-sm bg-base-200 rounded-field px-3.5 py-3 no-underline",
+                id: "{prefix}-from-friends",
+                class: "self-start inline-flex items-center gap-1.5 min-h-11 text-sm font-semibold text-primary no-underline",
                 to: Route::LoginPage {},
-                {tid!("participants-login-hint")}
+                UsersIcon { size: ICON_INLINE }
+                {tid!("participants-from-friends")}
             }
         }
 

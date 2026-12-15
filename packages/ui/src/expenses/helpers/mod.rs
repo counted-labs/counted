@@ -1,5 +1,6 @@
 pub(crate) mod balance_groups;
 pub(crate) mod budgets;
+pub(crate) mod default_shares;
 pub(crate) mod delete_expense_action;
 pub(crate) mod expense_form_helpers;
 pub(crate) mod expense_modal_helpers;

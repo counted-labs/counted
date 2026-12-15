@@ -25,6 +25,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -58,7 +59,8 @@ typealias BuildConfig = fr.counted.app.BuildConfig
 // version + IV + ciphertext; it is written tmp, synced, renamed, then read back and unwrapped from
 // disk before Rust seals anything with it. Answers a status byte, then the key: 0 ready,
 // 1 created, 2 locked (try again later), 3 lost (the Keystore key or its file is gone for good).
-private object StoreKey {
+// CountedPushService opens it too, never with mayCreate, to read a pushed reminder (backlog 14.8).
+internal object StoreKey {
     private const val ALIAS = "counted.store.wrap"
     private const val FILE = "store_key.bin"
     private const val DEBUG_FILE = "store_key.debug"
@@ -146,6 +148,23 @@ private object StoreKey {
 // cannot see: without @Keep the release build strips them and every call fails silently.
 @Keep
 class MainActivity : WryActivity() {
+    // Not FLAG_SECURE: it would also block the user's own screenshots (security-audit-2026-10-14.md L12).
+    override fun onCreate(savedInstanceState: Bundle?) {
+        // WryActivity.onCreate runs Rust's main() again, which panics on its process-wide statics and
+        // leaves a blank window: a second activity in one process restarts the process instead.
+        if (rustStarted) {
+            startActivity(Intent.makeRestartActivityTask(componentName).setData(intent?.data))
+            android.os.Process.killProcess(android.os.Process.myPid())
+        }
+        rustStarted = true
+        super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
+    }
+
+    companion object {
+        private var rustStarted = false
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)

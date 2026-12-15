@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use super::creator_proof::keep_creator_secret;
 use super::error_utils::{error_message, is_id_taken_error, is_offline_error, is_project_gone_error};
-use super::local_storage::{key_of, read_from_ls, update_ls, upsert_project, upsert_project_key, write_to_ls, LocalStorageState, PendingCreation};
+use super::local_storage::{key_of, pin_claim_secret, read_from_ls, update_ls, upsert_project, upsert_project_key, write_to_ls, LocalStorageState, PendingCreation};
 use crate::crypto::{decrypt_bytes, key_from_fragment, key_to_fragment};
 use crate::decrypted::decrypt_project;
 
@@ -142,6 +142,7 @@ async fn create<W: World>(
         if let Some(held) = state.projects.iter().find(|p| p.project_id == id).and_then(key_of) {
             let payload = seal(id, &held).map_err(Unsent::Sealing)?.payload;
             let project = w.reseal(id, held, payload).await.map_err(Unsent::Refused)?;
+            w.write(|state| pin_created(state, id, &held, &project));
             return Ok(Created { project, key: held });
         }
         if state.pending_creations.iter().any(|p| p.project_id == id) {
@@ -170,7 +171,10 @@ async fn create<W: World>(
     match delivered(w, &creatable, key, kept).await {
         Outcome::Landed(project) => {
             if kept {
-                w.write(|state| settle(state, id, Some((key, creator_secret))));
+                w.write(|state| {
+                    settle(state, id, Some((key, creator_secret)));
+                    pin_created(state, id, key, &project);
+                });
             }
             Ok(Created { project, key: *key })
         }
@@ -245,6 +249,13 @@ fn settle(state: &mut LocalStorageState, id: Uuid, landed: Option<(&[u8; 32], Op
         upsert_project(state, id, None);
         upsert_project_key(state, id, key_to_fragment(key));
         keep_creator_secret(state, id, creator_secret);
+    }
+}
+
+/// Backlog 25.30: the claim tag secret this device sealed into the project it created.
+fn pin_created(state: &mut LocalStorageState, id: Uuid, key: &[u8; 32], landed: &ProjectDto) {
+    if let Some(secret) = crate::crypto::decrypt_json::<shared::ProjectPayload>(key, &landed.payload).ok().and_then(|p| p.claim_tag_secret()) {
+        pin_claim_secret(state, id, key, &secret, true);
     }
 }
 
@@ -378,7 +389,7 @@ impl World for Live {
 
     async fn reseal(&self, id: Uuid, key: [u8; 32], payload: EncryptedPair) -> Result<ProjectDto, ServerFnError> {
         let edit = |_: &ProjectDto| {
-            Ok(EditableProject { id, payload: Some(payload.clone()), status: None, history: None, expected_iv: None, notify_closed: false, expected_rev: None })
+            Ok(EditableProject { claim_secret_hash: None, id, payload: Some(payload.clone()), status: None, history: None, expected_iv: None, notify_closed: false, expected_rev: None })
         };
         super::project_write::update_project_fresh_under(id, key, edit).await
     }
@@ -962,6 +973,38 @@ mod tests {
         let made = press(&w, &mut unsent, "Second").ok().expect("carried on");
         assert_eq!((made.project.id, unsent, w.count("send")), (id, None, 2));
         assert_eq!(w.name_of(id, &KEY), "Second");
+    }
+
+    /// Backlog 25.30: the creating device pins the claim tag secret it sealed, and a second press
+    /// that reseals the landed project pins the one it sealed then.
+    #[test]
+    fn the_creator_pins_the_claim_tag_secret_it_sealed() {
+        let born = |id, key: &[u8; 32]| {
+            Ok(CreatableProject {
+                id: Some(id),
+                payload: encrypt_padded_json(key, &ProjectPayload::new_project("Ski".into(), "EUR".into(), None))?,
+                claim_verifier: None,
+                demo: false,
+                creator_verifier: None,
+            })
+        };
+        let row_secret = |w: &Mock, id| crate::crypto::decrypt_json::<ProjectPayload>(&KEY, &w.rows.borrow()[&id].payload).unwrap().claim_tag_secret();
+        let pin = |w: &Mock, id| w.store().projects.iter().find(|p| p.project_id == id).and_then(|p| super::super::local_storage::claim_secret_pin(p, &KEY));
+
+        let w = Mock::new(None);
+        let made = now(create(&w, None, &KEY, None, born)).ok().expect("landed");
+        assert!(row_secret(&w, made.project.id).is_some());
+        assert_eq!(pin(&w, made.project.id), row_secret(&w, made.project.id));
+
+        let w = Mock::new(None);
+        w.fates(&[Fate::Lose, Fate::Lose]);
+        let first = now(create(&w, None, &KEY, None, born));
+        let id = unknown_id(first);
+        let landed_first = row_secret(&w, id);
+        let made = now(create(&w, Some(id), &KEY, None, born)).ok().expect("carried on");
+        assert_eq!((made.project.id, w.count("reseal")), (id, 1));
+        assert_ne!(row_secret(&w, id), landed_first, "resealed with the secret drawn now");
+        assert_eq!(pin(&w, id), row_secret(&w, id));
     }
 
     #[test]

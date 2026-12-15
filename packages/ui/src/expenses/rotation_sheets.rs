@@ -2,9 +2,10 @@ use dioxus::prelude::*;
 use shared::{Account, User};
 use uuid::Uuid;
 
-use crate::common::{copy_text, error_message, haptic, share_link_for, share_message, share_note, Flash, Haptic, LocalStorageState, SheetBar, SheetFooter, SHEET_TITLE};
+use crate::common::{copy_text, error_message, haptic, share_link_for, share_message, share_note, update_ls, whole_amount, Flash, Haptic, LocalStorageState, SheetBar, SheetFooter, SHEET_TITLE};
+use crate::held_writes::{rotation_failed, RotationFailure};
 use crate::decrypted::user_name;
-use crate::icons::{CheckIcon, ICON_HEADER, ICON_INLINE};
+use crate::icons::{CheckIcon, LockIcon, ICON_HEADER, ICON_INLINE};
 use crate::rotation_flow::{load_audience, names_and_others, rotate, short_link, Audience, Removal, Rotated};
 use crate::tid;
 
@@ -23,10 +24,11 @@ pub fn ProjectRotation(
     let ls_ctx = use_context::<Signal<LocalStorageState>>();
     let auth_ctx = use_context::<Signal<Option<Account>>>();
     let account_key_ctx = use_context::<Signal<Option<[u8; 32]>>>();
-    let mut flash = use_context::<Signal<Option<Flash>>>();
     let mut busy = use_signal(|| false);
+    let mut sealed = use_signal(|| 0usize);
     let mut error: Signal<Option<String>> = use_signal(|| None);
     let mut done: Signal<Option<Rotated>> = use_signal(|| None);
+    let rotation_id = use_hook(Uuid::new_v4);
 
     let removal = removee.and_then(|id| users.iter().find(|u| u.id == id)).map(|u| Removal { user_id: u.id, name: user_name(&k1, u) });
     let audience_users = users.clone();
@@ -48,32 +50,74 @@ pub fn ProjectRotation(
             return;
         };
         busy.set(true);
+        sealed.set(0);
         error.set(None);
         spawn(async move {
-            match rotate(ls_ctx, project_id, k1, &account, account_key, my_user_id, removal).await {
+            match rotate(ls_ctx, project_id, k1, &account, account_key, my_user_id, removal, rotation_id, move |n| sealed.set(n)).await {
                 Ok(rotated) => {
-                    haptic(Haptic::Success);
-                    crate::badges::award(crate::badges::CLE_CHANGEE);
+                    if !crate::badges::award(crate::badges::CLE_CHANGEE) {
+                        haptic(Haptic::Success);
+                    }
                     on_switched.call(rotated.k2);
                     done.set(Some(rotated));
                 }
-                Err(e) => error.set(Some(error_message(&e))),
+                Err(e) => {
+                    let mut failure = RotationFailure::Shown("error-generic");
+                    update_ls(ls_ctx, |state| failure = rotation_failed(state, project_id, removee, &e));
+                    match failure {
+                        RotationFailure::Queued { .. } => {
+                            haptic(Haptic::Light);
+                            on_close.call(());
+                            return;
+                        }
+                        RotationFailure::Shown(_) => error.set(Some(error_message(&e))),
+                    }
+                }
             }
             busy.set(false);
         });
     };
 
     if let Some(rotated) = done() {
-        let link = share_link_for(project_id, &rotated.k2);
-        let by_link = loaded.and_then(Result::ok).map_or(0, |a| a.by_link.len());
-        let copy_link = link.clone();
         return rsx! {
-            NewLinkSheet {
+            NewLink {
+                project_id,
+                k2: rotated.k2,
                 removed: removal.map(|r| r.name),
                 boxed: rotated.boxed,
-                by_link,
-                link: short_link(&link),
-                on_copy: move |_| {
+                by_link: loaded.and_then(Result::ok).map_or(0, |a| a.by_link.len()),
+                on_close,
+            }
+        };
+    }
+
+    rsx! {
+        RotateSheet {
+            removee: removal.map(|r| r.name),
+            audience: loaded.and_then(Result::ok),
+            busy: busy(),
+            sealed: sealed(),
+            error: error().or(load_error),
+            on_confirm,
+            on_cancel: on_close,
+        }
+    }
+}
+
+/// The new-link sheet of a key change in place under `k2`, seen landing or found landed later
+/// (backlog 0.57), its link copied or shared.
+#[component]
+pub fn NewLink(project_id: Uuid, k2: [u8; 32], removed: Option<String>, boxed: usize, by_link: usize, on_close: EventHandler<()>) -> Element {
+    let mut flash = use_context::<Signal<Option<Flash>>>();
+    let link = share_link_for(project_id, &k2);
+    let copy_link = link.clone();
+    rsx! {
+        NewLinkSheet {
+            removed,
+            boxed,
+            by_link,
+            link: short_link(&link),
+            on_copy: move |_| {
                     let url = copy_link.clone();
                     spawn(async move {
                         if copy_text(&url).await {
@@ -96,19 +140,7 @@ pub fn ProjectRotation(
                         }
                     });
                 },
-                on_close,
-            }
-        };
-    }
-
-    rsx! {
-        RotateSheet {
-            removee: removal.map(|r| r.name),
-            audience: loaded.and_then(Result::ok),
-            busy: busy(),
-            error: error().or(load_error),
-            on_confirm,
-            on_cancel: on_close,
+            on_close,
         }
     }
 }
@@ -119,6 +151,7 @@ pub fn RotateSheet(
     removee: Option<String>,
     audience: Option<Audience>,
     busy: bool,
+    sealed: usize,
     error: Option<String>,
     on_confirm: EventHandler<()>,
     on_cancel: EventHandler<()>,
@@ -168,6 +201,12 @@ pub fn RotateSheet(
                     }
                 } else if error.is_none() {
                     span { class: "loading loading-spinner loading-sm self-center", aria_label: tid!("loading") }
+                }
+                if busy && sealed > 0 {
+                    p { id: "rotate-sealed", role: "status", class: "flex items-center gap-2 text-sm text-base-content/70 tabular-nums",
+                        LockIcon { size: ICON_INLINE }
+                        span { {tid!("rotation-sealed", count: sealed as i64, shown: whole_amount(sealed as f64, ""))} }
+                    }
                 }
                 if let Some(msg) = error.clone() {
                     div { role: "alert", class: "alert alert-error alert-soft text-sm", "{msg}" }
@@ -269,6 +308,7 @@ mod tests {
     struct RotateProps {
         removee: Option<String>,
         audience: Option<Audience>,
+        sealed: Option<usize>,
         calls: Rc<RefCell<Vec<&'static str>>>,
     }
 
@@ -280,13 +320,17 @@ mod tests {
             EventHandler::new(move |_: ()| calls.borrow_mut().push(name))
         };
         rsx! {
-            RotateSheet { removee: props.removee.clone(), audience: props.audience.clone(), busy: false, error: None, on_confirm: log("confirm"), on_cancel: log("cancel") }
+            RotateSheet { removee: props.removee.clone(), audience: props.audience.clone(), busy: props.sealed.is_some(), sealed: props.sealed.unwrap_or(0), error: None, on_confirm: log("confirm"), on_cancel: log("cancel") }
         }
     }
 
     fn rotate_sheet(removee: Option<&str>, audience: Option<Audience>) -> (Vec<String>, Vec<Vec<&'static str>>) {
+        rotate_sheet_sealing(removee, audience, None)
+    }
+
+    fn rotate_sheet_sealing(removee: Option<&str>, audience: Option<Audience>, sealed: Option<usize>) -> (Vec<String>, Vec<Vec<&'static str>>) {
         let calls = Rc::new(RefCell::new(Vec::new()));
-        let props = RotateProps { removee: removee.map(str::to_string), audience, calls: calls.clone() };
+        let props = RotateProps { removee: removee.map(str::to_string), audience, sealed, calls: calls.clone() };
         let mut dom = VirtualDom::new_with_props(RotateHarness, props);
         let edits = dom.rebuild_to_vec();
         let mut runs = Vec::new();
@@ -334,6 +378,20 @@ mod tests {
     fn nothing_is_confirmed_before_the_audience_is_known() {
         let (_, runs) = rotate_sheet(Some("Léa"), None);
         assert!(!runs.iter().any(|r| r.contains(&"confirm")), "{runs:?}");
+    }
+
+    #[test]
+    fn a_running_key_change_counts_the_rows_sealed_and_cannot_be_closed() {
+        let audience = Some(Audience { boxed: 2, by_link: vec![] });
+        let (text, runs) = rotate_sheet_sealing(None, audience.clone(), Some(1_200));
+        assert!(text.iter().any(|t| t == "1 200 items re-encrypted"), "{text:?}");
+        assert!(runs.iter().all(|r| r.is_empty()), "{runs:?}");
+        let (one, _) = rotate_sheet_sealing(None, audience.clone(), Some(1));
+        assert!(one.iter().any(|t| t == "1 item re-encrypted"), "{one:?}");
+        let (starting, _) = rotate_sheet_sealing(None, audience.clone(), Some(0));
+        assert!(!starting.iter().any(|t| t.contains("re-encrypted")), "{starting:?}");
+        let (idle, _) = rotate_sheet(None, audience);
+        assert!(!idle.iter().any(|t| t.contains("re-encrypted")), "{idle:?}");
     }
 
     #[derive(Props, Clone, PartialEq)]

@@ -8,6 +8,7 @@
 
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
+use super::share_sheet::ShareOutcome;
 
 fn document() -> Option<web_sys::Document> {
     web_sys::window().and_then(|w| w.document())
@@ -301,21 +302,25 @@ pub fn can_share() -> bool {
 /// `navigator.share({ text })`. The user dismissing the sheet rejects with `AbortError` and counts
 /// as handled - only a sheet that could not open is a failure.
 pub async fn share_message(text: &str) -> bool {
+    share_message_outcome(text).await != ShareOutcome::Unavailable
+}
+
+pub async fn share_message_outcome(text: &str) -> ShareOutcome {
     let data = web_sys::ShareData::new();
     data.set_text(text);
     share(&data).await
 }
 
-async fn share(data: &web_sys::ShareData) -> bool {
+async fn share(data: &web_sys::ShareData) -> ShareOutcome {
     let Some(nav) = navigator_with_share() else {
-        return false;
+        return ShareOutcome::Unavailable;
     };
     match JsFuture::from(nav.share_with_data(data)).await {
-        Ok(_) => true,
-        Err(e) => js_sys::Reflect::get(&e, &JsValue::from_str("name"))
-            .ok()
-            .and_then(|n| n.as_string())
-            .is_some_and(|n| n == "AbortError"),
+        Ok(_) => ShareOutcome::Shared,
+        Err(e) => {
+            let aborted = js_sys::Reflect::get(&e, &JsValue::from_str("name")).ok().and_then(|n| n.as_string()).is_some_and(|n| n == "AbortError");
+            if aborted { ShareOutcome::Dismissed } else { ShareOutcome::Unavailable }
+        }
     }
 }
 
@@ -473,7 +478,7 @@ pub fn enter_modal(id: &'static str) -> bool {
         dialog.contains(doc.active_element().as_ref().map(|el| el.as_ref()))
     };
     if !focus_inside(&doc) {
-        let _ = dialog.unchecked_ref::<web_sys::HtmlElement>().focus();
+        focus_in_place(dialog.unchecked_ref());
     }
     focus_inside(&doc)
 }
@@ -499,9 +504,17 @@ fn keep_modal(id: &'static str) {
         let body: Option<web_sys::Element> = doc.body().map(Into::into);
         let active = doc.active_element();
         if is_top_modal(id) && (active.is_none() || active == body) && dialog.is_connected() {
-            let _ = dialog.unchecked_ref::<web_sys::HtmlElement>().focus();
+            focus_in_place(dialog.unchecked_ref());
         }
     });
+}
+
+/// Chromium scrolls a half-visible element fully into view on focus: a sheet opened from a row at
+/// the scroller's edge would move the page when it closes.
+fn focus_in_place(el: &web_sys::HtmlElement) {
+    let options = web_sys::FocusOptions::new();
+    options.set_prevent_scroll(true);
+    let _ = el.focus_with_options(&options);
 }
 
 /// Web twin of `leave` in `modal_focus.rs`.
@@ -527,7 +540,7 @@ pub fn leave_modal(id: &'static str) {
         }
     });
     if let Some(opener) = modal.opener.filter(|o| was_top && o.is_connected()) {
-        let _ = opener.focus();
+        focus_in_place(&opener);
     }
 }
 

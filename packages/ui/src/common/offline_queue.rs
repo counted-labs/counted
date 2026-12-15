@@ -229,6 +229,7 @@ impl ProjectEdit {
     /// in the payload - see `status_edit`.
     pub fn apply(&self, key: &[u8; 32], stored: &ProjectDto) -> Result<EditableProject, String> {
         let mut payload: ProjectPayload = decrypt_json(key, &stored.payload)?;
+        let was_closed = payload.status.as_ref().unwrap_or(&stored.status) == &ProjectStatus::Closed;
         let mut changed = false;
         if let Some(sealed) = &self.name_description {
             let (name, description): (String, Option<String>) = decrypt_json(key, sealed)?;
@@ -246,13 +247,14 @@ impl ProjectEdit {
             changed = true;
         }
         Ok(EditableProject {
+            claim_secret_hash: None,
             id: self.project_id,
             payload: if changed { Some(encrypt_padded_json(key, &payload)?) } else { None },
             status: (self.status.is_some() && stored.status != ProjectStatus::Ongoing)
                 .then_some(ProjectStatus::Ongoing),
             history: self.history.clone(),
             expected_iv: None,
-            notify_closed: self.status == Some(ProjectStatus::Closed),
+            notify_closed: self.status == Some(ProjectStatus::Closed) && !was_closed,
             expected_rev: None,
         })
     }
@@ -902,6 +904,7 @@ mod tests {
         QueuedOp {
             label: "project".into(),
             ..queued(OpKind::UpdateProject(shared::EditableProject {
+                claim_secret_hash: None,
                 id: Uuid::nil(),
                 payload: None,
                 status: Some(ProjectStatus::Closed),
@@ -1891,6 +1894,17 @@ mod project_edit_tests {
         let renamed = rename("Corse", None).apply(&k, &legacy).unwrap();
         assert_eq!(renamed.status, None, "an edit without a status leaves the column to conversion");
         assert!(!renamed.notify_closed);
+    }
+
+    #[test]
+    fn a_replayed_close_rings_only_a_project_not_closed_yet() {
+        let k = test_key();
+        let close = ProjectEdit { project_id: Uuid::nil(), name_description: None, status: Some(ProjectStatus::Closed), history: None, emoji: None };
+        assert!(!close.apply(&k, &stored_with(&k, |p| p.status = Some(ProjectStatus::Closed))).unwrap().notify_closed, "the first delivery landed");
+        let mut legacy = stored_with(&k, |p| p.status = None);
+        legacy.status = ProjectStatus::Closed;
+        assert!(!close.apply(&k, &legacy).unwrap().notify_closed, "closed in the column");
+        assert!(close.apply(&k, &stored_with(&k, |p| p.status = Some(ProjectStatus::Archived))).unwrap().notify_closed);
     }
 
     /// The history entry rides in the stored request with the id drawn when it was made: every

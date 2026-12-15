@@ -1,5 +1,5 @@
 use dioxus::{fullstack::Json, prelude::*};
-use shared::{FriendRequestByEmail, FriendRequestFromProject, FriendsView, MemberFriendship};
+use shared::{FriendRequestByEmail, FriendRequestFromProject, FriendsView, MemberFriendship, UpdateFriendPins};
 use uuid::Uuid;
 
 /// Always `200 {}`. The address lookup and the insert both run whether or not the address has an
@@ -34,6 +34,14 @@ pub async fn friendships_in_project(project_id: Uuid) -> Result<Vec<MemberFriend
 #[get("/api/v1/friends")]
 pub async fn get_friends() -> Result<FriendsView, ServerFnError> {
     crate::server::friends::get_friends().await
+}
+
+/// The caller's friend-pin record, sealed on its devices (mirror/SPEC.md §9.2): ciphertext in,
+/// nothing here reads it. Written only while `expected_iv` is still the stored nonce, 409
+/// `FRIEND_PINS_STALE` otherwise.
+#[put("/api/v1/friends/pins")]
+pub async fn update_friend_pins(Json(payload): Json<UpdateFriendPins>) -> Result<(), ServerFnError> {
+    crate::server::friends::update_friend_pins(payload).await
 }
 
 #[post("/api/v1/friends/requests/{id}/accept")]

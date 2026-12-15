@@ -130,6 +130,10 @@ pub struct ExpenseFormProps {
     /// The project whose categories "Gérer les catégories" opens, stacked on the form.
     #[props(default)]
     pub manage_categories: Option<uuid::Uuid>,
+    /// The share count a debtor ticked again takes back, by participant row: the project's defaults
+    /// on a new expense they opened with (backlog 16.23), empty anywhere else.
+    #[props(default)]
+    pub default_shares: std::collections::BTreeMap<i32, u32>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -611,6 +615,7 @@ pub fn ExpenseForm(props: ExpenseFormProps) -> Element {
                                 total: total_amount,
                                 entries: debtors,
                                 share_mode: debtors_share_mode,
+                                default_shares: props.default_shares.clone(),
                             }
                         }
                     }

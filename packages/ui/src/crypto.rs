@@ -147,9 +147,14 @@ pub fn encrypt_padded_json<T: Serialize>(key: &[u8; 32], value: &T) -> Result<En
 /// [`encrypt_padded_json`] as far as the cap allows, never truncated, so whatever fitted unpadded
 /// still fits.
 pub fn encrypt_padded_json_within<T: Serialize>(key: &[u8; 32], value: &T, max_ct_b64: usize) -> Result<EncryptedPair, String> {
+    encrypt_padded_json_from(key, value, 256, max_ct_b64)
+}
+
+/// [`encrypt_padded_json_within`], the power of two starting at `floor` bytes.
+pub fn encrypt_padded_json_from<T: Serialize>(key: &[u8; 32], value: &T, floor: usize, max_ct_b64: usize) -> Result<EncryptedPair, String> {
     let mut json = serde_json::to_string(value).map_err(|e| e.to_string())?;
     let largest_fitting = (max_ct_b64 / 4 * 3).saturating_sub(16);
-    let target = json.len().max(256).next_power_of_two().min(largest_fitting).max(json.len());
+    let target = json.len().max(floor).next_power_of_two().min(largest_fitting).max(json.len());
     json.push_str(&" ".repeat(target - json.len()));
     encrypt(key, &json)
 }
@@ -201,6 +206,20 @@ pub struct Unwrapped {
 pub fn wrap_key(account_key: &[u8; 32], use_: WrapUse, key: &[u8; 32]) -> Option<EncryptedPair> {
     let (use_, project) = use_.parts();
     encrypt_json(account_key, &KeyWrap { use_: use_.to_string(), project, account: None, epoch: None, key: key_to_fragment(key) }).ok()
+}
+
+/// The typed escrow wrap from the F2a floor, naming the epoch of the key it wraps (SPEC §7.1,
+/// §15.10.4).
+pub fn wrap_escrow_at(account_key: &[u8; 32], project: Uuid, epoch: i32, key: &[u8; 32]) -> Option<EncryptedPair> {
+    encrypt_json(account_key, &KeyWrap { use_: "escrow".into(), project: Some(project), account: None, epoch: Some(epoch), key: key_to_fragment(key) }).ok()
+}
+
+/// The key of an escrow wrap as a candidate for `epoch` of the switch rule: only a typed wrap for
+/// this project naming that epoch. One that names no epoch is a candidate only for an empty slot.
+pub fn open_escrow_at(account_key: &[u8; 32], project: Uuid, epoch: i32, wrapped: &EncryptedPair) -> Option<[u8; 32]> {
+    let wrap: KeyWrap = serde_json::from_str(&decrypt(account_key, wrapped).ok()?).ok()?;
+    let matches = wrap.use_ == "escrow" && wrap.project == Some(project) && wrap.account.is_none() && wrap.epoch == Some(epoch);
+    matches.then(|| key_from_fragment(&wrap.key).ok()).flatten()
 }
 
 /// The account's ML-KEM seed under the master key (docs/plans/key-lifecycle.md §7), strictly typed.

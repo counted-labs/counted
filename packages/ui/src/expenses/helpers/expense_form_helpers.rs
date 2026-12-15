@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use shared::{to_cents, ExpenseType, User};
 
 use crate::ids::Directory;
@@ -76,6 +78,77 @@ pub fn late_seed(
     check_rest: bool,
 ) -> Option<Vec<UserEntry>> {
     (listed.is_empty() && !users.is_empty()).then(|| seed_entries(users, display_names, preselected, amount, check_rest))
+}
+
+/// The debtors of a new expense with none preselected: at the project's default share count each,
+/// split by shares, when any of them is not at 1 (backlog 16.23); `seed_entries` otherwise. `true`
+/// when the side opens in shares mode.
+pub fn seed_debtors(users: &[User], display_names: &[String], preselected: Option<i32>, init_amount: f64, defaults: &BTreeMap<i32, u32>) -> (Vec<UserEntry>, bool) {
+    let mut entries = seed_entries(users, display_names, preselected, init_amount, true);
+    let defaults = debtor_defaults(preselected, defaults);
+    let by_shares = entries.iter().any(|e| defaults.get(&e.user.id).is_some_and(|c| *c != 1));
+    if by_shares {
+        for entry in entries.iter_mut() {
+            entry.shares = share_on_tick(&defaults, entry.user.id);
+        }
+        redistribute(init_amount, &mut entries, true);
+    }
+    (entries, by_shares)
+}
+
+/// The project's defaults where they apply: a new expense with no debtor preselected.
+pub fn debtor_defaults(preselected: Option<i32>, defaults: &BTreeMap<i32, u32>) -> BTreeMap<i32, u32> {
+    if preselected.is_none() { defaults.clone() } else { BTreeMap::new() }
+}
+
+/// [`late_seed`] for the debtors of a new expense, at their default share counts.
+pub fn late_seed_debtors(listed: &[UserEntry], users: &[User], display_names: &[String], preselected: Option<i32>, amount: f64, defaults: &BTreeMap<i32, u32>) -> Option<(Vec<UserEntry>, bool)> {
+    (listed.is_empty() && !users.is_empty()).then(|| seed_debtors(users, display_names, preselected, amount, defaults))
+}
+
+fn share_on_tick(defaults: &BTreeMap<i32, u32>, user_id: i32) -> f64 {
+    defaults.get(&user_id).copied().unwrap_or(1) as f64
+}
+
+pub fn toggle_entry(entries: &mut [UserEntry], i: usize, total: f64, share_mode: bool, defaults: &BTreeMap<i32, u32>) {
+    if let Some(entry) = entries.get_mut(i) {
+        entry.checked = !entry.checked;
+        if share_mode {
+            if entry.checked && entry.shares == 0.0 {
+                entry.shares = share_on_tick(defaults, entry.user.id);
+            } else if !entry.checked {
+                entry.shares = 0.0;
+            }
+        }
+    }
+    redistribute(total, entries, share_mode);
+}
+
+pub fn toggle_all(entries: &mut [UserEntry], total: f64, share_mode: bool, defaults: &BTreeMap<i32, u32>) {
+    let checked = !entries.iter().all(|e| e.checked);
+    for entry in entries.iter_mut() {
+        entry.checked = checked;
+        if !checked {
+            entry.amount = 0.0;
+            entry.shares = 0.0;
+        } else if share_mode && entry.shares == 0.0 {
+            entry.shares = share_on_tick(defaults, entry.user.id);
+        }
+    }
+    if checked {
+        redistribute(total, entries, share_mode);
+    }
+}
+
+pub fn switch_share_mode(entries: &mut [UserEntry], total: f64, share_mode: bool, defaults: &BTreeMap<i32, u32>) {
+    if share_mode {
+        for entry in entries.iter_mut() {
+            if entry.checked && entry.shares == 0.0 {
+                entry.shares = share_on_tick(defaults, entry.user.id);
+            }
+        }
+    }
+    redistribute(total, entries, share_mode);
 }
 
 /// Checked with the recorded amount when the user has a payment on the matching side.
@@ -359,6 +432,133 @@ mod tests {
         assert_eq!(payers.iter().map(|e| (e.checked, e.amount)).collect::<Vec<_>>(), vec![(true, 3.0), (false, 0.0)]);
         let debtors = late_seed(&[], &users, &names, None, 3.0, true).expect("seeded");
         assert_eq!(debtors.iter().map(|e| (e.checked, e.amount)).collect::<Vec<_>>(), vec![(true, 1.5), (true, 1.5)]);
+    }
+
+    fn four_users() -> (Vec<User>, Vec<String>) {
+        let users = [11, 12, 13, 14].map(|id| User { id, payload: EncryptedPair::default(), ..Default::default() }).to_vec();
+        (users, ["Marc et Léa", "Sami et Inès", "Chloé", "Hugo"].map(String::from).to_vec())
+    }
+
+    fn split(entries: &[UserEntry]) -> Vec<(bool, f64, f64)> {
+        entries.iter().map(|e| (e.checked, e.shares, e.amount)).collect()
+    }
+
+    #[test]
+    fn with_every_default_at_1_a_new_expense_opens_as_before() {
+        let (users, names) = four_users();
+        for defaults in [BTreeMap::new(), [(11, 1), (13, 1)].into_iter().collect(), [(99, 3)].into_iter().collect()] {
+            let (entries, by_shares) = seed_debtors(&users, &names, None, 60.0, &defaults);
+            assert!(!by_shares);
+            assert!(entries == seed_entries(&users, &names, None, 60.0, true), "{defaults:?}");
+        }
+    }
+
+    #[test]
+    fn with_defaults_a_new_expense_opens_by_shares_at_each_debtors_count() {
+        let (users, names) = four_users();
+        let defaults: BTreeMap<i32, u32> = [(11, 2), (12, 2)].into_iter().collect();
+        let (entries, by_shares) = seed_debtors(&users, &names, None, 60.0, &defaults);
+        assert!(by_shares);
+        assert_eq!(split(&entries), vec![(true, 2.0, 20.0), (true, 2.0, 20.0), (true, 1.0, 10.0), (true, 1.0, 10.0)]);
+
+        for total in [0.01, 0.07, 10.0, 33.33, 99.99, 1234.56] {
+            let (seeded, _) = seed_debtors(&users, &names, None, total, &defaults);
+            let mut by_hand = seed_entries(&users, &names, None, total, true);
+            for (entry, count) in by_hand.iter_mut().zip([2.0, 2.0, 1.0, 1.0]) {
+                entry.shares = count;
+            }
+            distribute_by_shares(total, &mut by_hand);
+            assert!(seeded == by_hand, "cent for cent at {total}");
+            assert_eq!(seeded.iter().map(|e| to_cents(e.amount)).sum::<i64>(), to_cents(total));
+        }
+
+        let (opened, _) = seed_debtors(&users, &names, None, 0.0, &defaults);
+        assert_eq!(opened.iter().map(|e| e.shares).collect::<Vec<_>>(), vec![2.0, 2.0, 1.0, 1.0], "counts set before the total is typed");
+    }
+
+    #[test]
+    fn a_preselected_debtor_ignores_the_defaults() {
+        let (users, names) = four_users();
+        let defaults: BTreeMap<i32, u32> = [(11, 2)].into_iter().collect();
+        let (entries, by_shares) = seed_debtors(&users, &names, Some(12), 60.0, &defaults);
+        assert!(!by_shares);
+        assert!(entries == seed_entries(&users, &names, Some(12), 60.0, true));
+    }
+
+    #[test]
+    fn a_participant_who_arrives_after_the_form_opened_gets_their_default() {
+        let (users, names) = four_users();
+        let defaults: BTreeMap<i32, u32> = [(14, 3)].into_iter().collect();
+        let (seeded, by_shares) = late_seed_debtors(&[], &users, &names, None, 60.0, &defaults).expect("seeded");
+        assert!(by_shares);
+        assert_eq!(split(&seeded), vec![(true, 1.0, 10.0), (true, 1.0, 10.0), (true, 1.0, 10.0), (true, 3.0, 30.0)]);
+        let listed = seed_entries(&users[..1], &names[..1], None, 0.0, true);
+        assert!(late_seed_debtors(&listed, &users, &names, None, 60.0, &defaults).is_none());
+    }
+
+    #[test]
+    fn a_debtor_unchecked_by_hand_takes_no_share() {
+        let (users, names) = four_users();
+        let defaults: BTreeMap<i32, u32> = [(11, 2), (12, 2)].into_iter().collect();
+        let (mut entries, _) = seed_debtors(&users, &names, None, 60.0, &defaults);
+        entries[0].checked = false;
+        entries[0].shares = 0.0;
+        redistribute(60.0, &mut entries, true);
+        assert_eq!(split(&entries), vec![(false, 0.0, 0.0), (true, 2.0, 30.0), (true, 1.0, 15.0), (true, 1.0, 15.0)]);
+        let (next, _) = seed_debtors(&users, &names, None, 60.0, &defaults);
+        assert_eq!(next[0].shares, 2.0, "their default is kept for the next expense");
+    }
+
+    #[test]
+    fn a_debtor_ticked_again_gets_their_default_back() {
+        let (users, names) = four_users();
+        let defaults: BTreeMap<i32, u32> = [(11, 2), (12, 2)].into_iter().collect();
+        let (mut entries, by_shares) = seed_debtors(&users, &names, None, 60.0, &defaults);
+        toggle_entry(&mut entries, 0, 60.0, by_shares, &defaults);
+        assert_eq!(split(&entries)[0], (false, 0.0, 0.0));
+        toggle_entry(&mut entries, 0, 60.0, by_shares, &defaults);
+        assert_eq!(split(&entries), vec![(true, 2.0, 20.0), (true, 2.0, 20.0), (true, 1.0, 10.0), (true, 1.0, 10.0)]);
+    }
+
+    #[test]
+    fn everyone_ticked_again_gets_their_default_back() {
+        let (users, names) = four_users();
+        let defaults: BTreeMap<i32, u32> = [(11, 2), (12, 2)].into_iter().collect();
+        let (mut entries, by_shares) = seed_debtors(&users, &names, None, 60.0, &defaults);
+        toggle_all(&mut entries, 60.0, by_shares, &defaults);
+        assert!(entries.iter().all(|e| !e.checked && e.shares == 0.0));
+        toggle_all(&mut entries, 60.0, by_shares, &defaults);
+        assert_eq!(split(&entries), vec![(true, 2.0, 20.0), (true, 2.0, 20.0), (true, 1.0, 10.0), (true, 1.0, 10.0)]);
+    }
+
+    #[test]
+    fn a_debtor_ticked_again_in_amounts_takes_their_default_when_shares_come_back() {
+        let (users, names) = four_users();
+        let defaults: BTreeMap<i32, u32> = [(11, 2), (12, 2)].into_iter().collect();
+        let (mut entries, _) = seed_debtors(&users, &names, None, 60.0, &defaults);
+        toggle_entry(&mut entries, 0, 60.0, true, &defaults);
+        switch_share_mode(&mut entries, 60.0, false, &defaults);
+        toggle_entry(&mut entries, 0, 60.0, false, &defaults);
+        switch_share_mode(&mut entries, 60.0, true, &defaults);
+        assert_eq!(split(&entries), vec![(true, 2.0, 20.0), (true, 2.0, 20.0), (true, 1.0, 10.0), (true, 1.0, 10.0)]);
+    }
+
+    #[test]
+    fn without_defaults_a_debtor_ticked_again_takes_1_share() {
+        let (users, names) = four_users();
+        let defaults: BTreeMap<i32, u32> = [(11, 2), (12, 2)].into_iter().collect();
+        let preselected = debtor_defaults(Some(12), &defaults);
+        assert!(preselected.is_empty());
+        let mut entries = seed_entries(&users, &names, None, 60.0, true);
+        for entry in entries.iter_mut() {
+            entry.shares = 1.0;
+        }
+        for none in [BTreeMap::new(), preselected] {
+            let mut ticked = entries.clone();
+            toggle_entry(&mut ticked, 0, 60.0, true, &none);
+            toggle_entry(&mut ticked, 0, 60.0, true, &none);
+            assert_eq!(split(&ticked)[0], (true, 1.0, 15.0));
+        }
     }
 
     #[test]

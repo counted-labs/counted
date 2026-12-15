@@ -68,6 +68,7 @@ fn main() {
     // the boot instead of the first login.
     #[cfg(feature = "server")]
     {
+        api::server::tls::install_provider();
         api::server::secrets::load_from_files();
         if std::env::var("AUTH_SALT_PEPPER").map_or(true, |p| p.len() < 32) {
             panic!("AUTH_SALT_PEPPER must be set to at least 32 characters (openssl rand -hex 32)");
@@ -79,16 +80,26 @@ fn main() {
                 shared::HYBRID_INVITATIONS_FROM
             );
         }
+        if !api::app_version::floor_reached(shared::GAIN_RULE_READ_FROM) {
+            panic!(
+                "MIN_APP_VERSION must be at least {}: this build writes the gain rule, which older apps ignore \
+                 (docs/plans/gain-rule.md)",
+                shared::GAIN_RULE_READ_FROM
+            );
+        }
         // `dioxus::launch` is `serve(router(app))` with nothing added; spelling it out is what
         // lets the version gate sit on every route. See docs/dioxus-overrides.md.
         dioxus::serve(|| async {
             api::server::auth::at_rest::boot().await;
+            api::server::reminders::boot().await;
+            api::server::notices::boot();
             Ok(dioxus::server::router(app)
                 .route(
                     &format!("{}{{token}}", api::app_version::ONE_CLICK_UNSUBSCRIBE),
                     api::server::mail::one_click_route(),
                 )
-                .layer(dioxus::server::axum::middleware::from_fn(reject_outdated_clients)))
+                .layer(dioxus::server::axum::middleware::from_fn(reject_outdated_clients))
+                .layer(dioxus::server::axum::middleware::map_response(retry_after_not_durable)))
         });
     }
     // The SSR markup is in the request's locale; the wasm must hold that locale before its first
@@ -143,6 +154,19 @@ async fn reject_outdated_clients(
             .into_response();
     }
     next.run(req).await
+}
+
+/// dioxus-fullstack 0.7.10 drops the headers a server function adds, so `Retry-After` for a 503
+/// `NOT_DURABLE` (`api::server::pinned`, the backend's only 503) is set here.
+#[cfg(feature = "server")]
+async fn retry_after_not_durable(
+    mut response: dioxus::server::axum::response::Response,
+) -> dioxus::server::axum::response::Response {
+    use dioxus::server::axum::http::{header::RETRY_AFTER, HeaderValue, StatusCode};
+    if response.status() == StatusCode::SERVICE_UNAVAILABLE && !response.headers().contains_key(RETRY_AFTER) {
+        response.headers_mut().insert(RETRY_AFTER, HeaderValue::from_static(api::server::pinned::RETRY_AFTER_SECONDS));
+    }
+    response
 }
 
 #[component]

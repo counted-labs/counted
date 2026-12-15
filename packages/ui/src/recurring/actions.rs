@@ -8,7 +8,7 @@ use uuid::Uuid;
 use super::model::{DecryptedRule, RecurringPayload, Side, Template};
 use super::requests::{edit_request, history};
 use super::schedule::{nth_date, resume_index};
-use crate::common::{error_message, is_recurring_stale_error, Flash};
+use crate::common::{error_message, is_recurring_stale_error, request_once, Flash};
 use crate::tid;
 
 pub fn paused(p: &RecurringPayload) -> RecurringPayload {
@@ -68,17 +68,23 @@ pub fn save_rule(
     mut flash: Signal<Option<Flash>>,
     on_done: impl FnOnce() + 'static,
 ) {
-    let summary = tid!(change_key(&rule.payload, &payload), name: payload.template.name.clone());
-    let req = match edit_request(&key, project_id, &rule, &payload, history(&key, actor, summary, HistoryAction::Updated)) {
-        Ok(r) => r,
-        Err(e) => {
-            flash.set(Some(Flash::err(e)));
-            return;
+    let action = request_once::action(&[b"save_rule", rule.id.as_bytes(), &rule.version.to_be_bytes(), &serde_json::to_vec(&payload).unwrap_or_default()]);
+    let (id, req) = match request_once::kept(&action) {
+        Some(kept) => kept,
+        None => {
+            let summary = tid!(change_key(&rule.payload, &payload), name: payload.template.name.clone());
+            match edit_request(&key, project_id, &rule, &payload, history(&key, actor, summary, HistoryAction::Updated)) {
+                Ok(r) => (Uuid::new_v4(), r),
+                Err(e) => {
+                    flash.set(Some(Flash::err(e)));
+                    return;
+                }
+            }
         }
     };
     spawn(async move {
         crate::common::project_token::scope(req.project_id);
-        match edit_recurring_expense(Json(req)).await {
+        match request_once::send(action, id, req, |r| edit_recurring_expense(Json(r))).await {
             Ok(_) => {}
             Err(e) if is_recurring_stale_error(&e) => {
                 flash.set(Some(Flash::err(tid!("error-recurring-stale"))))
@@ -97,16 +103,16 @@ pub fn stop_rule(
     mut flash: Signal<Option<Flash>>,
     on_done: impl FnOnce() + 'static,
 ) {
-    let summary = tid!("history-recurring-stopped", name: rule.payload.template.name.clone());
-    let req = DeleteRecurringExpenseRequest {
-        id: rule.id,
-        project_id,
-        history: history(&key, actor, summary, HistoryAction::Deleted),
-    };
+    let action = request_once::action(&[b"stop_rule", rule.id.as_bytes()]);
+    let (id, req) = request_once::kept(&action).unwrap_or_else(|| {
+        let summary = tid!("history-recurring-stopped", name: rule.payload.template.name.clone());
+        let req = DeleteRecurringExpenseRequest { id: rule.id, project_id, history: history(&key, actor, summary, HistoryAction::Deleted) };
+        (Uuid::new_v4(), req)
+    });
     // Forever: the page that asked closes or navigates at once, which would cancel a scoped task.
     dioxus::core::spawn_forever(async move {
         crate::common::project_token::scope(req.project_id);
-        if let Err(e) = delete_recurring_expense(Json(req)).await {
+        if let Err(e) = request_once::send(action, id, req, |r| delete_recurring_expense(Json(r))).await {
             flash.set(Some(Flash::err(error_message(&e))));
         }
         on_done();

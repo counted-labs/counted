@@ -85,7 +85,7 @@ fn decapsulate(my_x25519: &[u8; 32], my_kem_seed: &[u8; KEM_SEED_LENGTH], kem_ct
     Some((kem_secret.to_vec(), MontgomeryPoint::mul_base_clamped(*my_x25519).to_bytes(), to_kem))
 }
 
-fn seal_with(
+pub(crate) fn seal_with(
     to_x25519: &[u8],
     to_kem: &[u8],
     context: &[u8],

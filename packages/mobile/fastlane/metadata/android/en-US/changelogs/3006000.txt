@@ -1,0 +1,6 @@
+• Gains: a gain now counts against whoever received it, who owes the others their part. Balances change in groups that hold one, archived groups included
+• A settled group can show money owed again: settle it with a transfer
+• If you had swapped the people on a gain to make up for it, swap them back
+• Totals subtract gains
+• Tricount import: incomes are imported as gains
+• Small fixes and improvements

@@ -15,6 +15,7 @@ mod tests {
 
     const SMALL: &str = include_str!("fixtures/export_small.json");
     const GROUP: &str = include_str!("fixtures/export_group.json");
+    const OPEN_BOOKS: &str = include_str!("fixtures/open_books.json");
 
     fn ok(text: &str) -> ImportPlan {
         match plan(text.as_bytes()) {
@@ -38,6 +39,15 @@ mod tests {
 
     fn abc(expenses: &str) -> String {
         file(r#"["Alice", "Bob", "Chloé"]"#, expenses)
+    }
+
+    /// IMPORT.md's example: the deposit comes back to Chloé and belongs to all three, so she owes
+    /// the other two their part.
+    #[test]
+    fn a_gain_counts_against_whoever_received_it_in_the_balances_shown() {
+        let p = ok(&abc(r#"{ "date": "2026-03-01", "name": "Deposit returned", "amount": 600, "type": "gain", "paid_by": "Chloé" }"#));
+        assert_eq!(p.entries[0].kind, ExpenseType::Gain);
+        assert_eq!(balances(&p), vec![20000, 20000, -40000]);
     }
 
     #[test]
@@ -72,6 +82,17 @@ mod tests {
         let gite = p.entries.iter().find(|e| e.name == "Gite").unwrap();
         assert_eq!(gite.category, Some("Hébergement"));
         assert!(!gite.debtors.iter().any(|(who, _)| *who == 6), "Gaia was not part of the gîte");
+    }
+
+    #[test]
+    fn the_open_books_file_the_site_publishes_imports_as_a_one_person_ledger() {
+        let p = ok(OPEN_BOOKS);
+        assert_eq!(p.dialect, Dialect::CountedExport);
+        assert_eq!(p.participants, vec!["Counted"]);
+        assert_eq!(p.currency, "EUR");
+        assert_eq!(p.entries.iter().filter(|e| e.kind == ExpenseType::Gain).count(), 14);
+        assert_eq!(balances(&p), vec![0]);
+        assert_eq!((p.cents_adjusted, p.legacy_negatives), (0, 0));
     }
 
     #[test]

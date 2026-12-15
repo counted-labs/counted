@@ -25,7 +25,7 @@ anyhow = "1.0"
 # binary's choice.
 tracing = "0.1"
 dotenvy = "0.15"
-uuid = "1.6"
+uuid = { version = "1.6", features = ["v4"] }
 # rust_decimal = "1.37.1"
 sha2 = "0.10"
 
@@ -45,11 +45,17 @@ reqwest = { version = "0.12", default-features = false, features = [
 	"http2",
 	"charset",
 ], optional = true }
+# The rustls provider is aws-lc, never ring, so mail offers X25519MLKEM768 first (server::tls, SPEC 3.1).
 lettre = { version = "0.11", features = [
 	"smtp-transport",
 	"builder",
-	"tokio1-rustls-tls",
+	"tokio1-rustls",
+	"aws-lc-rs",
+	"webpki-roots",
 ], default-features = false, optional = true }
+# reqwest 0.12 falls back to ring, which has no ML-KEM; server::tls installs aws-lc process-wide so
+# every outbound client offers X25519MLKEM768 first (SPEC 3.1).
+rustls = { version = "0.23.48", default-features = false, features = ["aws_lc_rs", "std", "tls12"], optional = true }
 rsa = { version = "0.9", features = ["pem"], optional = true }
 base64 = { version = "0.22", optional = true }
 rand = { version = "0.8", optional = true }
@@ -58,8 +64,7 @@ subtle = { version = "2.6", optional = true }
 # P-256 for push: the ES256 JWTs of APNs and VAPID, and the RFC 8291 key agreement. ring, already in
 # the binary through rustls, rather than RustCrypto's p256/jsonwebtoken: their crypto-bigint 0.5
 # carries RUSTSEC-2026-0387 (secret-dependent branches) with no fixed release on that line, and it
-# sat under the long-lived VAPID key that signs on every push. ring also needs no cmake, unlike
-# aws-lc-rs.
+# sat under the long-lived VAPID key that signs on every push.
 ring = { version = "0.17", optional = true }
 # Web Push (RFC 8291 payload encryption). RustCrypto rather than the `web-push` / `ece` crates,
 # whose default backend is OpenSSL.
@@ -73,6 +78,11 @@ ed25519-dalek = { version = "2.2", default-features = false, optional = true }
 ml-dsa = { version = "=0.1.2", default-features = false, features = ["alloc"], optional = true }
 dioxus-fullstack = { version = "0.7.10", optional = true }
 once_cell = "1.21.3"
+
+[dev-dependencies]
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
+webpki-roots = "1"
+tokio = { version = "1.43.0", features = ["macros", "test-util"] }
 
 [features]
 server = [
@@ -93,6 +103,10 @@ server = [
 	"chacha20poly1305",
 	"dioxus-fullstack",
 	"lettre",
+	"rustls",
 	"ed25519-dalek",
 	"ml-dsa",
+	"tricount-keygen",
 ]
+# The Tricount session key (tricount::tricount_request): the server for the web, the apps for themselves.
+tricount-keygen = ["rsa", "rand"]

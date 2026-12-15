@@ -1,8 +1,8 @@
 use dioxus::prelude::*;
 use shared::Account;
 
-use crate::auth::credentials::delete_with_password;
-use crate::common::{error_message, haptic, Haptic, SheetBar, SheetFooter, SHEET_TITLE};
+use crate::auth::credentials::{delete_with_password, is_deletion_held};
+use crate::common::{error_message, SheetBar, SheetFooter, SHEET_TITLE};
 use crate::tid;
 
 /// Deleting the account asks for the password (security review 2026-11-02 L3): the proof goes with
@@ -12,22 +12,25 @@ pub fn DeleteAccountSheet(on_close: EventHandler<()>, on_deleted: EventHandler<(
     crate::common::use_modal_focus("delete-account-sheet");
     let auth = use_context::<Signal<Option<Account>>>();
     let mut password = use_signal(String::new);
+    let mut key = use_signal(String::new);
+    let mut asks_key = use_signal(|| false);
     let mut error: Signal<Option<String>> = use_signal(|| None);
     let mut deleting = use_signal(|| false);
 
     let on_submit = move |e: FormEvent| {
         e.prevent_default();
-        let Some(email) = auth().map(|a| a.email) else { return };
+        let Some(account) = auth() else { return };
         let typed = password();
+        let typed_key = if asks_key() { Some(key()) } else { None };
         spawn(async move {
             deleting.set(true);
             error.set(None);
-            match delete_with_password(email, &typed).await {
-                Ok(()) => {
-                    haptic(Haptic::Warning);
-                    on_deleted.call(());
-                }
+            match delete_with_password(&account, &typed, typed_key.as_deref()).await {
+                Ok(()) => on_deleted.call(()),
                 Err(e) => {
+                    if is_deletion_held(&e) {
+                        asks_key.set(true);
+                    }
                     error.set(Some(error_message(&e)));
                     deleting.set(false);
                 }
@@ -64,6 +67,20 @@ pub fn DeleteAccountSheet(on_close: EventHandler<()>, on_deleted: EventHandler<(
                             autocomplete: "current-password",
                             value: "{password}",
                             oninput: move |e| password.set(e.value()),
+                        }
+                    }
+                    if asks_key() {
+                        fieldset { class: "fieldset",
+                            label { class: "fieldset-legend", r#for: "delete-account-recovery-key", {tid!("recovery-key-field")} }
+                            input {
+                                id: "delete-account-recovery-key",
+                                class: "input w-full font-mono",
+                                required: true,
+                                autocomplete: "off",
+                                spellcheck: "false",
+                                value: "{key}",
+                                oninput: move |e| key.set(e.value()),
+                            }
                         }
                     }
                     }

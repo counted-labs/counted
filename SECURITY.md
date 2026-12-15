@@ -92,6 +92,8 @@ is in [SPEC.md](SPEC.md).
 Each statement has one label:
 
 - **[Public code]**: visible in this repository; what counted.fr serves can be rebuilt from it.
+- **[Tested: X]**: checked before each release by test X of the public suite in
+  [security-tests/](security-tests/README.md), which calls the server over HTTP only.
 - **[Tested (private)]**: an automated test runs before each release; the test is not public yet.
 - **[Commitment]**: an operational promise. Nobody outside can check it.
 - **[Not independently verified]**: true to our knowledge, in server code nobody outside has seen.
@@ -123,9 +125,10 @@ Each statement has one label:
   planned. **[Not independently verified]**
 - Daily totals (sign-ups, interface languages). On a day with a single sign-up, they describe that
   one account. **[Not independently verified]**
-- A Tricount import passes through our server **in clear**: the server makes the request on behalf
-  of your device, and your device then encrypts the result. It is neither stored nor logged.
-  **[Commitment]**
+- A Tricount import from the web passes through our server **in clear**: the server makes the
+  request on behalf of your browser, and your browser then encrypts the result. It is neither
+  stored nor logged. The Android and iOS apps from 3.6.0 make the request themselves, so our server
+  sees nothing of it, and Tricount's operator sees your phone's IP address. **[Commitment]**
 
 ### 5.2 Keys: creation, storage, recovery
 
@@ -187,29 +190,36 @@ Each statement has one label:
 
 ### 5.4 What the server enforces
 
-- Session cookie: `HttpOnly`, `Secure`, `SameSite=Lax`, 30 days. The server stores only a hash of
-  it. **[Not independently verified]**
+- Session cookie: `HttpOnly`, `Secure`, `SameSite=Lax`, 30 days. **[Tested: A10]** The server stores
+  only a hash of it. **[Not independently verified]**
 - Rate limits: sign-in, registration and verification-mail requests are limited to 5 per minute per
   IP address. Each password guess also costs the guesser an Argon2id computation on their side,
   because the server only checks the login proof. Project creation is limited to 6 per minute
   per IPv4 address, after a burst of 30. counted.fr is not served over IPv6 today; a key per IPv6
   /64 is configured for the day it is, and is not in force. **[Not independently verified]**
-- Every request on an expense, payment, participant, recurring-expense or history row is scoped to the project
-  it names: holding one project's id gives nothing in another. **[Not independently verified]**
-- A project id names one project for good: a creation under the id of a project that exists or
-  was deleted is refused, with the same answer for both. **[Not independently verified]**
+- Every request on an expense, payment or participant row is scoped to the project it names:
+  holding one project's id gives nothing in another. **[Tested: B2]** The same holds for
+  recurring-expense and history rows. **[Tested: B2]**
+- A project id names one project for good: a creation under the id of a project that exists is
+  refused, with the same answer for any such id. **[Tested: B7]** One under the id of a deleted
+  project gets that same answer. **[Not independently verified]**
 - Every request about a project carries a token derived from its key. Once the server no longer
   accepts app versions before 3.2.9, it refuses a request without the right token, on every project
-  that has a key check, and only an admin can change a project's key. **[Not independently
-  verified]**
-- Size caps on encrypted payloads and batches. **[Not independently verified]**
+  that has a key check. **[Tested: B6]** Only an admin can change a project's key. **[Tested:
+  B8]**
+- Size caps on encrypted payloads and batches; nothing of a refused batch is written.
+  **[Tested: C3]**
 - There are no operator endpoints: the only admin routes are a project admin's, on their own
   project. The full list of routes is in the public `*_controller.rs` files of `packages/api/src/`.
   **[Public code]**
 
-Some of these already have private tests. A public test suite is planned: its code in this
-repository, run before each release, its result attached to the GitHub release. When it ships, the
-rows it covers will move to a public label.
+The **[Tested]** rows are checked by [security-tests/](security-tests/README.md), a black-box suite
+in this repository. It calls the API over HTTP only, with synthetic accounts and random ciphertext,
+against a local stack running the release; the server has no test-only code path. We run it before
+each release and attach its result, `security-tests.json`, to the GitHub release, first with
+v1.24.10. A green run proves a row for the requests its test makes, not that nothing else is broken;
+the suite's README says what each test checks and lists the routes still owed. The rate limits live
+in nginx, which the test stack does not run. Some of the other rows have private tests.
 
 ### 5.5 If our server were compromised
 

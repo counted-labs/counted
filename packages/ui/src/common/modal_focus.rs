@@ -57,14 +57,14 @@ if (!window._countedModals) {
           setTimeout(() => {
             const active = document.activeElement;
             const stillTop = open.length && open[open.length - 1].id === id;
-            if (stillTop && current.isConnected && (!active || active === document.body)) current.focus();
+            if (stillTop && current.isConnected && (!active || active === document.body)) current.focus({ preventScroll: true });
           }, 0);
         });
         observer.observe(document.body, { childList: true, subtree: true });
         open.push({ id, opener: proxied ? null : document.activeElement, inerted, observer });
       }
       if (proxied) return true;
-      if (!dialog.contains(document.activeElement)) dialog.focus();
+      if (!dialog.contains(document.activeElement)) dialog.focus({ preventScroll: true });
       return dialog.contains(document.activeElement);
     },
     leave(id) {
@@ -77,7 +77,7 @@ if (!window._countedModals) {
       const top = open[open.length - 1];
       const topDialog = top && document.getElementById(top.id);
       if (topDialog) top.inerted.push(...inertOutside(topDialog, false));
-      if (wasTop && m.opener && m.opener.isConnected) m.opener.focus();
+      if (wasTop && m.opener && m.opener.isConnected) m.opener.focus({ preventScroll: true });
     },
   };
 }

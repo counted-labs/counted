@@ -1,5 +1,6 @@
 pub(crate) mod budget_panel;
 pub(crate) mod category_manager;
+pub(crate) mod default_shares_sheet;
 pub(crate) mod group_security;
 mod expense_row;
 mod expense_search;

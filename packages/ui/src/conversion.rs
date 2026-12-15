@@ -520,6 +520,8 @@ mod tests {
     fn answer(project: ProjectDto, rows: Option<(Vec<Expense>, Vec<Payment>)>, version: i64) -> ProjectSync {
         let (expenses, payments) = rows.map_or((None, None), |(e, p)| (Some(e), Some(p)));
         ProjectSync {
+            claim_secret_hash: None,
+            claims: None,
             data_version: version,
             project: Some(project),
             users: Some(vec![]),
@@ -576,6 +578,8 @@ mod tests {
 
     fn flagged(id: Uuid, flag: Option<bool>) -> Vec<AccountProject> {
         vec![AccountProject {
+            claim_tag: None,
+            claim_tag_by: None,
             project_id: id,
             user_id: None,
             key: None,

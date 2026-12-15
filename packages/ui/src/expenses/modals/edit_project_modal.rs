@@ -2,7 +2,7 @@ use api::friends::invitations_controller::get_sent_invitations;
 use dioxus::prelude::*;
 use crate::tid;
 use shared::{Account, EditableProject, HistoryAction, HistoryEntity, HistoryPayload, ProjectDto, ProjectPayload, User, UserPayload};
-use crate::entity_ids::{add_participants, decrypt_row, new_participant, sealed_history};
+use crate::entity_ids::{add_participants, decrypt_row, new_participants, sealed_history_once, DrawnIds};
 use uuid::Uuid;
 
 use crate::common::{
@@ -96,6 +96,9 @@ pub fn EditProjectModal(props: EditProjectModalProps) -> Element {
         initial_project.as_ref().map(crate::categories::ProjectCategories::from_payload).unwrap_or_default()
     });
     let mut managing_categories = use_signal(|| false);
+    let personal = initial_project.as_ref().is_some_and(ProjectPayload::is_personal);
+    let mut default_shares_now = use_signal(|| initial_project.as_ref().map(ProjectPayload::default_shares_map).unwrap_or_default());
+    let mut managing_shares = use_signal(|| false);
     let mut stepped_down = use_signal(|| false);
     let mut loading = use_signal(|| false);
     let mut error_msg: Signal<Option<String>> = use_signal(|| None);
@@ -103,6 +106,8 @@ pub fn EditProjectModal(props: EditProjectModalProps) -> Element {
     let opened_row = props.project.clone();
     let mut saved = use_signal(move || ProjectSaved { shown: Opened { name: initial_name.clone(), description: initial_description.clone(), emoji: initial_emoji.clone() }, row: opened_row });
     let mut history_written = use_signal(|| false);
+    let mut history_ids = use_signal(DrawnIds::default);
+    let mut participant_ids = use_signal(DrawnIds::default);
 
     let original_user_ids: Vec<ParticipantId> =
         initial_users.iter().filter(|u| !u.removed).map(|u| u.id).collect();
@@ -225,7 +230,7 @@ pub fn EditProjectModal(props: EditProjectModalProps) -> Element {
             diff.join(" • ")
         };
 
-        let history = sealed_history(
+        let history = sealed_history_once(
             &key,
             HistoryPayload {
                 summary,
@@ -235,6 +240,7 @@ pub fn EditProjectModal(props: EditProjectModalProps) -> Element {
                 entity_id: None,
                 extra: Default::default(),
             },
+            &mut history_ids.write(),
         )
             .ok();
 
@@ -248,6 +254,7 @@ pub fn EditProjectModal(props: EditProjectModalProps) -> Element {
                 if !queued {
                     return;
                 }
+                history_ids.set(DrawnIds::default());
             }
             // Warn about anything that can't be applied offline.
             let existing_ids: HashSet<ParticipantId> = current_existing.iter().map(|u| u.id).collect();
@@ -280,6 +287,7 @@ pub fn EditProjectModal(props: EditProjectModalProps) -> Element {
                         _ => None,
                     };
                     Ok(EditableProject {
+                        claim_secret_hash: None,
                         id: project_id,
                         payload,
                         status: None,
@@ -298,11 +306,13 @@ pub fn EditProjectModal(props: EditProjectModalProps) -> Element {
                     }
                 }
                 history_written.set(true);
+                history_ids.set(DrawnIds::default());
             }
 
             let mut created_users: Vec<User> = Vec::new();
             if !current_new.is_empty() {
-                let creatables = match current_new.iter().map(|d| new_participant(&key, project_id, d.name.clone())).collect::<Result<Vec<_>, _>>() {
+                let names: Vec<String> = current_new.iter().map(|d| d.name.clone()).collect();
+                let creatables = match new_participants(&key, project_id, &names, &mut participant_ids.write()) {
                     Ok(v) => v,
                     Err(e) => { error_msg.set(Some(e)); loading.set(false); return; }
                 };
@@ -315,6 +325,7 @@ pub fn EditProjectModal(props: EditProjectModalProps) -> Element {
                             .write()
                             .extend(users.iter().filter_map(|u| decrypt_user(&key, &directory, u).ok()));
                         drafts.write().clear();
+                        participant_ids.set(DrawnIds::default());
                         served_users.write().extend(users.iter().cloned());
                         created_users = users;
                     }
@@ -474,6 +485,8 @@ pub fn EditProjectModal(props: EditProjectModalProps) -> Element {
         let actions = member_actions(i_am_admin, is_me, user.claimed, user.admin);
         Some((user_id, user.name, subtitle, !user.claimed, actions))
     });
+    let share_people: Vec<(i32, String)> = existing_users().iter().filter_map(|u| Some((u.id.legacy_row()?, u.name.clone()))).collect();
+    let share_rows: Vec<i32> = share_people.iter().map(|(row, _)| *row).collect();
     let name_required = tid!("expense-name-required");
     let name_error = error_msg().filter(|e| *e == name_required);
 
@@ -588,6 +601,27 @@ pub fn EditProjectModal(props: EditProjectModalProps) -> Element {
                         crate::icons::ChevronRightIcon { size: ICON_INLINE }
                     }
 
+                    if !personal {
+                        button {
+                            id: "edit-project-default-shares",
+                            r#type: "button",
+                            class: "flex items-center gap-3 px-3 py-2.5 min-h-13 rounded-box bg-base-200 text-left",
+                            aria_haspopup: "dialog",
+                            onclick: move |_| {
+                                crate::common::haptic(crate::common::Haptic::Light);
+                                managing_shares.set(true);
+                            },
+                            span { class: "text-xl", aria_hidden: "true", "⚖️" }
+                            span { class: "flex-1 min-w-0 flex flex-col",
+                                span { class: "font-semibold", {tid!("default-shares-title")} }
+                                span { id: "edit-project-default-shares-summary", class: "text-xs text-base-content/70 truncate",
+                                    {crate::expenses::helpers::default_shares::summary(&share_rows, &default_shares_now.read())}
+                                }
+                            }
+                            crate::icons::ChevronRightIcon { size: ICON_INLINE }
+                        }
+                    }
+
                     div { class: "flex flex-col gap-2",
                         h4 { class: "text-xs font-bold uppercase tracking-wide text-base-content/70", {tid!("participants-you-badge")} }
                         div { class: "flex items-center gap-2 min-h-13 border border-base-200 rounded-box pl-3 pr-1 py-1.5",
@@ -654,8 +688,7 @@ pub fn EditProjectModal(props: EditProjectModalProps) -> Element {
                         }
                         if !others.is_empty() {
                             ul { class: "flex flex-col",
-                                for user in others.into_iter() {
-                                    {
+                                {others.into_iter().map(|user| {
                                         let user_id = user.id;
                                         let row = user_id.legacy_row().unwrap_or_default();
                                         let locked = identity_locked(&user, my_participant);
@@ -680,15 +713,13 @@ pub fn EditProjectModal(props: EditProjectModalProps) -> Element {
                                                 }),
                                             }
                                         }
-                                    }
-                                }
+                                    })}
                             }
                         }
                         if !removed_users().is_empty() {
                             h4 { class: "text-xs font-bold uppercase tracking-wide text-base-content/70 mt-2", {tid!("participants-removed")} }
                             ul { class: "flex flex-col",
-                                for user in removed_users() {
-                                    {
+                                {removed_users().into_iter().map(|user| {
                                         let user_id = user.id;
                                         let row = user_id.legacy_row().unwrap_or_default();
                                         rsx! {
@@ -712,8 +743,7 @@ pub fn EditProjectModal(props: EditProjectModalProps) -> Element {
                                                 }
                                             }
                                         }
-                                    }
-                                }
+                                    })}
                             }
                         }
                         if roles_shown && props.project.has_admin {
@@ -725,7 +755,6 @@ pub fn EditProjectModal(props: EditProjectModalProps) -> Element {
                             friends: friend_list.friends.clone(),
                             signed_in: friend_list.signed_in,
                             id_prefix: "edit-project",
-                            show_empty: false,
                             mark_new: true,
                         }
                     }
@@ -779,6 +808,23 @@ pub fn EditProjectModal(props: EditProjectModalProps) -> Element {
                 initial: categories_now(),
                 on_close: move |_| managing_categories.set(false),
                 on_changed: move |next| categories_now.set(next),
+            }
+        }
+        if managing_shares() {
+            crate::expenses::default_shares_sheet::DefaultSharesSheet {
+                project_id,
+                served: saved.read().row.clone(),
+                project_name: saved.read().shown.name.clone(),
+                people: share_people.clone(),
+                initial: default_shares_now(),
+                on_close: move |_| managing_shares.set(false),
+                on_saved: move |(next, landed): (std::collections::BTreeMap<i32, u32>, Option<ProjectDto>)| {
+                    default_shares_now.set(next);
+                    if let Some(landed) = landed {
+                        saved.write().row = landed;
+                    }
+                    managing_shares.set(false);
+                },
             }
         }
         if discarding() {
@@ -1037,6 +1083,7 @@ mod tests {
         description: Option<&str>,
     ) -> Result<EditableProject, String> {
         Ok(EditableProject {
+            claim_secret_hash: None,
             id,
             payload: Some(encrypt_json(key, &ProjectPayload {
                 name: name.to_string(),

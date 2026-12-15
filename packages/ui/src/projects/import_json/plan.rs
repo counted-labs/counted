@@ -822,18 +822,19 @@ fn entry(value: &Json, ctx: &EntryCtx, problems: &mut Problems) -> Option<(Plann
 }
 
 /// Each participant's net balance once the plan is imported, in cents: a payer is owed, a debtor
-/// owes (the project is created without the gain rule, as every new project is today).
+/// owes, the other way round for a gain, which counts against whoever received it (SPEC 15.9.6).
 pub fn balances(plan: &ImportPlan) -> Vec<i64> {
     let mut out = vec![0i64; plan.participants.len()];
     for entry in &plan.entries {
+        let sign = if entry.kind == ExpenseType::Gain { -1 } else { 1 };
         for (who, cents) in &entry.payers {
             if let Some(b) = out.get_mut(*who) {
-                *b = b.saturating_add(*cents);
+                *b = b.saturating_add(sign * cents);
             }
         }
         for (who, cents) in &entry.debtors {
             if let Some(b) = out.get_mut(*who) {
-                *b = b.saturating_sub(*cents);
+                *b = b.saturating_sub(sign * cents);
             }
         }
     }

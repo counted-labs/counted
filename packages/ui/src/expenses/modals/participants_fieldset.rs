@@ -2,7 +2,7 @@ use dioxus::prelude::*;
 use crate::tid;
 use shared::sums_to_total;
 
-use super::super::helpers::expense_form_helpers::{parse_amount, redistribute, UserEntry};
+use super::super::helpers::expense_form_helpers::{parse_amount, redistribute, switch_share_mode, toggle_all, toggle_entry, UserEntry};
 use super::amount_input::AmountInput;
 use crate::common::{initials, user_color_class, Avatar, SizeClass};
 
@@ -22,6 +22,9 @@ pub struct ParticipantsFieldsetProps {
     pub total: Signal<f64>,
     pub entries: Signal<Vec<UserEntry>>,
     pub share_mode: Signal<bool>,
+    /// The share count a debtor ticked again takes back, by participant row (backlog 16.23).
+    #[props(default)]
+    pub default_shares: std::collections::BTreeMap<i32, u32>,
 }
 
 #[component]
@@ -41,23 +44,9 @@ pub fn ParticipantsFieldset(props: ParticipantsFieldsetProps) -> Element {
                         r#type: "checkbox",
                         class: "checkbox checkbox-primary",
                         checked: entries().iter().all(|e| e.checked),
-                        oninput: move |_| {
-                            let t = total();
-                            let sm = share_mode();
-                            let new_checked = !entries().iter().all(|e| e.checked);
-                            let mut e = entries.write();
-                            for entry in e.iter_mut() {
-                                entry.checked = new_checked;
-                                if !new_checked {
-                                    entry.amount = 0.0;
-                                    entry.shares = 0.0;
-                                } else if sm && entry.shares == 0.0 {
-                                    entry.shares = 1.0;
-                                }
-                            }
-                            if new_checked {
-                                redistribute(t, &mut e, sm);
-                            }
+                        oninput: {
+                            let defaults = props.default_shares.clone();
+                            move |_| toggle_all(&mut entries.write(), total(), share_mode(), &defaults)
                         },
                     }
                     span { class: "text-sm", {tid!("participants-select-all")} }
@@ -71,21 +60,15 @@ pub fn ParticipantsFieldset(props: ParticipantsFieldsetProps) -> Element {
                             r#type: "button",
                             class: if share_mode() == shares { "join-item btn btn-xs btn-secondary" } else { "join-item btn btn-xs btn-outline" },
                             aria_pressed: "{share_mode() == shares}",
-                            onclick: move |_| {
-                                if share_mode() == shares {
-                                    return;
-                                }
-                                let t = total();
-                                share_mode.set(shares);
-                                let mut e = entries.write();
-                                if shares {
-                                    for entry in e.iter_mut() {
-                                        if entry.checked && entry.shares == 0.0 {
-                                            entry.shares = 1.0;
-                                        }
+                            onclick: {
+                                let defaults = props.default_shares.clone();
+                                move |_| {
+                                    if share_mode() == shares {
+                                        return;
                                     }
+                                    share_mode.set(shares);
+                                    switch_share_mode(&mut entries.write(), total(), shares, &defaults);
                                 }
-                                redistribute(t, &mut e, shares);
                             },
                             {tid!(key)}
                         }
@@ -113,21 +96,9 @@ pub fn ParticipantsFieldset(props: ParticipantsFieldsetProps) -> Element {
                                         class: "checkbox checkbox-primary",
                                         aria_label: "{name}",
                                         checked,
-                                        oninput: move |_| {
-                                            let t = total();
-                                            let sm = share_mode();
-                                            let mut e = entries.write();
-                                            if let Some(entry) = e.get_mut(i) {
-                                                entry.checked = !entry.checked;
-                                                if sm {
-                                                    if entry.checked && entry.shares == 0.0 {
-                                                        entry.shares = 1.0;
-                                                    } else if !entry.checked {
-                                                        entry.shares = 0.0;
-                                                    }
-                                                }
-                                            }
-                                            redistribute(t, &mut e, sm);
+                                        oninput: {
+                                            let defaults = props.default_shares.clone();
+                                            move |_| toggle_entry(&mut entries.write(), i, total(), share_mode(), &defaults)
                                         },
                                     }
                                     Avatar {

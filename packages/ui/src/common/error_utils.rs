@@ -54,11 +54,17 @@ const KEYS: &[(&str, &str)] = &[
     (shared::errors::USER_IN_RECURRING, "error-user-in-recurring"),
     (shared::errors::ACCOUNT_KEY_CHANGED, "error-account-key-changed"),
     (shared::errors::ROTATION_INCOMPLETE, "error-rotation-incomplete"),
+    (shared::errors::BOXES_PENDING, "error-rotation-incomplete"),
+    (shared::errors::BOX_KEY_UNKNOWN, "error-rotation-rows-changed"),
     (shared::errors::KEY_LIFECYCLE_UNAVAILABLE, "error-key-lifecycle-unavailable"),
     (shared::errors::RESET_PENDING, "error-reset-pending"),
     (shared::errors::RESET_UNDOABLE, "login-reset-undoable"),
+    (shared::errors::RESET_BLOCKS_KEY_CHANGE, "error-reset-blocks-key-change"),
+    (shared::errors::RESET_DROPPED, "pending-reset-cancelled"),
     (shared::errors::ACCOUNT_DISABLED, "error-account-disabled"),
+    (shared::errors::DELETION_HELD, "error-deletion-held"),
     (shared::errors::RECOVERY_KEY_INVALID, "error-recovery-key-invalid"),
+    (shared::errors::RECOVERY_KEY_HELD, "error-recovery-key-held"),
     (shared::errors::PROJECT_KEY_REQUIRED, "error-project-key-required"),
     (shared::errors::NOT_PROJECT_ADMIN, "error-not-project-admin"),
     (shared::errors::USER_NOT_CLAIMED, "error-user-not-claimed"),
@@ -71,6 +77,7 @@ const KEYS: &[(&str, &str)] = &[
     (shared::errors::PROJECT_HAS_ADMIN, "error-project-has-admin"),
     (shared::errors::STALE_REV, "error-stale-rev"),
     (shared::errors::REV_REQUIRED, "error-rev-required"),
+    (crate::server_fault::SERVER_FAULT, "fault-title"),
 ];
 
 fn is_network_error(e: &str) -> bool {
@@ -242,6 +249,40 @@ pub fn is_offline_error(e: &ServerFnError) -> bool {
     matches!(e, ServerFnError::Request(_)) || is_network_error(&e.to_string())
 }
 
+/// Whether the server answered: a refusal is an answer, a failed request, a 5xx, a timeout or a
+/// rate limit is not.
+pub fn answered(e: &ServerFnError) -> bool {
+    is_pinned_hold(e) || matches!(e, ServerFnError::ServerError { code: 400..=499, .. }) && !matches!(e, ServerFnError::ServerError { code: 408 | 429, .. })
+}
+
+/// A refusal made on the device, which counts as an answer: a 500 from `ServerFnError::new` would
+/// read as a lost one, and be sent again (backlog 0.75).
+pub fn refused(message: &str, code: u16) -> ServerFnError {
+    ServerFnError::ServerError { message: message.into(), code, details: None }
+}
+
+/// A key change the server holds back, nothing written (SPEC 15.10.7 A1, A4): shown as queued, never
+/// as an error, and sent again on its own.
+pub fn is_pinned_hold(e: &ServerFnError) -> bool {
+    matches!(e, ServerFnError::ServerError { message, code: 503, .. } if message == shared::errors::NOT_DURABLE)
+        || matches!(e, ServerFnError::ServerError { message, code: 409, .. } if message == shared::errors::PINNED_WRITES_FROZEN)
+}
+
+pub const HOLD_RETRY_MAX_MS: u32 = 900_000;
+
+/// How long a held key change waits before it is sent again, after its `refusals`-th refusal in a
+/// row: never less than a 503's `Retry-After`, doubled at each refusal up to [`HOLD_RETRY_MAX_MS`],
+/// since each try of a project key change reads and seals every row again. `None` for any other
+/// error.
+pub fn hold_retry_ms(e: &ServerFnError, refusals: u32) -> Option<u32> {
+    let first = shared::errors::NOT_DURABLE_RETRY_AFTER_SECS * 1_000;
+    is_pinned_hold(e).then(|| first.saturating_mul(1 << (refusals.clamp(1, 8) - 1)).min(HOLD_RETRY_MAX_MS))
+}
+
+/// How long a form whose write got no answer waits between reads that check whether it landed:
+/// about half a minute in all, enough for a database restart (backlog 33.31).
+pub const CONFIRM_WAITS_MS: [u32; 4] = [1_000, 3_000, 8_000, 20_000];
+
 /// True when nginx's `limit_req` refused the request: the server is fine, this client asked too
 /// fast. Worth one delayed retry, and never a reason to drop data already on screen.
 pub fn is_rate_limited(e: &ServerFnError) -> bool {
@@ -264,6 +305,25 @@ mod tests {
     fn test_server_error_maps_to_the_key_for_the_message_it_sent() {
         assert_eq!(error_key(&ServerFnError::new(shared::errors::INVALID_CREDENTIALS)), "error-invalid-credentials");
         assert_eq!(error_key(&ServerFnError::new(shared::PROJECT_NOT_FOUND)), "error-project-not-found");
+    }
+
+    #[test]
+    fn test_a_held_replacement_recovery_key_has_its_own_message() {
+        assert_eq!(error_key(&with_code(shared::errors::RECOVERY_KEY_HELD, 403)), "error-recovery-key-held");
+    }
+
+    /// A key queued after an untrusted compromise rotation emptied the live slot has no previous
+    /// key to fall back on (docs/plans/key-lifecycle.md), so the message must not send anyone to one.
+    #[test]
+    fn test_the_held_recovery_key_message_never_points_to_a_previous_key() {
+        let en = crate::i18n::translate_in("en", "error-recovery-key-held", None).unwrap();
+        let fr = crate::i18n::translate_in("fr", "error-recovery-key-held", None).unwrap();
+        assert!(!en.to_lowercase().contains("previous"), "{en}");
+        assert!(!fr.to_lowercase().contains("précédent"), "{fr}");
+        for (code, _) in crate::i18n::SUPPORTED {
+            let text = crate::i18n::translate_in(code, "error-recovery-key-held", None).unwrap();
+            assert!(!text.contains(':'), "{code}: {text}");
+        }
     }
 
     /// The server's own text must never be shown. An unrecognised message is a message the client
@@ -390,6 +450,28 @@ mod tests {
         let known = crate::i18n::locale_ids(crate::i18n::FALLBACK);
         for key in KEYS.iter().map(|(_, k)| *k).chain(["error-network", "error-rate-limited", "error-generic"]) {
             assert!(known.contains(key), "{key} is not defined in the fallback locale");
+        }
+    }
+
+    /// SPEC 15.10.7 (backlog 0.36): a 503 `NOT_DURABLE` or a 409 `PINNED_WRITES_FROZEN` is an answer
+    /// that wrote nothing, waited out for `Retry-After` and sent again, never shown as an error.
+    #[test]
+    fn a_held_key_change_waits_out_its_retry_after() {
+        let not_durable = with_code(shared::errors::NOT_DURABLE, 503);
+        let frozen = with_code(shared::errors::PINNED_WRITES_FROZEN, 409);
+        for held in [&not_durable, &frozen] {
+            assert!(is_pinned_hold(held));
+            assert!(answered(held), "nothing landed, so nothing to read back");
+            assert!(!is_offline_error(held));
+        }
+        for held in [&not_durable, &frozen] {
+            assert_eq!(hold_retry_ms(held, 1), Some(60_000), "Retry-After first");
+            assert_eq!(hold_retry_ms(held, 2), Some(120_000));
+            assert_eq!(hold_retry_ms(held, 40), Some(HOLD_RETRY_MAX_MS));
+        }
+        for other in [with_code("x", 503), with_code(shared::errors::NOT_DURABLE, 409), with_code(shared::errors::STALE_REV, 409)] {
+            assert!(!is_pinned_hold(&other));
+            assert_eq!(hold_retry_ms(&other, 1), None);
         }
     }
 

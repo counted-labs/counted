@@ -852,7 +852,7 @@ mod tests {
         let mut out = String::new();
         for (n, live) in ledgers().iter().enumerate() {
             let data = project_data::build(Some(test_key()), Some(live), None);
-            let rule: GainRule = if live.gain_rule_pinned { HashSet::from([live.project_id]) } else { HashSet::new() };
+            let rule: GainRule = HashSet::from([live.project_id]);
             let expenses: Vec<DecryptedExpense> = data.expenses.iter().map(|r| r.expense.clone()).collect();
             let people = paid_vs_share(&expenses, &data.payments, &rule);
             let people = joined(people.iter().map(|p| format!("{}:{:?}:{:?}", participant_row(p.user_id), p.paid, p.share)).collect());

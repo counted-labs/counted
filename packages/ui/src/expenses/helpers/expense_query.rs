@@ -145,7 +145,7 @@ mod tests {
                 users: vec![make_user(&k, 7, "Alice"), make_user(&k, 8, "Bob")],
                 expenses,
                 payments,
-                version: None, gain_rule_pinned: false,
+                version: None,
             }),
             None,
         )
@@ -254,7 +254,7 @@ mod tests {
     }
 
     #[test]
-    fn under_the_gain_rule_a_gain_i_received_is_one_i_owe_on_and_one_i_share_in_is_mine() {
+    fn a_gain_i_received_is_one_i_owe_on_and_one_i_share_in_is_mine_with_or_without_the_key() {
         let k = test_key();
         let gift = || {
             (
@@ -267,8 +267,9 @@ mod tests {
         let scoped = |d: &ProjectData, q: &ExpenseQuery, viewer: i32| q.select(d, Some(ParticipantId::from_row(viewer)), english).len();
 
         let (expenses, payments) = gift();
-        let before = data(expenses, payments);
-        assert_eq!((scoped(&before, &mine, 7), scoped(&before, &owed, 8)), (1, 1));
+        let without = data(expenses, payments);
+        assert_eq!((scoped(&without, &owed, 7), scoped(&without, &mine, 7)), (1, 0));
+        assert_eq!((scoped(&without, &mine, 8), scoped(&without, &owed, 8)), (1, 0));
 
         let mut payload =
             shared::ProjectPayload { name: "p".into(), currency: "EUR".into(), description: None, status: None, extra: Default::default() };
@@ -280,7 +281,7 @@ mod tests {
         let (expenses, payments) = gift();
         let ruled = build(
             Some(k),
-            Some(&LiveData { project_id: uuid::Uuid::new_v4(), project: Some(project), users: vec![], expenses, payments, version: None, gain_rule_pinned: false }),
+            Some(&LiveData { project_id: uuid::Uuid::new_v4(), project: Some(project), users: vec![], expenses, payments, version: None }),
             None,
         );
         assert_eq!((scoped(&ruled, &owed, 7), scoped(&ruled, &mine, 7)), (1, 0));

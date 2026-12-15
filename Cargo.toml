@@ -124,6 +124,13 @@ opt-level = 3
 [profile.dev.package.sha2]
 opt-level = 3
 
+# The Tricount import's RSA-2048 keygen runs on the phone since backlog 25.20. At `opt-level = 0`
+# one fetch in the mobile tests took 8 to 18 s on an x86_64 desktop; with this block the whole
+# suite takes 1.4 s (0.3 to 1.8 s a key in release). No release twin, for the reason given above
+# the argon2 block.
+[profile.dev.package.num-bigint-dig]
+opt-level = 3
+
 [workspace.dependencies]
 dioxus = { version = "0.7.10" }
 

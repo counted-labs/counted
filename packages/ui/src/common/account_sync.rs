@@ -131,6 +131,7 @@ pub fn to_push(
                     _ => None,
                 };
                 Some(UpsertAccountProject {
+                    claim_tag: None,
                     project_id: local.project_id,
                     user_id,
                     key,
@@ -247,7 +248,7 @@ mod tests {
     /// A server row for a project whose verifier is already seeded and whose payment-methods copy
     /// is in place - the steady state.
     fn remote(project_id: Uuid, user_id: Option<i32>, key: Option<shared::EncryptedPair>) -> AccountProject {
-        AccountProject { project_id, user_id, key, claim_verifier_seeded: true, payment_methods_shared: true, history_has_actors: None, admin: false }
+        AccountProject { claim_tag: None, claim_tag_by: None, project_id, user_id, key, claim_verifier_seeded: true, payment_methods_shared: true, history_has_actors: None, admin: false }
     }
 
     /// A membership write never carries a payment-methods copy, whatever the server lacks: the

@@ -79,7 +79,8 @@ pub async fn claim_created_projects(ls_ctx: Signal<LocalStorageState>) {
     let Ok(server) = api::account_projects::account_projects_controller::get_account_projects().await else { return };
     for (project_id, secret) in claimable(&read_from_ls(), &server) {
         super::project_token::scope(project_id);
-        let result = api::projects::projects_controller::claim_creator(Json(ClaimCreator { project_id, secret })).await;
+        let claim = ClaimCreator { project_id, secret };
+        let result = super::request_once::send_same("claim_creator", claim, |c| api::projects::projects_controller::claim_creator(Json(c))).await;
         let claimed = result.is_ok();
         if claimed || result.as_ref().is_err_and(settled) {
             update_ls(ls_ctx, |state| {
@@ -99,7 +100,7 @@ mod tests {
     use shared::{EncryptedPair, ProjectDto, ProjectStatus};
 
     fn row(project_id: Uuid, user_id: Option<i32>, admin: bool) -> AccountProject {
-        AccountProject { project_id, user_id, key: None, claim_verifier_seeded: true, payment_methods_shared: true, history_has_actors: None, admin }
+        AccountProject { claim_tag: None, claim_tag_by: None, project_id, user_id, key: None, claim_verifier_seeded: true, payment_methods_shared: true, history_has_actors: None, admin }
     }
 
     fn project(id: Uuid, has_admin: bool, has_creator_proof: bool) -> ProjectDto {

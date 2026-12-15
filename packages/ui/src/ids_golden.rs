@@ -100,7 +100,8 @@ fn ledger(rng: &mut Rng, n: u128) -> LiveData {
             rev: None,
         });
     }
-    LiveData { project_id, project: None, users, expenses, payments, version: None, gain_rule_pinned: rng.next().is_multiple_of(3) }
+    rng.next();
+    LiveData { project_id, project: None, users, expenses, payments, version: None }
 }
 
 /// 200 seeded ledgers, then `large_project()`. Built once per test binary: they encrypt for real.
@@ -117,7 +118,6 @@ pub(crate) fn ledgers() -> &'static [LiveData] {
             expenses: p.expenses.clone(),
             payments: p.payments.clone(),
             version: None,
-            gain_rule_pinned: false,
         });
         out
     })
@@ -127,7 +127,7 @@ fn settlement_transcript() -> String {
     let mut out = String::new();
     for (n, live) in ledgers().iter().enumerate() {
         let data = project_data::build(Some(test_key()), Some(live), None);
-        writeln!(out, "ledger\t{n}\t{}\t{}\t{:?}", live.gain_rule_pinned, data.unreadable_expenses, data.global_total).unwrap();
+        writeln!(out, "ledger\t{n}\t{}\t{:?}", data.unreadable_expenses, data.global_total).unwrap();
         let mut balances: Vec<(i32, f64)> = data.summary.summary.iter().map(|(id, b)| (participant_row(*id), *b)).collect();
         balances.sort_by_key(|(row, _)| *row);
         for (row, balance) in balances {

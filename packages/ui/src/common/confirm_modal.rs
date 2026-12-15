@@ -77,7 +77,9 @@ fn reply_channel() -> (ConfirmReply, impl Future<Output = Option<usize>>) {
 
 fn choose(actions: &[DialogAction], index: usize) {
     if let Some(action) = actions.get(index) {
-        haptic(if action.destructive() { Haptic::Warning } else { Haptic::Light });
+        if !action.destructive() {
+            haptic(Haptic::Light);
+        }
         action.on_click.call(());
     }
 }

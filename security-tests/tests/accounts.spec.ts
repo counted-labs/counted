@@ -34,9 +34,13 @@ const accountScoped: Call[] = [
   { name: 'POST /friends/requests/{id}/accept', send: (api) => api.post(`/api/v1/friends/requests/${someId}/accept`) },
   { name: 'DELETE /friends/requests/{id}', send: (api) => api.delete(`/api/v1/friends/requests/${someId}`) },
   { name: 'DELETE /friends/{id}', send: (api) => api.delete(`/api/v1/friends/${someId}`) },
+  { name: 'PUT /friends/pins', send: (api) => api.put('/api/v1/friends/pins', { data: pair(64) }) },
   { name: 'GET /projects/invitations', send: (api) => api.get('/api/v1/projects/invitations') },
   { name: 'DELETE /projects/invitations/{id}', send: (api) => api.delete(`/api/v1/projects/invitations/${someId}`) },
   { name: 'GET /projects/{id}/invitations/sent', send: (api) => api.get(`/api/v1/projects/${someId}/invitations/sent`) },
+  { name: 'POST /reminders', send: (api) => api.post('/api/v1/reminders', { data: { projectId: someId, userId: 1, payload: pair(272) } }) },
+  { name: 'GET /reminders', send: (api) => api.get('/api/v1/reminders') },
+  { name: 'POST /reminders/seen', send: (api) => api.post('/api/v1/reminders/seen', { data: { ids: [someId] } }) },
   { name: 'PUT /auth/preferences', send: (api) => api.put('/api/v1/auth/preferences', { data: pair(64) }) },
   { name: 'PUT /auth/payment-methods', send: (api) => api.put('/api/v1/auth/payment-methods', { data: { ...pair(64), shared: [] } }) },
   { name: 'POST /distinctions/sign', send: (api) => api.post('/api/v1/distinctions/sign', { data: { badge: 1 } }) },
@@ -210,5 +214,28 @@ test.describe('A - account boundaries', () => {
     const forged = 'ab'.repeat(64);
     expect((await anon.post(`/api/v1/mail/unsubscribe/${forged}`, { data: 'List-Unsubscribe=One-Click' })).status()).toBe(400);
     expect(isRefused((await anon.post('/api/v1/mail/unsubscribe', { data: { token: forged } })).status())).toBe(true);
+  });
+
+  test('A10 the session cookie is HttpOnly, Secure, SameSite=Lax and lasts 30 days', async ({ anon }) => {
+    const email = uniqueEmail();
+    const proof = bytes(32);
+    await register(anon, email, proof);
+    const token = await verificationToken(anon, email);
+    const verified = await anon.post('/api/v1/auth/verify-email', { data: { token, proof } });
+    const login = await anon.post('/api/v1/auth/login', { data: { email, proof } });
+
+    for (const [what, res] of [['verify-email', verified], ['login', login]] as const) {
+      expect(res.status(), what).toBe(200);
+      const sessions = res
+        .headersArray()
+        .filter((h) => h.name.toLowerCase() === 'set-cookie' && h.value.startsWith('session_id='));
+      expect(sessions, `${what} sets one session cookie`).toHaveLength(1);
+      const [, ...attributes] = sessions[0].value.split(';').map((a) => a.trim().toLowerCase());
+      expect(attributes, what).toEqual(
+        expect.arrayContaining(['httponly', 'secure', 'samesite=lax', 'path=/', `max-age=${30 * 24 * 60 * 60}`]),
+      );
+      const lifetimeOrSite = attributes.filter((a) => /^(max-age|expires|samesite|domain)=/.test(a));
+      expect(lifetimeOrSite, `${what}: no second lifetime, SameSite or Domain`).toHaveLength(2);
+    }
   });
 });

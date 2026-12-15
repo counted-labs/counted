@@ -113,9 +113,175 @@ fn selector_parts(prelude: &str) -> impl Iterator<Item = String> + '_ {
     prelude.split(',').map(normalize).filter(|s| !s.is_empty())
 }
 
+/// A CSS time in milliseconds (`300ms`, `0.3s`), or None for anything else.
+fn time_ms(token: &str) -> Option<f64> {
+    if let Some(n) = token.strip_suffix("ms") {
+        return n.parse().ok();
+    }
+    token.strip_suffix('s')?.parse::<f64>().ok().map(|s| s * 1000.0)
+}
+
+/// Rules whose times are not motion: the splash and Secret Santa failsafes fire after 8s whatever
+/// the platform, the refresh spinner loops, and Reduce Motion collapses everything to 0.01ms.
+const UNTOKENED: [&str; 5] = [
+    "#counted-splash",
+    "#counted-splash.splash-leaving",
+    ".ptr[data-state=\"refreshing\"] .ptr-arc",
+    "*, *::before, *::after",
+    "html[data-santa-link] #santa-organiser-view",
+];
+
+/// A JS or Rust fallback timer that removes or resets a node once its CSS motion should be over,
+/// found by the code just before its delay (whitespace collapsed), and where the motion it waits on
+/// reads each token: a selector in the stylesheets, or a source file that writes the transition.
+struct Timer {
+    file: &'static str,
+    before_delay: &'static str,
+    waits_on: &'static [(&'static str, &'static str)],
+}
+
+const TIMERS: [Timer; 9] = [
+    Timer {
+        file: "src/common/toast.rs",
+        before_delay: "const EXIT_MS: u32 = ",
+        waits_on: &[(".app-toast", "--motion-fade")],
+    },
+    Timer {
+        file: "src/common/sheet_drag.rs",
+        before_delay: "box.addEventListener('transitionend', finish); setTimeout(finish, ",
+        waits_on: &[(".modal-bottom .modal-box[data-sheet-drag=\"settling\"]", "--motion-settle")],
+    },
+    Timer {
+        file: "src/common/sheet_drag.rs",
+        before_delay: "box.addEventListener('animationend', remove); setTimeout(remove, ",
+        waits_on: &[(".modal-bottom.sheet-closing > .modal-box", "--motion-sheet-out")],
+    },
+    Timer {
+        file: "src/common/page_transition.rs",
+        before_delay: "setTimeout(function () { node.remove(); }, ",
+        waits_on: &[("html[data-plat=\"ios\"] .page-exiting.page-peek.page-fading", "--motion-quick")],
+    },
+    Timer {
+        file: "src/common/page_transition.rs",
+        before_delay: "watched.addEventListener('animationend', done); setTimeout(done, ",
+        waits_on: &[
+            ("html[data-plat=\"ios\"] .page-exiting[data-nav=\"fwd\"]", "--motion-push"),
+            ("html[data-plat=\"ios\"] .page-exiting[data-nav=\"back\"]", "--motion-push"),
+            ("html[data-plat=\"android\"] .page-exiting[data-nav=\"fwd\"]", "--motion-push"),
+            ("html[data-plat=\"android\"] .page-exiting[data-nav=\"back\"]", "--motion-push"),
+            ("html[data-plat=\"android\"] .page-exiting[data-nav=\"lateral\"]", "--motion-push"),
+            ("html[data-plat=\"android\"] .page-exiting[data-nav=\"predictive\"]", "--motion-fade"),
+            (".page-shell[data-nav=\"calm\"]:not(.page-exiting)", "--motion-fade"),
+        ],
+    },
+    Timer {
+        file: "src/common/page_transition.rs",
+        before_delay: "s.live.addEventListener('transitionend', done); setTimeout(done, ",
+        waits_on: &[(
+            "html[data-plat=\"ios\"] .page-swipe-settling, html[data-plat=\"ios\"] .page-swipe-settling::after",
+            "--motion-move",
+        )],
+    },
+    Timer {
+        file: "src/common/overscroll.rs",
+        before_delay: "scroller.addEventListener('transitionend', finish); setTimeout(finish, ",
+        waits_on: &[(".app-container[data-overscroll=\"settling\"] [data-band]", "--motion-settle")],
+    },
+    Timer {
+        file: "src/common/overscroll.rs",
+        before_delay: "ptr.addEventListener('transitionend', finish); setTimeout(finish, ",
+        waits_on: &[
+            ("html[data-plat=\"ios\"] .ptr[data-state=\"done\"] .ptr-indicator", "--motion-fade"),
+            (
+                "html[data-plat=\"android\"] .ptr[data-state=\"refreshing\"] .ptr-indicator, html[data-plat=\"android\"] .ptr[data-state=\"done\"] .ptr-indicator",
+                "--motion-fade",
+            ),
+        ],
+    },
+    Timer {
+        file: "src/expenses/expense_row.rs",
+        before_delay: "setTimeout(function () { finishSettle(s.li); }, ",
+        waits_on: &[("src/expenses/expense_row.rs", "--motion-swipe")],
+    },
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeMap;
+
+    /// Each motion token's value on every platform: `:root`, then each `html[data-plat]` override.
+    fn token_values() -> BTreeMap<String, Vec<f64>> {
+        let mut values: BTreeMap<String, Vec<f64>> = BTreeMap::new();
+        for file in STYLESHEETS {
+            for d in declarations(&strip_comments(&read(file))) {
+                let platform = d.selector().is_some_and(|s| s == ":root" || s.starts_with("html[data-plat="));
+                if platform && d.prop.starts_with("--motion-") {
+                    let ms = time_ms(&d.value).unwrap_or_else(|| panic!("{}: {} is not a time", d.prop, d.value));
+                    values.entry(d.prop.clone()).or_default().push(ms);
+                }
+            }
+        }
+        values
+    }
+
+    /// M9's guard. A fallback timer shorter than the motion it waits on removes the node mid-way, and
+    /// nothing else notices: the timer is in Rust or JS, the duration in CSS, per platform.
+    #[test]
+    fn every_fallback_timer_outlasts_the_motion_it_waits_on() {
+        let tokens = token_values();
+        let decls: Vec<Decl> = STYLESHEETS.iter().flat_map(|f| declarations(&strip_comments(&read(f)))).collect();
+        for timer in &TIMERS {
+            let source = normalize(&read(timer.file));
+            let at = source
+                .find(timer.before_delay)
+                .unwrap_or_else(|| panic!("{}: `{}` not found; update TIMERS", timer.file, timer.before_delay));
+            assert_eq!(source.matches(timer.before_delay).count(), 1, "{}: `{}` is not unique", timer.file, timer.before_delay);
+            let digits: String = source[at + timer.before_delay.len()..].chars().take_while(char::is_ascii_digit).collect();
+            let delay: f64 = digits.parse().unwrap_or_else(|_| panic!("{}: no delay after `{}`", timer.file, timer.before_delay));
+
+            for (place, token) in timer.waits_on {
+                let reads = format!("var({token})");
+                let found = if place.starts_with("src/") {
+                    read(place).contains(&reads)
+                } else {
+                    decls.iter().any(|d| {
+                        (d.prop.starts_with("animation") || d.prop.starts_with("transition"))
+                            && d.selector() == Some(*place)
+                            && d.value.contains(&reads)
+                    })
+                };
+                assert!(found, "{place} no longer reads {token}: point {}'s timer at what it waits on", timer.file);
+                let longest = tokens
+                    .get(*token)
+                    .unwrap_or_else(|| panic!("{token} has no value"))
+                    .iter()
+                    .cloned()
+                    .fold(0.0, f64::max);
+                assert!(
+                    delay > longest,
+                    "{}: the {delay}ms timer after `{}` does not outlast {token} ({longest}ms)",
+                    timer.file,
+                    timer.before_delay
+                );
+            }
+        }
+    }
+
+    /// A literal duration in a rule escapes the tokens and, with them, the timer guard above.
+    #[test]
+    fn every_css_duration_reads_a_motion_token() {
+        for file in STYLESHEETS {
+            let offenders: Vec<String> = declarations(&strip_comments(&read(file)))
+                .iter()
+                .filter(|d| d.prop.starts_with("animation") || d.prop.starts_with("transition"))
+                .filter(|d| !d.selector().is_some_and(|s| UNTOKENED.contains(&s)))
+                .filter(|d| d.value.split([' ', ',']).any(|t| time_ms(t).is_some()))
+                .map(|d| format!("{} {{ {}: {} }}", d.selector().unwrap_or(""), d.prop, d.value))
+                .collect();
+            assert!(offenders.is_empty(), "{file}: durations outside the --motion-* tokens: {offenders:?}");
+        }
+    }
 
     /// Fix 1's guard. A translucent bar that ignores Reduce Transparency is an accessibility
     /// regression that looks perfectly fine to whoever added it - which is exactly how it shipped

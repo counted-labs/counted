@@ -17,7 +17,7 @@ use crate::expenses::hooks::use_project_store::ProjectStore;
 use crate::recurring::requests::{create_request, history};
 use crate::recurring::split::side_from_entries;
 use crate::recurring::view::{new_payload, template_from_form, Repeat};
-use super::super::helpers::expense_form_helpers::{late_seed, seed_entries, UserEntry};
+use super::super::helpers::expense_form_helpers::{debtor_defaults, late_seed, late_seed_debtors, seed_debtors, seed_entries, UserEntry};
 use super::super::helpers::expense_modal_helpers::{
     conversion_matches_total, expense_payload, resolve_conversion, validate_expense_form,
     with_shares, Conversion, ValidatedExpense,
@@ -78,6 +78,10 @@ pub struct AddExpenseModalProps {
     /// the same handler (SPEC §15.9.5 Q2d).
     #[props(default)]
     pub move_ops: Option<Callback<QueuedOp, Vec<QueuedOp>>>,
+    /// The project's default share counts by participant row, given only for a plain new expense
+    /// (backlog 16.23).
+    #[props(default)]
+    pub default_shares: std::collections::BTreeMap<i32, u32>,
 }
 
 #[component]
@@ -106,7 +110,6 @@ pub fn AddExpenseModal(props: AddExpenseModalProps) -> Element {
     let init_category = props.initial_category.clone();
     let category: Signal<Option<String>> = use_signal(move || init_category);
     let payers_share_mode = use_signal(|| false);
-    let debtors_share_mode = use_signal(|| false);
 
     // Names for display - blank when the key is unavailable.
     let names = user_names(key_ctx().as_ref(), &props.users);
@@ -117,26 +120,25 @@ pub fn AddExpenseModal(props: AddExpenseModalProps) -> Element {
         seed_entries(&init_payers, &init_payer_names, initial_payer_id, init_amount, false)
     });
 
-    // No preselected debtor means "split with everyone", hence check_rest = true.
-    let init_debtors = props.users.clone();
-    let init_debtor_names = names.clone();
-    let debtors: Signal<Vec<UserEntry>> = use_signal(move || {
-        seed_entries(&init_debtors, &init_debtor_names, initial_debtor_id, init_amount, true)
-    });
+    let (seeded_debtors, by_shares) = use_hook(|| seed_debtors(&props.users, &names, initial_debtor_id, init_amount, &props.default_shares));
+    let debtors: Signal<Vec<UserEntry>> = use_signal(move || seeded_debtors);
+    let debtors_share_mode = use_signal(move || by_shares);
 
     // A project just created or joined shows its page before its first sync has answered.
     let late_users = props.users.clone();
     let late_names = names.clone();
-    use_effect(use_reactive!(|(late_users, late_names, initial_payer_id, initial_debtor_id)| {
-        let (mut payers, mut debtors) = (payers, debtors);
+    let late_defaults = props.default_shares.clone();
+    use_effect(use_reactive!(|(late_users, late_names, initial_payer_id, initial_debtor_id, late_defaults)| {
+        let (mut payers, mut debtors, mut debtors_share_mode) = (payers, debtors, debtors_share_mode);
         let amount = *total_amount.peek();
         let late_payers = late_seed(&payers.peek(), &late_users, &late_names, initial_payer_id, amount, false);
-        let late_debtors = late_seed(&debtors.peek(), &late_users, &late_names, initial_debtor_id, amount, true);
+        let late_debtors = late_seed_debtors(&debtors.peek(), &late_users, &late_names, initial_debtor_id, amount, &late_defaults);
         if let Some(seeded) = late_payers {
             payers.set(seeded);
         }
-        if let Some(seeded) = late_debtors {
+        if let Some((seeded, by_shares)) = late_debtors {
             debtors.set(seeded);
+            debtors_share_mode.set(by_shares);
         }
     }));
 
@@ -358,6 +360,7 @@ pub fn AddExpenseModal(props: AddExpenseModalProps) -> Element {
             on_submit,
             on_close: props.on_close,
             amount_hint: props.amount_hint,
+            default_shares: debtor_defaults(initial_debtor_id, &props.default_shares),
         }
     }
 }

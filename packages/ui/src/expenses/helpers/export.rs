@@ -132,7 +132,7 @@ fn to_csv(
     lines.join("\r\n")
 }
 
-fn to_json(
+pub(crate) fn to_json(
     key: &[u8; 32],
     project: &ProjectDto,
     users: &[User],

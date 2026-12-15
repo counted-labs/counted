@@ -215,7 +215,7 @@ fn add_project(
     let (decrypted_expenses, decrypted): (_, Vec<DecryptedPayment>) = decrypt_ledger(&key, &directory, &expenses, &payments);
     let payload = project.and_then(|d| decrypt_json::<ProjectPayload>(&key, &d.payload).ok());
     data.categories.insert(p.project_id, payload.as_ref().map(ProjectCategories::from_payload).unwrap_or_default());
-    if personal != Some(p.project_id) && crate::expenses::helpers::gain_rule::applies(payload.as_ref(), p.gains_debit_receiver) {
+    if personal != Some(p.project_id) {
         data.gain_rule.insert(p.project_id);
     }
     data.expenses.extend(decrypted_expenses);
@@ -694,6 +694,8 @@ mod tests {
 
     fn sync(rows: Option<Vec<Expense>>) -> ProjectSync {
         ProjectSync {
+            claim_secret_hash: None,
+            claims: None,
             data_version: 7,
             project: None,
             users: None,

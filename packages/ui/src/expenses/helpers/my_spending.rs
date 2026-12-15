@@ -173,7 +173,6 @@ pub fn month_glance(
             expenses: p.cached_expenses.clone()?,
             payments: p.cached_payments.clone().unwrap_or_default(),
             version: None,
-            gain_rule_pinned: p.gains_debit_receiver,
         }),
         Some(personal),
     );
@@ -321,7 +320,6 @@ fn ledger_of(
             expenses,
             payments,
             version: None,
-            gain_rule_pinned: p.gains_debit_receiver,
         }),
         None,
     );
@@ -359,7 +357,7 @@ pub(crate) fn exercise_hostile(
     };
     let group_data = project_data::build(
         Some(k),
-        Some(&LiveData { project_id: group_id, project: Some(group_project), users, expenses: group, payments, version: None, gain_rule_pinned: false }),
+        Some(&LiveData { project_id: group_id, project: Some(group_project), users, expenses: group, payments, version: None }),
         None,
     );
     let mut payload = project;
@@ -367,7 +365,7 @@ pub(crate) fn exercise_hostile(
     let project = ProjectDto { payload: encrypt_json(&k, &payload).unwrap(), ..make_project(&k, personal, "", "") };
     let personal_data = project_data::build(
         Some(k),
-        Some(&LiveData { project_id: personal, project: Some(project), users: vec![], expenses: own, payments: vec![], version: None, gain_rule_pinned: false }),
+        Some(&LiveData { project_id: personal, project: Some(project), users: vec![], expenses: own, payments: vec![], version: None }),
         Some(personal),
     );
     let me = me.map(|id| group_data.directory.participant(id));
@@ -398,10 +396,10 @@ mod tests {
     }
 
     fn ledger(name: &str, currency: &str, me: Option<i32>, expenses: Vec<Expense>, payments: Vec<Payment>) -> GroupLedger {
-        ledger_in(Uuid::new_v4(), false, name, currency, me, expenses, payments)
+        ledger_in(Uuid::new_v4(), name, currency, me, expenses, payments)
     }
 
-    fn ledger_in(project_id: Uuid, gain_rule_pinned: bool, name: &str, currency: &str, me: Option<i32>, expenses: Vec<Expense>, payments: Vec<Payment>) -> GroupLedger {
+    fn ledger_in(project_id: Uuid, name: &str, currency: &str, me: Option<i32>, expenses: Vec<Expense>, payments: Vec<Payment>) -> GroupLedger {
         let k = test_key();
         let data = project_data::build(
             Some(k),
@@ -412,15 +410,14 @@ mod tests {
                 expenses,
                 payments,
                 version: None,
-                gain_rule_pinned,
             }),
             None,
         );
         GroupLedger { project_id, name: name.to_string(), emoji: None, me: me.map(ParticipantId::from_row), members: 2, data }
     }
 
-    /// Clara paid 128 for a dinner, my share 32; I paid 20 for a taxi, my share 10; a transfer and a
-    /// gain owe nothing.
+    /// Clara paid 128 for a dinner, my share 32; I paid 20 for a taxi, my share 10; a transfer owes
+    /// nothing.
     fn corsica(me: Option<i32>) -> GroupLedger {
         let (expenses, payments) = corsica_rows();
         ledger("Corsica", "EUR", me, expenses, payments)
@@ -433,7 +430,6 @@ mod tests {
                 make_expense(&k, 1, "Dîner", 128.0, ExpenseType::Expense, "2026-10-11"),
                 make_expense(&k, 2, "Taxi", 20.0, ExpenseType::Expense, "2026-09-30"),
                 make_expense(&k, 3, "Remboursement", 50.0, ExpenseType::Transfer, "2026-10-11"),
-                make_expense(&k, 4, "Cagnotte", 30.0, ExpenseType::Gain, "2026-10-11"),
             ],
             vec![
                 make_payment(&k, 1, 1, 8, false, 128.0),
@@ -444,17 +440,18 @@ mod tests {
                 make_payment(&k, 6, 2, 8, true, 10.0),
                 make_payment(&k, 7, 3, 8, false, 50.0),
                 make_payment(&k, 8, 3, 7, true, 50.0),
-                make_payment(&k, 9, 4, 8, false, 30.0),
-                make_payment(&k, 10, 4, 7, true, 30.0),
             ],
         )
     }
 
-    /// Clara received 30 that was all mine: under the group's gain rule it comes off what I spent.
+    /// Clara received 30 that was all mine: under the gain rule it comes off what I spent.
     #[test]
-    fn under_a_groups_gain_rule_my_share_of_a_refund_lowers_what_i_spent() {
-        let (expenses, payments) = corsica_rows();
-        let group = ledger_in(Uuid::new_v4(), true, "Corsica", "EUR", Some(7), expenses, payments);
+    fn my_share_of_a_refund_a_member_received_lowers_what_i_spent() {
+        let k = test_key();
+        let (mut expenses, mut payments) = corsica_rows();
+        expenses.push(make_expense(&k, 4, "Cagnotte", 30.0, ExpenseType::Gain, "2026-10-11"));
+        payments.extend([make_payment(&k, 9, 4, 8, false, 30.0), make_payment(&k, 10, 4, 7, true, 30.0)]);
+        let group = ledger_in(Uuid::new_v4(), "Corsica", "EUR", Some(7), expenses, payments);
         let rows = share_rows(std::slice::from_ref(&group), &HashSet::new(), "EUR", None);
         let got: Vec<(i32, f64)> = rows.iter().map(|s| (s.row.expense.id.legacy_row().unwrap(), s.share)).collect();
         assert_eq!(got, vec![(1, 32.0), (2, 10.0), (4, -30.0)]);
@@ -679,6 +676,8 @@ mod tests {
     fn answer(id: Uuid, version: i64, expenses: Option<Vec<Expense>>) -> ProjectSync {
         let k = test_key();
         ProjectSync {
+            claim_secret_hash: None,
+            claims: None,
             data_version: version,
             project: Some(make_project(&k, id, "Corse", "EUR")),
             users: Some(vec![make_user(&k, 1, "Ana")]),
@@ -702,7 +701,7 @@ mod tests {
         crate::common::upsert_project_key(&mut state, id, crate::crypto::key_to_fragment(&test_key()));
         cache_sync(&mut state, &answer(id, 7, Some(cafe())));
         assert_eq!(synced_ledgers(&state, &[], Uuid::nil()).len(), 1, "a project the answer left out keeps its cache");
-        let rotated = ProjectSync { data_version: -1, project: None, users: None, expenses: None, payments: None, recurring: None, server_date: None, server_time: None, rotated: Some(id) };
+        let rotated = ProjectSync { claim_secret_hash: None, claims: None, data_version: -1, project: None, users: None, expenses: None, payments: None, recurring: None, server_date: None, server_time: None, rotated: Some(id) };
         assert!(synced_ledgers(&state, &[rotated], Uuid::nil()).is_empty());
     }
 

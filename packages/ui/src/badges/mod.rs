@@ -137,10 +137,11 @@ fn signed_in() -> Option<Uuid> {
 }
 
 /// Records `id` as earned by this account on this device. Toasts only after the first evaluation
-/// and while badges are switched on; a badge already earned does nothing.
-pub fn award(id: &'static str) {
+/// and while badges are switched on; a badge already earned does nothing. True when a success toast
+/// will show, whose haptic the caller must not play again.
+pub fn award(id: &'static str) -> bool {
     let (Some(Badges(mut sig)), Some(account)) = (try_consume_context::<Badges>(), signed_in()) else {
-        return;
+        return false;
     };
     let newly = {
         let mut state = sig.write();
@@ -148,28 +149,27 @@ pub fn award(id: &'static str) {
         state.earned.insert(id.to_string(), today_iso()).is_none()
     };
     if !newly {
-        return;
+        return false;
     }
     let state = sig.peek().clone();
     write_store(&state);
-    if state.baselined && !state.off {
-        toast(id);
-    }
+    state.baselined && !state.off && toast(id)
 }
 
 /// Joins a success message the same action already raised in this tick, rather than queueing a
 /// second toast and a second haptic; never covers a failure.
-fn toast(id: &str) {
+fn toast(id: &str) -> bool {
     let (Some(mut flash), Some(badge)) = (try_consume_context::<Signal<Option<Flash>>>(), find(id)) else {
-        return;
+        return false;
     };
     let msg = tid!("badges-earned-toast", name: tid!(badge.name));
     let mut current = flash.write();
     match current.as_mut() {
         Some(existing) if existing.success => existing.msg = format!("{} {msg}", existing.msg),
-        Some(_) => {}
+        Some(_) => return false,
         None => *current = Some(Flash::ok(msg)),
     }
+    true
 }
 
 /// What the account's `Preferences` already hold, folded into this device's copy without a toast:
@@ -299,7 +299,6 @@ fn budget_status(
             expenses,
             payments: p.cached_payments.clone().unwrap_or_default(),
             version: None,
-            gain_rule_pinned: p.gains_debit_receiver,
         }),
         Some(personal),
     );

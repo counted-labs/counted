@@ -29,6 +29,27 @@ pub async fn share_message(text: &str) -> bool {
     }
 }
 
+/// What became of a share: sent, closed without sending, or no sheet at all. Off the web a sheet
+/// shown counts as sent, the native sharers telling nothing more.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ShareOutcome {
+    Shared,
+    Dismissed,
+    Unavailable,
+}
+
+/// [`share_message`] that tells a dismissed sheet from a sent one, for a page that records sends.
+pub async fn share_message_outcome(text: &str) -> ShareOutcome {
+    #[cfg(target_arch = "wasm32")]
+    {
+        super::web_dom::share_message_outcome(text).await
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        if SHARER.get().is_some_and(|share| share(text)) { ShareOutcome::Shared } else { ShareOutcome::Unavailable }
+    }
+}
+
 /// A share sheet exists here, so a Share button would not just copy. Browser-only on web: call it
 /// after hydration.
 pub fn can_share() -> bool {

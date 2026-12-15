@@ -17,6 +17,7 @@ use crate::common::{
 };
 use crate::crypto::key_from_fragment;
 use crate::decrypted::{project_name, project_status, user_name};
+use crate::server_fault::is_server_fault;
 use crate::ids::{Directory, ParticipantId};
 
 /// A fetch result paired with the project id it was fetched for.
@@ -47,9 +48,10 @@ fn failure_for<T>(guard: Resolved<'_, T>, project_id: Uuid) -> Option<&ServerFnE
     resolved_for(guard, project_id).and_then(|r| r.as_ref().err())
 }
 
-/// Unreachable server - the one failure the cold-start cache may paper over.
+/// Unreachable server, or one below this device's pins (SPEC 15.10.7 A5) - the failures the
+/// cold-start cache may paper over.
 pub fn went_offline<T>(guard: Resolved<'_, T>, project_id: Uuid) -> bool {
-    failure_for(guard, project_id).is_some_and(is_offline_error)
+    failure_for(guard, project_id).is_some_and(|e| is_offline_error(e) || is_server_fault(e))
 }
 
 /// The key changed and this device has no way to the new one (docs/plans/key-lifecycle.md §8.6).
@@ -59,8 +61,9 @@ pub fn went_rotated<T>(guard: Resolved<'_, T>, project_id: Uuid) -> bool {
 
 /// The sync's failure as (message to display, whether the server was unreachable). The second flag
 /// is what lets the page fall back to cached rows for a connectivity error but not for a real one.
+/// A server fault is none: its banner says it.
 pub fn sync_error<T>(guard: Resolved<'_, T>, project_id: Uuid) -> Option<(String, bool)> {
-    failure_for(guard, project_id).map(|e| (error_message(e), is_offline_error(e)))
+    failure_for(guard, project_id).filter(|e| !is_server_fault(e)).map(|e| (error_message(e), is_offline_error(e)))
 }
 
 /// The `data_version` this device last cached for `project_id`, or [`NO_CACHED_VERSION`] when it
@@ -197,7 +200,7 @@ pub fn key_for_project(
     project_id: Uuid,
 ) -> Option<[u8; 32]> {
     let from_fragment =
-        fragment.filter(|f| !f.is_empty()).and_then(|f| key_from_fragment(f).ok());
+        fragment.and_then(crate::common::fragment_key);
     if from_fragment.is_some() {
         return from_fragment;
     }
@@ -243,7 +246,7 @@ pub fn header_state(
         None => cached_or_loading(),
         Some(Err(e)) if is_project_gone_error(e) => HeaderState::Gone,
         Some(Err(e)) if crate::rotation_flow::is_key_rotated(e) => HeaderState::Rotated,
-        Some(Err(e)) => match (is_offline_error(e), cached_project) {
+        Some(Err(e)) => match (is_offline_error(e) || is_server_fault(e), cached_project) {
             (true, Some(p)) => HeaderState::Cached { title: project_name(key, p) },
             _ => HeaderState::Error(error_key(e)),
         },
@@ -326,6 +329,8 @@ mod tests {
         Some((
             id,
             Ok(ProjectSync {
+                claim_secret_hash: None,
+                claims: None,
                 data_version: version,
                 project: Some(make_project(&key, id, "Live", "EUR")),
                 users: Some(vec![make_user(&key, 1, "Alice")]),
@@ -501,6 +506,19 @@ mod tests {
         assert!(matches!(header_state(own.as_ref(), None, &test_key(), pid()), HeaderState::Error(_)), "its own failure still shows");
     }
 
+    /// SPEC 15.10.7 A5: in the fault state the page reads its cache under its own title, with no
+    /// error and no offline line; the banner says the rest.
+    #[test]
+    fn a_server_fault_reads_the_cache_and_shows_no_error() {
+        let fault = Some((pid(), Err(crate::server_fault::fault_error())));
+        let cache = full_cache();
+        let Outcome::Load { users, version, .. } = decide(fault.as_ref(), Some(&cache), None, pid()) else { panic!("expected the cache") };
+        assert_eq!((users[0].id, version), (9, Some(42)));
+        assert_eq!(sync_error(fault.as_ref(), pid()), None);
+        let cached = cache.cached_project.clone().unwrap();
+        assert!(matches!(header_state(fault.as_ref(), Some(&cached), &test_key(), pid()), HeaderState::Cached { .. }));
+    }
+
     #[test]
     fn a_rotated_answer_withdraws_the_cache_drawn_before_it() {
         let rotated = ServerFnError::ServerError { message: shared::errors::PROJECT_KEY_ROTATED.into(), code: 403, details: None };
@@ -586,6 +604,12 @@ mod tests {
         assert_eq!(key_for_project(Some("not-a-key"), &state, pid()), Some(test_key()));
         assert_eq!(key_for_project(Some(""), &state, pid()), Some(test_key()));
         assert_eq!(key_for_project(None, &state, pid()), Some(test_key()));
+    }
+
+    #[test]
+    fn a_fragment_with_parameters_after_the_key_opens_the_project() {
+        let fragment = format!("{}?fbclid=IwZXh0bg_aem-x", key_to_fragment(&test_key()));
+        assert_eq!(key_for_project(Some(&fragment), &LocalStorageState::default(), pid()), Some(test_key()));
     }
 
     #[test]

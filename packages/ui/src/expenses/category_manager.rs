@@ -114,6 +114,7 @@ async fn save_edit(
         )
         .ok();
         Ok(EditableProject {
+            claim_secret_hash: None,
             id: project_id,
             payload: Some(encrypt_padded_json(&key, &payload)?),
             status: None,
@@ -186,10 +187,9 @@ pub fn CategoryManager(
         spawn(async move {
             match save_edit(project_id, key, edit, referenced, summary).await {
                 Ok(next) => {
-                    haptic(Haptic::Success);
                     categories.set(next.clone());
-                    if created {
-                        crate::badges::award(crate::badges::SUR_MESURE);
+                    if !(created && crate::badges::award(crate::badges::SUR_MESURE)) {
+                        haptic(Haptic::Success);
                     }
                     editing.set(None);
                     deleting.set(None);
@@ -235,8 +235,7 @@ pub fn CategoryManager(
                 h3 { class: "text-xs font-bold uppercase tracking-wide text-base-content/70", {tid!("categories-yours")} }
                 if custom_count > 0 {
                     ul { class: "bg-base-200 rounded-box overflow-hidden divide-y divide-base-300",
-                        for shown in cats.custom_shown() {
-                            {
+                        {cats.custom_shown().into_iter().map(|shown| {
                                 let subtitle = [Some(tid!("categories-in-parent", parent: cats.shown_builtin(shown.parent).label())), expense_count(&shown.id)]
                                     .into_iter()
                                     .flatten()
@@ -255,8 +254,7 @@ pub fn CategoryManager(
                                         on_open: move |_| open(Target::Custom(id.clone())),
                                     }
                                 }
-                            }
-                        }
+                            })}
                     }
                 }
                 button {
@@ -272,8 +270,7 @@ pub fn CategoryManager(
                 }
                 h3 { class: "text-xs font-bold uppercase tracking-wide text-base-content/70", {tid!("categories-builtin")} }
                 ul { class: "bg-base-200 rounded-box overflow-hidden divide-y divide-base-300",
-                    for id in CHART_CATEGORIES.iter().copied() {
-                        {
+                    {CHART_CATEGORIES.iter().copied().map(|id| {
                             let hidden = cats.is_hidden(id);
                             let shown = if hidden { cats.override_of(id).map(|e| (e.name.clone(), e.emoji.clone())) } else { None };
                             let (title, emoji) = match shown {
@@ -305,8 +302,7 @@ pub fn CategoryManager(
                                     on_open: move |_| open(Target::Builtin(id)),
                                 }
                             }
-                        }
-                    }
+                        })}
                 }
                 }
             }
@@ -644,7 +640,7 @@ mod tests {
                 crate::common::test_fixtures::make_expense_with_category(&k, 2, "Taxi", "Transport"),
             ],
             payments: vec![],
-            version: None, gain_rule_pinned: false,
+            version: None,
         };
         let data = crate::expenses::helpers::project_data::build(Some(k), Some(&live), None);
         let (counts, referenced) = usage(Some(&data), Some(&RecurringData::default()));

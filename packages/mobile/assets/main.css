@@ -252,9 +252,10 @@ main {
   min-height: calc(4rem + var(--sat-z));
 }
 
-/* The welcome page has no scroller: it clears the status bar itself. */
+/* The welcome page clears the status bar itself, and is exactly one screen tall: its text scrolls,
+   its button never leaves the screen, whatever the font and display size (backlog 49.1). */
 .safe-page {
-  min-height: calc(100dvh - var(--offline-bar));
+  height: calc(100dvh - var(--offline-bar));
   padding-top: calc(1.5rem + var(--sat));
 }
 
@@ -321,8 +322,8 @@ main {
   }
   .modal-bottom .modal-box[data-sheet-drag="settling"] {
     transition:
-      transform 0.3s cubic-bezier(0.32, 0.72, 0, 1),
-      box-shadow 0.3s cubic-bezier(0.32, 0.72, 0, 1);
+      transform var(--motion-settle) var(--ease-spring),
+      box-shadow var(--motion-settle) var(--ease-spring);
   }
   .modal-bottom[data-sheet-drag] {
     background-color: oklch(0% 0 0 / calc(0.4 * var(--sheet-scrim, 1)));
@@ -343,22 +344,17 @@ main {
   .modal-bottom.sheet-closing {
     visibility: visible;
     background-color: oklch(0% 0 0 / 0.4);
-    animation: sheet-scrim-out 0.3s cubic-bezier(0.32, 0.72, 0, 1) forwards;
+    animation: sheet-scrim-out var(--motion-sheet-out) var(--ease-exit) forwards;
   }
   .modal-bottom.sheet-closing > .modal-box {
     translate: 0 0;
     scale: 1;
     opacity: 1;
-    animation: sheet-out 0.3s cubic-bezier(0.32, 0.72, 0, 1) forwards;
+    animation: sheet-out var(--motion-sheet-out) var(--ease-exit) forwards;
   }
   .modal-bottom.sheet-closing-stacked {
     background-color: transparent;
     animation: none;
-  }
-  html[data-plat="android"] .modal-bottom.sheet-closing,
-  html[data-plat="android"] .modal-bottom.sheet-closing > .modal-box {
-    animation-duration: 0.2s;
-    animation-timing-function: cubic-bezier(0.3, 0, 0.8, 0.15);
   }
 }
 
@@ -428,19 +424,19 @@ main {
    `forwards` on every exit rule because the shorthand resets fill-mode and the outgoing page must
    hold its end state until it is removed. */
 html[data-plat="ios"] .page-shell[data-nav="fwd"] {
-  animation: ios-push-in 350ms cubic-bezier(0.32, 0.72, 0, 1);
+  animation: ios-push-in var(--motion-push) var(--ease-standard);
 }
 
 html[data-plat="ios"] .page-exiting[data-nav="fwd"] {
-  animation: ios-push-out 350ms cubic-bezier(0.32, 0.72, 0, 1) forwards;
+  animation: ios-push-out var(--motion-push) var(--ease-standard) forwards;
 }
 
 html[data-plat="ios"] .page-shell[data-nav="back"] {
-  animation: ios-pop-in 350ms cubic-bezier(0.32, 0.72, 0, 1);
+  animation: ios-pop-in var(--motion-push) var(--ease-standard);
 }
 
 html[data-plat="ios"] .page-exiting[data-nav="back"] {
-  animation: ios-pop-out 350ms cubic-bezier(0.32, 0.72, 0, 1) forwards;
+  animation: ios-pop-out var(--motion-push) var(--ease-standard) forwards;
 }
 
 /* The dim over the page being pushed away. Safe as a pseudo-element because `.page-exiting` is
@@ -451,7 +447,7 @@ html[data-plat="ios"] .page-exiting[data-nav="fwd"]::after {
   inset: 0;
   background-color: #000;
   opacity: 0;
-  animation: ios-dim-in 350ms cubic-bezier(0.32, 0.72, 0, 1) forwards;
+  animation: ios-dim-in var(--motion-push) var(--ease-standard) forwards;
 }
 
 /* The interactive swipe back (page_transition.rs): a pushed-away page is parked hidden under the
@@ -480,7 +476,7 @@ html[data-plat="ios"] .page-exiting.page-peek {
 
 html[data-plat="ios"] .page-exiting.page-peek.page-fading {
   opacity: 0;
-  transition: opacity 150ms ease-out;
+  transition: opacity var(--motion-quick) ease-out;
 }
 
 html[data-plat="ios"] .page-swiping {
@@ -489,7 +485,15 @@ html[data-plat="ios"] .page-swiping {
 
 html[data-plat="ios"] .page-swipe-settling,
 html[data-plat="ios"] .page-swipe-settling::after {
-  transition: transform 250ms cubic-bezier(0.32, 0.72, 0, 1), opacity 250ms cubic-bezier(0.32, 0.72, 0, 1);
+  transition: transform var(--motion-move) var(--ease-standard), opacity var(--motion-move) var(--ease-standard);
+}
+
+/* No input while an exit overlay animates (page_transition.rs sets the attribute): a second
+   navigation would restart the half-slid page from its start. The dock's own box opts back in to
+   pointers, so its children are named. */
+html[data-nav-busy] .page-shell,
+html[data-nav-busy] .safe-bottom-dock > * {
+  pointer-events: none;
 }
 
 /* Over every page and under every sheet, only while a back is armed and no sheet is open. */
@@ -544,27 +548,27 @@ html[data-plat="ios"] .page-swipe-settling::after {
    top-level destinations. The 30% stop is M3's sequencing: the outgoing view is gone by 90ms of
    300ms, the incoming one starts appearing there. 30dp is 30 CSS px. */
 html[data-plat="android"] .page-shell[data-nav="fwd"] {
-  animation: m3-x-in-fwd 300ms cubic-bezier(0.2, 0, 0, 1);
+  animation: m3-x-in-fwd var(--motion-push) var(--ease-standard);
 }
 
 html[data-plat="android"] .page-exiting[data-nav="fwd"] {
-  animation: m3-x-out-fwd 300ms cubic-bezier(0.2, 0, 0, 1) forwards;
+  animation: m3-x-out-fwd var(--motion-push) var(--ease-standard) forwards;
 }
 
 html[data-plat="android"] .page-shell[data-nav="back"] {
-  animation: m3-x-in-back 300ms cubic-bezier(0.2, 0, 0, 1);
+  animation: m3-x-in-back var(--motion-push) var(--ease-standard);
 }
 
 html[data-plat="android"] .page-exiting[data-nav="back"] {
-  animation: m3-x-out-back 300ms cubic-bezier(0.2, 0, 0, 1) forwards;
+  animation: m3-x-out-back var(--motion-push) var(--ease-standard) forwards;
 }
 
 html[data-plat="android"] .page-shell[data-nav="lateral"] {
-  animation: m3-fade-in 300ms cubic-bezier(0.2, 0, 0, 1);
+  animation: m3-fade-in var(--motion-push) var(--ease-standard);
 }
 
 html[data-plat="android"] .page-exiting[data-nav="lateral"] {
-  animation: m3-fade-out 300ms cubic-bezier(0.2, 0, 0, 1) forwards;
+  animation: m3-fade-out var(--motion-push) var(--ease-standard) forwards;
 }
 
 /* Predictive back, M3's in-app shape: the live shell follows the system back gesture, its scale and
@@ -577,11 +581,11 @@ html[data-plat="android"] .page-shell[data-back-progress] {
 }
 
 html[data-plat="android"] .page-shell.back-settling {
-  transition: transform 250ms cubic-bezier(0.2, 0, 0, 1);
+  transition: transform var(--motion-move) var(--ease-standard);
 }
 
 html[data-plat="android"] .page-exiting[data-nav="predictive"] {
-  animation: m3-predictive-out 200ms cubic-bezier(0.3, 0, 0.8, 0.15) forwards;
+  animation: m3-predictive-out var(--motion-fade) var(--ease-exit) forwards;
 }
 
 @keyframes m3-predictive-out {
@@ -645,7 +649,7 @@ html[data-plat="android"] .page-shell .app-container {
 }
 
 .app-container[data-overscroll="settling"] [data-band] {
-  transition: transform 300ms cubic-bezier(0.2, 0, 0, 1);
+  transition: transform var(--motion-settle) var(--ease-m3);
 }
 
 /* Android: the M3 stretch instead of the band. Every moved element scales about the pulled edge
@@ -717,7 +721,7 @@ html[data-plat="ios"] .ptr[data-state="done"] .ptr-indicator {
 
 html[data-plat="ios"] .ptr[data-state="done"] .ptr-indicator {
   opacity: 0;
-  transition: opacity 200ms ease;
+  transition: opacity var(--motion-fade) ease;
 }
 
 /* Android - Material 3: a 40px disc dropping in from under the top edge, the arc turning with the
@@ -744,7 +748,7 @@ html[data-plat="android"] .ptr[data-state="refreshing"] .ptr-indicator,
 html[data-plat="android"] .ptr[data-state="done"] .ptr-indicator {
   opacity: 1;
   transform: translateY(1rem);
-  transition: transform 200ms cubic-bezier(0.2, 0, 0, 1), opacity 200ms ease;
+  transition: transform var(--motion-fade) var(--ease-standard), opacity var(--motion-fade) ease;
 }
 
 html[data-plat="android"] .ptr[data-state="done"] .ptr-indicator {
@@ -753,9 +757,10 @@ html[data-plat="android"] .ptr[data-state="done"] .ptr-indicator {
 }
 
 /* Honour the OS "reduce motion" setting. Unlayered, so it beats Tailwind transition
-   utilities without !important on every call site. The exit overlay is skipped entirely in that
-   case - the observer checks the same media query, because a 0.01ms animation would otherwise
-   leave the outgoing page sitting there fully painted until its removal timer fired. */
+   utilities without !important on every call site. A navigation is a cross-fade rather than a
+   cut, as iOS does: the observer leaves the outgoing page under the live one, both
+   `data-nav="calm"`, and the live one fades in over it - `!important` and more specific than the
+   `*` rule, like the sheet's fade in native-feel.css. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -765,6 +770,14 @@ html[data-plat="android"] .ptr[data-state="done"] .ptr-indicator {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+
+  .page-shell[data-nav="calm"]:not(.page-exiting) {
+    animation: page-fade-in var(--motion-fade) ease-out !important;
+  }
+}
+
+@keyframes page-fade-in {
+  from { opacity: 0; }
 }
 
 /* Dark theme (`counted-dark` in tailwind.input.css, duplicated in packages/web/assets/main.css). A shadow does not read on a dark

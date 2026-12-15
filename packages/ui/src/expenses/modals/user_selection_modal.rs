@@ -130,6 +130,7 @@ pub fn UserSelectionModal(props: UserSelectionModalProps) -> Element {
             // No key: `ensure_membership` escrows it on every project open, and this modal only ever
             // narrows *which participant* the device is.
             let result = upsert_account_project(Json(UpsertAccountProject {
+                claim_tag: None,
                 project_id,
                 user_id: Some(user_id),
                 key: None,

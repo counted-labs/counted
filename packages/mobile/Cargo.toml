@@ -1,19 +1,19 @@
 [package]
 name = "mobile"
-version = "3.5.0"
+version = "3.6.0"
 edition = "2021"
 publish = false
 
 # F-Droid's versionCode: major*1000000 + minor*1000 + patch of `version` above, bumped with it.
 # Checked by `android-fdroid-apk` in android.mk. The Play build asks the Play API instead.
 [package.metadata.android]
-version_code = 3005000
+version_code = 3006000
 
 [dependencies]
 dioxus = { workspace = true, features = ["router"] }
 ui = { workspace = true }
 shared = { workspace = true }
-api = { workspace = true }
+api = { workspace = true, features = ["tricount-keygen"] }
 tracing = "0.1.41"
 
 # Persistent cookie store for auth session (native only)
@@ -23,9 +23,18 @@ reqwest = { version = "0.12", features = [
 	"rustls-tls",
 ], default-features = false }
 reqwest_cookie_store = "0.8"
-# reqwest 0.12 hard-wires ring, which has no ML-KEM; the aws-lc provider installed before the client
-# is built offers X25519MLKEM768 first (main.rs install_tls_provider, SPEC 3.1).
-rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
+# reqwest 0.12 hard-wires ring, which has no ML-KEM; the client is built on an aws-lc ClientConfig of
+# its own, X25519MLKEM768 first, with reqwest's webpki roots (main.rs tls_config, SPEC 3.1).
+rustls = { version = "0.23.48", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+webpki-roots = "1"
+# The Tricount import's own fetch (src/tricount.rs, backlog 25.20): RSA keygen in `api`, off the UI
+# thread through the runtime dioxus-desktop already runs.
+tokio = { version = "1", features = ["rt"] }
+uuid = { version = "1", features = ["v4"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util"] }
+serde_json = "1"
 
 # On-device receipt OCR. **Target-scoped, not a plain dependency**, for the same reason
 # packages/ui/Cargo.toml scopes dioxus/mobile: `dx bundle --platform android` also runs a host cargo

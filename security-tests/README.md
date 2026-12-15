@@ -21,12 +21,14 @@ It does not prove that nothing else is broken.
 | A7 | Deleting an account needs the password's proof: a wrong proof is refused and the account stays; once the server's floor is `KEY_LIFECYCLE_FROM`, the session-only route is refused too |
 | A8 | A project invitation carries exactly one key box, the hybrid one, whatever the floor (the server refuses to start below `HYBRID_INVITATIONS_FROM`), and `hybridInvitations` is served true. The classical box, both boxes, or none are refused, by the single and the batch route |
 | A9 | Asking for an invitation mail (`sendMail`) gets the same status and body for an address with an account and one without; a forged unsubscribe token is refused by the one-click route and by the page's endpoint |
+| A10 | The session cookie set by verification and by login is `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`, with a `Max-Age` of 30 days and no other lifetime or `Domain` |
 | B1 | No endpoint lists projects |
-| B2 | Holding project A's key gives nothing in project B: B's expenses, participants and payment rows cannot be read, edited or deleted through A |
+| B2 | Holding project A's key gives nothing in project B: B's expenses, participants, payment rows, recurring rules and history cannot be read, edited, deleted or materialized through A, and a rule or history entry in A cannot name B's participants |
 | B3 | Claiming a participant, or converting a project, needs proof of the project key |
 | B5 | What a project serves is ciphertext plus the fields documented in SECURITY.md |
 | B6 | Below the `KEY_LIFECYCLE_FROM` floor, by design, an id holder without the key can write rows (SECURITY.md 5.6); from it, the id alone, or a made-up token, reads and writes nothing |
 | B7 | A creation under the id of a stored project is refused with 409 and the bare message `This id is already in use`, the same for any taken id, and the project is unchanged; the all-zero id and an id in another form than the canonical one are refused; a fresh id is stored as sent |
+| B8 | Only an admin of the project changes its key: a member who joined with the key, or a key holder without an account, can neither start a rotation nor read, stage, list, commit or abort the admin's |
 | C2 | Failed passwords count, but do not lock the owner out |
 | C3 | Payloads over 64 KiB, nonces that are not 24 bytes, and batches over 500 are refused, and nothing of a refused batch is written |
 | D1 | Malformed bodies are refused with a 4xx and no internal detail; unknown fields have no effect |
@@ -39,8 +41,10 @@ key (`X-Project-Token`), which the tests send as a key holder would. A test that
 floor reads it from the server, so the suite runs at any `MIN_APP_VERSION`.
 
 Still owed, listed route by route in `tests/routes.spec.ts`: rate limits (they live in nginx, which
-the test stack does not run), push tokens, invitations to someone who is not a friend, recurring
-rules, read-only and demo projects, and the Tricount proxy.
+the test stack does not run), push tokens, invitations to someone who is not a friend, read-only
+and demo projects, and the Tricount proxy. A creation under a deleted project's id is not tested
+here: no route deletes a project (the daily sweep does, in the database), so the suite cannot
+make one over HTTP.
 
 ## Running
 

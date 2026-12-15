@@ -161,6 +161,7 @@ pub fn RepeatPicker(
                         }
                         for (freq , interval) in PRESETS {
                             RepeatOption {
+                                key: "{interval}-{freq:?}",
                                 id: "repeat-opt-{interval}-{freq:?}",
                                 selected: choice() == Choice::Preset(freq, interval),
                                 label: frequency_label(freq, interval),

@@ -86,8 +86,7 @@ pub fn PaymentMethodsPage() -> Element {
                                 section { class: "flex flex-col",
                                     ListFooter { {tid!("payment-methods-intro")} }
                                     ul { id: "payment-methods-list", class: "list-group mt-1.5", style: "--separator-inset: 3.75rem",
-                                        for (i , method) in methods.iter().enumerate() {
-                                            {
+                                        {methods.iter().enumerate().map(|(i , method)| {
                                                 let (tint, icon) = tile_of(method);
                                                 let opened = method.clone();
                                                 let sr = masked_tail(method).map(|last| tid!("payment-method-masked", kind: kind_label(method), last: last));
@@ -109,8 +108,7 @@ pub fn PaymentMethodsPage() -> Element {
                                                         RowTile { tint, {icon} }
                                                     }
                                                 }
-                                            }
-                                        }
+                                            })}
                                         if methods.len() < MAX_METHODS {
                                             ListRow {
                                                 id: "payment-method-add",

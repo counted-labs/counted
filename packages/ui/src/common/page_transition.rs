@@ -63,6 +63,45 @@ pub fn route_depth(route: &Route) -> u8 {
     }
 }
 
+/// How the dock reached a route, which depth alone cannot tell: another tab is a tab switch even
+/// when it lands on the project the Projects tab remembers (depth 0 to 1), and a tab's own root
+/// reached from deep inside it leaves every parked parent stale.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DockHop {
+    OtherTab,
+    TabRoot,
+}
+
+static DOCK_HOP: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Called by the dock right before it navigates; the next route change reads it once.
+pub fn mark_dock_hop(hop: DockHop) {
+    let value = match hop {
+        DockHop::OtherTab => 1,
+        DockHop::TabRoot => 2,
+    };
+    DOCK_HOP.store(value, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+fn take_dock_hop() -> Option<DockHop> {
+    match DOCK_HOP.swap(0, std::sync::atomic::Ordering::Relaxed) {
+        1 => Some(DockHop::OtherTab),
+        2 => Some(DockHop::TabRoot),
+        _ => None,
+    }
+}
+
+/// The direction a shell animates with, and whether every parked parent goes with it.
+#[cfg(any(target_os = "android", target_os = "ios", test))]
+pub fn shell_nav(prev: &Route, next: &Route, hop: Option<DockHop>) -> (NavDirection, bool) {
+    match hop {
+        Some(DockHop::OtherTab) => (NavDirection::Lateral, false),
+        Some(DockHop::TabRoot) => (nav_direction(prev, next), true),
+        None => (nav_direction(prev, next), false),
+    }
+}
+
 /// Equal depth is `Lateral`, not "no animation": those are the dock's top-level destinations, which
 /// Material moves with a fade-through and iOS does not move at all.
 pub fn nav_direction(prev: &Route, next: &Route) -> NavDirection {
@@ -101,11 +140,15 @@ pub fn PageTransition() -> Element {
     let previous: std::rc::Rc<std::cell::RefCell<Option<Route>>> =
         use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None)));
 
-    let dir = {
+    let (dir, root) = {
         let previous = previous.borrow();
         match previous.as_ref() {
-            None => "none",
-            Some(prev) => nav_direction(prev, &route).as_str(),
+            None => ("none", false),
+            Some(prev) if *prev == route => ("lateral", false),
+            Some(prev) => {
+                let (dir, root) = shell_nav(prev, &route, take_dock_hop());
+                (dir.as_str(), root)
+            }
         }
     };
     *previous.borrow_mut() = Some(route.clone());
@@ -120,6 +163,7 @@ pub fn PageTransition() -> Element {
                 key: "{k}",
                 class: "page-shell w-full flex flex-col items-center",
                 "data-nav": dir,
+                "data-nav-root": root.then_some("true"),
                 "data-route": "{k}",
                 Outlet::<Route> {}
             }
@@ -181,6 +225,18 @@ pub fn PageTransition() -> Element {
 ///   without a jump. A stamp older than a second is ignored. Otherwise it springs back.
 /// - Reduce Motion: no drag, a committed swipe just goes back.
 ///
+/// **Reduce Motion is a cross-fade, not a cut** (HIG): the outgoing page stays under the live one,
+/// both `data-nav="calm"`, while the live one fades in (`main.css`), and nothing is parked.
+///
+/// **A sheet open in the outgoing page closes with it**: it loses `modal-open` and slides out as
+/// `sheet-closing`, so no selector reading `.modal.modal-open` (the swipe strip, back, the scrim of
+/// the next sheet) finds a dead copy; a parked page keeps no modal at all.
+///
+/// **`html[data-nav-busy]`** is set while an overlay animates: the shells and the dock take no
+/// pointer and the swipe does not start, as UIKit ignores input during a transition, so a second
+/// navigation cannot restart a half-slid page from its start. A back press is held, not dropped:
+/// `_countedBackFlush` sends it once the last overlay is gone (`navigation_sync.rs`).
+///
 /// The mutations arrive inside `requestAnimationFrame` (the interpreter's `rafEdits`), and this
 /// callback is a microtask after that flush, so the overlay lands in the same frame - no flash. It
 /// rides the one shared observer (`window._countedObserve`, the mobile head script), which watches
@@ -237,8 +293,16 @@ if (!window._countedExitAnimRegistered) {
       if (!node.isConnected || parents.indexOf(node) < 0) { node.remove(); return; }
       if (node.classList.contains('page-parent')) return;
       node.classList.add('page-parent');
+      node.querySelectorAll('.modal').forEach(function (m) { m.remove(); });
       var ids = node.querySelectorAll('[id]');
       for (var k = 0; k < ids.length; k++) if (!ids[k].closest('svg')) ids[k].removeAttribute('id');
+    }
+
+    function settleBusy() {
+      if (!host.querySelector(':scope > .page-exiting:not(.page-parent)')) {
+        document.documentElement.removeAttribute('data-nav-busy');
+        if (window._countedBackFlush) window._countedBackFlush();
+      }
     }
 
     function fadeOut(node) {
@@ -249,7 +313,8 @@ if (!window._countedExitAnimRegistered) {
 
     window._countedObserve(function (records) {
       restoreScroll();
-      if (reduce.matches) { if (parents.length) dropParents(); return; }
+      var calm = reduce.matches;
+      if (calm && parents.length) dropParents();
       for (var i = 0; i < records.length; i++) {
         if (records[i].target !== host) continue;
         var removed = records[i].removedNodes;
@@ -270,10 +335,10 @@ if (!window._countedExitAnimRegistered) {
           }
           var dir = live.getAttribute('data-nav') || 'none';
           if (dir === 'back') { var top = parents.pop(); if (top) top.remove(); }
-          if (dir === 'none' || dir === 'lateral') dropParents();
+          if (dir === 'none' || dir === 'lateral' || live.hasAttribute('data-nav-root')) dropParents();
           if (dir === 'none') continue;
           if (plat === 'ios' && dir === 'lateral') continue;
-          var keep = plat === 'ios' && dir === 'fwd';
+          var keep = !calm && plat === 'ios' && dir === 'fwd';
 
           host.querySelectorAll(':scope > .page-exiting').forEach(function (n) {
             if (parents.indexOf(n) < 0) n.remove();
@@ -284,24 +349,34 @@ if (!window._countedExitAnimRegistered) {
           for (var k = 0; k < ids.length; k++) ids[k].removeAttribute('data-dioxus-id');
           old.inert = true;
           old.setAttribute('aria-hidden', 'true');
-          old.setAttribute('data-nav', old.hasAttribute('data-back-progress') ? 'predictive' : dir);
+          old.setAttribute('data-nav', calm ? 'calm' : old.hasAttribute('data-back-progress') ? 'predictive' : dir);
           old.classList.add('page-exiting');
+          old.querySelectorAll('.modal.modal-open').forEach(function (m) {
+            m.classList.remove('modal-open');
+            m.classList.add('sheet-closing');
+          });
+          document.documentElement.setAttribute('data-nav-busy', '');
 
-          if (dir === 'back') host.appendChild(old); else host.insertBefore(old, live);
+          if (calm) {
+            live.setAttribute('data-nav', 'calm');
+            host.insertBefore(old, live);
+          } else if (dir === 'back') host.appendChild(old); else host.insertBefore(old, live);
           if (lastScroll && old.contains(lastScroll.el)) lastScroll.el.scrollTop = lastScroll.top;
           if (keep) {
             parents.push(old);
             if (parents.length > 2) parents.shift().remove();
           }
 
-          (function (node, keep) {
+          (function (node, keep, watched) {
             function done(e) {
-              if (e && e.target !== node) return;
+              if (e && e.target !== watched) return;
+              watched.removeEventListener('animationend', done);
               if (keep) park(node); else node.remove();
+              settleBusy();
             }
-            node.addEventListener('animationend', done);
+            watched.addEventListener('animationend', done);
             setTimeout(done, 600);
-          })(old, keep);
+          })(old, keep, calm ? live : old);
         }
       }
     });
@@ -330,6 +405,7 @@ if (!window._countedExitAnimRegistered) {
 
     function begin(s) {
       if (!window._routeArmed || !window._dioxusBackArmed || window._dioxusSyntheticBack) return false;
+      if (document.documentElement.hasAttribute('data-nav-busy')) return false;
       if (document.querySelector('.modal.modal-open')) return false;
       s.live = liveShell();
       if (!s.live) return false;

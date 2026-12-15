@@ -67,12 +67,27 @@ pub fn scheme_link_for(project_id: Uuid, key: &[u8; 32]) -> String {
 /// The link may sit in a message: the share sheet sends it under a line of words, and a pasted
 /// message is that whole text.
 pub fn parse_share_link(input: &str) -> Option<(Uuid, [u8; 32])> {
-    input.split_whitespace().find_map(link_parts)
+    input.split_whitespace().find_map(|link| match link_parts(link)? {
+        (id, Some(key)) => Some((id, key)),
+        _ => None,
+    })
 }
 
-fn link_parts(link: &str) -> Option<(Uuid, [u8; 32])> {
-    let (before, fragment) = link.split_once('#')?;
-    let key = key_from_fragment(fragment).ok()?;
+/// [`parse_share_link`] that also accepts a project link whose key was lost on the way: the app
+/// still opens that project, on the key it holds or on the screen asking for the full link.
+pub fn parse_project_link(input: &str) -> Option<(Uuid, Option<[u8; 32]>)> {
+    input.split_whitespace().filter_map(link_parts).max_by_key(|(_, key)| key.is_some())
+}
+
+/// The key at the start of a fragment. Messengers and trackers append their own parameters after
+/// it (`#<key>?fbclid=…`), and a key is base64url, so it ends at the first other character.
+pub fn fragment_key(fragment: &str) -> Option<[u8; 32]> {
+    let end = fragment.find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_')).unwrap_or(fragment.len());
+    key_from_fragment(&fragment[..end]).ok()
+}
+
+fn link_parts(link: &str) -> Option<(Uuid, Option<[u8; 32]>)> {
+    let (before, fragment) = link.split_once('#').or_else(|| split_encoded_hash(link)).unwrap_or((link, ""));
 
     // Strip the scheme, then the authority for http(s) only: `counted://projects/x` has no host
     // segment, so everything after the scheme is already the path.
@@ -84,7 +99,12 @@ fn link_parts(link: &str) -> Option<(Uuid, [u8; 32])> {
         before.strip_prefix(&format!("{APP_SCHEME}://"))?
     };
 
-    match_project(path).map(|id| (id, key))
+    match_project(path.split('?').next()?).map(|id| (id, fragment_key(fragment)))
+}
+
+fn split_encoded_hash(link: &str) -> Option<(&str, &str)> {
+    let at = link.to_ascii_lowercase().find("%23")?;
+    Some((&link[..at], &link[at + 3..]))
 }
 
 /// The token of a mailed `https://counted.fr/verify-email/<token>` link. http(s) only: the email
@@ -499,6 +519,63 @@ mod tests {
             assert_eq!(parse_invite_link(input), None, "{input}");
         }
         assert_eq!(invited_email_from_fragment(&format!("e={}@y.io", "a".repeat(250))), None);
+    }
+
+    const FBCLID: &str = "IwZXh0bgNhZW0CMTEAAR4AAH02_S7eQx9kLmP3vR8sT1uW2yZ4aB6cD8eF0gH2iJ4kL6mN8oP0qR2-xstQ5vX7zA9bC1dE3fG5hJ7kL9mN1pQ3rS5tU7vW9xY1zA3bC5_aem_lFyAbCdEfGhIjKlMnOpQrStUvWx";
+
+    #[test]
+    fn a_messenger_link_with_fbclid_before_the_key_is_read() {
+        let id = Uuid::new_v4();
+        let frag = key_to_fragment(&KEY);
+        assert_eq!(parse_share_link(&format!("https://counted.fr/projects/{id}?fbclid={FBCLID}#{frag}")), Some((id, KEY)));
+        assert_eq!(parse_share_link(&format!("https://counted.fr/projects/{id}?utm_source=m&utm_medium=s#{frag}")), Some((id, KEY)));
+        assert_eq!(parse_share_link(&format!("https://counted.fr/projects/{id}/?fbclid={FBCLID}#{frag}")), Some((id, KEY)));
+    }
+
+    #[test]
+    fn parameters_appended_after_the_key_are_ignored() {
+        let id = Uuid::new_v4();
+        let frag = key_to_fragment(&KEY);
+        for tail in [format!("?fbclid={FBCLID}"), format!("&fbclid={FBCLID}"), "/".to_string()] {
+            let url = format!("https://counted.fr/projects/{id}#{frag}{tail}");
+            assert_eq!(parse_share_link(&url), Some((id, KEY)), "{url}");
+        }
+    }
+
+    #[test]
+    fn a_percent_encoded_hash_still_carries_the_key() {
+        let id = Uuid::new_v4();
+        let frag = key_to_fragment(&KEY);
+        assert_eq!(parse_share_link(&format!("https://counted.fr/projects/{id}%23{frag}")), Some((id, KEY)));
+        assert_eq!(parse_share_link(&format!("https://counted.fr/projects/{id}?fbclid={FBCLID}%23{frag}")), Some((id, KEY)));
+    }
+
+    #[test]
+    fn a_project_link_that_lost_its_key_still_names_the_project() {
+        let id = Uuid::new_v4();
+        for url in [
+            format!("https://counted.fr/projects/{id}"),
+            format!("https://counted.fr/projects/{id}?fbclid={FBCLID}"),
+            format!("https://counted.fr/projects/{id}#"),
+            format!("counted://projects/{id}"),
+        ] {
+            assert_eq!(parse_project_link(&url), Some((id, None)), "{url}");
+            assert_eq!(parse_share_link(&url), None, "{url}");
+        }
+        let frag = key_to_fragment(&KEY);
+        assert_eq!(parse_project_link(&format!("https://counted.fr/projects/{id}?fbclid={FBCLID}#{frag}")), Some((id, Some(KEY))));
+        assert_eq!(parse_project_link("https://counted.fr/settings"), None);
+        assert_eq!(parse_project_link(&format!("https://counted.fr/projects/{id}/history")), None);
+    }
+
+    #[test]
+    fn a_fragment_key_ignores_what_follows_it() {
+        let frag = key_to_fragment(&KEY);
+        assert_eq!(fragment_key(&frag), Some(KEY));
+        assert_eq!(fragment_key(&format!("{frag}?fbclid={FBCLID}")), Some(KEY));
+        assert_eq!(fragment_key(&format!("{frag}&fbclid=x")), Some(KEY));
+        assert_eq!(fragment_key(&format!("{frag}x")), None);
+        assert_eq!(fragment_key(""), None);
     }
 
     #[test]

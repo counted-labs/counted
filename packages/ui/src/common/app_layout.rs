@@ -2,7 +2,7 @@ use crate::common::{
     is_mobile, replay_queue, use_keyboard, use_overscroll, use_route_focus, use_sheet_drag, BottomDock, ChoiceSheetHost, DeepLinkListener, Flash, KeyOfferSheet,
     Landed, LocalStorageState, NavigationSync, PageTransition, Queue, SyncFailure, ToastHost,
 };
-use crate::common::queue_choice::{sendable, sendable_grew};
+use crate::common::queue_choice::{may_send_more, retry_mark};
 use crate::common::queue_replay::{still_blocked, HeldKeys};
 use crate::demo::DemoBar;
 use crate::expenses::hooks::use_project_store::use_project_store;
@@ -124,6 +124,7 @@ pub fn AppLayout() -> Element {
     use_overscroll();
     use_sheet_drag();
     use_keyboard();
+    crate::held_writes::use_held_writes();
 
     // Onboarding depends on localStorage + user agent, which SSR can't know. Deciding it on the
     // first render diverges from the served HTML and breaks hydration (dead app, no listeners).
@@ -157,10 +158,10 @@ pub fn AppLayout() -> Element {
 
     // A new write retries a blocked queue too: the web never sees a connectivity change, and every
     // add, edit and delete goes through the queue. So does a choice, which makes a parked entry
-    // sendable again.
-    let queued_len = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(sendable(&pending_ops.peek()))));
+    // sendable again, and a discard, which frees the entries stopped behind it.
+    let queued_len = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(retry_mark(&pending_ops.peek()))));
     use_effect(move || {
-        if sendable_grew(&queued_len, &pending_ops.read()) && replay_blocked.peek().is_some() {
+        if may_send_more(&queued_len, &pending_ops.read()) && replay_blocked.peek().is_some() {
             replay_blocked.set(None);
         }
     });
@@ -246,6 +247,7 @@ pub fn AppLayout() -> Element {
             BottomDock {}
         }
         KeyOfferSheet {}
+        crate::held_writes::HeldRecoveryKey {}
         ChoiceSheetHost {}
         ToastHost {}
     }

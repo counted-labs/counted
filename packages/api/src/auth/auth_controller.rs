@@ -191,6 +191,13 @@ pub async fn undo_reset(Json(payload): Json<shared::UndoReset>) -> Result<Accoun
     crate::server::auth::recovery::undo_reset(payload).await
 }
 
+/// The client has the answer to the write it sent under this `Idempotency-Key`: its outcome goes
+/// (backlog 33.36). Fire and forget; the sweep deletes what never comes.
+#[post("/api/v1/requests/ack")]
+pub async fn acknowledge_request(Json(payload): Json<shared::RequestAck>) -> Result<(), ServerFnError> {
+    crate::server::replay::acknowledge(payload).await
+}
+
 #[get("/api/v1/auth/me")]
 pub async fn me() -> Result<Option<Account>, ServerFnError> {
     crate::server::auth::me().await

@@ -12,6 +12,39 @@
   --sal: env(safe-area-inset-left, 0px);
 }
 
+/* Motion tokens (docs/plans/motion.md M8): one per role, at the web and iOS values; Android
+   overrides the roles where Material differs. Every animation and transition here and in
+   mobile main.css reads them, and stylesheet_guard.rs holds each JS fallback timer above the
+   token it waits on. */
+:root {
+  --motion-quick: 150ms;
+  --motion-swipe: 180ms;
+  --motion-fade: 200ms;
+  --motion-move: 250ms;
+  --motion-thumb: 250ms;
+  --motion-settle: 300ms;
+  --motion-push: 350ms;
+  --motion-banner: 400ms;
+  --motion-sheet-in: 500ms;
+  --motion-sheet-out: 300ms;
+  --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-m3: cubic-bezier(0.2, 0, 0, 1);
+  --ease-standard: var(--ease-spring);
+  --ease-enter: var(--ease-spring);
+  --ease-exit: var(--ease-spring);
+}
+
+/* M3 standard, emphasized decelerate and emphasized accelerate. */
+html[data-plat="android"] {
+  --motion-thumb: 200ms;
+  --motion-push: 300ms;
+  --motion-sheet-in: 400ms;
+  --motion-sheet-out: 200ms;
+  --ease-standard: var(--ease-m3);
+  --ease-enter: cubic-bezier(0.05, 0.7, 0.1, 1);
+  --ease-exit: cubic-bezier(0.3, 0, 0.8, 0.15);
+}
+
 /* Each helper restates the element's base offset plus the inset. The dock and FAB carry no
    Tailwind `bottom-*` fallback, so the desktop main.css defines those two at zero insets. */
 .safe-bottom-dock {
@@ -23,7 +56,7 @@
    Re-measure this if either changes. */
 .safe-bottom-fab {
   bottom: calc(6rem + var(--sab));
-  transition: transform 250ms cubic-bezier(0.2, 0, 0, 1);
+  transition: transform var(--motion-move) var(--ease-m3);
 }
 
 /* `py-1.5` on the offline banner. */
@@ -31,20 +64,21 @@
   padding-top: calc(0.375rem + var(--sat));
 }
 
-/* `min-h-dvh` + `p-6` on the welcome page - the only full-page shell without .app-container. The
+/* `h-dvh` + `pb-6` on the welcome page - the only full-page shell without .app-container. The
    mobile main.css adds the top inset as padding instead (the app is edge to edge there). */
 .safe-page {
-  min-height: calc(100dvh - var(--sat));
+  height: calc(100dvh - var(--sat));
   padding-bottom: calc(1.5rem + var(--sab));
 }
 
 /* Toasts (toast.rs): one at a time, one markup, three looks. The web's is a neutral bubble above
    the dock and the FAB (10.5rem: the dock at 1.5rem, 3.875rem tall, the FAB 3.5rem above it, a
    1rem gap). It comes in and leaves by `translate` and `opacity`; `[data-leaving]` is the exit,
-   which toast.rs waits out (EXIT_MS) before the next one. */
+   which toast.rs waits out (EXIT_MS) before the next one. Above daisyUI's modal (999): a failure raised
+   while a sheet is open must show; the snackbar sits clear of a sheet footer. */
 .app-toast {
   position: fixed;
-  z-index: 60;
+  z-index: 1000;
   inset-inline: calc(1rem + var(--sal)) calc(1rem + var(--sar));
   bottom: calc(10.5rem + var(--sab));
   margin-inline: auto;
@@ -60,8 +94,8 @@
   line-height: 1.25rem;
   box-shadow: 0 6px 24px oklch(0% 0 0 / 0.2);
   cursor: pointer;
-  animation: toast-up 250ms cubic-bezier(0.2, 0, 0, 1);
-  transition: translate 200ms ease-in, opacity 200ms ease-in;
+  animation: toast-up var(--motion-move) var(--ease-m3);
+  transition: translate var(--motion-fade) ease-in, opacity var(--motion-fade) ease-in;
 }
 
 .app-toast[data-leaving] {
@@ -110,8 +144,8 @@ html[data-plat="ios"] .app-toast {
   box-shadow: 0 8px 32px oklch(0% 0 0 / 0.16), inset 0 0 0 1px oklch(50% 0 0 / 0.08);
   touch-action: none;
   animation-name: toast-down;
-  animation-duration: 400ms;
-  animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+  animation-duration: var(--motion-banner);
+  animation-timing-function: var(--ease-spring);
 }
 
 @supports (color: color-mix(in oklab, red 50%, transparent)) {
@@ -227,7 +261,7 @@ html[data-plat="android"] {
    release, as a UITableView cell does. Plain `:active`: the web gets it in Safari through boot.js's
    passive touchstart. */
 .row-press {
-  transition: background-color 200ms ease-out;
+  transition: background-color var(--motion-fade) ease-out;
 }
 
 .row-press:active {
@@ -447,7 +481,7 @@ html[data-plat="ios"] {
    would never be transparent. */
 .nav-material {
   background-color: transparent;
-  transition: background-color 200ms ease, border-color 200ms ease;
+  transition: background-color var(--motion-fade) ease, border-color var(--motion-fade) ease;
   border-bottom: 1px solid transparent;
 }
 
@@ -527,13 +561,8 @@ html[data-plat="android"] .nav-material.is-scrolled {
   background-color: var(--color-base-100);
   box-shadow: 0 1px 2px oklch(0% 0 0 / 0.08), 0 3px 8px oklch(0% 0 0 / 0.08);
   transform: translateX(calc(var(--segment-index, 0) * 100%));
-  transition: transform 250ms cubic-bezier(0.32, 0.72, 0, 1);
+  transition: transform var(--motion-thumb) var(--ease-standard);
   pointer-events: none;
-}
-
-html[data-plat="android"] .segmented-thumb {
-  transition-duration: 200ms;
-  transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
 }
 
 .dock-label {
@@ -556,7 +585,7 @@ html[data-plat="ios"]:not([data-ios="16"], [data-ios="17"], [data-ios="18"]) .na
   z-index: -1;
   pointer-events: none;
   opacity: 0;
-  transition: opacity 200ms ease;
+  transition: opacity var(--motion-fade) ease;
   background-color: transparent;
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
@@ -799,18 +828,11 @@ html[data-plat="ios"]:is([data-ios="16"], [data-ios="17"], [data-ios="18"]) .she
      `translate: 0 0`. keyboard.rs reads `sheet-in` by name to hold its glide and any scripted
      focus until the slide ends. Crossing 640px replays it, which only a rotation does. */
   .modal-bottom.modal-open > .modal-box {
-    animation: sheet-in 0.5s cubic-bezier(0.32, 0.72, 0, 1);
+    animation: sheet-in var(--motion-sheet-in) var(--ease-enter);
   }
 
   .modal-bottom.modal-open {
-    animation: sheet-scrim-in 0.5s cubic-bezier(0.32, 0.72, 0, 1);
-  }
-
-  /* M3 emphasized decelerate. */
-  html[data-plat="android"] .modal-bottom.modal-open > .modal-box,
-  html[data-plat="android"] .modal-bottom.modal-open {
-    animation-duration: 0.4s;
-    animation-timing-function: cubic-bezier(0.05, 0.7, 0.1, 1);
+    animation: sheet-scrim-in var(--motion-sheet-in) var(--ease-enter);
   }
 }
 
@@ -830,9 +852,9 @@ html[data-plat="ios"]:is([data-ios="16"], [data-ios="17"], [data-ios="18"]) .she
    rule in each main.css, which would otherwise cut it to 0.01ms. */
 @media (max-width: 639.98px) and (prefers-reduced-motion: reduce) {
   .modal-bottom.modal-open > .modal-box {
-    animation: sheet-fade-in 0.2s ease-out !important;
+    animation: sheet-fade-in var(--motion-fade) ease-out !important;
   }
   .modal-bottom.modal-open {
-    animation: sheet-scrim-in 0.2s ease-out !important;
+    animation: sheet-scrim-in var(--motion-fade) ease-out !important;
   }
 }

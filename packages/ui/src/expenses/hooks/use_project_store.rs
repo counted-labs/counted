@@ -91,6 +91,7 @@ pub fn use_project_store() -> ProjectStore {
     let account_key_ctx = use_context::<Signal<Option<[u8; 32]>>>();
     let auth_answered = use_context::<Signal<crate::common::MeAnswered>>();
     let me_retry = use_context::<Signal<crate::common::MeRetry>>();
+    let adopt_retry = crate::rotation_flow::use_adopt_retry();
     let is_online = use_context::<Signal<bool>>();
     let flash_ctx = use_context::<Signal<Option<Flash>>>();
     let pending_ops = use_context::<Signal<Queue>>();
@@ -235,6 +236,7 @@ pub fn use_project_store() -> ProjectStore {
     let mut sync = use_resource(use_reactive!(|project_id| async move {
         let _v = resource_version();
         let _switched = held_key_changes();
+        adopt_retry.track();
         let id = project_id?;
         // `peek`: this must not subscribe, or clearing the flag below would restart the fetch it
         // was set to fix. The restart is always explicit. The page's own rows claim first: the disk
@@ -257,7 +259,13 @@ pub fn use_project_store() -> ProjectStore {
         // Until `me()` answers nothing is known, so the page stays on its cache or skeleton.
         if synced.as_ref().err().is_some_and(crate::rotation_flow::is_key_rotated) {
             let holder = crate::rotation_flow::Holder::current(auth_answered, auth_ctx, account_key_ctx, me_retry);
-            match crate::rotation_flow::adopt(ls_ctx, id, &holder).await {
+            let adopted = crate::rotation_flow::adopt(ls_ctx, id, &holder).await;
+            if adopted == crate::rotation_flow::Adopted::Retry {
+                adopt_retry.schedule();
+            } else {
+                adopt_retry.settled();
+            }
+            match adopted {
                 crate::rotation_flow::Adopted::Switched => {
                     if let Some(k) = project_key(id) {
                         key_ctx.set(Some(k));
@@ -265,9 +273,16 @@ pub fn use_project_store() -> ProjectStore {
                     crate::common::project_token::scope(id);
                     synced = sync_project_data(id, NO_CACHED_VERSION).await;
                 }
-                crate::rotation_flow::Adopted::Deferred => return None,
+                crate::rotation_flow::Adopted::Deferred | crate::rotation_flow::Adopted::Retry => return None,
                 crate::rotation_flow::Adopted::NoKey => {}
             }
+        }
+        use crate::server_fault::{apply, fault_error, judge, Verdict};
+        let used = project_key(id).unwrap_or(token_key);
+        let verdict = judge(read_from_ls().projects.iter().find(|p| p.project_id == id), &used, &synced);
+        crate::common::update_ls_if_changed(ls_ctx, |state| apply(state, id, verdict, shared::time::DateTime::now_utc().unix_secs()));
+        if verdict == Verdict::Fault {
+            synced = Err(fault_error());
         }
         Some((id, synced))
     }));
@@ -344,8 +359,7 @@ pub fn use_project_store() -> ProjectStore {
 
         // Only on change: `Signal::set` notifies even for an equal value, so an unguarded set
         // re-runs the whole decryption pass on every resource resolution.
-        let gain_rule_pinned = ls_ctx.peek().projects.iter().find(|p| p.project_id == id).is_some_and(|p| p.gains_debit_receiver);
-        let next = LiveData { project_id: id, project, users, expenses, payments, version, gain_rule_pinned };
+        let next = LiveData { project_id: id, project, users, expenses, payments, version };
         if live.peek().as_ref() != Some(&next) {
             live.set(Some(next));
         }
@@ -426,6 +440,7 @@ pub fn use_project_store() -> ProjectStore {
     use_revalidation(sync, is_online);
     use_recurring_materializer(recurring_data, data, key_ctx, is_online, ls_ctx, sync, flash_ctx);
     use_conversion(live, recurring, key_ctx, is_online, sync);
+    use_gain_rule_writer(live, key_ctx, is_online, sync);
 
     ProjectStore {
         sync,
@@ -471,6 +486,30 @@ fn use_conversion(
         attempted.write().insert(id);
         spawn(async move {
             if crate::conversion::convert(key, id).await.is_ok() {
+                let mut sync = sync;
+                sync.restart();
+            }
+        });
+    });
+}
+
+/// SPEC 15.9.6 and backlog 25.18 S1: the gain rule and the claim tag secret into the open
+/// project's row when it lacks either.
+fn use_gain_rule_writer(
+    live: Signal<Option<LiveData>>,
+    key_ctx: Signal<Option<[u8; 32]>>,
+    is_online: Signal<bool>,
+    sync: Resource<Option<For<Result<ProjectSync, ServerFnError>>>>,
+) {
+    use_effect(move || {
+        let (Some(key), true) = (key_ctx(), is_online()) else { return };
+        let due = live.read().as_ref().and_then(|l| {
+            let project = l.project.as_ref()?;
+            crate::expenses::helpers::gain_rule::due(&key, project).then_some(l.project_id)
+        });
+        let Some(id) = due else { return };
+        spawn(async move {
+            if crate::expenses::helpers::gain_rule::write_due(id, key).await {
                 let mut sync = sync;
                 sync.restart();
             }

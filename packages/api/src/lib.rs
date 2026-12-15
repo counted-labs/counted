@@ -15,6 +15,7 @@ pub mod payments;
 pub mod projects;
 pub mod push;
 pub mod recurring;
+pub mod reminders;
 pub mod tricount;
 pub mod users;
 

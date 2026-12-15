@@ -2,7 +2,7 @@ use dioxus::prelude::*;
 use crate::tid;
 
 use crate::auth::erase_device::{EraseCheck, Unconfirmed};
-use crate::common::{haptic, Haptic, SheetBar, SheetFooter, SHEET_TITLE};
+use crate::common::{SheetBar, SheetFooter, SHEET_TITLE};
 
 #[derive(PartialEq, Props, Clone)]
 pub struct EraseDeviceSheetProps {
@@ -89,10 +89,7 @@ pub fn EraseDeviceSheet(props: EraseDeviceSheetProps) -> Element {
                             r#type: "button",
                             class: "btn btn-error",
                             disabled: props.erasing,
-                            onclick: move |_| {
-                                haptic(Haptic::Warning);
-                                on_confirm.call(())
-                            },
+                            onclick: move |_| on_confirm.call(()),
                             if props.erasing {
                                 {tid!("erase-device-erasing")}
                             } else if loses {

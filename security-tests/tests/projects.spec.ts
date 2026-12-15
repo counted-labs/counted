@@ -1,8 +1,19 @@
 import { randomUUID } from 'node:crypto';
-import type { APIRequestContext } from '@playwright/test';
-import { bytes, claimToken, expect, isRefused, json, pair, test, type Project } from '../lib/api';
+import type { APIRequestContext, APIResponse } from '@playwright/test';
+import { bytes, claimToken, expect, isRefused, json, pair, test, type Pair, type Project } from '../lib/api';
 
 type Row = { id: number; payload: { ct: string; iv: string } };
+type Rule = { id: string; version: number; payload: Pair };
+type Sync = { serverDate: string; expenses: unknown[]; recurring: Rule[] };
+type HistoryRow = { eid?: string; payload: Pair };
+
+async function syncOf(api: APIRequestContext, project: Project): Promise<Sync> {
+  return json<Sync>(await api.get(`/api/v1/projects/${project.id}/sync/0`, project.withKey), 'sync');
+}
+
+async function historyOf(api: APIRequestContext, project: Project): Promise<HistoryRow[]> {
+  return json<HistoryRow[]>(await api.get(`/api/v1/projects/${project.id}/history`, project.withKey), 'history');
+}
 
 async function expenseOf(api: APIRequestContext, project: Project): Promise<Row> {
   return json<Row>(await api.get(`/api/v1/projects/${project.id}/expenses/${project.expenseId}`, project.withKey), 'read expense');
@@ -62,6 +73,79 @@ test.describe('B - project boundaries', () => {
     } else {
       expect(isRefused(throughA.status())).toBe(true);
     }
+  });
+
+  test("B2 one project's key gives nothing over another project's recurring rules", async ({ anon, project }) => {
+    const a = await project();
+    const b = await project();
+    const rule = await json<Rule>(
+      await anon.post('/api/v1/recurring', { ...b.withKey, data: { id: randomUUID(), projectId: b.id, payload: pair(128) } }),
+      'B adds a rule',
+    );
+    const before = await syncOf(anon, b);
+    const expensesOfA = (await syncOf(anon, a)).expenses.length;
+
+    const edit = await anon.put('/api/v1/recurring', {
+      ...a.withKey,
+      data: { id: rule.id, projectId: a.id, payload: pair(128), expectedVersion: rule.version },
+    });
+    expect(edit.status(), 'edit').toBe(404);
+
+    const materialize = await anon.post('/api/v1/recurring/materialize', {
+      ...a.withKey,
+      data: {
+        id: rule.id,
+        projectId: a.id,
+        expectedVersion: rule.version,
+        payload: pair(128),
+        dueThrough: before.serverDate,
+        occurrences: [
+          {
+            projectId: a.id,
+            payload: pair(256),
+            payers: [{ userId: a.userIds[0], payload: pair() }],
+            debtors: [{ userId: a.userIds[1], payload: pair() }],
+            clientOpId: randomUUID(),
+          },
+        ],
+      },
+    });
+    expect(materialize.status(), 'materialize').toBe(404);
+
+    expect((await anon.post('/api/v1/recurring/delete', { ...a.withKey, data: { id: rule.id, projectId: a.id } })).status(), 'delete').toBe(404);
+
+    const borrowed = await anon.post('/api/v1/recurring', {
+      ...a.withKey,
+      data: { projectId: a.id, authorId: b.userIds[0], participantIds: [b.userIds[1]], payload: pair(128) },
+    });
+    expect(isRefused(borrowed.status()), `a rule in A naming B's participants answered ${borrowed.status()}`).toBe(true);
+
+    expect((await syncOf(anon, b)).recurring, "B's rules are unchanged").toEqual(before.recurring);
+    const afterA = await syncOf(anon, a);
+    expect(afterA.recurring, 'A holds no rule').toHaveLength(0);
+    expect(afterA.expenses, 'and nothing was materialized into A').toHaveLength(expensesOfA);
+  });
+
+  test("B2 one project's key gives nothing over another project's history", async ({ anon, project }) => {
+    const a = await project();
+    const b = await project();
+    const entry = { actorUserId: b.userIds[0], payload: pair(64), eid: randomUUID() };
+    await json(
+      await anon.post('/api/v1/recurring', { ...b.withKey, data: { projectId: b.id, payload: pair(128), history: entry } }),
+      'B writes a rule with its history entry',
+    );
+    expect((await historyOf(anon, b)).map((e) => e.eid), 'B reads its entry').toContain(entry.eid);
+    const beforeA = await historyOf(anon, a);
+    expect(beforeA.map((e) => e.eid), "A's history holds nothing of B's").not.toContain(entry.eid);
+    expect(beforeA.map((e) => e.payload.ct)).not.toContain(entry.payload.ct);
+
+    const forged = await anon.post('/api/v1/recurring', {
+      ...a.withKey,
+      data: { projectId: a.id, payload: pair(128), history: { actorUserId: b.userIds[0], payload: pair(64) } },
+    });
+    expect(forged.status(), "an entry in A naming B's participant as its actor").toBe(400);
+    expect(await historyOf(anon, a), 'nothing was written in A').toEqual(beforeA);
+    expect((await syncOf(anon, a)).recurring, 'nor the rule the entry came with').toHaveLength(0);
   });
 
   test('B3 claiming a participant needs the project key', async ({ account, project }) => {
@@ -125,7 +209,10 @@ test.describe('B - project boundaries', () => {
     }
 
     const sync = await json<Record<string, unknown>>(await anon.get(`/api/v1/projects/${p.id}/sync/0`, p.withKey), 'sync');
-    expect(keysOf(sync)).toEqual(['dataVersion', 'expenses', 'payments', 'project', 'recurring', 'serverDate', 'serverTime', 'users']);
+    expect(keysOf(sync)).toEqual(['claims', 'dataVersion', 'expenses', 'payments', 'project', 'recurring', 'serverDate', 'serverTime', 'users']);
+    for (const claim of sync.claims as Record<string, unknown>[]) {
+      expect(keysOf(claim)).toEqual(['admin', 'claimTag', 'claimTagBy']);
+    }
 
     const history = await json<Record<string, unknown>[]>(await anon.get(`/api/v1/projects/${p.id}/history`, p.withKey), 'history');
     for (const entry of history) {
@@ -172,5 +259,57 @@ test.describe('B - project boundaries', () => {
     } else {
       expect(write.ok(), 'below the floor, SECURITY.md 5.6: the project id is an access token').toBe(true);
     }
+  });
+
+  test('B8 only an admin of the project can change its key', async ({ anon, account, project }) => {
+    const admin = await account();
+    const member = await account();
+    const p = await project(admin.api);
+    await json(
+      await member.api.post('/api/v1/account/projects', {
+        ...p.withKey,
+        data: { projectId: p.id, userId: p.userIds[1], claimToken: claimToken(p.key) },
+      }),
+      'the member joins with the key',
+    );
+    const start = (api: APIRequestContext) => api.post('/api/v1/projects/rotation', { ...p.withKey, data: { projectId: p.id } });
+
+    expect((await start(member.api)).status(), 'a member starts no rotation').toBe(403);
+    expect((await start(anon)).status(), 'nor a key holder without an account').toBe(401);
+    if (!p.keyLifecycle) {
+      expect((await start(admin.api)).status(), 'below KEY_LIFECYCLE_FROM, nobody rotates').toBe(403);
+      return;
+    }
+
+    const { rotationId } = await json<{ rotationId: string }>(await start(admin.api), 'the admin starts one');
+    const live = { projectId: p.id, rotationId };
+    const asMember: [string, () => Promise<APIResponse>][] = [
+      ['read its rows', () => member.api.post('/api/v1/projects/rotation/rows', { ...p.withKey, data: { ...live, table: 'expenses' } })],
+      [
+        'stage rows',
+        () =>
+          member.api.put('/api/v1/projects/rotation/rows', {
+          ...p.withKey,
+          data: { ...live, table: 'expenses', rows: [{ id: String(p.expenseId), payload: pair(256) }] },
+        }),
+      ],
+      ['list the members', () => member.api.post('/api/v1/projects/rotation/members', { ...p.withKey, data: { projectId: p.id } })],
+      [
+        'commit',
+        () =>
+          member.api.post('/api/v1/projects/rotation/commit', {
+          ...p.withKey,
+          data: { ...live, newVerifier: bytes(32), escrow: pair(), boxes: [], remove: [admin.id] },
+        }),
+      ],
+      ['abort', () => member.api.post('/api/v1/projects/rotation/abort', { ...p.withKey, data: live })],
+    ];
+    for (const [what, call] of asMember) {
+      expect((await call()).status(), `a member cannot ${what}`).toBe(403);
+    }
+
+    const current = await json<{ keyEpoch: number }>(await anon.get(`/api/v1/projects/${p.id}`, p.withKey), 'project');
+    expect(current.keyEpoch, 'the key is unchanged and the old token still reads').toBe(0);
+    expect((await admin.api.post('/api/v1/projects/rotation/abort', { ...p.withKey, data: live })).ok(), "the admin's rotation was live").toBe(true);
   });
 });

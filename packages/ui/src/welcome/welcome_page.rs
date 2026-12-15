@@ -17,8 +17,8 @@ pub fn WelcomePage() -> Element {
     let total = flow.total();
 
     rsx! {
-        div { class: "min-h-dvh safe-page flex flex-col bg-base-100 pb-6",
-            div { class: "flex h-11 items-center gap-4 ps-6 pe-4 mt-3",
+        div { class: "h-dvh w-full safe-page flex flex-col bg-base-100 pb-6",
+            div { class: "flex h-11 shrink-0 items-center gap-4 ps-6 pe-4 mt-3",
                 div {
                     class: "flex flex-1 gap-1.5",
                     role: "progressbar",
@@ -42,7 +42,7 @@ pub fn WelcomePage() -> Element {
             }
 
             div {
-                class: "mx-4 mt-1 flex min-h-56 max-h-[22.5rem] flex-1 overflow-hidden rounded-[1.75rem] bg-primary/10 [@media(max-height:700px)]:min-h-36",
+                class: "mx-4 mt-1 flex min-h-24 max-h-[22.5rem] flex-1 overflow-hidden rounded-[1.75rem] bg-primary/10",
                 aria_hidden: "true",
                 div { class: "relative flex flex-1 items-center justify-center [@media(max-height:700px)]:scale-[0.65]",
                     match flow.step() {
@@ -54,7 +54,7 @@ pub fn WelcomePage() -> Element {
                 }
             }
 
-            div { class: "px-6 pt-7 [@media(max-height:700px)]:pt-5",
+            div { class: "min-h-0 overflow-y-auto px-6 pt-7 [@media(max-height:700px)]:pt-5",
                 match flow.step() {
                     WelcomeStep::Promise => rsx! {
                         StepTitle { {tid!("welcome-title")} }
@@ -77,7 +77,7 @@ pub fn WelcomePage() -> Element {
                 }
             }
 
-            div { class: "mt-auto flex flex-col items-center gap-3.5 px-6 pt-6",
+            div { class: "mt-auto flex shrink-0 flex-col items-center gap-3.5 px-6 pt-6",
                 if flow.is_last() {
                     div { class: "flex flex-wrap justify-center gap-2 pb-0.5",
                         TrustChip { path: GLOBE_PATH, {tid!("welcome-eu-title")} }

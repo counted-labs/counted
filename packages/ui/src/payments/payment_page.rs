@@ -28,10 +28,9 @@ use crate::recurring::view::next_date;
 use crate::route::Route;
 
 /// Translation keys, not labels - the render site translates.
-fn payers_title(t: &ExpenseType, gain_rule: bool) -> &'static str {
+fn payers_title(t: &ExpenseType) -> &'static str {
     match t {
-        ExpenseType::Gain if gain_rule => "payers-title-received-by",
-        ExpenseType::Gain => "payers-title-contributors",
+        ExpenseType::Gain => "payers-title-received-by",
         ExpenseType::Transfer => "payers-title-sender",
         _ => "payers-title-paid-by",
     }
@@ -329,10 +328,11 @@ pub fn PaymentPage(project_id: Uuid, expense_id: i32) -> Element {
                                     div { class: "card bg-base-100 shadow-soft",
                                         div { class: "card-body p-4 gap-0",
                                             h2 { class: "font-semibold text-xs tracking-wide text-base-content/70 uppercase mb-1",
-                                                {tid!(payers_title(&expense_type, d.has_reversed_gains()))}
+                                                {tid!(payers_title(&expense_type))}
                                             }
                                             for dp in payers {
                                                 ParticipantRow {
+                                                    key: "{dp.user_id:?}",
                                                     name: name_of(dp.user_id),
                                                     user_id: dp.user_id,
                                                     amount: dp.amount,
@@ -361,6 +361,7 @@ pub fn PaymentPage(project_id: Uuid, expense_id: i32) -> Element {
                                             div { id: "expense-debtors", class: "flex flex-col",
                                                 for dp in debtors {
                                                     ParticipantRow {
+                                                        key: "{dp.user_id:?}",
                                                         name: name_of(dp.user_id),
                                                         user_id: dp.user_id,
                                                         amount: dp.amount,
@@ -506,14 +507,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_gains_payer_side_is_titled_by_the_rule_and_every_title_is_a_known_key() {
-        assert_eq!(payers_title(&ExpenseType::Gain, true), "payers-title-received-by");
-        assert_eq!(payers_title(&ExpenseType::Gain, false), "payers-title-contributors");
+    fn a_gains_payer_side_is_who_received_it_and_every_title_is_a_known_key() {
+        assert_eq!(payers_title(&ExpenseType::Gain), "payers-title-received-by");
         let known = crate::i18n::locale_ids(crate::i18n::FALLBACK);
         for t in [ExpenseType::Expense, ExpenseType::Transfer, ExpenseType::Gain] {
-            for rule in [false, true] {
-                assert!(known.contains(payers_title(&t, rule)), "{t:?} {rule}");
-            }
+            assert!(known.contains(payers_title(&t)), "{t:?}");
             for count in [1, 2] {
                 assert!(known.contains(debtors_title(&t, count)), "{t:?} {count}");
             }

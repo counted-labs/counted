@@ -83,6 +83,7 @@ pub fn JoinProjectModal(props: JoinProjectModalProps) -> Element {
                 // user_id is None - the user identifies themselves via UserSelectionModal, which is
                 // also what attaches the claim label. Nothing to claim here yet.
                 let written = upsert_account_project(Json(UpsertAccountProject {
+                    claim_tag: None,
                     project_id,
                     user_id: None,
                     key: escrowed,

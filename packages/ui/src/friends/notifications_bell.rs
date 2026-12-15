@@ -4,18 +4,21 @@ use shared::Account;
 
 use super::friend_sheets::{changed_friend_avatar, IncomingRow};
 use super::use_friends::Friends;
-use crate::common::{format_date, haptic, CheckFriend, Haptic, ListRow};
+use crate::common::{amount, format_date, haptic, initials, user_color_class, Avatar, CheckFriend, Haptic, ListRow};
 use crate::expenses::project_actions_sheet::MenuSheet;
+use crate::expenses::OPEN_REIMBURSEMENTS;
+use crate::projects::reminders::{drop_seen, mark_seen, OpenReminder};
 use crate::icons::{BellIcon, ICON_HEADER};
 use crate::route::Route;
 
-/// What waits on the account: incoming friend requests and friends whose code changed, both worked
-/// out on this device from the friends list. Renders nothing for an anonymous user. Its sheet is
-/// [`NotificationsSheet`], rendered beside the page header, never in it: the sticky bar is a
+/// What waits on the account: debt reminders opened on this device, incoming friend requests and
+/// friends whose code changed, worked out on this device from the friends list. Renders nothing
+/// for an anonymous user. Its sheet is [`NotificationsSheet`], rendered beside the page header,
+/// never in it: the sticky bar is a
 /// stacking context under the dock (and once scrolled a containing block), so a sheet inside it
 /// would sit under the dock.
 #[component]
-pub fn NotificationsBell(friends: Friends, open: Signal<bool>) -> Element {
+pub fn NotificationsBell(friends: Friends, reminders: Signal<Vec<OpenReminder>>, open: Signal<bool>) -> Element {
     let auth_ctx = use_context::<Signal<Option<Account>>>();
     let mut open = open;
 
@@ -23,7 +26,7 @@ pub fn NotificationsBell(friends: Friends, open: Signal<bool>) -> Element {
         return rsx! {};
     }
 
-    let count = friends.current().map(|l| l.incoming.len() + l.changed_count()).unwrap_or(0);
+    let count = friends.current().map(|l| l.incoming.len() + l.changed_count()).unwrap_or(0) + reminders.read().len();
 
     rsx! {
         button {
@@ -48,10 +51,21 @@ pub fn NotificationsBell(friends: Friends, open: Signal<bool>) -> Element {
 }
 
 #[component]
-pub fn NotificationsSheet(friends: Friends, open: Signal<bool>) -> Element {
+pub fn NotificationsSheet(friends: Friends, reminders: Signal<Vec<OpenReminder>>, open: Signal<bool>) -> Element {
     let nav = use_navigator();
     let mut check_friend = use_context::<Signal<CheckFriend>>();
     let mut open = open;
+    let posted = use_signal(Vec::new);
+    use_effect(move || {
+        if open() {
+            mark_seen(reminders, posted);
+        }
+    });
+    let mut close = move || {
+        open.set(false);
+        drop_seen(reminders, posted);
+    };
+    let waiting = reminders();
     let (incoming, changed) = friends
         .current()
         .map(|l| (l.incoming.clone(), l.friends.into_iter().filter(|f| f.key_changed).collect::<Vec<_>>()))
@@ -59,12 +73,31 @@ pub fn NotificationsSheet(friends: Friends, open: Signal<bool>) -> Element {
 
     rsx! {
         if open() {
-            MenuSheet { id: "notifications-sheet", title: tid!("notifications-title"), on_close: move |_| open.set(false),
+            MenuSheet { id: "notifications-sheet", title: tid!("notifications-title"), on_close: move |_| close(),
                 if let Some(err) = (friends.error)() {
                     p { role: "alert", class: "text-sm text-error", "{err}" }
                 }
-                if incoming.is_empty() && changed.is_empty() {
+                if incoming.is_empty() && changed.is_empty() && waiting.is_empty() {
                     p { class: "text-sm text-base-content/70", {tid!("notifications-empty")} }
+                }
+                if !waiting.is_empty() {
+                    ul { id: "notifications-reminders", class: "list-group", style: "--separator-inset: 4.25rem; background-color: var(--color-base-200)",
+                        for r in waiting {
+                            ListRow {
+                                key: "{r.id}",
+                                id: "reminder-{r.id}",
+                                title: tid!("notifications-reminder", from: r.from.clone(), amount: amount(r.amount, &r.currency), project: r.project.clone()),
+                                title_class: "font-medium",
+                                chevron: true,
+                                onclick: move |_| {
+                                    close();
+                                    *OPEN_REIMBURSEMENTS.write() = Some(r.project_id);
+                                    nav.push(Route::ExpensesPage { project_id: r.project_id });
+                                },
+                                Avatar { initials: initials(&r.from), color_class: user_color_class(0).to_string() }
+                            }
+                        }
+                    }
                 }
                 if !changed.is_empty() {
                     ul { class: "list-group", style: "--separator-inset: 4.25rem; background-color: var(--color-base-200)",
@@ -77,7 +110,7 @@ pub fn NotificationsSheet(friends: Friends, open: Signal<bool>) -> Element {
                                 subtitle_class: "text-error font-medium",
                                 chevron: true,
                                 onclick: move |_| {
-                                    open.set(false);
+                                    close();
                                     check_friend.set(CheckFriend(Some(row.id)));
                                     nav.push(Route::FriendsPage {});
                                 },
@@ -103,7 +136,7 @@ pub fn NotificationsSheet(friends: Friends, open: Signal<bool>) -> Element {
                     r#type: "button",
                     class: "btn btn-ghost text-secondary-content",
                     onclick: move |_| {
-                        open.set(false);
+                        close();
                         nav.push(Route::FriendsPage {});
                     },
                     {tid!("notifications-manage-friends")}

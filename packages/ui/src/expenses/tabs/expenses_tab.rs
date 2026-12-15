@@ -32,7 +32,7 @@ use crate::expenses::my_spending::{MonthSummary, SearchPill};
 use crate::expenses::project_states::ExpenseRowsSkeleton;
 use crate::preferences::uncounted_projects;
 use crate::expenses::{AddExpenseModal, EditExpenseModal, ExpenseRow, ExpenseSwipe, QueuedAdd};
-use crate::icons::{CameraIcon, CloseIcon, PhotoIcon, PlusIcon, ICON_INLINE};
+use crate::icons::{CameraIcon, CloseIcon, PhotoIcon, PlusIcon, ShareIcon, ICON_INLINE};
 use crate::expenses::hooks::use_project_store::ProjectStore;
 use crate::recurring::actions::stop_rule;
 use crate::recurring::dialog::DeleteExpenseDialog;
@@ -135,18 +135,17 @@ mod tests {
 
     #[test]
     fn payor_connector_expense_is_payee_par() {
-        assert_eq!(payor_connector(&ExpenseType::Expense, false), "expense-paid-by");
+        assert_eq!(payor_connector(&ExpenseType::Expense), "expense-paid-by");
     }
 
     #[test]
-    fn payor_connector_gain_is_contribue_par() {
-        assert_eq!(payor_connector(&ExpenseType::Gain, false), "expense-contributed-by");
-        assert_eq!(payor_connector(&ExpenseType::Gain, true), "expense-received-by");
+    fn payor_connector_gain_is_recu_par() {
+        assert_eq!(payor_connector(&ExpenseType::Gain), "expense-received-by");
     }
 
     #[test]
     fn payor_connector_transfer_is_envoye_par() {
-        assert_eq!(payor_connector(&ExpenseType::Transfer, true), "expense-sent-by");
+        assert_eq!(payor_connector(&ExpenseType::Transfer), "expense-sent-by");
     }
 
     #[test]
@@ -214,7 +213,7 @@ mod tests {
             users: vec![],
             expenses,
             payments,
-            version: None, gain_rule_pinned: false,
+            version: None,
         }
     }
 
@@ -228,7 +227,7 @@ mod tests {
                 users: p.users.clone(),
                 expenses: p.expenses.clone(),
                 payments: p.payments.clone(),
-                version: None, gain_rule_pinned: false,
+                version: None,
             }),
             None,
         )
@@ -532,7 +531,7 @@ pub(crate) fn exercise_hostile(expenses: Vec<Expense>, payments: Vec<Payment>, u
     use crate::common::test_fixtures::{make_project, TEST_KEY};
     use crate::expenses::helpers::project_data;
 
-    let live = LiveData { project_id: Uuid::nil(), project: Some(make_project(&TEST_KEY, Uuid::nil(), "p", "EUR")), users, expenses, payments, version: None, gain_rule_pinned: false };
+    let live = LiveData { project_id: Uuid::nil(), project: Some(make_project(&TEST_KEY, Uuid::nil(), "p", "EUR")), users, expenses, payments, version: None };
     let data = project_data::build(Some(TEST_KEY), Some(&live), None);
     let me = data.directory.participant(me);
     let _ = group_expenses(&data, &ExpenseQuery::default(), Some(me));
@@ -553,14 +552,12 @@ pub(crate) fn expense_type_label(t: &ExpenseType) -> &'static str {
     }
 }
 
-/// `gain_rule`: the project counts a gain against whoever received it (SPEC 15.9.6), so its payer
-/// side reads as who received the money.
-pub(crate) fn payor_connector(t: &ExpenseType, gain_rule: bool) -> &'static str {
+/// A gain's payer side is who received the money (SPEC 15.9.6).
+pub(crate) fn payor_connector(t: &ExpenseType) -> &'static str {
     match t {
         ExpenseType::Expense => "expense-paid-by",
         ExpenseType::Transfer => "expense-sent-by",
-        ExpenseType::Gain if gain_rule => "expense-received-by",
-        ExpenseType::Gain => "expense-contributed-by",
+        ExpenseType::Gain => "expense-received-by",
     }
 }
 
@@ -761,6 +758,9 @@ pub struct ExpensesTabProps {
     pub ledgers: ReadSignal<Arc<Vec<GroupLedger>>>,
     /// The first `ledgers` load: an empty list then is not an empty month yet.
     pub ledgers_loading: bool,
+    /// Shares the project's link; `None` where there is nobody to invite (personal, demo).
+    #[props(default)]
+    pub on_share: Option<EventHandler<()>>,
 }
 
 #[component]
@@ -872,6 +872,7 @@ pub fn ExpensesTab(props: ExpensesTabProps) -> Element {
     let (groups, rendered) = take_rows(&all_groups, shown());
 
     let is_empty = all_groups.is_empty();
+    let invite = props.on_share.filter(|_| !personal && data.expenses.is_empty());
     let project_id = props.project_id;
     let rules = store.recurring_for(project_id);
 
@@ -1024,6 +1025,24 @@ pub fn ExpensesTab(props: ExpensesTabProps) -> Element {
             } else if is_empty && personal && props.ledgers_loading {
                 ExpenseRowsSkeleton {}
             } else if is_empty {
+                if let Some(on_share) = invite {
+                    div { id: "project-invite-card", class: "flex items-center gap-3 rounded-[20px] bg-base-100 shadow-soft px-4 py-3.5",
+                        span { class: "size-10 shrink-0 rounded-xl bg-primary/10 text-primary flex items-center justify-center",
+                            ShareIcon {}
+                        }
+                        span { class: "flex-1 min-w-0 font-semibold", {tid!("project-invite-title")} }
+                        button {
+                            id: "project-invite-share",
+                            r#type: "button",
+                            class: "btn btn-sm btn-secondary rounded-full",
+                            onclick: move |_| {
+                                haptic(Haptic::Light);
+                                on_share.call(());
+                            },
+                            {tid!("share-link")}
+                        }
+                    }
+                }
                 div { class: "flex flex-col items-center gap-2 py-12 text-base-content/70",
                     Mascot { pose: MascotPose::Empty }
                     if personal {
@@ -1031,9 +1050,6 @@ pub fn ExpensesTab(props: ExpensesTabProps) -> Element {
                         span { class: "text-sm text-center", {tid!("my-spending-empty-hint")} }
                     } else {
                         span { class: "font-semibold", {tid!("expenses-empty")} }
-                        span { class: "text-sm text-center",
-                            {tid!("expenses-empty-hint")}
-                        }
                     }
                 }
             } else {
@@ -1042,8 +1058,7 @@ pub fn ExpensesTab(props: ExpensesTabProps) -> Element {
                     div { key: "{date}", class: "ledger-day flex flex-col",
                         h2 { class: "list-header", "{format_date(date)}" }
                         ul { class: "list-group", style: "--separator-inset: 4rem",
-                            for row in group {
-                                {
+                            {group.into_iter().map(|row| {
                                     let expense_id = row.expense.id;
                                     let dom_row = expense_id.legacy_row().unwrap_or_default();
                                     let name = row.expense.name.clone();
@@ -1094,12 +1109,8 @@ pub fn ExpensesTab(props: ExpensesTabProps) -> Element {
                                             }
                                         }
                                     } else {
-                                    let (connector, payor) = if personal {
-                                        let connector = if etype == ExpenseType::Gain { tid!("expense-received-by") } else { tid!(payor_connector(&etype, false)) };
-                                        (connector, tid!("payer-you"))
-                                    } else {
-                                        (tid!(payor_connector(&etype, data.has_reversed_gains())), data.payor_label(expense_id))
-                                    };
+                                    let connector = tid!(payor_connector(&etype));
+                                    let payor = if personal { tid!("payer-you") } else { data.payor_label(expense_id) };
                                     let subtitle = format!("{} {connector} {payor}", tid!(expense_type_label(&etype)));
                                     let delete_name = name.clone();
                                     let my_debt = my_debts.get(&expense_id).copied();
@@ -1147,8 +1158,7 @@ pub fn ExpensesTab(props: ExpensesTabProps) -> Element {
                                         }
                                     }
                                     }
-                                }
-                            }
+                                })}
                         }
                     }
                 }
@@ -1309,6 +1319,7 @@ pub fn ExpensesTab(props: ExpensesTabProps) -> Element {
                     initial_category: scan.prefill.read().as_ref().and_then(|p| p.category.clone()),
                     amount_hint: scan.prefill.read().as_ref().and_then(|p| p.hint),
                     personal: data.personal,
+                    default_shares: data.default_shares.clone(),
                 }
             }
 

@@ -1774,7 +1774,7 @@ fn a_park_keeps_the_content_spec_fixes() {
         op => op,
     };
     let own = |raw: &Value| serde_json::from_value::<OpKind>(raw["op"].clone()).unwrap();
-    let update_project = op(1, OpKind::UpdateProject(shared::EditableProject { id: P, payload: Some(pair()), status: None, history: None, expected_iv: None, notify_closed: false, expected_rev: None }), None);
+    let update_project = op(1, OpKind::UpdateProject(shared::EditableProject { claim_secret_hash: None, id: P, payload: Some(pair()), status: None, history: None, expected_iv: None, notify_closed: false, expected_rev: None }), None);
     let edit_park = unbased_write(P, Slot::Expense, None, Some(4));
     let add_park = unbased_write(P, Slot::Expense, Some(id(1)), None);
     let project_park = unbased_write(P, Slot::Project, None, None);

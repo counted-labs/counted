@@ -3,19 +3,19 @@
 
 use api::friends::friends_controller::{
     accept_request, delete_request, get_friends, remove_friend, request_by_email,
-    request_from_project,
+    request_from_project, update_friend_pins,
 };
 use api::friends::invitations_controller::{delete_invitation, get_invitations, invite_batch};
 use api::projects::projects_controller::get_projects_by_ids;
 use dioxus::fullstack::Json;
-use dioxus::prelude::{ServerFnError, Signal};
+use dioxus::prelude::{ReadableExt, ServerFnError, Signal};
 use shared::{
-    Account, BatchProject, CreatableProjectInvitation, Friend, FriendRequestByEmail,
-    FriendRequestFromProject, FriendsView, IncomingFriendRequest, ProjectDto, ProjectInvitation,
+    Account, BatchProject, CreatableProjectInvitation, EncryptedPair, Friend, FriendRequestByEmail,
+    FriendRequestFromProject, FriendsView, IncomingFriendRequest, ProjectDto, ProjectInvitation, UpdateFriendPins,
 };
 use uuid::Uuid;
 
-use crate::common::{adopt_project_key, update_ls_if_changed, LocalStorageState};
+use crate::common::{adopt_project_key, answered, is_rate_limited, update_ls_if_changed, LocalStorageState};
 use crate::crypto::{
     claim_token, decrypt, encrypt_padded_json_within, key_fingerprint, open_kem_seed, open_wrap, public_key_of,
     unwrap_key, WrapUse,
@@ -26,6 +26,7 @@ use serde::{Deserialize, Serialize};
 use shared::HybridBox;
 use std::collections::BTreeMap;
 use crate::decrypted::decrypt_project;
+use super::friend_pins;
 
 const INVITE_CONTEXT: &[u8] = b"counted-invite-v1";
 
@@ -123,33 +124,45 @@ pub fn trust_key(state: &mut LocalStorageState, account_id: Uuid, key: &[u8], ke
     if let Some(kem_key) = kem_key {
         state.friend_kem_keys.insert(account_id, URL_SAFE_NO_PAD.encode(kem_key));
     }
+    if let Some((account, _)) = friend_pins::held_master(state) {
+        friend_pins::trusted(state, account, account_id);
+    }
 }
 
-/// `true` when `served` differs from the pin, and then takes it off.
-fn pin(pins: &mut BTreeMap<Uuid, String>, account_id: Uuid, served: &mut Option<Vec<u8>>) -> bool {
-    let Some(encoded) = served.as_deref().map(|k| URL_SAFE_NO_PAD.encode(k)) else { return false };
-    match pins.get(&account_id) {
-        Some(pinned) if *pinned != encoded => {
-            *served = None;
-            true
-        }
-        Some(_) => false,
+/// `true` when `served` differs from this device's pin or from the account's synced one, and then
+/// takes it off. Without a local pin, the synced one decides: a matching key is pinned, any other
+/// refused. A local pin that differs from the synced one, or that the record holds removed, is
+/// flagged too, but stays the pin.
+fn pin(pins: &mut BTreeMap<Uuid, String>, synced: Option<&str>, removed_in_sync: bool, account_id: Uuid, served: &mut Option<Vec<u8>>) -> bool {
+    let Some(key) = served.as_deref() else { return false };
+    let encoded = URL_SAFE_NO_PAD.encode(key);
+    let differs_from_synced = synced.is_some_and(|h| h != friend_pins::key_hash(key));
+    let changed = match pins.get(&account_id) {
+        Some(pinned) => *pinned != encoded || differs_from_synced || removed_in_sync,
+        None if differs_from_synced => true,
         None => {
             pins.insert(account_id, encoded);
             false
         }
+    };
+    if changed {
+        *served = None;
     }
+    changed
 }
 
 /// Pins each friend's X25519 and ML-KEM keys the first time they are served, and takes off a key
 /// that differs from its pin, returning those friends. Both keys are written once and only a
 /// verified account can be a friend, so a changed key is the server's substitution: without its
 /// key, the friend is neither boxed to nor opened from.
-pub fn pin_keys(state: &mut LocalStorageState, friends: &mut [Friend]) -> Vec<Uuid> {
+/// `account`, the account whose synced pins this device merged, when it holds its master key.
+pub fn pin_keys(state: &mut LocalStorageState, account: Option<Uuid>, friends: &mut [Friend]) -> Vec<Uuid> {
     let mut changed = Vec::new();
     for friend in friends {
-        let x25519_changed = pin(&mut state.friend_keys, friend.account_id, &mut friend.public_key);
-        let kem_changed = pin(&mut state.friend_kem_keys, friend.account_id, &mut friend.kem_public_key);
+        let synced = account.and_then(|a| friend_pins::synced_pin(state, a, friend.account_id)).cloned().unwrap_or_default();
+        let removed = account.is_some_and(|a| friend_pins::removed_in_sync(state, a, friend.account_id));
+        let x25519_changed = pin(&mut state.friend_keys, synced.x25519.as_deref(), removed, friend.account_id, &mut friend.public_key);
+        let kem_changed = pin(&mut state.friend_kem_keys, synced.kem.as_deref(), removed, friend.account_id, &mut friend.kem_public_key);
         if x25519_changed || kem_changed {
             changed.push(friend.account_id);
         }
@@ -157,12 +170,100 @@ pub fn pin_keys(state: &mut LocalStorageState, friends: &mut [Friend]) -> Vec<Uu
     changed
 }
 
+/// What a device does with the friends list it is served: the account's synced pins merged first,
+/// so a new device trusts no served key the record does not vouch for, then every key checked,
+/// then what this device pinned queued for the record. Returns the friends whose key changed.
+pub fn check_served(state: &mut LocalStorageState, held: Option<(Uuid, [u8; 32])>, view: &mut FriendsView) -> Vec<Uuid> {
+    let Some((account, remote)) = held.and_then(|(a, m)| Some((a, friend_pins::open(&m, a, view.pins.as_ref())?))) else {
+        return pin_keys(state, None, &mut view.friends);
+    };
+    friend_pins::absorb(state, account, &remote);
+    let changed = pin_keys(state, Some(account), &mut view.friends);
+    let ids: Vec<Uuid> = view.friends.iter().map(|f| f.account_id).collect();
+    friend_pins::reconcile(state, account, &ids);
+    changed
+}
+
+/// The friends list checked, the friends whose key changed, and the list as served.
+async fn pinned_view(ls_ctx: Signal<LocalStorageState>) -> Result<(FriendsView, Vec<Uuid>, Vec<Friend>), ServerFnError> {
+    let mut view = get_friends().await?;
+    let served = view.friends.clone();
+    let held = friend_pins::held_master(&ls_ctx.peek());
+    let mut changed = Vec::new();
+    update_ls_if_changed(ls_ctx, |state| changed = check_served(state, held, &mut view));
+    if let Some((account, master)) = held {
+        write_pins(&mut Served(ls_ctx), account, master, view.pins.clone()).await;
+    }
+    Ok((view, changed, served))
+}
+
+trait PinStore {
+    fn state(&self) -> LocalStorageState;
+    fn update(&mut self, f: impl FnOnce(&mut LocalStorageState));
+    async fn put(&mut self, pins: EncryptedPair, expected_iv: Option<String>) -> Result<(), ServerFnError>;
+    async fn fetch(&mut self) -> Result<Option<EncryptedPair>, ServerFnError>;
+}
+
+struct Served(Signal<LocalStorageState>);
+
+impl PinStore for Served {
+    fn state(&self) -> LocalStorageState {
+        self.0.peek().clone()
+    }
+
+    fn update(&mut self, f: impl FnOnce(&mut LocalStorageState)) {
+        update_ls_if_changed(self.0, f)
+    }
+
+    async fn put(&mut self, pins: EncryptedPair, expected_iv: Option<String>) -> Result<(), ServerFnError> {
+        let sent = update_friend_pins(Json(UpdateFriendPins { pins, expected_iv, amk_epoch: crate::auth::account_key::held_amk_epoch() })).await;
+        crate::auth::account_key::note(&sent);
+        sent
+    }
+
+    async fn fetch(&mut self) -> Result<Option<EncryptedPair>, ServerFnError> {
+        get_friends().await.map(|v| v.pins)
+    }
+}
+
+/// Writes the record while it is still the one this device merged, at every friends list and
+/// with nothing to change too, so a compared code or a Verified mark looks like any load (backlog
+/// 37.36). When another device wrote in between, merges what landed and writes again, at most
+/// [`PIN_WRITE_TRIES`] times while the stored record keeps moving (backlog 37.39): a refusal over the
+/// same record is the server's word, and the next friends list tries again.
+async fn write_pins(store: &mut impl PinStore, account: Uuid, master: [u8; 32], mut stored: Option<EncryptedPair>) {
+    for _ in 0..PIN_WRITE_TRIES {
+        let Some(remote) = friend_pins::open(&master, account, stored.as_ref()) else { return };
+        let state = store.state();
+        let out = friend_pins::compose(&state, account, &remote);
+        let before = state.friend_pins.get(&account).cloned().unwrap_or_default();
+        let Ok(pins) = friend_pins::seal(&master, account, &out) else { return };
+        let expected_iv = stored.as_ref().map(|p| p.iv.clone());
+        match store.put(pins, expected_iv).await {
+            Ok(()) => return store.update(|state| friend_pins::written(state, account, &before, &out)),
+            Err(e) if is_friend_pins_stale(&e) => {
+                let Ok(fresh) = store.fetch().await else { return };
+                if fresh == stored {
+                    return;
+                }
+                let Some(remote) = friend_pins::open(&master, account, fresh.as_ref()) else { return };
+                store.update(|state| friend_pins::absorb(state, account, &remote));
+                stored = fresh;
+            }
+            Err(_) => return,
+        }
+    }
+}
+
+const PIN_WRITE_TRIES: usize = 3;
+
+fn is_friend_pins_stale(e: &ServerFnError) -> bool {
+    matches!(e, ServerFnError::ServerError { code: 409, message, .. } if message == shared::errors::FRIEND_PINS_STALE)
+}
+
 /// The only way the friends list is read: every key checked against this device's pins.
 pub async fn get_pinned_friends(ls_ctx: Signal<LocalStorageState>) -> Result<(FriendsView, Vec<Uuid>), ServerFnError> {
-    let mut view = get_friends().await?;
-    let mut changed = Vec::new();
-    update_ls_if_changed(ls_ctx, |state| changed = pin_keys(state, &mut view.friends));
-    Ok((view, changed))
+    pinned_view(ls_ctx).await.map(|(view, changed, _)| (view, changed))
 }
 
 /// `raw_ok` is `LocalStorageState::raw_wraps_ok` for the account; `changed` comes from [`pin_keys`].
@@ -199,10 +300,8 @@ pub async fn load(
     account: Account,
     raw_ok: bool,
 ) -> Result<FriendsLists, ServerFnError> {
-    let mut view = get_friends().await?;
-    let served: BTreeMap<Uuid, Friend> = view.friends.iter().map(|f| (f.account_id, f.clone())).collect();
-    let mut changed = Vec::new();
-    update_ls_if_changed(ls_ctx, |state| changed = pin_keys(state, &mut view.friends));
+    let (view, changed, served) = pinned_view(ls_ctx).await?;
+    let served: BTreeMap<Uuid, Friend> = served.into_iter().map(|f| (f.account_id, f)).collect();
     let mut lists = to_lists(&view, &changed, account_key.as_ref(), Some(&account), raw_ok);
     for row in lists.friends.iter_mut().filter(|r| r.key_changed) {
         let served = served.get(&row.account_id);
@@ -242,16 +341,29 @@ pub fn plain_message(text: &str) -> String {
 pub async fn add_by_email(email: &str, account_key: &[u8; 32], send_mail: bool, lang: String) -> Result<(), ServerFnError> {
     let email = email.trim().to_string();
     let label = write_label(account_key, &email)?;
-    let sent = request_by_email(Json(FriendRequestByEmail {
-        email,
-        label,
-        amk_epoch: crate::auth::account_key::held_amk_epoch(),
-        send_mail,
-        lang: Some(lang),
-    }))
-    .await;
+    let request = FriendRequestByEmail { email, label, amk_epoch: crate::auth::account_key::held_amk_epoch(), send_mail, lang: Some(lang) };
+    let sent = once_more_unanswered(|| request_by_email(Json(request.clone())), crate::common::sleep(RESEND_WAIT_MS)).await;
     crate::auth::account_key::note(&sent);
     sent
+}
+
+const RESEND_WAIT_MS: u32 = 1_000;
+
+/// A request that got no answer is sent once more (backlog 33.49): the server keeps a by-email
+/// request once and mails its invitation once per sender and address, so a resend sends what a
+/// first attempt kept after a 500 still owes, and never twice.
+async fn once_more_unanswered<F: std::future::Future<Output = Result<(), ServerFnError>>>(
+    mut send: impl FnMut() -> F,
+    wait: impl std::future::Future<Output = ()>,
+) -> Result<(), ServerFnError> {
+    let sent = send().await;
+    match &sent {
+        Err(e) if !answered(e) && !is_rate_limited(e) => {
+            wait.await;
+            send().await
+        }
+        _ => sent,
+    }
 }
 
 pub async fn add_from_project(
@@ -261,28 +373,40 @@ pub async fn add_from_project(
     account_key: &[u8; 32],
 ) -> Result<(), ServerFnError> {
     let label = write_label(account_key, participant_name)?;
-    let sent = request_from_project(Json(FriendRequestFromProject { project_id, user_id, label, amk_epoch: crate::auth::account_key::held_amk_epoch() })).await;
+    let sent = request_from_project(Json(FriendRequestFromProject { claim_tag: None, project_id, user_id: Some(user_id), label, amk_epoch: crate::auth::account_key::held_amk_epoch() })).await;
     crate::auth::account_key::note(&sent);
     sent
 }
 
 pub async fn accept(id: Uuid) -> Result<(), ServerFnError> {
-    accept_request(id).await
+    crate::common::request_once::send_same("accept_request", id, accept_request).await
 }
 
 pub async fn decline_or_withdraw(id: Uuid) -> Result<(), ServerFnError> {
-    delete_request(id).await
+    crate::common::request_once::send_same("delete_request", id, delete_request).await
 }
 
 /// Drops the pin too, so the friend added again is pinned afresh: the way out once codes compared
 /// in person match.
 pub async fn remove(ls_ctx: Signal<LocalStorageState>, id: Uuid, account_id: Uuid) -> Result<(), ServerFnError> {
-    remove_friend(id).await?;
+    removal_done(remove_friend(id).await)?;
     update_ls_if_changed(ls_ctx, |state| {
         state.friend_keys.remove(&account_id);
         state.friend_kem_keys.remove(&account_id);
+        if let Some((account, _)) = friend_pins::held_master(state) {
+            friend_pins::forgotten(state, account, account_id);
+        }
     });
     Ok(())
+}
+
+/// A 404 means no friendship is left: an earlier delivery whose answer was lost removed it, or the
+/// friend did.
+fn removal_done(sent: Result<(), ServerFnError>) -> Result<(), ServerFnError> {
+    match sent {
+        Err(ServerFnError::ServerError { code: 404, message, .. }) if message == shared::errors::FRIEND_REQUEST_NOT_FOUND => Ok(()),
+        sent => sent,
+    }
 }
 
 /// This account's private key, opened with the account key. `None` for an account with no keypair
@@ -422,7 +546,7 @@ pub async fn invite_each(
                 continue;
             }
         };
-        let invitation = CreatableProjectInvitation { to_account_id: invitee.friend.account_id, key: None, hybrid: Some(hybrid), user_id: invitee.user_id };
+        let invitation = CreatableProjectInvitation { claim_tag: None, to_account_id: invitee.friend.account_id, key: None, hybrid: Some(hybrid), user_id: invitee.user_id };
         // One by one, a friend named twice kept the later invitation; the batch refuses a repeat.
         boxed.retain(|b: &CreatableProjectInvitation| b.to_account_id != invitation.to_account_id);
         boxed.push(invitation);
@@ -552,11 +676,11 @@ pub async fn accept_invitation(
     project_key: &[u8; 32],
 ) -> Result<(), ServerFnError> {
     adopt_project_key(ls_ctx, invitation.project_id, *project_key).await;
-    delete_invitation(invitation.id).await
+    decline_invitation(invitation.id).await
 }
 
 pub async fn decline_invitation(id: Uuid) -> Result<(), ServerFnError> {
-    delete_invitation(id).await
+    crate::common::request_once::send_same("delete_invitation", id, delete_invitation).await
 }
 
 #[cfg(any(test, fuzzing))]
@@ -590,6 +714,7 @@ pub(crate) fn open_hostile(raw: bool, data: &[u8]) -> Option<[u8; 32]> {
         false => seal_auth(&sender, &to_public, &to_kem, INVITE_CONTEXT, data)?,
     };
     let inv = ProjectInvitation {
+        claim_tag: None,
         id: Uuid::nil(),
         project_id: HOSTILE_PROJECT,
         from_email: String::new(),
@@ -626,10 +751,57 @@ mod tests {
         }
     }
     use crate::crypto::{encrypt, generate_key, generate_keypair};
-    use shared::{EncryptedPair, OutgoingFriendRequest};
+    use shared::OutgoingFriendRequest;
 
     fn friend(public_key: Option<Vec<u8>>) -> Friend {
         Friend { id: Uuid::new_v4(), account_id: Uuid::new_v4(), email: "bob@x.io".into(), public_key, kem_public_key: None }
+    }
+
+    fn sends(answers: Vec<Result<(), ServerFnError>>) -> (Result<(), ServerFnError>, usize) {
+        use std::{future::Future, task::{Context, Poll, Waker}};
+        let answers = std::cell::RefCell::new(answers.into_iter());
+        let sent = std::cell::Cell::new(0);
+        let future = once_more_unanswered(
+            || {
+                sent.set(sent.get() + 1);
+                std::future::ready(answers.borrow_mut().next().expect("a send past the stub"))
+            },
+            std::future::ready(()),
+        );
+        let Poll::Ready(out) = std::pin::pin!(future).poll(&mut Context::from_waker(Waker::noop())) else { panic!("waited") };
+        (out, sent.get())
+    }
+
+    /// Backlog 33.49: a friend request by email with no answer, a 5xx or none at all, is sent once
+    /// more, and only once; an answered 4xx, a 429 among them, is the request's own answer.
+    #[test]
+    fn an_unanswered_friend_request_is_sent_once_more() {
+        let answer = |code: u16, message: &str| ServerFnError::ServerError { message: message.into(), code, details: None };
+        let (out, sent) = sends(vec![Err(answer(500, shared::errors::INTERNAL)), Ok(())]);
+        assert!(out.is_ok());
+        assert_eq!(sent, 2);
+        let (out, sent) = sends(vec![Err(ServerFnError::Request(dioxus::fullstack::RequestError::Timeout("after 30s".into()))), Ok(())]);
+        assert!(out.is_ok(), "no answer at all");
+        assert_eq!(sent, 2);
+        let (out, sent) = sends(vec![Err(answer(502, "x")), Err(answer(504, "x"))]);
+        assert!(matches!(out, Err(ServerFnError::ServerError { code: 504, .. })));
+        assert_eq!(sent, 2, "once more, not until it lands");
+        for refused in [answer(400, shared::errors::SELF_FRIEND_REQUEST), answer(429, shared::errors::TOO_MANY_FRIEND_REQUESTS), answer(409, shared::errors::ACCOUNT_KEY_CHANGED)] {
+            let (out, sent) = sends(vec![Err(refused.clone())]);
+            assert_eq!(out.err(), Some(refused));
+            assert_eq!(sent, 1);
+        }
+        assert_eq!(sends(vec![Ok(())]).1, 1);
+    }
+
+    #[test]
+    fn a_friend_already_gone_counts_as_removed() {
+        let answer = |code: u16, message: &str| Err(ServerFnError::ServerError { message: message.into(), code, details: None });
+        assert!(removal_done(Ok(())).is_ok());
+        assert!(removal_done(answer(404, shared::errors::FRIEND_REQUEST_NOT_FOUND)).is_ok(), "an earlier delivery landed, or the friend left first");
+        assert!(removal_done(answer(404, shared::errors::USER_NOT_FOUND)).is_err());
+        assert!(removal_done(answer(500, shared::errors::INTERNAL)).is_err());
+        assert!(removal_done(answer(401, shared::errors::UNAUTHENTICATED)).is_err());
     }
 
     #[test]
@@ -681,6 +853,7 @@ mod tests {
                 created_at: DateTime::default(),
             }],
             invite_mail: false,
+            pins: None,
         };
         assert_eq!(to_lists(&view, &[], Some(&account_key), None, true).outgoing[0].label, "carol@x.io");
         assert_eq!(to_lists(&view, &[], None, None, true).outgoing[0].label, "");
@@ -873,14 +1046,14 @@ mod tests {
     fn a_friends_key_is_pinned_once_served_and_kept() {
         let mut pins = LocalStorageState::default();
         let mut later = friend(None);
-        assert!(pin_keys(&mut pins, std::slice::from_mut(&mut later)).is_empty());
+        assert!(pin_keys(&mut pins, None, std::slice::from_mut(&mut later)).is_empty());
         assert!(pins.friend_keys.is_empty(), "no key, nothing to pin");
 
         let (public, _) = generate_keypair();
         later.public_key = Some(public.clone());
         let mut friends = [later.clone()];
-        assert!(pin_keys(&mut pins, &mut friends).is_empty());
-        assert!(pin_keys(&mut pins, &mut friends).is_empty());
+        assert!(pin_keys(&mut pins, None, &mut friends).is_empty());
+        assert!(pin_keys(&mut pins, None, &mut friends).is_empty());
         assert_eq!(friends[0].public_key, Some(public));
     }
 
@@ -892,10 +1065,10 @@ mod tests {
         let (server, bob) = (member("server@x.io"), member("bob@x.io"));
         let alice = Friend { email: "alice@x.io".into(), ..friend(Some(alice_pub)) };
         let mut pins = LocalStorageState::default();
-        pin_keys(&mut pins, &mut [alice.clone()]);
+        pin_keys(&mut pins, None, &mut [alice.clone()]);
 
         let mut served = [Friend { public_key: server.friend.public_key.clone(), ..alice.clone() }];
-        assert_eq!(pin_keys(&mut pins, &mut served), vec![alice.account_id]);
+        assert_eq!(pin_keys(&mut pins, None, &mut served), vec![alice.account_id]);
         assert_eq!(served[0].public_key, None);
         let inv = boxed_invitation(&server, &bob, &generate_key());
         assert_eq!(open_invitation(&inv, &bob.opener, &served), None);
@@ -913,17 +1086,17 @@ mod tests {
         let (alice_pub, _) = generate_keypair();
         let alice = Friend { kem_public_key: Some(vec![1; 32]), ..friend(Some(alice_pub.clone())) };
         let mut pins = LocalStorageState::default();
-        pin_keys(&mut pins, &mut [alice.clone()]);
+        pin_keys(&mut pins, None, &mut [alice.clone()]);
 
         let mut kem_swapped = [Friend { kem_public_key: Some(vec![2; 32]), ..alice.clone() }];
-        assert_eq!(pin_keys(&mut pins, &mut kem_swapped), vec![alice.account_id]);
+        assert_eq!(pin_keys(&mut pins, None, &mut kem_swapped), vec![alice.account_id]);
         let view = FriendsView { friends: kem_swapped.to_vec(), ..Default::default() };
         let row = &to_lists(&view, &[alice.account_id], None, None, true).friends[0];
         assert!(row.kem_only_change());
 
         let (other, _) = generate_keypair();
         let mut x_swapped = [Friend { public_key: Some(other), ..alice.clone() }];
-        pin_keys(&mut pins, &mut x_swapped);
+        pin_keys(&mut pins, None, &mut x_swapped);
         let view = FriendsView { friends: x_swapped.to_vec(), ..Default::default() };
         let row = &to_lists(&view, &[alice.account_id], None, None, true).friends[0];
         assert!(row.key_changed && !row.kem_only_change());
@@ -935,11 +1108,11 @@ mod tests {
         let (new, _) = generate_keypair();
         let alice = friend(Some(old));
         let mut pins = LocalStorageState::default();
-        pin_keys(&mut pins, &mut [alice.clone()]);
+        pin_keys(&mut pins, None, &mut [alice.clone()]);
         pins.friend_keys.remove(&alice.account_id);
 
         let mut readded = [Friend { public_key: Some(new.clone()), ..alice }];
-        assert!(pin_keys(&mut pins, &mut readded).is_empty());
+        assert!(pin_keys(&mut pins, None, &mut readded).is_empty());
         assert_eq!(readded[0].public_key, Some(new));
     }
 
@@ -948,17 +1121,128 @@ mod tests {
     fn a_new_key_trusted_after_comparing_codes_is_kept() {
         let mut pins = LocalStorageState::default();
         let alice = friend(Some(vec![1; 32]));
-        pin_keys(&mut pins, &mut [alice.clone()]);
+        pin_keys(&mut pins, None, &mut [alice.clone()]);
         let mut rotated = [Friend { public_key: Some(vec![2; 32]), ..alice.clone() }];
-        assert_eq!(pin_keys(&mut pins, &mut rotated.clone()), vec![alice.account_id]);
+        assert_eq!(pin_keys(&mut pins, None, &mut rotated.clone()), vec![alice.account_id]);
 
         trust_key(&mut pins, alice.account_id, &[2; 32], None);
-        assert!(pin_keys(&mut pins, &mut rotated).is_empty());
+        assert!(pin_keys(&mut pins, None, &mut rotated).is_empty());
         assert_eq!(rotated[0].public_key, Some(vec![2; 32]));
+    }
+
+    /// Backlog 37.32: Bob compared Alice's code on his phone, whose pin the record carries; the
+    /// server serves his new laptop a key of its own for Alice. The laptop refuses it and flags her.
+    #[test]
+    fn a_code_compared_on_one_device_protects_a_new_device() {
+        let (account, master) = (Uuid::new_v4(), generate_key());
+        let held = Some((account, master));
+        let alice = friend(Some(generate_keypair().0));
+
+        let mut phone = LocalStorageState::default();
+        let mut view = FriendsView { friends: vec![alice.clone()], ..Default::default() };
+        assert!(check_served(&mut phone, held, &mut view).is_empty());
+        let record = friend_pins::compose(&phone, account, &friend_pins::FriendPins::default());
+        let stored = Some(friend_pins::seal(&master, account, &record).unwrap());
+
+        let substituted = Friend { public_key: Some(generate_keypair().0), ..alice.clone() };
+        let mut laptop = LocalStorageState::default();
+        let mut view = FriendsView { friends: vec![substituted], pins: stored.clone(), ..Default::default() };
+        assert_eq!(check_served(&mut laptop, held, &mut view), vec![alice.account_id]);
+        assert_eq!(view.friends[0].public_key, None, "nothing is boxed to the server's key");
+        assert!(laptop.friend_keys.is_empty(), "nor is it pinned");
+
+        let mut view = FriendsView { friends: vec![alice.clone()], pins: stored, ..Default::default() };
+        assert!(check_served(&mut laptop, held, &mut view).is_empty());
+        assert_eq!(view.friends[0].public_key, alice.public_key, "Alice's own key is taken");
+    }
+
+    fn holding(account: Uuid, master: &[u8; 32]) -> LocalStorageState {
+        LocalStorageState {
+            account_key_owner: Some(account),
+            account_key: Some(crate::crypto::key_to_fragment(master)),
+            ..Default::default()
+        }
+    }
+
+    /// A device's own pin wins, but a synced pin that differs from it is never silently passed
+    /// over: the friend is flagged until the code is compared, and "The code matches" makes this
+    /// device's pin the record's.
+    #[test]
+    fn a_synced_pin_that_differs_from_the_local_one_is_flagged_until_the_code_matches() {
+        let (account, master) = (Uuid::new_v4(), generate_key());
+        let held = Some((account, master));
+        let (old, new) = (generate_keypair().0, generate_keypair().0);
+        let alice = friend(Some(old.clone()));
+
+        let mut phone = holding(account, &master);
+        check_served(&mut phone, held, &mut FriendsView { friends: vec![alice.clone()], ..Default::default() });
+        let mut laptop = holding(account, &master);
+        check_served(&mut laptop, held, &mut FriendsView { friends: vec![alice.clone()], ..Default::default() });
+
+        let rotated = Friend { public_key: Some(new.clone()), ..alice.clone() };
+        assert_eq!(check_served(&mut phone, held, &mut FriendsView { friends: vec![rotated.clone()], ..Default::default() }), vec![alice.account_id]);
+        trust_key(&mut phone, alice.account_id, &new, None);
+        let record = friend_pins::compose(&phone, account, &friend_pins::FriendPins::default());
+        let stored = Some(friend_pins::seal(&master, account, &record).unwrap());
+
+        let mut view = FriendsView { friends: vec![alice.clone()], pins: stored.clone(), ..Default::default() };
+        assert_eq!(check_served(&mut laptop, held, &mut view), vec![alice.account_id], "the old key, still the laptop's pin, is flagged");
+        assert_eq!(view.friends[0].public_key, None);
+        assert_eq!(laptop.friend_keys[&alice.account_id], URL_SAFE_NO_PAD.encode(&old), "and stays its pin");
+
+        let mut view = FriendsView { friends: vec![rotated.clone()], pins: stored.clone(), ..Default::default() };
+        assert_eq!(check_served(&mut laptop, held, &mut view), vec![alice.account_id], "the new key is not taken on the record's word");
+        trust_key(&mut laptop, alice.account_id, &new, None);
+        let mut view = FriendsView { friends: vec![rotated], pins: stored, ..Default::default() };
+        assert!(check_served(&mut laptop, held, &mut view).is_empty());
+        assert_eq!(view.friends[0].public_key, Some(new));
+    }
+
+    /// Backlog 37.37: the server replays an older record that holds a removal of Alice and then
+    /// serves a key of its own for her. The phone keeps its pins, flags her for the code even while
+    /// the served key is still its pin, and refuses the server's key.
+    #[test]
+    fn a_replayed_removal_keeps_the_pin_flags_the_friend_and_refuses_a_served_key() {
+        let (account, master) = (Uuid::new_v4(), generate_key());
+        let held = Some((account, master));
+        let alice = friend(Some(generate_keypair().0));
+        let mut phone = holding(account, &master);
+        check_served(&mut phone, held, &mut FriendsView { friends: vec![alice.clone()], ..Default::default() });
+        let record = friend_pins::compose(&phone, account, &friend_pins::FriendPins::default());
+        let gen = record.friends[&alice.account_id].gen;
+
+        let removal = friend_pins::FriendPin { gen: gen + 5, ..Default::default() };
+        let replayed = friend_pins::FriendPins { friends: [(alice.account_id, removal)].into(), ..Default::default() };
+        let replayed = Some(friend_pins::seal(&master, account, &replayed).unwrap());
+        let mut view = FriendsView { friends: vec![alice.clone()], pins: replayed.clone(), ..Default::default() };
+        assert_eq!(check_served(&mut phone, held, &mut view), vec![alice.account_id], "flagged though the key is the pin");
+        assert_eq!(phone.friend_keys[&alice.account_id], URL_SAFE_NO_PAD.encode(alice.public_key.as_ref().unwrap()));
+
+        let substituted = Friend { public_key: Some(generate_keypair().0), ..alice.clone() };
+        let mut view = FriendsView { friends: vec![substituted], pins: replayed, ..Default::default() };
+        assert_eq!(check_served(&mut phone, held, &mut view), vec![alice.account_id]);
+        assert_eq!(view.friends[0].public_key, None, "nothing is boxed to the server's key");
+        assert_eq!(phone.friend_keys[&alice.account_id], URL_SAFE_NO_PAD.encode(alice.public_key.as_ref().unwrap()), "nor is it pinned");
+    }
+
+    /// A record the device cannot open is neither trusted nor written over: the device keeps to
+    /// its own pins, as before the record existed.
+    #[test]
+    fn a_record_that_does_not_open_is_neither_trusted_nor_written_over() {
+        let (account, master) = (Uuid::new_v4(), generate_key());
+        let alice = friend(Some(generate_keypair().0));
+        let foreign = friend_pins::seal(&generate_key(), account, &friend_pins::FriendPins::default()).unwrap();
+        let mut device = holding(account, &master);
+        let mut view = FriendsView { friends: vec![alice.clone()], pins: Some(foreign), ..Default::default() };
+
+        assert!(check_served(&mut device, Some((account, master)), &mut view).is_empty());
+        assert!(device.friend_pins.is_empty(), "nothing queued for a record it would overwrite");
+        assert!(device.friend_keys.contains_key(&alice.account_id));
     }
 
     fn invitation(project_id: Uuid) -> ProjectInvitation {
         ProjectInvitation {
+            claim_tag: None,
             id: Uuid::new_v4(),
             project_id,
             from_email: "alice@x.io".into(),
@@ -1079,6 +1363,7 @@ mod tests {
 
     fn served(from: &Member, project_id: Uuid, sealed: HybridBox) -> ProjectInvitation {
         ProjectInvitation {
+            claim_tag: None,
             id: Uuid::new_v4(),
             project_id,
             from_email: "served@x.io".into(),
@@ -1139,18 +1424,18 @@ mod tests {
     fn a_changed_kem_key_is_taken_off_and_nothing_is_boxed() {
         let (alice, bob) = (member("alice@x.io"), member("bob@x.io"));
         let mut state = LocalStorageState::default();
-        assert!(pin_keys(&mut state, &mut [bob.friend.clone()]).is_empty());
+        assert!(pin_keys(&mut state, None, &mut [bob.friend.clone()]).is_empty());
         assert!(state.friend_kem_keys.contains_key(&bob.friend.account_id));
 
         let substitute = crate::hybrid::kem_public_key(&crate::hybrid::generate_kem_seed());
         let mut served = [Friend { kem_public_key: Some(substitute.clone()), ..bob.friend.clone() }];
-        assert_eq!(pin_keys(&mut state, &mut served), vec![bob.friend.account_id]);
+        assert_eq!(pin_keys(&mut state, None, &mut served), vec![bob.friend.account_id]);
         assert_eq!(served[0].kem_public_key, None);
         assert!(box_for(&sender_of(&alice), Uuid::new_v4(), &served[0], &generate_key()).is_err());
 
         trust_key(&mut state, bob.friend.account_id, bob.friend.public_key.as_deref().unwrap(), Some(&substitute));
         let mut trusted = [Friend { kem_public_key: Some(substitute.clone()), ..bob.friend.clone() }];
-        assert!(pin_keys(&mut state, &mut trusted).is_empty(), "pinned once the codes were compared");
+        assert!(pin_keys(&mut state, None, &mut trusted).is_empty(), "pinned once the codes were compared");
     }
 
     #[test]
@@ -1163,5 +1448,190 @@ mod tests {
 
         assert_eq!(open_invitation(&both, &bob.opener, std::slice::from_ref(&alice.friend)), None);
         assert_eq!(open_invitation(&neither, &bob.opener, &[alice.friend]), None);
+    }
+
+    fn ready<T>(f: impl std::future::Future<Output = T>) -> T {
+        let mut f = std::pin::pin!(f);
+        match f.as_mut().poll(&mut std::task::Context::from_waker(std::task::Waker::noop())) {
+            std::task::Poll::Ready(v) => v,
+            std::task::Poll::Pending => panic!("the fake store never waits"),
+        }
+    }
+
+    /// One device and the server's slot for its record, swapped only over the nonce the writer
+    /// read, as `update_pins` does. `landing` is another device's write that lands just before
+    /// this device's next one.
+    #[derive(Default)]
+    struct FakeStore {
+        device: LocalStorageState,
+        stored: Option<EncryptedPair>,
+        landing: Option<Option<EncryptedPair>>,
+        offline: bool,
+        refuse: bool,
+        alternating: Vec<Option<EncryptedPair>>,
+        puts: usize,
+        fetches: usize,
+    }
+
+    impl PinStore for FakeStore {
+        fn state(&self) -> LocalStorageState {
+            self.device.clone()
+        }
+
+        fn update(&mut self, f: impl FnOnce(&mut LocalStorageState)) {
+            f(&mut self.device)
+        }
+
+        async fn put(&mut self, pins: EncryptedPair, expected_iv: Option<String>) -> Result<(), ServerFnError> {
+            self.puts += 1;
+            assert!(self.puts < 50, "a write loop with no bound");
+            if self.offline {
+                return Err(ServerFnError::new("offline"));
+            }
+            let stale = || Err(ServerFnError::ServerError { message: shared::errors::FRIEND_PINS_STALE.into(), code: 409, details: None });
+            if self.refuse {
+                return stale();
+            }
+            if let Some(landed) = self.landing.take() {
+                self.stored = landed;
+            }
+            if self.stored.as_ref().map(|p| &p.iv) != expected_iv.as_ref() {
+                return stale();
+            }
+            self.stored = Some(pins);
+            Ok(())
+        }
+
+        async fn fetch(&mut self) -> Result<Option<EncryptedPair>, ServerFnError> {
+            self.fetches += 1;
+            if !self.alternating.is_empty() {
+                return Ok(self.alternating[self.fetches % self.alternating.len()].clone());
+            }
+            Ok(self.stored.clone())
+        }
+    }
+
+    /// What `pinned_view` does with a friends list served with the stored record.
+    fn load_list(store: &mut FakeStore, account: Uuid, master: [u8; 32], friends: &[Friend]) -> Vec<Uuid> {
+        let mut view = FriendsView { friends: friends.to_vec(), pins: store.stored.clone(), ..Default::default() };
+        let changed = check_served(&mut store.device, Some((account, master)), &mut view);
+        ready(write_pins(store, account, master, view.pins.clone()));
+        changed
+    }
+
+    fn opened(store: &FakeStore, account: Uuid, master: &[u8; 32]) -> friend_pins::FriendPins {
+        friend_pins::open(master, account, store.stored.as_ref()).unwrap()
+    }
+
+    /// Backlog 37.36: a friends list with nothing to change still reseals the record, under a
+    /// fresh nonce and at the same length, so the server cannot tell a compared code or a Verified
+    /// mark from a routine load.
+    #[test]
+    fn every_friends_list_rewrites_the_record_under_a_fresh_nonce() {
+        let (account, master) = (Uuid::new_v4(), generate_key());
+        let alice = friend(Some(generate_keypair().0));
+        let mut phone = FakeStore { device: holding(account, &master), ..Default::default() };
+        load_list(&mut phone, account, master, std::slice::from_ref(&alice));
+        let first = phone.stored.clone().unwrap();
+        assert_eq!(phone.puts, 1);
+
+        assert!(load_list(&mut phone, account, master, std::slice::from_ref(&alice)).is_empty());
+        let second = phone.stored.clone().unwrap();
+        assert_eq!(phone.puts, 2, "written again with nothing to change");
+        assert_ne!(second.iv, first.iv);
+        assert_eq!(second.ct.len(), first.ct.len());
+        assert_eq!(friend_pins::open(&master, account, Some(&first)), friend_pins::open(&master, account, Some(&second)));
+
+        assert!(friend_pins::mark_verified(&mut phone.device, account, alice.account_id, true));
+        load_list(&mut phone, account, master, std::slice::from_ref(&alice));
+        assert_eq!(phone.stored.as_ref().unwrap().ct.len(), first.ct.len(), "a Verified mark reseals to the same length");
+        assert!(phone.device.friend_pins[&account].pending.is_empty());
+    }
+
+    /// Two devices load the list at once and the phone's "The code matches" lands first: the
+    /// laptop's routine rewrite is refused on the nonce, merges what landed and writes again, and
+    /// the phone's change stays in the record.
+    #[test]
+    fn a_rewrite_racing_a_change_from_another_device_keeps_the_change() {
+        let (account, master) = (Uuid::new_v4(), generate_key());
+        let alice = friend(Some(generate_keypair().0));
+        let mut phone = FakeStore { device: holding(account, &master), ..Default::default() };
+        load_list(&mut phone, account, master, std::slice::from_ref(&alice));
+        let mut laptop = FakeStore { device: holding(account, &master), stored: phone.stored.clone(), ..Default::default() };
+        load_list(&mut laptop, account, master, std::slice::from_ref(&alice));
+        phone.stored = laptop.stored.clone();
+
+        let new = generate_keypair().0;
+        trust_key(&mut phone.device, alice.account_id, &new, None);
+        let rotated = Friend { public_key: Some(new.clone()), ..alice.clone() };
+        load_list(&mut phone, account, master, std::slice::from_ref(&rotated));
+        let puts = laptop.puts;
+        laptop.landing = Some(phone.stored.clone());
+
+        load_list(&mut laptop, account, master, std::slice::from_ref(&alice));
+        assert_eq!(laptop.puts - puts, 2, "refused once on the nonce, then written over what landed");
+        let record = opened(&laptop, account, &master);
+        assert_eq!(record.friends[&alice.account_id].x25519, Some(friend_pins::key_hash(&new)), "the phone's trust stays");
+        assert_eq!(friend_pins::synced_pin(&laptop.device, account, alice.account_id).and_then(|p| p.x25519.clone()), Some(friend_pins::key_hash(&new)));
+    }
+
+    /// No write loop: offline, the rewrite is tried once and nothing is cleared; refused over the
+    /// record it read, it waits for the next list; a record that does not open is never written.
+    #[test]
+    fn a_rewrite_that_fails_is_tried_once_and_a_record_that_does_not_open_is_left() {
+        let (account, master) = (Uuid::new_v4(), generate_key());
+        let alice = friend(Some(generate_keypair().0));
+        let mut phone = FakeStore { device: holding(account, &master), ..Default::default() };
+        load_list(&mut phone, account, master, std::slice::from_ref(&alice));
+        let stored = phone.stored.clone();
+
+        phone.offline = true;
+        assert!(friend_pins::mark_verified(&mut phone.device, account, alice.account_id, true));
+        load_list(&mut phone, account, master, std::slice::from_ref(&alice));
+        assert_eq!((phone.puts, &phone.stored), (2, &stored));
+        assert_eq!(phone.device.friend_pins[&account].pending.get(&alice.account_id), Some(&true), "still queued");
+
+        phone.offline = false;
+        phone.refuse = true;
+        load_list(&mut phone, account, master, std::slice::from_ref(&alice));
+        assert_eq!((phone.puts, &phone.stored), (3, &stored), "refused over the record it read: no second try");
+
+        let mut locked = FakeStore { device: holding(account, &master), stored: Some(EncryptedPair { ct: "AAAA".into(), iv: "AAAA".into() }), ..Default::default() };
+        load_list(&mut locked, account, master, std::slice::from_ref(&alice));
+        assert_eq!(locked.puts, 0);
+    }
+
+    /// Backlog 37.38: a replayed removal flags the friend for one friends list, whether or not the
+    /// pin written back reaches the server.
+    #[test]
+    fn a_replayed_removal_flags_one_friends_list_even_offline() {
+        let (account, master) = (Uuid::new_v4(), generate_key());
+        let alice = friend(Some(generate_keypair().0));
+        let mut phone = FakeStore { device: holding(account, &master), ..Default::default() };
+        load_list(&mut phone, account, master, std::slice::from_ref(&alice));
+        let gen = opened(&phone, account, &master).friends[&alice.account_id].gen;
+        let removal = friend_pins::FriendPin { gen: gen + 5, ..Default::default() };
+        phone.stored = Some(friend_pins::seal(&master, account, &friend_pins::FriendPins { friends: [(alice.account_id, removal)].into(), ..Default::default() }).unwrap());
+
+        phone.offline = true;
+        assert_eq!(load_list(&mut phone, account, master, std::slice::from_ref(&alice)), vec![alice.account_id]);
+        assert!(load_list(&mut phone, account, master, std::slice::from_ref(&alice)).is_empty());
+        phone.offline = false;
+        assert!(load_list(&mut phone, account, master, std::slice::from_ref(&alice)).is_empty());
+        assert!(opened(&phone, account, &master).friends[&alice.account_id].is_live(), "the pin is back in the record");
+    }
+    /// Backlog 37.39: a server alternating two old records refuses every write on the nonce and
+    /// serves the other record each time; the rewrite stops after 3 tries, and the next friends list
+    /// tries again.
+    #[test]
+    fn a_rewrite_refused_over_records_that_keep_moving_stops_after_3_tries() {
+        let (account, master) = (Uuid::new_v4(), generate_key());
+        let alice = friend(Some(generate_keypair().0));
+        let old = || friend_pins::seal(&master, account, &friend_pins::FriendPins::default()).ok();
+        let mut phone = FakeStore { device: holding(account, &master), stored: old(), refuse: true, alternating: vec![old(), old()], ..Default::default() };
+        load_list(&mut phone, account, master, std::slice::from_ref(&alice));
+        assert_eq!(phone.puts, 3);
+        load_list(&mut phone, account, master, std::slice::from_ref(&alice));
+        assert_eq!(phone.puts, 6, "the next list tries again");
     }
 }

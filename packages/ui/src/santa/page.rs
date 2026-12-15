@@ -4,7 +4,7 @@ use super::draw::{os_below, MIN_PEOPLE};
 use super::link::{self, cap, Reveal, MAX_NAME, MAX_SHORT, MAX_TEXT, RULES};
 use super::state::{self, Draft, Problem, Sent};
 use super::{path_of, site_features, site_guides, site_home, PAGES};
-use crate::common::{can_share, copy_text, format_date_str, haptic, share_message, Haptic, PageTitle, APP_BASE_URL};
+use crate::common::{can_share, copy_text, format_date_str, haptic, share_message_outcome, Haptic, PageTitle, ShareOutcome, APP_BASE_URL};
 use crate::icons::{CheckIcon, CloseIcon, CopyIcon, GiftIcon, InfoIcon, PlusIcon, RightArrowIcon, ShareIcon};
 use crate::tid;
 
@@ -667,13 +667,14 @@ fn LinksStep(lang: &'static str, draft: Signal<Draft>, on_new: EventHandler<()>)
                                 let url = link_for(lang, &reveal);
                                 let text = format!("{}\n{url}", tid!("santa-share-message", name: reveal.giver.clone(), event: reveal.event.name.clone()));
                                 spawn(async move {
-                                    let done = if share_message(&text).await {
-                                        Sent::Shared
-                                    } else if copy_text(&url).await {
-                                        flash.set(Some(tid!("santa-copied")));
-                                        Sent::Copied
-                                    } else {
-                                        return;
+                                    let done = match share_message_outcome(&text).await {
+                                        ShareOutcome::Shared => Sent::Shared,
+                                        ShareOutcome::Dismissed => return,
+                                        ShareOutcome::Unavailable if copy_text(&url).await => {
+                                            flash.set(Some(tid!("santa-copied")));
+                                            Sent::Copied
+                                        }
+                                        ShareOutcome::Unavailable => return,
                                     };
                                     draft.write().mark(i, done);
                                     state::save(&draft.peek());

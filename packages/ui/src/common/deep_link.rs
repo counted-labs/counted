@@ -87,6 +87,7 @@ pub fn push_deep_link(url: String) {
 fn loggable(url: &str) -> &str {
     const VERIFY: &str = "/verify-email/";
     let url = url.split('#').next().unwrap_or("");
+    let url = url.to_ascii_lowercase().find("%23").map_or(url, |at| &url[..at]);
     match url.find(VERIFY) {
         Some(i) => &url[..i + VERIFY.len()],
         None => url,
@@ -104,7 +105,7 @@ fn take_deep_links() -> Vec<String> {
 #[cfg(any(target_os = "android", target_os = "ios"))]
 #[component]
 pub fn DeepLinkListener() -> Element {
-    use crate::common::{adopt_project_key, parse_invite_link, parse_share_link, parse_verify_email_link, LocalStorageState};
+    use crate::common::{adopt_project_key, parse_invite_link, parse_project_link, parse_verify_email_link, LocalStorageState};
     use crate::route::Route;
     use std::sync::atomic::Ordering;
 
@@ -128,7 +129,7 @@ pub fn DeepLinkListener() -> Element {
                 nav.push(Route::ProjectsPage {});
                 continue;
             }
-            let Some((project_id, key)) = parse_share_link(&url) else {
+            let Some((project_id, key)) = parse_project_link(&url) else {
                 // The Android app-link filter claims every path on counted.fr, so any other URL is
                 // expected - leave the user put. Still stripped: a rejected URL can carry a
                 // fragment anyway.
@@ -137,9 +138,12 @@ pub fn DeepLinkListener() -> Element {
             };
             // The key must be in local storage before navigating: mobile runs on MemoryHistory, so
             // ExpensesPage has no URL fragment to recover it from. A link whose key does not open
-            // a project already held still navigates, on the held key.
+            // a project already held still navigates, on the held key, and so does a link that
+            // lost its key: the page opens on the held key or asks for the full link.
             spawn(async move {
-                adopt_project_key(ls_ctx, project_id, key).await;
+                if let Some(key) = key {
+                    adopt_project_key(ls_ctx, project_id, key).await;
+                }
                 nav.push(Route::ExpensesPage { project_id });
             });
         }
@@ -231,6 +235,13 @@ mod tests {
     fn only_the_first_hash_matters() {
         // Splitting on the first '#' makes it irrelevant that base64url cannot contain one.
         assert_eq!(loggable("https://counted.fr/p/1#a#b"), "https://counted.fr/p/1");
+    }
+
+    #[test]
+    fn a_percent_encoded_hash_loses_its_key() {
+        let key = "u9Xk3vQ2mNp7bRt5wYz8aCd1eFg4hJk6lMn0oPq2rSt";
+        assert_eq!(loggable(&format!("https://counted.fr/projects/x%23{key}")), "https://counted.fr/projects/x");
+        assert_eq!(loggable(&format!("https://counted.fr/projects/x%23{key}#{key}")), "https://counted.fr/projects/x");
     }
 
     #[test]

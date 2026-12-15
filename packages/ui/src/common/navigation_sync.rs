@@ -26,7 +26,9 @@ pub fn back_armed() -> bool {
 ///
 /// An open sheet (any `.modal.modal-open`) arms it too, and the press closes the topmost sheet
 /// instead of navigating: it clicks that sheet's own `.modal-backdrop`, so the sheet closes exactly
-/// as a tap outside it does, unsaved-changes prompt included. The shared observer
+/// as a tap outside it does, unsaved-changes prompt included. A sheet on a later step marks its
+/// back arrow `data-sheet-back` (`SheetBar`'s `on_back`), and the press takes that step back
+/// instead. The shared observer
 /// (`window._countedObserve`) re-evaluates whenever the DOM changes, because sheets open and close
 /// without any route change.
 ///
@@ -38,7 +40,10 @@ pub fn back_armed() -> bool {
 /// without a user gesture, and the entry pushed again after a press is one, so a second press with
 /// no touch in between found nothing to go back to and was dropped (`back-button.spec.ts`,
 /// 2026-12-03). A press that lands while the previous one is still on its way to the router is one
-/// more `back` behind it; on the home page it does nothing.
+/// more `back` behind it; on the home page it does nothing. A press during a page transition
+/// (`html[data-nav-busy]`) is held and sent when the transition ends (`_countedBackFlush`, called by
+/// `page_transition.rs`): dropped, it left the page in place, and a second press 100 ms behind the
+/// first always landed in the first one's transition (2026-12-09, backlog 16.28).
 ///
 /// **iOS** keeps **one** spare `window.history` entry while armed, and none otherwise: the strip's
 /// committed swipe and the VoiceOver escape call `history.back()` from the page, which nothing
@@ -112,10 +117,22 @@ pub fn NavigationSync() -> Element {
                     }; \
                     const back = function() { \
                         const sheet = topSheet(); \
+                        const step = sheet && Array.from(sheet.querySelectorAll('[data-sheet-back]')) \
+                            .find(function(b) { return b.closest('.modal') === sheet; }); \
+                        if (step) { step.click(); window._syncBack(); return; } \
                         const backdrop = sheet && Array.from(sheet.querySelectorAll('.modal-backdrop')) \
                             .find(function(b) { return b.closest('.modal') === sheet; }); \
                         if (backdrop) { backdrop.click(); window._syncBack(); return; } \
+                        if (document.documentElement.hasAttribute('data-nav-busy')) { \
+                            window._countedBackHeld = (window._countedBackHeld || 0) + 1; \
+                            return; \
+                        } \
                         dioxus.send('back'); \
+                    }; \
+                    window._countedBackFlush = function() { \
+                        if (!window._countedBackHeld) { return; } \
+                        window._countedBackHeld--; \
+                        back(); \
                     }; \
                     window._syncBack = function() { sync(); report(); }; \
                     window._countedBack = function() { \

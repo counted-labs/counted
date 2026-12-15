@@ -102,6 +102,7 @@ fn project_edit(id: Uuid, out: Outgoing) -> EditableProject {
     let closes = out.changed.contains(&Group::Known("status"))
         && out.merged.get("status").and_then(|s| serde_json::from_value::<ProjectStatus>(s.clone()).ok()) == Some(ProjectStatus::Closed);
     EditableProject {
+        claim_secret_hash: None,
         id,
         payload: Some(out.payload),
         status: None,

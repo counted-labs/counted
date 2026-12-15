@@ -87,7 +87,7 @@ pub fn ReimbursementsTab(props: ReimbursementsTabProps) -> Element {
             "bg-base-100 rounded-box shadow-soft p-4 flex items-center gap-3"
         };
         rsx! {
-            li { class: "{card_class}",
+            li { key: "{suggestion.user_id_debtor:?}-{suggestion.user_id_payer:?}", class: "{card_class}",
                 div { class: "flex items-center gap-1 shrink-0",
                     Avatar { initials: debtor_initials, color_class: debtor_color.to_string() }
                     RightArrowIcon {}
@@ -129,9 +129,7 @@ pub fn ReimbursementsTab(props: ReimbursementsTabProps) -> Element {
                         {tid!("reimbursements-mine-title")}
                     }
                     ul { class: "flex flex-col gap-3",
-                        for suggestion in mine.iter() {
-                            {row(suggestion, true)}
-                        }
+                        {mine.iter().map(|suggestion| row(suggestion, true))}
                     }
                 }
             }
@@ -143,9 +141,7 @@ pub fn ReimbursementsTab(props: ReimbursementsTabProps) -> Element {
                         }
                     }
                     ul { class: "flex flex-col gap-3",
-                        for suggestion in others.iter() {
-                            {row(suggestion, false)}
-                        }
+                        {others.iter().map(|suggestion| row(suggestion, false))}
                     }
                 }
             }

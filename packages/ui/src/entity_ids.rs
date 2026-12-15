@@ -55,6 +55,26 @@ pub fn new_participant_with(key: &[u8; 32], project_id: Uuid, name: String, remo
     Ok(CreatableUser { payload: encrypt_padded_json(key, &payload)?, project_id, eid: Some(eid) })
 }
 
+/// The ids a form drew for what it sends, one per name, kept while it is open: a press after a
+/// lost answer sends the rows the earlier one may have stored, and meets `ID_TAKEN`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DrawnIds(Vec<(String, Uuid)>);
+
+impl DrawnIds {
+    pub fn id_for(&mut self, name: &str) -> Uuid {
+        if let Some((_, id)) = self.0.iter().find(|(drawn, _)| drawn == name) {
+            return *id;
+        }
+        let id = Uuid::new_v4();
+        self.0.push((name.to_string(), id));
+        id
+    }
+}
+
+pub fn new_participants(key: &[u8; 32], project_id: Uuid, names: &[String], drawn: &mut DrawnIds) -> Result<Vec<CreatableUser>, String> {
+    names.iter().map(|name| new_participant_with(key, project_id, name.clone(), false, drawn.id_for(name))).collect()
+}
+
 /// Removing or restoring a participant rewrites its stored payload, never one rebuilt from the form.
 pub fn participant_edit(key: &[u8; 32], project_id: Uuid, served: &User, removed: bool) -> Result<EditableUser, String> {
     let mut payload: UserPayload = decrypt_row(key, &served.payload)?;
@@ -92,26 +112,34 @@ pub fn edited_expense(original: &ExpensePayload, mut edited: ExpensePayload) -> 
     edited
 }
 
-pub fn sealed_history(key: &[u8; 32], mut payload: HistoryPayload) -> Result<HistoryContext, String> {
-    let eid = Uuid::new_v4();
+pub fn sealed_history(key: &[u8; 32], payload: HistoryPayload) -> Result<HistoryContext, String> {
+    sealed_history_with(key, payload, Uuid::new_v4())
+}
+
+/// One id per summary until `drawn` is reset, so the same entry sent again is stored once.
+pub fn sealed_history_once(key: &[u8; 32], payload: HistoryPayload, drawn: &mut DrawnIds) -> Result<HistoryContext, String> {
+    let eid = drawn.id_for(&payload.summary);
+    sealed_history_with(key, payload, eid)
+}
+
+fn sealed_history_with(key: &[u8; 32], mut payload: HistoryPayload, eid: Uuid) -> Result<HistoryContext, String> {
     entity::bind(&mut payload.extra, Slot::History, eid);
     Ok(HistoryContext { actor_user_id: None, payload: encrypt_padded_json(key, &payload)?, eid: Some(eid) })
 }
 
-/// After `ID_TAKEN`: the participants of the batch that this client's earlier delivery stored. The
-/// server stores a batch whole or not at all, so `None` unless every id is held by a served row
-/// that opens under the key.
-pub fn landed_participants(key: &[u8; 32], served: &[User], batch: &[CreatableUser]) -> Option<Vec<User>> {
-    if batch.is_empty() {
-        return None;
+/// After `ID_TAKEN`: the participants of the batch that this client's earlier delivery stored, each
+/// held by a served row that opens under the key, and the rest. A name typed between two presses
+/// leaves both non-empty.
+pub fn landed_participants(key: &[u8; 32], served: &[User], batch: &[CreatableUser]) -> (Vec<User>, Vec<CreatableUser>) {
+    let mut landed = Vec::new();
+    let mut rest = Vec::new();
+    for sent in batch {
+        match sent.eid.and_then(|eid| served.iter().find(|u| holds(key, &u.payload, Slot::Participant, eid))) {
+            Some(held) => landed.push(held.clone()),
+            None => rest.push(sent.clone()),
+        }
     }
-    batch
-        .iter()
-        .map(|sent| {
-            let eid = sent.eid?;
-            served.iter().find(|u| holds(key, &u.payload, Slot::Participant, eid)).cloned()
-        })
-        .collect()
+    (landed, rest)
 }
 
 fn holds(key: &[u8; 32], pair: &EncryptedPair, slot: Slot, eid: Uuid) -> bool {
@@ -123,8 +151,8 @@ pub fn landed_rule(key: &[u8; 32], served: &[RecurringExpense], id: Uuid) -> Opt
     served.iter().find(|r| r.id == id && decrypt_bytes(key, &r.payload).is_ok()).cloned()
 }
 
-/// A taken id that is not this client's own earlier delivery answers the refusal: nothing sends the
-/// batch again, and no fresh id is drawn for it.
+/// A taken id that is not this client's own earlier delivery answers the refusal: no fresh id is drawn
+/// for it. What that delivery stored is kept and only the rest is sent, once more.
 pub async fn add_participants(key: &[u8; 32], batch: Vec<CreatableUser>) -> Result<Vec<User>, ServerFnError> {
     let Some(project_id) = batch.first().map(|u| u.project_id) else { return Ok(Vec::new()) };
     crate::common::project_token::scope_key(Some(key));
@@ -132,7 +160,15 @@ pub async fn add_participants(key: &[u8; 32], batch: Vec<CreatableUser>) -> Resu
         Err(e) if is_id_taken_error(&e) => {
             crate::common::project_token::scope_key(Some(key));
             let served = get_users_by_project_id(project_id).await?;
-            landed_participants(key, &served, &batch).ok_or(e)
+            let (mut landed, rest) = landed_participants(key, &served, &batch);
+            if landed.is_empty() {
+                return Err(e);
+            }
+            if !rest.is_empty() {
+                crate::common::project_token::scope_key(Some(key));
+                landed.extend(add_user(Json(CreatableUserBatch::Multiple(rest))).await?);
+            }
+            Ok(landed)
         }
         sent => sent,
     }
@@ -269,22 +305,59 @@ mod tests {
     }
 
     #[test]
-    fn a_taken_participant_id_is_landed_only_when_every_row_of_the_batch_opens_and_holds_it() {
+    fn a_taken_participant_id_is_landed_only_when_a_served_row_opens_and_holds_it() {
         let batch: Vec<CreatableUser> =
             ["Ana", "Ben"].map(|n| new_participant(&TEST_KEY, Uuid::nil(), n.into()).unwrap()).to_vec();
         let others = make_user(&TEST_KEY, 1, "Zoe");
         let both = [others.clone(), served(2, &batch[0]), served(3, &batch[1])];
-        let landed = landed_participants(&TEST_KEY, &both, &batch).unwrap();
-        assert_eq!(landed.iter().map(|u| u.id).collect::<Vec<_>>(), [2, 3]);
+        let ids = |(landed, rest): (Vec<User>, Vec<CreatableUser>)| (landed.iter().map(|u| u.id).collect::<Vec<_>>(), rest.len());
+        assert_eq!(ids(landed_participants(&TEST_KEY, &both, &batch)), (vec![2, 3], 0));
 
-        assert_eq!(landed_participants(&TEST_KEY, &[others.clone(), served(2, &batch[0])], &batch), None, "one id held elsewhere");
-        assert_eq!(landed_participants(&TEST_KEY, &[others], &batch), None);
-        assert_eq!(landed_participants(&OTHER_KEY, &both, &batch), None, "a row that does not open under the key");
+        let (landed, rest) = landed_participants(&TEST_KEY, &[others.clone(), served(2, &batch[0])], &batch);
+        assert_eq!((landed.iter().map(|u| u.id).collect::<Vec<_>>(), rest), (vec![2], vec![batch[1].clone()]), "a name typed since the first press");
+        assert_eq!(ids(landed_participants(&TEST_KEY, &[others], &batch)), (vec![], 2));
+        assert_eq!(ids(landed_participants(&OTHER_KEY, &both, &batch)), (vec![], 2), "a row that does not open under the key");
 
         let another_id = CreatableUser { eid: Some(Uuid::new_v4()), ..batch[0].clone() };
-        assert_eq!(landed_participants(&TEST_KEY, &both, &[another_id]), None, "the id must be the one sealed");
-        assert_eq!(landed_participants(&TEST_KEY, &both, &[CreatableUser { eid: None, ..batch[0].clone() }]), None);
-        assert_eq!(landed_participants(&TEST_KEY, &both, &[]), None);
+        assert_eq!(ids(landed_participants(&TEST_KEY, &both, &[another_id])), (vec![], 1), "the id must be the one sealed");
+        assert_eq!(ids(landed_participants(&TEST_KEY, &both, &[CreatableUser { eid: None, ..batch[0].clone() }])), (vec![], 1));
+        assert_eq!(ids(landed_participants(&TEST_KEY, &both, &[])), (vec![], 0));
+    }
+
+    #[test]
+    fn a_press_after_a_lost_answer_sends_the_ids_the_first_press_stored() {
+        let mut drawn = DrawnIds::default();
+        let names = ["Ana", "Ben"].map(String::from);
+        let first = new_participants(&TEST_KEY, Uuid::nil(), &names, &mut drawn).unwrap();
+        let stored = [served(2, &first[0]), served(3, &first[1])];
+        let again = new_participants(&TEST_KEY, Uuid::nil(), &names, &mut drawn).unwrap();
+        let (landed, rest) = landed_participants(&TEST_KEY, &stored, &again);
+        assert_eq!((landed.iter().map(|u| u.id).collect::<Vec<_>>(), rest.len()), (vec![2, 3], 0));
+
+        let renamed = new_participants(&TEST_KEY, Uuid::nil(), &["Ana".into(), "Cid".into()], &mut drawn).unwrap();
+        assert_eq!(renamed[0].eid, first[0].eid);
+        assert_ne!(renamed[1].eid, first[1].eid, "a name typed since draws its own id");
+        assert_ne!(new_participants(&TEST_KEY, Uuid::nil(), &names, &mut DrawnIds::default()).unwrap()[0].eid, first[0].eid, "a form opened again draws afresh");
+    }
+
+    #[test]
+    fn the_same_history_entry_sent_again_keeps_its_id_until_the_form_resets_it() {
+        let entry = |summary: &str| HistoryPayload {
+            summary: summary.into(),
+            actor_user_id: None,
+            action: None,
+            entity: None,
+            entity_id: None,
+            extra: Default::default(),
+        };
+        let mut drawn = DrawnIds::default();
+        let first = sealed_history_once(&TEST_KEY, entry("Corse"), &mut drawn).unwrap();
+        let again = sealed_history_once(&TEST_KEY, entry("Corse"), &mut drawn).unwrap();
+        assert_eq!(again.eid, first.eid);
+        let plain = decrypt(&TEST_KEY, &again.payload).unwrap();
+        assert_eq!(entity::read(&plain, Slot::History), Ok(first.eid));
+        assert_ne!(sealed_history_once(&TEST_KEY, entry("Sardaigne"), &mut drawn).unwrap().eid, first.eid, "another entry");
+        assert_ne!(sealed_history_once(&TEST_KEY, entry("Corse"), &mut DrawnIds::default()).unwrap().eid, first.eid, "after the reset");
     }
 
     #[test]

@@ -34,18 +34,31 @@ pub fn note<T>(result: &Result<T, ServerFnError>) {
     }
 }
 
-/// The master key `pw_key` opens for `account`, checked before use: at epoch 0 it is `pw_key`
-/// itself; past it, the strictly typed `amk_wrap` must open and the master key must open the
-/// private key whose public half the server serves. `None` below the epoch this device pinned.
+/// The master key `pw_key` opens for `account`: at epoch 0 `pw_key` itself; past it, the strictly
+/// typed `amk_wrap` of the served epoch, which only a holder of `pw_key` can have written. `None`
+/// when that wrap does not open, the account having moved to a key `pw_key` does not hold, or below
+/// the epoch this device pinned. Used only if [`usable`].
 pub fn master_key(account: &Account, pw_key: &[u8; 32], pinned: Option<i32>) -> Option<[u8; 32]> {
-    if pinned.is_some_and(|pin| account.amk_epoch < pin) {
+    if rewound(account.amk_epoch, pinned) {
         return None;
     }
     if account.amk_epoch == 0 {
         return account.amk_wrap.is_none().then_some(*pw_key);
     }
-    let amk = open_amk(pw_key, account.id, account.amk_epoch, account.amk_wrap.as_ref()?)?;
-    opens_private_key(account, &amk).then_some(amk)
+    open_amk(pw_key, account.id, account.amk_epoch, account.amk_wrap.as_ref()?)
+}
+
+/// Served below the epoch this device pinned: a rollback or a restore, the account fault of SPEC
+/// 15.10.7 A5, which no password undoes. A device with no pin cannot tell.
+pub fn rewound(served: i32, pinned: Option<i32>) -> bool {
+    pinned.is_some_and(|pin| served < pin)
+}
+
+/// Past epoch 0, an opened master key is used only if it opens the private key whose public half
+/// the server serves (SPEC 7.5). One that does not is a keypair the server lost or altered, a server
+/// fault (SPEC 15.8.1), never a changed key.
+pub fn usable(account: &Account, key: &[u8; 32]) -> bool {
+    account.amk_epoch == 0 || opens_private_key(account, key)
 }
 
 fn opens_private_key(account: &Account, key: &[u8; 32]) -> bool {
@@ -62,20 +75,27 @@ pub enum Reconciled {
     Unchanged,
     CaughtUp([u8; 32]),
     Lost,
+    /// Served below the epoch this device holds: a server fault (SPEC 15.10.7 A5), never a sign-out.
+    Rewound,
+    /// The served wrap opens with the held key but its master key opens no served private key: a
+    /// server fault (SPEC 15.8.1), the held key kept.
+    KeypairFault,
 }
 
 /// What the held key is worth against the account the server serves. A device behind tries the
 /// served wrap with what it holds, which works for an epoch-0 device after a rotation that kept the
-/// password; anything else needs the password again.
+/// password; anything else needs the password again, but an epoch below the held one, which no
+/// password brings back.
 pub fn reconcile(account: &Account, held: &[u8; 32], held_epoch: i32) -> Reconciled {
     if account.amk_epoch == held_epoch {
         return Reconciled::Unchanged;
     }
     if account.amk_epoch < held_epoch {
-        return Reconciled::Lost;
+        return Reconciled::Rewound;
     }
     match master_key(account, held, Some(held_epoch)) {
-        Some(amk) => Reconciled::CaughtUp(amk),
+        Some(amk) if usable(account, &amk) => Reconciled::CaughtUp(amk),
+        Some(_) => Reconciled::KeypairFault,
         None => Reconciled::Lost,
     }
 }
@@ -103,6 +123,7 @@ pub async fn sign_out_stale(
     write_to_ls(&state);
     ls_ctx.set(state);
     forget_decrypted();
+    crate::common::request_once::forget_all();
     key_ctx.set(None);
     auth.set(None);
     if let Some(mut flash) = try_consume_context::<Signal<Option<Flash>>>() {
@@ -119,15 +140,50 @@ pub async fn settle_stale(
     let mut key_ctx = key_ctx;
     let mut auth = auth;
     let (Ok(Some(account)), Some(held)) = (me().await, key_ctx()) else { return };
-    match reconcile(&account, &held, read_from_ls().held_amk_epoch()) {
-        Reconciled::Unchanged => auth.set(Some(account)),
+    let reconciled = reconcile(&account, &held, read_from_ls().held_amk_epoch());
+    if reconciled != Reconciled::Lost {
+        note_fault(ls_ctx, &account, &reconciled, &held);
+    }
+    match reconciled {
         Reconciled::CaughtUp(amk) => {
             remember(ls_ctx, &account, &amk);
             key_ctx.set(Some(amk));
-            auth.set(Some(account));
         }
-        Reconciled::Lost => sign_out_stale(ls_ctx, key_ctx, auth).await,
+        Reconciled::Lost => return sign_out_stale(ls_ctx, key_ctx, auth).await,
+        _ => {}
     }
+    if let Some(account) = settled_account(account, &reconciled) {
+        auth.set(Some(account));
+    }
+}
+
+/// The account `auth` holds once a refused write has re-read `served`, as at app start: a rewound
+/// one too, so the Security card points to Erase this device at once (backlog 0.124). `None` on a
+/// sign-out.
+pub fn settled_account(served: Account, reconciled: &Reconciled) -> Option<Account> {
+    (*reconciled != Reconciled::Lost).then_some(served)
+}
+
+/// A served epoch below the held one, or a keypair half the server lost or altered (SPEC 15.8.1).
+pub fn faulted(account: &Account, reconciled: &Reconciled, held: &[u8; 32], raw_ok: bool) -> bool {
+    let opened = match reconciled {
+        Reconciled::CaughtUp(amk) => amk,
+        _ => held,
+    };
+    matches!(reconciled, Reconciled::Rewound | Reconciled::KeypairFault) || crate::auth::credentials::identity_fault(account, opened, raw_ok)
+}
+
+/// The account-level fault state, set or lifted after each comparison with the served account.
+pub fn note_fault(ls_ctx: Signal<LocalStorageState>, account: &Account, reconciled: &Reconciled, held: &[u8; 32]) {
+    let fault = faulted(account, reconciled, held, ls_ctx.peek().raw_wraps_ok(account.id));
+    crate::common::update_ls_if_changed(ls_ctx, |state| crate::server_fault::mark_account(state, account.id, fault, shared::time::DateTime::now_utc().unix_secs()));
+}
+
+/// The fault judged again once this device rotated the account: a fresh keypair ends a keypair fault
+/// (backlog 0.123), an epoch still below the pin stays a rewind.
+pub fn note_rotated(ls_ctx: Signal<LocalStorageState>, account: &Account, master: &[u8; 32]) {
+    let pin = ls_ctx.peek().amk_epoch_pins.get(&account.id).copied().unwrap_or(account.amk_epoch);
+    note_fault(ls_ctx, account, &reconcile(account, master, pin), master);
 }
 
 /// The owner of a key remembered before owners were recorded: the session's account, since the
@@ -181,7 +237,7 @@ mod tests {
 
         let forged = generate_key();
         let substituted = account(1, wrap_amk(&pw, id, 1, &forged), &amk, &sk);
-        assert_eq!(master_key(&substituted, &pw, None), None, "a key that opens no private key");
+        assert!(!usable(&substituted, &forged), "a key that opens no private key");
     }
 
     #[test]
@@ -212,7 +268,65 @@ mod tests {
         let changed = account(2, wrap_amk(&new_pw, Uuid::from_u128(7), 2, &amk), &amk, &sk);
 
         assert_eq!(reconcile(&changed, &pw, 1), Reconciled::Lost);
-        assert_eq!(reconcile(&changed, &amk, 3), Reconciled::Lost, "a server serving an older epoch");
+        assert_eq!(reconcile(&changed, &amk, 3), Reconciled::Rewound, "a server serving an older epoch keeps the device signed in, in fault");
+    }
+
+    /// SPEC 7.5, 15.8.1: the amk wrap opens under the password key at the served epoch, which only a
+    /// holder of that key can have written, so a private-key wrap that then does not open is a server
+    /// fault: the master key is not used, nothing is signed out and no key is made.
+    #[test]
+    fn past_epoch_zero_a_private_key_wrap_that_does_not_open_is_a_fault_not_a_new_key() {
+        let (pw, amk, sk) = (generate_key(), generate_key(), generate_key());
+        let id = Uuid::from_u128(7);
+        let mut tampered = account(1, wrap_amk(&pw, id, 1, &amk), &amk, &sk);
+        tampered.private_key = wrap_key(&generate_key(), WrapUse::PrivateKey, &sk);
+
+        assert_eq!(master_key(&tampered, &pw, None), Some(amk), "the wrap opens: the account did not move away");
+        assert!(!usable(&tampered, &amk));
+        assert!(!crate::auth::credentials::may_create_keypair(&tampered));
+
+        let reconciled = reconcile(&tampered, &pw, 0);
+        assert_eq!(reconciled, Reconciled::KeypairFault, "caught up to: no sign-out, the held key kept");
+        assert!(faulted(&tampered, &reconciled, &pw, false));
+    }
+
+    #[test]
+    fn a_newer_epoch_this_password_does_not_open_is_a_changed_key() {
+        let (pw, new_pw, amk, sk) = (generate_key(), generate_key(), generate_key(), generate_key());
+        let mut moved = account(2, wrap_amk(&new_pw, Uuid::from_u128(7), 2, &amk), &amk, &sk);
+        assert_eq!(master_key(&moved, &pw, Some(1)), None);
+        assert_eq!(reconcile(&moved, &pw, 0), Reconciled::Lost);
+
+        moved.private_key = wrap_key(&generate_key(), WrapUse::PrivateKey, &sk);
+        assert_eq!(master_key(&moved, &pw, Some(1)), None, "a broken keypair does not turn a changed key into a fault");
+        assert_eq!(reconcile(&moved, &pw, 0), Reconciled::Lost);
+    }
+
+    /// Someone with the password rotates the master key: every other device holds a key the new
+    /// wrap does not open, and signs out rather than wait in the fault state, whatever the served
+    /// keypair looks like.
+    #[test]
+    fn a_rotation_by_another_password_holder_signs_the_other_devices_out() {
+        let (held_amk, thief_pw, new_amk, sk) = (generate_key(), generate_key(), generate_key(), generate_key());
+        let id = Uuid::from_u128(7);
+        let rotated = account(2, wrap_amk(&thief_pw, id, 2, &new_amk), &new_amk, &generate_key());
+        assert_eq!(reconcile(&rotated, &held_amk, 1), Reconciled::Lost);
+
+        let mut broken = account(2, wrap_amk(&thief_pw, id, 2, &new_amk), &new_amk, &sk);
+        broken.private_key = wrap_key(&generate_key(), WrapUse::PrivateKey, &sk);
+        assert_eq!(reconcile(&broken, &held_amk, 1), Reconciled::Lost);
+        assert!(!faulted(&rotated, &Reconciled::Unchanged, &new_amk, false), "the rotated account itself is healthy");
+    }
+
+    #[test]
+    fn at_epoch_zero_a_private_key_wrap_that_does_not_open_keeps_the_password_key() {
+        let (pw, sk) = (generate_key(), generate_key());
+        let mut tampered = account(0, None, &pw, &sk);
+        tampered.private_key = wrap_key(&generate_key(), WrapUse::PrivateKey, &sk);
+        assert_eq!(master_key(&tampered, &pw, None), Some(pw));
+        assert!(usable(&tampered, &pw));
+        assert_eq!(reconcile(&tampered, &pw, 0), Reconciled::Unchanged);
+        assert!(faulted(&tampered, &Reconciled::Unchanged, &pw, false));
     }
 
     #[test]
@@ -227,6 +341,22 @@ mod tests {
         assert!(!state.previous_account_keys.contains_key(&b));
         assert_eq!(state.amk_epoch_pins[&a], 1);
         assert_eq!(state.held_amk_epoch(), 0);
+    }
+
+    /// SPEC 15.8.1: a private key served without its public half, or a wrap that no longer opens,
+    /// puts the account in the fault state at the same epoch, the device signed in.
+    #[test]
+    fn a_lost_or_altered_keypair_is_an_account_fault() {
+        let (amk, sk) = (generate_key(), generate_key());
+        let healthy = account(1, None, &amk, &sk);
+        assert!(!faulted(&healthy, &Reconciled::Unchanged, &amk, false));
+        assert!(faulted(&healthy, &Reconciled::Rewound, &amk, false));
+
+        let mut lost = healthy.clone();
+        lost.public_key = None;
+        assert!(faulted(&lost, &Reconciled::Unchanged, &amk, false));
+        assert!(faulted(&account(1, None, &generate_key(), &sk), &Reconciled::Unchanged, &amk, false), "a wrap that does not open");
+        assert!(!faulted(&healthy, &Reconciled::CaughtUp(amk), &generate_key(), false), "checked under the key caught up to");
     }
 
     #[test]

@@ -11,7 +11,7 @@ use shared::{Account, Preferences, ProjectPayload, UpdatePreferences, UserPayloa
 use std::collections::HashSet;
 use uuid::Uuid;
 
-use crate::common::{is_preferences_stale_error, key_of, update_ls, Flash, LocalStorageState};
+use crate::common::{is_preferences_stale_error, key_of, request_once, update_ls, Flash, LocalStorageState};
 use crate::crypto::{decrypt_json, encrypt_padded_json_within};
 use crate::tid;
 
@@ -90,9 +90,17 @@ async fn write(
 ) -> Result<Account, ServerFnError> {
     let mut prefs = change(stored(account, key));
     crate::badges::merge_into(&mut prefs, account.id);
-    let pair = encrypt_padded_json_within(key, &prefs, shared::MAX_PREFERENCES_LENGTH).map_err(ServerFnError::new)?;
     let expected_iv = account.preferences.as_ref().map(|p| p.iv.clone());
-    let written = update_preferences(Json(UpdatePreferences { preferences: pair.clone(), expected_iv, amk_epoch: crate::auth::account_key::held_amk_epoch() })).await;
+    let action = request_once::action(&[b"update_preferences", &serde_json::to_vec(&(&prefs, &expected_iv)).unwrap_or_default()]);
+    let (id, update) = match request_once::kept::<UpdatePreferences>(&action) {
+        Some(kept) => kept,
+        None => {
+            let pair = encrypt_padded_json_within(key, &prefs, shared::MAX_PREFERENCES_LENGTH).map_err(ServerFnError::new)?;
+            (uuid::Uuid::new_v4(), UpdatePreferences { preferences: pair, expected_iv, amk_epoch: crate::auth::account_key::held_amk_epoch() })
+        }
+    };
+    let pair = update.preferences.clone();
+    let written = request_once::send(action, id, update, |u| update_preferences(Json(u))).await;
     crate::auth::account_key::note(&written);
     written?;
     Ok(Account { preferences: Some(pair), ..account.clone() })

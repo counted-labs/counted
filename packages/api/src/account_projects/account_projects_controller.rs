@@ -9,8 +9,9 @@ pub async fn get_account_projects() -> Result<Vec<AccountProject>, ServerFnError
 
 /// Membership is open to any holder of the project id - that is the sharing model. What is not
 /// open is the identity: a `user_id` must name a participant of *this* project and, once the
-/// project has a verifier, must come with the token only the project key produces. See
-/// `account_projects_repository::check_claim`.
+/// project has a verifier, it or a `claim_tag` must come with the token only the project key
+/// produces. A tag another account holds as its own is `IDENTITY_TAKEN`, one restaged for another
+/// account `IDENTITY_RESTAGED`. See `account_projects_repository::check_claim`.
 #[post("/api/v1/account/projects")]
 pub async fn upsert_account_project(
     Json(payload): Json<UpsertAccountProject>,

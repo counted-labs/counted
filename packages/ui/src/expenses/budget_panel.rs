@@ -53,8 +53,7 @@ pub fn BudgetPanel(lines: Vec<BudgetLine>, currency: String, on_manage: EventHan
                 }
             }
             ul { class: "flex flex-col divide-y divide-base-200",
-                for line in lines {
-                    {
+                {lines.into_iter().map(|line| {
                         let meter = line.meter();
                         let width = (line.ratio() * 100.0).clamp(0.0, 100.0);
                         let bar = match meter {
@@ -93,8 +92,7 @@ pub fn BudgetPanel(lines: Vec<BudgetLine>, currency: String, on_manage: EventHan
                                 }
                             }
                         }
-                    }
-                }
+                    })}
             }
         }
     }
@@ -198,6 +196,7 @@ pub fn BudgetSheet(
                 let mut payload: ProjectPayload = decrypt_json(&key, &stored.payload)?;
                 with_ceilings(&mut payload, &shown, &typed, alert);
                 Ok(EditableProject {
+                    claim_secret_hash: None,
                     id: project_id,
                     payload: Some(encrypt_padded_json(&key, &payload)?),
                     status: None,
@@ -240,8 +239,7 @@ pub fn BudgetSheet(
                     div { role: "alert", class: "alert alert-error text-sm", "{err}" }
                 }
                 ul { class: "flex flex-col gap-3",
-                    for (category , average) in averages {
-                            {
+                    {averages.into_iter().map(|(category , average)| {
                             let input_id = match CHART_CATEGORIES.iter().position(|c| *c == category.id) {
                                 Some(index) => format!("budget-{index}"),
                                 None => format!("budget-{}", category.id),
@@ -274,8 +272,7 @@ pub fn BudgetSheet(
                                     }
                                 }
                             }
-                        }
-                    }
+                        })}
                 }
                 label { class: "flex items-center gap-3 px-3.5 py-3 rounded-box bg-primary/5 text-sm cursor-pointer",
                     span { class: "flex-1",

@@ -19,6 +19,11 @@ pub struct LocalStorageState {
     /// Invisible to SSR like `onboarding_seen` - read it post-mount or hydration breaks.
     #[serde(default)]
     pub show_archived: bool,
+    /// Signed out, the personal sheet sent the user to sign up or in: the projects page reopens it
+    /// once, at the next sign-in on this device. Local only, never in a link or a mail. Left out
+    /// while false, so a store that never used it writes what it wrote before (the frozen goldens).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub personal_after_sign_in: bool,
     #[serde(default)]
     pub cached_projects_list: Option<Vec<ProjectDto>>,
     /// Base64url account key derived from the password at login. Persisted because `me()` restores
@@ -45,6 +50,10 @@ pub struct LocalStorageState {
     /// Each friend's ML-KEM key as this device first saw it, pinned like `friend_keys`.
     #[serde(default)]
     pub friend_kem_keys: std::collections::BTreeMap<Uuid, String>,
+    /// Per account, the synced friend pins as this device last merged them and what it has to
+    /// write (`friends::friend_pins`).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub friend_pins: std::collections::BTreeMap<Uuid, crate::friends::friend_pins::PinSync>,
     /// The account `account_key` belongs to, and the master-key epoch it is. `None` for a key
     /// remembered before either was recorded: the session's account, at epoch 0.
     #[serde(default)]
@@ -66,6 +75,33 @@ pub struct LocalStorageState {
     /// Project creations sent whose outcome this device does not know yet (`project_create`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pending_creations: Vec<PendingCreation>,
+    /// Key changes the server held back (SPEC 15.10.7 A1, A4), sent again by `held_writes`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub held_rotations: Vec<crate::held_writes::HeldRotation>,
+    /// Accounts whose password changed while their key rotation waits (SPEC 7.5, A4): Security
+    /// reads "Securing..." until it lands.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub securing: Vec<Uuid>,
+    /// Accounts whose password change the server held back at epoch 0 (SPEC 7.5, A4, backlog 0.60):
+    /// Password reads "Pending" while this run holds its secrets, "To redo" once they are gone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub password_held: Vec<Uuid>,
+    /// Accounts whose recovery-key save the server held back (backlog 0.56): the Recovery key row
+    /// reads "Pending" while this run holds the key, "To redo" once it is gone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recovery_held: Vec<Uuid>,
+    /// Accounts the server served below this device's pin, and since when, in Unix seconds
+    /// (`server_fault`, SPEC 15.10.7 A5).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub account_faults: std::collections::BTreeMap<Uuid, i64>,
+    /// Per account, the recovery signing key's public half sealed under the master key
+    /// (`auth::held_rpk`, SPEC 15.8.4).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub held_rpk: std::collections::BTreeMap<Uuid, shared::EncryptedPair>,
+    /// The undelivered security notices served when this device last dismissed their banner
+    /// (`auth::undelivered_notices`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dismissed_notices: Vec<shared::UndeliveredNotice>,
 }
 
 /// A creation that may have landed: its id, its key as `encryption_key` holds one, the creator
@@ -207,10 +243,6 @@ pub struct LocalStorageProject {
     /// it - see `membership::adoption`. Kept when the caches are dropped; reset with the key.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub key_opened: bool,
-    /// This device has opened the project's gain rule (SPEC 15.9.6) and keeps it, whatever a later
-    /// row says - see `expenses::helpers::gain_rule`.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub gains_debit_receiver: bool,
     /// The notice explaining that this project's balances changed with the gain rule was dismissed.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub gain_rule_notice_seen: bool,
@@ -241,9 +273,29 @@ pub struct LocalStorageProject {
     /// never in a link or a synced payload. Dropped once the server settles it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub creator_secret: Option<String>,
-    /// A JSON import this device started and has not finished (docs/plans/json-import.md §3.5).
+    /// An import this device started and has not finished (docs/plans/json-import.md §3.5).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub import_resume: Option<ImportResume>,
+    /// The highest `key_epoch` the server served with a row the held key opened. Never lowered
+    /// but by a replacement (`server_fault`, SPEC 15.10.7 A5).
+    #[serde(default, skip_serializing_if = "is_zero_epoch")]
+    pub key_epoch_pin: i32,
+    /// The key changes this device made here, newest last, which a fork lists to redo.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub own_changes: Vec<crate::server_fault::Change>,
+    /// The server served this project below the pin, since then, in Unix seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fault_since: Option<i64>,
+    /// What the server lost of `own_changes`, offered once the project is replaced from a link.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub to_redo: Vec<crate::server_fault::Change>,
+    /// Held key changes that landed, each owing its new-link sheet the next time the project opens.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub landed: Vec<crate::held_writes::Landed>,
+    /// The claim tag secret this device wrote or first read, `b64url`, by the
+    /// `rotation::rotated_from_hash` of the project key it was under (participant-tag.md §2.5).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub claim_secret_pins: std::collections::BTreeMap<String, String>,
 }
 
 /// Every id an import sends is drawn from `seed` (base64), so a resume sends the same ones and
@@ -254,6 +306,10 @@ pub struct ImportResume {
     pub digest: String,
     #[serde(default)]
     pub clipboard: bool,
+    /// The Tricount link of a Tricount import, which a resume fetches again. Device-only, like the
+    /// rest of the record: dropped with it once the import ends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tricount: Option<String>,
 }
 
 /// How many expenses are cached per project. **Web is the only target with a ceiling.**
@@ -437,6 +493,10 @@ pub fn mark_gain_rule_notice_seen(state: &mut LocalStorageState, project_id: Uui
     }
 }
 
+fn is_zero_epoch(n: &i32) -> bool {
+    *n == 0
+}
+
 fn is_zero(n: &usize) -> bool {
     *n == 0
 }
@@ -451,16 +511,45 @@ pub fn upsert_project_key(state: &mut LocalStorageState, project_id: Uuid, key: 
     entry.encryption_key = Some(key);
 }
 
-/// Sets `key_opened` once the held key decrypts `project`, and keeps the longest chain it has
-/// opened. No-op if the project entry does not exist.
+/// Sets `key_opened` once the held key decrypts `project`, keeps the longest chain it has
+/// opened, and pins the row's claim tag secret if none is pinned for that key. No-op if the
+/// project entry does not exist.
 pub fn mark_key_opened(state: &mut LocalStorageState, project_id: Uuid, project: &ProjectDto) {
     let Some(entry) = state.projects.iter_mut().find(|p| p.project_id == project_id) else { return };
     let Some(key) = key_of(entry) else { return };
     if let Ok(payload) = crate::crypto::decrypt_json::<shared::ProjectPayload>(&key, &project.payload) {
         entry.key_opened = true;
         entry.chain_seen = entry.chain_seen.max(crate::rotation::chain_len(&key, project));
-        entry.gains_debit_receiver |= payload.gains_debit_receiver();
+        if let Some(secret) = payload.claim_tag_secret() {
+            adopt_claim_secret(entry, &key, &secret);
+        }
     }
+}
+
+pub fn claim_secret_pin(entry: &LocalStorageProject, key: &[u8; 32]) -> Option<[u8; 32]> {
+    use base64::Engine as _;
+    let pinned = entry.claim_secret_pins.get(&crate::rotation::rotated_from_hash(key))?;
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(pinned).ok()?.try_into().ok()
+}
+
+/// A secret this device did not write is pinned only where none is: a later one under the same
+/// key is another key holder's replacement, which the pin exists to refuse (backlog 25.30).
+fn adopt_claim_secret(entry: &mut LocalStorageProject, key: &[u8; 32], secret: &[u8; 32]) {
+    use base64::Engine as _;
+    entry
+        .claim_secret_pins
+        .entry(crate::rotation::rotated_from_hash(key))
+        .or_insert_with(|| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(secret));
+}
+
+/// The secret of a project this device just created under `key`, or the one the payload writer
+/// ended on: the one it wrote or, refused stale, the one another device wrote first.
+pub fn pin_claim_secret(state: &mut LocalStorageState, project_id: Uuid, key: &[u8; 32], secret: &[u8; 32], created: bool) {
+    let Some(entry) = state.projects.iter_mut().find(|p| p.project_id == project_id) else { return };
+    if created {
+        entry.claim_secret_pins.remove(&crate::rotation::rotated_from_hash(key));
+    }
+    adopt_claim_secret(entry, key, secret);
 }
 
 /// The project row this device last saw, from its own entry or the projects list.
@@ -532,10 +621,6 @@ pub fn set_project_cache(
     let (expenses, payments, complete) = most_recent(expenses, payments, MAX_CACHED_EXPENSES);
 
     if let Some(e) = state.projects.iter_mut().find(|p| p.project_id == project_id) {
-        if let Some(key) = key_of(e) {
-            e.gains_debit_receiver |= crate::crypto::decrypt_json::<shared::ProjectPayload>(&key, &project.payload)
-                .is_ok_and(|p| p.gains_debit_receiver());
-        }
         e.cached_project = Some(project.clone());
         e.cached_users = Some(users);
         e.cached_expenses = Some(expenses);
@@ -613,7 +698,13 @@ mod tests {
         let id = Uuid::new_v4();
         let previous = vec![(0, "k0".to_string()), (1, "k1".to_string())];
         let fresh = || LocalStorageState {
-            projects: vec![LocalStorageProject { project_id: id, encryption_key: Some("k2".into()), previous_keys: previous.clone(), gains_debit_receiver: true, ..Default::default() }],
+            projects: vec![LocalStorageProject {
+                project_id: id,
+                encryption_key: Some("k2".into()),
+                previous_keys: previous.clone(),
+                claim_secret_pins: [("h".to_string(), "s".to_string())].into(),
+                ..Default::default()
+            }],
             ..Default::default()
         };
         let row = ProjectDto { id, ..crate::common::test_fixtures::make_project(&[7; 32], id, "Trip", "EUR") };
@@ -637,7 +728,7 @@ mod tests {
             let mut state = fresh();
             writer(&mut state);
             assert_eq!(state.projects[0].previous_keys, previous, "{name}");
-            assert!(state.projects[0].gains_debit_receiver, "{name} dropped the gain rule pin");
+            assert_eq!(state.projects[0].claim_secret_pins.len(), 1, "{name}: the claim secret pins too");
         }
     }
 
@@ -674,6 +765,50 @@ mod tests {
         assert!(state.projects[0].key_opened, "the same key keeps its proof");
         upsert_project_key(&mut state, id, key_to_fragment(&other));
         assert!(!state.projects[0].key_opened);
+    }
+
+    /// Backlog 25.30: the first secret read under a key is pinned for that key and a later one
+    /// leaves it; another key pins its own, and the old key's pin stays for a row served under it.
+    #[test]
+    fn the_first_claim_tag_secret_opened_under_a_key_is_pinned_for_that_key() {
+        use crate::crypto::{encrypt_padded_json, key_to_fragment};
+        let id = Uuid::new_v4();
+        let (k1, k2) = ([1; 32], [2; 32]);
+        let row = |key: &[u8; 32], secret: Option<[u8; 32]>| {
+            let mut payload = shared::ProjectPayload { name: "Trip".into(), currency: "EUR".into(), description: None, status: None, extra: Default::default() };
+            payload.take_claim_tag_secret(secret);
+            if secret.is_none() {
+                payload.extra.remove(shared::CLAIM_TAG_SECRET);
+            }
+            ProjectDto { payload: encrypt_padded_json(key, &payload).unwrap(), ..crate::common::test_fixtures::make_project(key, id, "Trip", "EUR") }
+        };
+        let mut state = LocalStorageState::default();
+        upsert_project_key(&mut state, id, key_to_fragment(&k1));
+        let pin = |state: &LocalStorageState, key| claim_secret_pin(&state.projects[0], key);
+
+        mark_key_opened(&mut state, id, &row(&k1, None));
+        assert_eq!(pin(&state, &k1), None, "a row without one pins nothing");
+        mark_key_opened(&mut state, id, &row(&k1, Some([0xa; 32])));
+        assert_eq!(pin(&state, &k1), Some([0xa; 32]));
+        mark_key_opened(&mut state, id, &row(&k1, Some([0xb; 32])));
+        assert_eq!(pin(&state, &k1), Some([0xa; 32]), "a replaced secret is not adopted");
+        mark_key_opened(&mut state, id, &row(&k2, Some([0xc; 32])));
+        assert_eq!(pin(&state, &k2), None, "a row the held key does not open");
+
+        upsert_project_key(&mut state, id, key_to_fragment(&k2));
+        mark_key_opened(&mut state, id, &row(&k2, Some([0xc; 32])));
+        assert_eq!((pin(&state, &k1), pin(&state, &k2)), (Some([0xa; 32]), Some([0xc; 32])));
+
+        pin_claim_secret(&mut state, id, &k2, &[0xd; 32], false);
+        assert_eq!(pin(&state, &k2), Some([0xc; 32]), "the writer's adoption keeps a pin");
+        pin_claim_secret(&mut state, id, &k2, &[0xd; 32], true);
+        assert_eq!(pin(&state, &k2), Some([0xd; 32]), "a creation pins what it sealed");
+
+        let back: LocalStorageState = serde_json::from_str(&serde_json::to_string(&state).unwrap()).unwrap();
+        assert_eq!((pin(&back, &k1), pin(&back, &k2)), (Some([0xa; 32]), Some([0xd; 32])));
+        let stored: LocalStorageProject = serde_json::from_str(r#"{"project_id":"00000000-0000-4000-8000-000000000001","user_id":null}"#).unwrap();
+        assert!(stored.claim_secret_pins.is_empty());
+        assert!(!serde_json::to_string(&stored).unwrap().contains("claim_secret_pins"), "an entry without a pin writes what it wrote before");
     }
 
     #[cfg(not(target_arch = "wasm32"))]

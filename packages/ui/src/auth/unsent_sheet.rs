@@ -40,8 +40,7 @@ pub fn UnsentSheet(
                         p { id: "unsent-body", class: "text-sm text-base-content/70", {hint_text} }
                     }
                     ul { class: "list-group",
-                        for (i, (entry, name)) in unsent.iter().cloned().enumerate() {
-                            {
+                        {unsent.iter().cloned().enumerate().map(|(i, (entry, name))| {
                                 let line = lines.get(i).copied().flatten();
                                 rsx! {
                                     ListRow {
@@ -60,8 +59,7 @@ pub fn UnsentSheet(
                                         },
                                     }
                                 }
-                            }
-                        }
+                            })}
                     }
                 }
             }

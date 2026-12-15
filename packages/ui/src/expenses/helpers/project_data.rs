@@ -82,8 +82,6 @@ pub struct LiveData {
     /// patch. It is the cache's claim to be current, so clearing it is deliberate: the rows are
     /// right but their version is not, and claiming a stale one gets "unchanged" back forever.
     pub version: Option<i64>,
-    /// This device has stored a row of the project carrying the gain rule (SPEC 15.9.6).
-    pub gain_rule_pinned: bool,
 }
 
 /// Everything the page renders from, decrypted exactly once.
@@ -112,6 +110,9 @@ pub struct ProjectData {
     /// Every gain once the project counts gains against whoever received them (SPEC 15.9.6), none
     /// before: their sides count reversed in balances and they lower the totals.
     pub reversed_gains: HashSet<ExpenseId>,
+    /// The project was created before the gain rule (`ProjectPayload::predates_gain_rule`), so its
+    /// gains once counted the other way.
+    pub predates_gain_rule: bool,
     pub currency: String,
     pub project_status: ProjectStatus,
     /// The project's server creation date while its JSON import is not finished (D8).
@@ -123,6 +124,9 @@ pub struct ProjectData {
     pub budgets: shared::Budgets,
     /// The personal project's ceilings on its own categories, by id; empty anywhere else.
     pub budgets_custom: std::collections::BTreeMap<String, f64>,
+    /// A shared project's default share counts by participant row (backlog 16.23); empty in the
+    /// personal project.
+    pub default_shares: std::collections::BTreeMap<i32, u32>,
     pub categories: ProjectCategories,
     /// Expenses whose payload would not open or parse, left out of every figure. Not zero means the
     /// totals are partial, which the page has to say rather than present them as the whole project.
@@ -157,6 +161,7 @@ impl Default for ProjectData {
             global_total: 0.0,
             real_expense_ids: HashSet::new(),
             reversed_gains: HashSet::new(),
+            predates_gain_rule: false,
             currency: "...".to_string(),
             project_status: ProjectStatus::Ongoing,
             importing_since: None,
@@ -164,6 +169,7 @@ impl Default for ProjectData {
             personal: false,
             budgets: Default::default(),
             budgets_custom: Default::default(),
+            default_shares: Default::default(),
             categories: Default::default(),
             unreadable_expenses: 0,
             project_unreadable: false,
@@ -198,6 +204,12 @@ impl ProjectData {
     /// The project counts gains against whoever received them and holds at least one.
     pub fn has_reversed_gains(&self) -> bool {
         !self.reversed_gains.is_empty()
+    }
+
+    /// The notice that balances changed: a group from before the rule that holds a gain. One created
+    /// under the rule never counted a gain the other way.
+    pub fn shows_gain_rule_notice(&self) -> bool {
+        self.has_reversed_gains() && self.predates_gain_rule
     }
 
     fn spent(&self, p: &DecryptedPayment) -> f64 {
@@ -269,7 +281,7 @@ pub fn build(key: Option<[u8; 32]>, live: Option<&LiveData>, personal_project: O
         .map(|d| d.id)
         .collect();
 
-    let reversed_gains: HashSet<ExpenseId> = if !personal && gain_rule::applies(payload.as_ref(), live.gain_rule_pinned) {
+    let reversed_gains: HashSet<ExpenseId> = if !personal {
         decrypted.iter().filter(|d| d.expense_type == ExpenseType::Gain).map(|d| d.id).collect()
     } else {
         HashSet::new()
@@ -311,6 +323,7 @@ pub fn build(key: Option<[u8; 32]>, live: Option<&LiveData>, personal_project: O
         global_total,
         real_expense_ids,
         reversed_gains,
+        predates_gain_rule: payload.as_ref().is_some_and(shared::ProjectPayload::predates_gain_rule),
         currency,
         project_status,
         importing_since: payload.as_ref().filter(|p| crate::projects::import_write::is_importing(p)).and(project).map(|p| p.created_at),
@@ -318,6 +331,7 @@ pub fn build(key: Option<[u8; 32]>, live: Option<&LiveData>, personal_project: O
         personal,
         budgets: payload.as_ref().filter(|_| personal).map(|p| p.budgets()).unwrap_or_default(),
         budgets_custom: payload.as_ref().filter(|_| personal).map(|p| p.budgets_custom()).unwrap_or_default(),
+        default_shares: payload.as_ref().filter(|p| !personal && !p.is_personal()).map(|p| p.default_shares_map()).unwrap_or_default(),
         categories,
         unreadable_expenses,
         project_unreadable: project.is_some() && payload.is_none(),
@@ -365,7 +379,7 @@ mod tests {
             users,
             expenses,
             payments,
-            version: None, gain_rule_pinned: false,
+            version: None,
         }
     }
 
@@ -396,7 +410,7 @@ mod tests {
             users: vec![],
             expenses: vec![expense(&k, 1, "Pizza", "2025-01-01")],
             payments: vec![],
-            version: None, gain_rule_pinned: false,
+            version: None,
         };
 
         let built = build(Some(k), Some(&held), None);
@@ -663,7 +677,7 @@ mod tests {
     }
 
     #[test]
-    fn gains_stay_out_of_the_totals_too() {
+    fn gains_come_off_the_totals() {
         let k = test_key();
         let expenses = vec![
             make_expense(&k, 1, "Pizza", 25.0, ExpenseType::Expense, "2025-01-01"),
@@ -674,7 +688,7 @@ mod tests {
             make_payment(&k, 2, 2, 1, false, 12.5),
         ];
         let data = build(Some(k), Some(&live(vec![], expenses, payments)), None);
-        assert!((data.global_total - 25.0).abs() < 0.01, "got {}", data.global_total);
+        assert!((data.global_total - 12.5).abs() < 0.01, "got {}", data.global_total);
         assert!(!data.real_expense_ids.contains(&ExpenseId::from_row(2)));
     }
 
@@ -699,74 +713,33 @@ mod tests {
         build(Some(k), Some(&l), None)
     }
 
+    /// From the build that writes the key, the rule holds in every project whatever its row says:
+    /// a row from before the key, one a member stripped of it, or any value.
     #[test]
-    fn without_the_rule_a_gain_still_credits_whoever_received_it() {
+    fn a_gain_counts_against_whoever_received_it_with_or_without_the_key() {
         let k = test_key();
-        let data = ruled(k, Uuid::new_v4(), None, gift_received_by_1_for_both(&k));
-        assert!(!data.has_reversed_gains());
-        assert_eq!(data.summary.summary[&ParticipantId::from_row(1)], 5.0);
-        assert_eq!(data.summary.summary[&ParticipantId::from_row(2)], -5.0);
-        assert_eq!((data.global_total, data.user_total(ParticipantId::from_row(1))), (0.0, 0.0));
-    }
-
-    #[test]
-    fn under_the_rule_a_gain_counts_against_whoever_received_it() {
-        let k = test_key();
-        let data = ruled(k, Uuid::new_v4(), Some(serde_json::json!(true)), gift_received_by_1_for_both(&k));
-        assert!(data.has_reversed_gains());
-        assert_eq!(data.summary.summary[&ParticipantId::from_row(1)], -5.0, "received 10 for both, so owes the other 5");
-        assert_eq!(data.summary.summary[&ParticipantId::from_row(2)], 5.0);
-        let suggestion = &data.summary.reimbursement_suggestions[0];
-        assert_eq!((suggestion.user_id_debtor, suggestion.user_id_payer, suggestion.amount), (ParticipantId::from_row(1), ParticipantId::from_row(2), 5.0));
-        assert_eq!((data.global_total, data.user_total(ParticipantId::from_row(1)), data.user_total(ParticipantId::from_row(2))), (-10.0, -5.0, -5.0));
-    }
-
-    #[test]
-    fn any_value_turns_the_rule_on_and_only_a_missing_or_null_key_leaves_it_off() {
-        let k = test_key();
-        for value in [serde_json::json!(true), serde_json::json!(false), serde_json::json!("garbled"), serde_json::json!({})] {
-            assert!(ruled(k, Uuid::new_v4(), Some(value.clone()), gift_received_by_1_for_both(&k)).has_reversed_gains(), "{value}");
+        for rule in [None, Some(serde_json::Value::Null), Some(serde_json::json!(true)), Some(serde_json::json!(false)), Some(serde_json::json!("created"))] {
+            let data = ruled(k, Uuid::new_v4(), rule.clone(), gift_received_by_1_for_both(&k));
+            assert!(data.has_reversed_gains(), "{rule:?}");
+            assert_eq!(data.summary.summary[&ParticipantId::from_row(1)], -5.0, "{rule:?}: received 10 for both, so owes the other 5");
+            assert_eq!(data.summary.summary[&ParticipantId::from_row(2)], 5.0, "{rule:?}");
+            let suggestion = &data.summary.reimbursement_suggestions[0];
+            assert_eq!((suggestion.user_id_debtor, suggestion.user_id_payer, suggestion.amount), (ParticipantId::from_row(1), ParticipantId::from_row(2), 5.0));
+            assert_eq!((data.global_total, data.user_total(ParticipantId::from_row(1)), data.user_total(ParticipantId::from_row(2))), (-10.0, -5.0, -5.0));
         }
-        assert!(!ruled(k, Uuid::new_v4(), Some(serde_json::Value::Null), gift_received_by_1_for_both(&k)).has_reversed_gains());
     }
 
-    /// Through the project page (`mark_key_opened`) or the home, tracker and charts sync
-    /// (`set_project_cache`), a row carrying the rule pins it, and a row served later without it
-    /// leaves the rule on.
     #[test]
-    fn a_device_that_stored_a_row_with_the_rule_keeps_it_when_a_row_without_it_is_served() {
-        use crate::common::local_storage::{mark_key_opened, set_project_cache, upsert_project_key, LocalStorageState};
+    fn the_notice_shows_in_a_group_from_before_the_rule_that_holds_a_gain() {
         let k = test_key();
-        type Pin = fn(&mut LocalStorageState, Uuid, ProjectDto);
-        let pins: [(&str, Pin); 2] = [
-            ("mark_key_opened", |s, id, row| mark_key_opened(s, id, &row)),
-            ("set_project_cache", |s, id, row| set_project_cache(s, id, row, vec![], vec![], vec![], Some(1))),
-        ];
-        for (path, pin) in pins {
-            let id = Uuid::new_v4();
-            let mut state = LocalStorageState::default();
-            upsert_project_key(&mut state, id, crate::crypto::key_to_fragment(&k));
-            pin(&mut state, id, ruled_project(&k, id, None));
-            assert!(!state.projects[0].gains_debit_receiver, "{path}");
-            pin(&mut state, id, ruled_project(&k, id, Some(serde_json::json!(true))));
-            pin(&mut state, id, ruled_project(&k, id, None));
-            assert!(state.projects[0].gains_debit_receiver, "{path}");
-            let (expenses, payments) = gift_received_by_1_for_both(&k);
-            let l = LiveData {
-                project_id: id,
-                project: Some(ruled_project(&k, id, None)),
-                gain_rule_pinned: state.projects[0].gains_debit_receiver,
-                ..live(vec![], expenses, payments)
-            };
-            let data = build(Some(k), Some(&l), None);
-            assert_eq!(data.summary.summary[&ParticipantId::from_row(1)], -5.0, "{path}");
+        for (rule, shown) in [(None, true), (Some(serde_json::json!(true)), true), (Some(serde_json::json!(shared::GAIN_RULE_AT_CREATION)), false)] {
+            assert_eq!(ruled(k, Uuid::new_v4(), rule.clone(), gift_received_by_1_for_both(&k)).shows_gain_rule_notice(), shown, "{rule:?}");
+            assert!(!ruled(k, Uuid::new_v4(), rule.clone(), (vec![], vec![])).shows_gain_rule_notice(), "{rule:?}: no gain");
         }
-        let other = test_key().map(|b| b ^ 1);
         let id = Uuid::new_v4();
-        let mut state = LocalStorageState::default();
-        upsert_project_key(&mut state, id, crate::crypto::key_to_fragment(&k));
-        set_project_cache(&mut state, id, ruled_project(&other, id, Some(serde_json::json!(true))), vec![], vec![], vec![], Some(1));
-        assert!(!state.projects[0].gains_debit_receiver, "a row under another key pins nothing");
+        let (expenses, payments) = gift_received_by_1_for_both(&k);
+        let l = LiveData { project_id: id, project: Some(ruled_project(&k, id, None)), ..live(vec![], expenses, payments) };
+        assert!(!build(Some(k), Some(&l), Some(id)).shows_gain_rule_notice(), "the personal project");
     }
 
     #[test]
@@ -774,7 +747,7 @@ mod tests {
         let k = test_key();
         let id = Uuid::new_v4();
         let (expenses, payments) = gift_received_by_1_for_both(&k);
-        let l = LiveData { project_id: id, project: Some(ruled_project(&k, id, Some(serde_json::json!(true)))), gain_rule_pinned: true, ..live(vec![], expenses, payments) };
+        let l = LiveData { project_id: id, project: Some(ruled_project(&k, id, Some(serde_json::json!(true)))), ..live(vec![], expenses, payments) };
         let data = build(Some(k), Some(&l), Some(id));
         assert!(!data.has_reversed_gains());
         assert_eq!(data.global_total, 0.0);

@@ -40,6 +40,9 @@ fn clear_local_session(
     ls_ctx.set(state);
     remove_quarantined_ls();
     forget_decrypted();
+    crate::common::request_once::forget_all();
+    *crate::held_writes::HELD_PASSWORD.write() = None;
+    *crate::held_writes::HELD_RECOVERY.write() = None;
 
     account_enc_key_ctx.set(None);
     auth_ctx.set(None);
@@ -105,7 +108,7 @@ pub fn SettingsPage() -> Element {
         });
     };
 
-    let open_erase = move |_| {
+    let open_erase = use_callback(move |_: ()| {
         let Some(account) = auth_ctx() else { return };
         erase_check.set(Some(EraseCheck::Checking));
         let queued = queue_check(&read_queue(), &read_from_ls(), &REFUSED.peek());
@@ -116,7 +119,7 @@ pub fn SettingsPage() -> Element {
                 erase_check.set(Some(check));
             }
         });
-    };
+    });
 
     let on_erase = move |_| {
         if let Some(queued) = queue_check(&read_queue(), &read_from_ls(), &REFUSED.peek()) {
@@ -174,6 +177,7 @@ pub fn SettingsPage() -> Element {
                 crate::common::AccountCardSkeleton {}
             } else if let Some(account) = account.clone() {
                 crate::auth::recovery_ui::PendingResetBanner {}
+                crate::auth::undelivered_notices::UndeliveredNoticeBanner {}
                 ProfileGroup { name: display_name_of(&account, account_enc_key_ctx()), email: account.email.clone(), tint: account_color_class(account.id) }
                 SharingGroup {
                     incoming,
@@ -182,7 +186,7 @@ pub fn SettingsPage() -> Element {
                     badges: { let b = badges_ctx.0(); (b.account == Some(account.id) && !b.off).then(|| b.count()) },
                 }
                 if account.key_lifecycle {
-                    crate::auth::security_card::SecurityCard { account: account.clone() }
+                    crate::auth::security_card::SecurityCard { account: account.clone(), on_erase: open_erase }
                 }
             } else {
                 UpsellCard {}

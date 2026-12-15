@@ -12,7 +12,7 @@ use shared::{
 };
 
 use crate::{
-    common::{key_of, read_from_ls, LocalStorageProject},
+    common::{key_of, read_from_ls, request_once, LocalStorageProject},
     crypto::{decrypt_json, encrypt_padded_json_within},
 };
 
@@ -200,9 +200,17 @@ pub async fn save_payment_methods(
     methods: Vec<PaymentMethod>,
     expected_iv: Option<String>,
 ) -> Result<EncryptedPair, SaveFailure> {
-    let shared = project_copies(&methods, &read_from_ls().projects);
-    let pair = encrypt_padded_json_within(&key, &PaymentMethods { methods }, shared::MAX_PAYMENT_METHODS_LENGTH).map_err(SaveFailure::Other)?;
-    put(UpdatePaymentMethods { account: pair.clone(), shared, expected_iv, amk_epoch: crate::auth::account_key::held_amk_epoch() }).await?;
+    let action = request_once::action(&[b"update_payment_methods", &serde_json::to_vec(&(&methods, &expected_iv)).unwrap_or_default()]);
+    let (id, update) = match request_once::kept::<UpdatePaymentMethods>(&action) {
+        Some(kept) => kept,
+        None => {
+            let shared = project_copies(&methods, &read_from_ls().projects);
+            let pair = encrypt_padded_json_within(&key, &PaymentMethods { methods }, shared::MAX_PAYMENT_METHODS_LENGTH).map_err(SaveFailure::Other)?;
+            (uuid::Uuid::new_v4(), UpdatePaymentMethods { account: pair, shared, expected_iv, amk_epoch: crate::auth::account_key::held_amk_epoch() })
+        }
+    };
+    let pair = update.account.clone();
+    put(update, Some((action, id))).await?;
     Ok(pair)
 }
 
@@ -222,14 +230,18 @@ pub async fn refill_project_copies(fresh: &Account, account_key: &[u8; 32]) -> R
         return Ok(());
     }
     let expected_iv = Some(pair.iv.clone());
-    match put(UpdatePaymentMethods { account: pair, shared, expected_iv, amk_epoch: crate::auth::account_key::held_amk_epoch() }).await {
+    match put(UpdatePaymentMethods { account: pair, shared, expected_iv, amk_epoch: crate::auth::account_key::held_amk_epoch() }, None).await {
         Ok(()) | Err(SaveFailure::Stale) => Ok(()),
         Err(SaveFailure::Other(e)) => Err(e),
     }
 }
 
-async fn put(payload: UpdatePaymentMethods) -> Result<(), SaveFailure> {
-    let written = update_payment_methods(Json(payload)).await;
+/// `sent` keeps a save the user asked for under its request id until answered (backlog 33.36).
+async fn put(payload: UpdatePaymentMethods, sent: Option<(request_once::Action, uuid::Uuid)>) -> Result<(), SaveFailure> {
+    let written = match sent {
+        Some((action, id)) => request_once::send(action, id, payload, |p| update_payment_methods(Json(p))).await,
+        None => update_payment_methods(Json(payload)).await,
+    };
     crate::auth::account_key::note(&written);
     written.map_err(|e| {
         if crate::common::is_payment_methods_stale_error(&e) {

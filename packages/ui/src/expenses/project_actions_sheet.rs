@@ -149,6 +149,7 @@ pub fn ProjectActionsSheet(props: ProjectActionsSheetProps) -> Element {
                         }
                         for (to , key) in status_transitions(&props.status) {
                             Row {
+                                key: "{key}",
                                 label: tid!(key),
                                 onclick: {
                                     let to = to.clone();

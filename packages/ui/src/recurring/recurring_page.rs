@@ -136,8 +136,7 @@ fn RecurringView(project_id: Uuid, open: Option<Uuid>) -> Element {
                                 if rules.iter().any(|r| state(&r.payload) == group) {
                                     h2 { class: "text-xs font-bold uppercase tracking-wide text-base-content/70 px-1 pt-2", {tid!(label)} }
                                     ul { class: "flex flex-col gap-2",
-                                        for rule in rules.iter().filter(|r| state(&r.payload) == group) {
-                                            {
+                                        {rules.iter().filter(|r| state(&r.payload) == group).map(|rule| {
                                                 let id = rule.id;
                                                 let (_, estimates) = occurrence_counts(id, &d);
                                                 let drift = today_rate(rule).and_then(|rate| rate_drift(&rule.payload.template, rate));
@@ -155,8 +154,7 @@ fn RecurringView(project_id: Uuid, open: Option<Uuid>) -> Element {
                                                         on_actions: move |_| actions_for.set(Some(id)),
                                                     }
                                                 }
-                                            }
-                                        }
+                                            })}
                                     }
                                 }
                             }

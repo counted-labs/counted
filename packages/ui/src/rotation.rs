@@ -61,6 +61,14 @@ pub fn may_switch(held: &[u8; 32], candidate: &[u8; 32], served: &ProjectDto, ch
         && chain(candidate, served).is_some_and(|c| c.len() > chain_seen && c.contains(&rotated_from_hash(held)))
 }
 
+/// Whether a box's key may take the place of `held`, the key the account holds for the project, in
+/// its escrow before a keypair change (backlog 33.2): the same key, or one that passes §8.4 against
+/// it. Without a held key, never: a box proves nothing about its sender, and an escrowed key fills
+/// the empty slot of every new device.
+pub fn may_escrow(held: Option<&[u8; 32]>, candidate: &[u8; 32], served: &ProjectDto) -> bool {
+    held.is_some_and(|held| held == candidate || may_switch(held, candidate, served, 0))
+}
+
 /// A row re-sealed under the new key, or `None` when its tag does not check under the old one.
 pub fn reseal(k1: &[u8; 32], k2: &[u8; 32], pair: &EncryptedPair) -> Option<EncryptedPair> {
     let plain = decrypt_bytes(k1, pair).ok()?;
@@ -227,6 +235,8 @@ mod tests {
         let plain = decrypt(&[7u8; 32], &entry).unwrap();
         assert!(plain.starts_with(r#"{"use":"member-key","account":"00000000-0000-0000-0000-000000000002","x25519":"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=","kem":"AgIC"#));
         let member = RotationMember {
+            claim_tag: None,
+            claim_tag_by: None,
             account_id: account,
             user_id: None,
             public_key: Some(vec![1u8; 32]),
@@ -252,6 +262,18 @@ mod tests {
         assert_eq!(chained["name"], "Trip");
         assert_eq!(chained["futureField"], serde_json::json!([1, 2]));
         assert_eq!(chained[ROTATED_FROM], serde_json::json!([rotated_from_hash(&k1), rotated_from_hash(&k0)]));
+    }
+
+    #[test]
+    fn a_box_is_escrowed_only_over_the_key_it_replaces() {
+        let (k1, k2, stranger) = (generate_key(), generate_key(), generate_key());
+        let served = project(&k2, &chained_payload(&k1, r#"{"name":"Trip"}"#).unwrap());
+        assert!(may_escrow(Some(&k1), &k2, &served));
+        assert!(may_escrow(Some(&k2), &k2, &served), "the key already held");
+        assert!(!may_escrow(None, &k2, &served), "nothing to check it against");
+        assert!(!may_escrow(Some(&stranger), &k2, &served), "a row that does not name the held key");
+        let forged = project(&stranger, r#"{"name":"Trip"}"#);
+        assert!(!may_escrow(Some(&k1), &stranger, &forged), "a key and row the server made up");
     }
 
     #[test]
@@ -307,6 +329,8 @@ mod tests {
         let account = Uuid::new_v4();
         let (x, kem) = (vec![1u8; 32], vec![2u8; shared::KEM_PUBLIC_KEY_LENGTH]);
         let member = RotationMember {
+            claim_tag: None,
+            claim_tag_by: None,
             account_id: account,
             user_id: Some(3),
             public_key: Some(x.clone()),

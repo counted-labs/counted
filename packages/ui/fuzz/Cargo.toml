@@ -49,6 +49,13 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "composite_sig"
+path = "fuzz_targets/composite_sig.rs"
+test = false
+doc = false
+bench = false
+
 [workspace]
 
 [patch.crates-io]

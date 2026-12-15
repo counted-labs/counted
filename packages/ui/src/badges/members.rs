@@ -56,7 +56,7 @@ pub fn MembersButton(users: Vec<User>, encryption_key: [u8; 32], on_open: EventH
 /// signatures hold for that very membership. No amount; on another claimed member, where this
 /// account stands with them: friends, request sent, Accept, or Add.
 #[component]
-pub fn MembersSheet(users: Vec<User>, project_id: Uuid, encryption_key: [u8; 32], me: Option<i32>, on_close: EventHandler<()>) -> Element {
+pub fn MembersSheet(users: Vec<User>, project_id: Uuid, encryption_key: [u8; 32], me: Option<i32>, #[props(default)] pending: Vec<i32>, on_close: EventHandler<()>) -> Element {
     use_modal_focus("members-sheet");
     let keys = use_resource(shown::keys);
     let mut opened = use_signal(|| Shown::None);
@@ -94,6 +94,12 @@ pub fn MembersSheet(users: Vec<User>, project_id: Uuid, encryption_key: [u8; 32]
                                     span { class: "break-words", "{name}" }
                                     if Some(user.id) == me {
                                         span { class: "badge badge-sm badge-soft", {tid!("participants-you-badge")} }
+                                    }
+                                    if pending.contains(&user.id) {
+                                        span { id: "member-pending-{user.id}", class: "badge badge-sm badge-ghost gap-1 text-base-content/70",
+                                            ClockIcon { size: 14 }
+                                            {tid!("expense-pending")}
+                                        }
                                     }
                                     if let Some((id , years)) = badge {
                                         button {

@@ -40,9 +40,13 @@ unicode-script = "0.5.9"
 # `encapsulate_deterministic`, which that needs.
 ml-kem = { version = "=0.3.4", default-features = false, features = ["alloc", "hazmat"] }
 hkdf = "0.12"
+# HMAC-SHA256 of the v2 manifest, version pins and roster tags (SPEC §15.8.2, §15.4.1, §15.8.3). Already in the lock through hkdf.
+hmac = "0.12"
 # Checks the server's signature on a shown badge (docs/plans/gamification.md §4). Verify only.
 ed25519-dalek = { version = "2.2", default-features = false }
 ml-dsa = { version = "=0.1.2", default-features = false, features = ["alloc"] }
+# Constant-time comparison of the v2 key commitment (SPEC §15.1, step 6).
+subtle = { version = "2.6", default-features = false }
 
 # Web only. dioxus-web implements document::eval with `new Function(...)`, which the app's CSP
 # forbids (script-src has 'wasm-unsafe-eval', not 'unsafe-eval' - see nginx/nginx.conf), and the
@@ -74,6 +78,7 @@ dioxus-html = { version = "0.7.10", features = ["serialize"] }
 # The plural-variant guard in i18n.rs asks CLDR which categories each language has.
 intl_pluralrules = "7"
 proptest = { version = "1", default-features = false, features = ["std"] }
+shared = { workspace = true, features = ["vectors"] }
 
 # cargo-fuzz sets `--cfg fuzzing`: the entry points in src/fuzz.rs (see packages/ui/fuzz).
 [lints.rust]

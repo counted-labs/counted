@@ -48,6 +48,7 @@ fn unreadable(kind: Option<Kind>) -> String {
 
 fn heading(view: &Option<View>, kind: Option<Kind>) -> (String, Option<String>) {
     match view {
+        Some(View::Conflict(asked)) if asked.on_device => (tid!("choice-conflict-title"), Some(tid!("choice-on-device-body"))),
         Some(View::Conflict(_)) => (tid!("choice-conflict-title"), Some(tid!("choice-conflict-body"))),
         Some(View::Remove(removal)) if removal.changed => (tid!("choice-remove-title"), Some(tid!("choice-remove-body"))),
         Some(View::Remove(_)) => (tid!("choice-remove-confirm-title"), Some(tid!("choice-remove-confirm-body"))),
@@ -317,6 +318,7 @@ fn part_heading(kind: PartKind) -> Option<String> {
         PartKind::ProjectName => Some(tid!("choice-part-project")),
         PartKind::Emoji => Some(tid!("emoji-picker-label")),
         PartKind::Status => Some(tid!("choice-part-status")),
+        PartKind::DefaultShares(_) => Some(tid!("default-shares-title")),
         PartKind::Newer => None,
     }
 }
@@ -387,7 +389,7 @@ fn names(ids: &[i32], shown: &Shown) -> String {
 fn CardValue(card: Card, shown: Shown) -> Element {
     match card {
         Card::Money(money) => {
-            let paid_by = money.expense_type.as_ref().map(|t| format!("{} {} {}", tid!(expense_type_label(t)), tid!(payor_connector(t, false)), names(&money.payers, &shown)));
+            let paid_by = money.expense_type.as_ref().map(|t| format!("{} {} {}", tid!(expense_type_label(t)), tid!(payor_connector(t)), names(&money.payers, &shown)));
             rsx! {
                 span { class: "flex flex-col gap-0.5 min-w-0",
                     if let Some(total) = money.amount {
@@ -429,6 +431,12 @@ fn CardValue(card: Card, shown: Shown) -> Element {
         },
         Card::Status(status) => rsx! {
             span { class: "text-[0.9375rem] font-medium break-words", {status.or(shown.status).map(|s| status_label(&s)).unwrap_or_default()} }
+        },
+        Card::Shares(row, count) => rsx! {
+            span { class: "flex flex-col gap-0.5 min-w-0",
+                span { class: "text-xs text-base-content/70 break-words", {shown.names.get(&row).cloned().unwrap_or_default()} }
+                span { class: "text-[0.9375rem] font-medium tabular-nums", {tid!("default-shares-count", count: count as i64)} }
+            }
         },
         Card::Newer => rsx! {},
     }
@@ -742,6 +750,22 @@ mod tests {
         assert!(conflict.iter().any(|t| t == "Yours") && !conflict.iter().any(|t| t == "On this device"), "{conflict:?}");
         let unbased = shows(entry, Asked { on_device: true, ..asked });
         assert!(unbased.iter().any(|t| t == "On this device") && !unbased.iter().any(|t| t == "Yours"), "{unbased:?}");
+    }
+
+    #[component]
+    fn AskedHeading(asked: Asked) -> Element {
+        crate::i18n::use_test_i18n();
+        let (_, body) = heading(&Some(View::Conflict(Box::new(asked))), Some(Kind::Edit));
+        rsx! { {body.unwrap_or_default()} }
+    }
+
+    #[test]
+    fn an_entry_with_no_base_is_not_said_to_have_met_a_change_on_the_project() {
+        let (_, asked) = category_asked();
+        let body = |asked: Asked| texts(&VirtualDom::new_with_props(AskedHeading, AskedHeadingProps { asked }).rebuild_to_vec()).concat();
+        assert!(body(asked.clone()).starts_with("The same thing was changed on the project"));
+        let unbased = body(Asked { on_device: true, ..asked });
+        assert!(unbased.starts_with("This change is waiting for your confirmation.") && !unbased.contains("was changed on the project"), "{unbased}");
     }
 
     fn status_asked(theirs: shared::merge::Payload, mine: shared::merge::Payload) -> (Entry, Asked) {

@@ -162,14 +162,16 @@ pub fn project_status(key: Option<&[u8; 32]>, p: &ProjectDto) -> ProjectStatus {
 /// payload first - docs/plans/participant-links-encryption.md §3.6.
 pub fn status_edit(key: &[u8; 32], p: &ProjectDto, status: &ProjectStatus) -> Result<EditableProject, String> {
     let mut pp: ProjectPayload = decrypt_json(key, &p.payload)?;
+    let was_closed = pp.status.as_ref().unwrap_or(&p.status) == &ProjectStatus::Closed;
     pp.status = Some(status.clone());
     Ok(EditableProject {
+        claim_secret_hash: None,
         id: p.id,
         payload: Some(encrypt_padded_json(key, &pp)?),
         status: (p.status != ProjectStatus::Ongoing).then_some(ProjectStatus::Ongoing),
         history: None,
         expected_iv: None,
-        notify_closed: *status == ProjectStatus::Closed,
+        notify_closed: *status == ProjectStatus::Closed && !was_closed,
         expected_rev: None,
     })
 }
@@ -740,6 +742,14 @@ mod tests {
         let edit = status_edit(&key, &converted, &ProjectStatus::Closed).unwrap();
         assert_eq!(edit.status, None, "a column already at ongoing is left alone");
         assert!(edit.notify_closed, "closing rings, since the server cannot see it");
+    }
+
+    #[test]
+    fn closing_a_project_already_closed_rings_no_one() {
+        let key = test_key();
+        for closed in [project_with(&key, Some(ProjectStatus::Closed), ProjectStatus::Ongoing), project_with(&key, None, ProjectStatus::Closed)] {
+            assert!(!status_edit(&key, &closed, &ProjectStatus::Closed).unwrap().notify_closed);
+        }
     }
 
     #[test]

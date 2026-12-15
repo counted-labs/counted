@@ -36,13 +36,12 @@ pub fn BalanceTab(props: BalanceTabProps) -> Element {
                     span { class: "normal-case tracking-normal tabular-nums {tone}", "{total}" }
                 }
                 ul { class: "list-group", style: "--separator-inset: 3.75rem",
-                    for row in rows.iter() {
-                        {
+                    {rows.iter().map(|row| {
                             let name = name_of(&row.user);
                             let is_me = Some(row.user.id) == props.stored_user_id;
                             let amount = crate::common::signed_amount(row.balance, &props.currency);
                             rsx! {
-                                li { class: if is_me { "flex items-center gap-3 px-4 py-2.5 bg-primary/5" } else { "flex items-center gap-3 px-4 py-2.5" },
+                                li { key: "{row.user.id}", class: if is_me { "flex items-center gap-3 px-4 py-2.5 bg-primary/5" } else { "flex items-center gap-3 px-4 py-2.5" },
                                     Avatar {
                                         initials: initials(&name),
                                         color_class: user_color_class(row.user.id).to_string(),
@@ -66,8 +65,7 @@ pub fn BalanceTab(props: BalanceTabProps) -> Element {
                                     span { class: "text-sm font-semibold tabular-nums whitespace-nowrap {tone}", "{amount}" }
                                 }
                             }
-                        }
-                    }
+                        })}
                 }
             }
         }
@@ -96,6 +94,7 @@ pub fn BalanceTab(props: BalanceTabProps) -> Element {
                         div { class: "avatar-group -space-x-2 shrink-0",
                             for user in groups.settled.iter().take(5) {
                                 Avatar {
+                                    key: "{user.id}",
                                     initials: initials(&name_of(user)),
                                     color_class: user_color_class(user.id).to_string(),
                                     size: SizeClass::W6,

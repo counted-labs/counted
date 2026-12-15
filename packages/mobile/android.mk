@@ -210,10 +210,19 @@ endef
 # onNewIntent override getIntent() keeps returning the launch intent, so a link tapped while the
 # app is running would raise it without navigating. See docs/deep-links.md.
 #
+# dx 0.7's template lets only orientation and screen size through, so a dark mode switch, a font
+# or display size change, a language change or a split screen re-created the activity: WryActivity
+# then starts Rust's main() a second time in the same process, and the app came back blank (Play
+# review 2026-12-09, backlog 49.2). Every flag of compileSdk 36 is declared, a superset of the one
+# dioxus declares since tao 0.37: even a bold text switch tore the old activity down mid-render.
+#
 # The greps are the gate: a dx upgrade that renames the activity or drops the [deep_links]
 # rendering must fail the build here rather than ship an app that silently stops handling links.
+ACTIVITY_CONFIG_CHANGES := orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode|mcc|mnc|touchscreen|navigation|colorMode|grammaticalGender|fontWeightAdjustment
 define patch_deep_links
 	sed -i 's|android:name="dev.dioxus.main.MainActivity"|android:name="dev.dioxus.main.MainActivity" android:launchMode="singleTask"|' \
+		$(1)/app/app/src/main/AndroidManifest.xml
+	sed -i 's,orientation|screenLayout|screenSize|keyboardHidden,$(ACTIVITY_CONFIG_CHANGES),' \
 		$(1)/app/app/src/main/AndroidManifest.xml
 	cp packages/mobile/android-kotlin/MainActivity.kt \
 		$(1)/app/app/src/main/kotlin/dev/dioxus/main/MainActivity.kt
@@ -224,6 +233,10 @@ define patch_deep_links
 	$(call patch_autofill_domain,$(1))
 	@grep -q 'android:launchMode="singleTask"' $(1)/app/app/src/main/AndroidManifest.xml \
 		|| { echo "ERROR: launchMode patch did not apply - dx's manifest template changed"; exit 1; }
+	@grep -q '$(ACTIVITY_CONFIG_CHANGES)' $(1)/app/app/src/main/AndroidManifest.xml \
+		|| { echo "ERROR: configChanges patch did not apply - a dark mode, font or display size change would blank the app"; exit 1; }
+	@grep -q 'rustStarted' $(1)/app/app/src/main/kotlin/dev/dioxus/main/MainActivity.kt \
+		|| { echo "ERROR: MainActivity.kt does not restart a recreated activity - it would open blank"; exit 1; }
 	@grep -q 'android.intent.action.VIEW' $(1)/app/app/src/main/AndroidManifest.xml \
 		|| { echo "ERROR: no deep-link intent-filter - check [deep_links] in packages/mobile/Dioxus.toml"; exit 1; }
 	@grep -q 'onNewIntent' $(1)/app/app/src/main/kotlin/dev/dioxus/main/MainActivity.kt \
@@ -235,6 +248,8 @@ define patch_deep_links
 	@# Without it Rust finds no store key and keeps every store plain (docs/plans/security-3.3.0.md §4).
 	@grep -q 'fun storeKey(mayCreate: Boolean)' $(1)/app/app/src/main/kotlin/dev/dioxus/main/MainActivity.kt \
 		|| { echo "ERROR: MainActivity.kt has no storeKey - the store would stay plain"; exit 1; }
+	@grep -q 'setRecentsScreenshotEnabled(false)' $(1)/app/app/src/main/kotlin/dev/dioxus/main/MainActivity.kt \
+		|| { echo "ERROR: MainActivity.kt shows decrypted balances in the recent-apps card"; exit 1; }
 	@! grep -q 'enableOnBackInvokedCallback="false"' $(1)/app/app/src/main/AndroidManifest.xml \
 		|| { echo "ERROR: the predictive-back opt-out is back in the manifest"; exit 1; }
 endef

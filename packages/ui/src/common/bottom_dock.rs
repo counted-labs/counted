@@ -91,6 +91,11 @@ fn dock_nav(route: &Route, tapped: DockTab, remembered: Option<Uuid>) -> (Option
     (Some(target), memory)
 }
 
+fn dock_hop(route: &Route, tapped: DockTab) -> crate::common::page_transition::DockHop {
+    use crate::common::page_transition::DockHop;
+    if active_tab(route) == Some(tapped) { DockHop::TabRoot } else { DockHop::OtherTab }
+}
+
 #[component]
 pub fn BottomDock() -> Element {
     let route = use_route::<Route>();
@@ -134,10 +139,12 @@ pub fn BottomDock() -> Element {
         let remembered = last_project
             .peek()
             .filter(|id| ls.peek().projects.iter().any(|p| p.project_id == *id));
-        let (target, memory) = dock_nav(&router().current::<Route>(), tab, remembered);
+        let current = router().current::<Route>();
+        let (target, memory) = dock_nav(&current, tab, remembered);
         last_project.set(memory);
         // No haptic: UITabBar and Material's navigation bar are silent (D4 in docs/plans/native-feel.md).
         if let Some(target) = target {
+            crate::common::page_transition::mark_dock_hop(dock_hop(&current, tab));
             let _ = nav.replace(target);
         }
     };
@@ -213,6 +220,27 @@ mod tests {
     #[test]
     fn settings_from_login_goes_to_settings() {
         assert_eq!(dock_nav(&Route::LoginPage {}, DockTab::Settings, None), (Some(Route::SettingsPage {}), None));
+    }
+
+    /// Depth alone reads Charts to the remembered project as a push, which parked Charts as the iOS
+    /// swipe preview of that project.
+    #[test]
+    fn another_tab_reaching_the_remembered_project_is_a_tab_switch() {
+        use crate::common::page_transition::{nav_direction, shell_nav, NavDirection};
+        let charts = Route::ChartsPage {};
+        let (target, _) = dock_nav(&charts, DockTab::Projects, Some(Uuid::new_v4()));
+        let target = target.expect("reopens the project");
+        assert_eq!(nav_direction(&charts, &target), NavDirection::Forward);
+        assert_eq!(shell_nav(&charts, &target, Some(dock_hop(&charts, DockTab::Projects))), (NavDirection::Lateral, false));
+    }
+
+    #[test]
+    fn its_own_tab_from_deep_in_a_project_goes_back_and_drops_every_parked_page() {
+        use crate::common::page_transition::{shell_nav, NavDirection};
+        let deep = Route::PaymentPage { project_id: Uuid::new_v4(), expense_id: 7 };
+        let (target, _) = dock_nav(&deep, DockTab::Projects, None);
+        let target = target.expect("goes to the list");
+        assert_eq!(shell_nav(&deep, &target, Some(dock_hop(&deep, DockTab::Projects))), (NavDirection::Back, true));
     }
 
     #[test]

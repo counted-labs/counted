@@ -3,8 +3,12 @@ use crate::i18n::current_lang;
 /// "1 128,60 €" in French, "€1,128.60" in English, "1 128,60 USD" for a currency whose symbol
 /// stands for several. Display only: exports keep the plain `{:.2}` a spreadsheet reads back.
 pub fn amount(value: f64, currency: &str) -> String {
-    let lang = current_lang();
-    with_currency(format_number(value, decimal_comma(&lang)), currency, &lang)
+    amount_in(value, currency, &current_lang())
+}
+
+/// [`amount`] in `lang`, for a caller with no Dioxus runtime.
+pub fn amount_in(value: f64, currency: &str, lang: &str) -> String {
+    with_currency(format_number(value, decimal_comma(lang)), currency, lang)
 }
 
 /// [`amount`] with a "+" on a positive value.

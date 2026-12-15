@@ -142,7 +142,7 @@ impl Friends {
 
     pub fn add_by_email(mut self) {
         let email = (self.email)().trim().to_string();
-        if email.is_empty() {
+        if email.is_empty() || *self.busy.peek() {
             return;
         }
         let Some(key) = (self.account_key)() else {
@@ -152,12 +152,12 @@ impl Friends {
         let invite_mail = self.current().is_some_and(|lists| lists.invite_mail);
         let send_mail = invite_mail && (self.send_mail)();
         let lang = crate::i18n::current_lang();
-        self.email.set(String::new());
         self.sent_to.set(None);
-        let (mut sent_to, mut sent_mail) = (self.sent_to, self.sent_mail);
+        let (mut field, mut sent_to, mut sent_mail) = (self.email, self.sent_to, self.sent_mail);
         self.run(
             async move {
                 friends_service::add_by_email(&email, &key, send_mail, lang).await?;
+                field.set(String::new());
                 sent_mail.set(invite_mail.then_some(send_mail));
                 sent_to.set(Some(email));
                 Ok(())

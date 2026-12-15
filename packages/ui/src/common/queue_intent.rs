@@ -6,7 +6,7 @@
 
 use shared::{DeleteExpenseRequest, EditableExpense, EncryptedPair, Expense, ProjectDto, ProjectPayload};
 
-use crate::crypto::decrypt_json;
+use crate::crypto::{decrypt_json, encrypt_padded_json};
 
 use super::offline_queue::{ArriveOp, Build, OpKind, ProjectEdit, QueuedOp, RemoveOp, Slot, WriteOp};
 
@@ -64,6 +64,20 @@ pub fn project_fields_of(build: Build, edit: ProjectEdit, served: &ProjectDto, k
     let intent = edit.apply(key, served)?.payload.ok_or("a project edit that changes nothing")?;
     let (base_rev, base) = based(&served.payload, served.rev);
     Ok(OpKind::Write(WriteOp { project_id: edit.project_id, slot: Slot::Project, eid: None, row: None, base_rev, base, intent }))
+}
+
+/// A change `change` makes to the project row `served` that no `ProjectEdit` field carries, the
+/// default share counts among them (backlog 16.23): a `write` whose `intent` is that row changed,
+/// sealed under `key`, merged by key on its replay. Refused under 3.4.1, which has no `write`.
+pub fn project_write_of(build: Build, served: &ProjectDto, key: &[u8; 32], change: impl FnOnce(&mut ProjectPayload)) -> Result<OpKind, String> {
+    if build < Build::V341 {
+        return Err("a project write is queued from 3.4.1".into());
+    }
+    let mut payload: ProjectPayload = decrypt_json(key, &served.payload)?;
+    change(&mut payload);
+    let intent = encrypt_padded_json(key, &payload)?;
+    let (base_rev, base) = based(&served.payload, served.rev);
+    Ok(OpKind::Write(WriteOp { project_id: served.id, slot: Slot::Project, eid: None, row: None, base_rev, base, intent }))
 }
 
 /// The name and the description, which travel together, a project form queues offline: under

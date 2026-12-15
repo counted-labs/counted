@@ -12,6 +12,8 @@ use ui::common::push_deep_link;
 mod push;
 #[cfg(any(target_os = "android", target_os = "ios"))]
 mod store_key;
+#[cfg(not(feature = "server"))]
+mod tricount;
 
 /// Where `UpdateRequiredScreen` sends the user. `webbrowser` - what an anchor click in the WebView
 /// goes through - only opens http(s), so the link is the store's web page, which hands off to the
@@ -415,10 +417,33 @@ fn init_data_dir() -> String {
 
 /// reqwest uses the process-wide rustls provider when one is installed and falls back to ring, which
 /// offers no ML-KEM group. aws-lc offers X25519MLKEM768 first, so a recorded login cannot be
-/// decrypted later by a quantum computer (SPEC 3.1).
+/// decrypted later by a quantum computer (SPEC 3.1). The app's own client does not rely on it
+/// ([`tls_config`]); this covers any other rustls user in the process, and reports, never panics,
+/// when another provider got in first.
 #[cfg(not(feature = "server"))]
 fn install_tls_provider() {
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    if !rustls::crypto::CryptoProvider::get_default().is_some_and(|p| offers_hybrid_first(p)) {
+        tracing::error!("the process TLS provider does not offer X25519MLKEM768 first");
+    }
+}
+
+#[cfg(not(feature = "server"))]
+fn offers_hybrid_first(provider: &rustls::crypto::CryptoProvider) -> bool {
+    provider.kx_groups.first().is_some_and(|g| g.name() == rustls::NamedGroup::X25519MLKEM768)
+}
+
+/// The client's TLS on an aws-lc provider of its own, whatever provider the process holds: the
+/// settings reqwest would build (webpki roots, HTTP/1.1, no client auth) with X25519MLKEM768 first.
+#[cfg(not(feature = "server"))]
+fn tls_config() -> Result<rustls::ClientConfig, rustls::Error> {
+    let roots = rustls::RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
+    let mut config = rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
+        .with_safe_default_protocol_versions()?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    config.alpn_protocols = vec![b"http/1.1".to_vec()];
+    Ok(config)
 }
 
 /// A reqwest client with a file-backed cookie store, registered as the global Dioxus fullstack
@@ -471,11 +496,20 @@ fn init_persistent_client() {
         reqwest::header::HeaderValue::from_static(env!("CARGO_PKG_VERSION")),
     );
     install_tls_provider();
-    let client = reqwest::Client::builder()
-        .cookie_provider(store)
-        .default_headers(headers)
-        .build()
-        .unwrap();
+    let builder = reqwest::Client::builder().cookie_provider(store).default_headers(headers);
+    let builder = match tls_config() {
+        Ok(config) => {
+            if !offers_hybrid_first(config.crypto_provider()) {
+                tracing::error!("the client's TLS config does not offer X25519MLKEM768 first");
+            }
+            builder.use_preconfigured_tls(config)
+        }
+        Err(e) => {
+            tracing::error!("the client's TLS config: {e}");
+            builder
+        }
+    };
+    let client = builder.build().unwrap();
 
     // Before the first server function call. GLOBAL_REQUEST_CLIENT is a pub OnceLock re-exported
     // via dioxus::fullstack.
@@ -696,7 +730,8 @@ fn play_haptic(kind: ui::common::Haptic) {
     };
     match kind {
         Haptic::Selection => UISelectionFeedbackGenerator::new(mtm).selectionChanged(),
-        Haptic::Light | Haptic::Medium => {
+        Haptic::Threshold(false) => {}
+        Haptic::Light | Haptic::Medium | Haptic::Threshold(true) => {
             let style = if matches!(kind, Haptic::Light) {
                 UIImpactFeedbackStyle::Light
             } else {
@@ -705,11 +740,11 @@ fn play_haptic(kind: ui::common::Haptic) {
             UIImpactFeedbackGenerator::initWithStyle(UIImpactFeedbackGenerator::alloc(mtm), style)
                 .impactOccurred();
         }
-        Haptic::Success | Haptic::Warning | Haptic::Error => {
-            let ty = match kind {
-                Haptic::Success => UINotificationFeedbackType::Success,
-                Haptic::Warning => UINotificationFeedbackType::Warning,
-                _ => UINotificationFeedbackType::Error,
+        Haptic::Success | Haptic::Error => {
+            let ty = if kind == Haptic::Success {
+                UINotificationFeedbackType::Success
+            } else {
+                UINotificationFeedbackType::Error
             };
             UINotificationFeedbackGenerator::init(UINotificationFeedbackGenerator::alloc(mtm))
                 .notificationOccurred(ty);
@@ -717,33 +752,37 @@ fn play_haptic(kind: ui::common::Haptic) {
     }
 }
 
+/// `HapticFeedbackConstants`, picked by `SDK_INT` because an unknown constant plays nothing:
+/// SEGMENT_TICK (26) from API 34, CLOCK_TICK (4) below, for a selection (27 is SEGMENT_FREQUENT_TICK,
+/// which a device may leave silent); GESTURE_THRESHOLD_ACTIVATE (23) / DEACTIVATE (24) from API 34
+/// for a swipe crossing its commit point either way, LONG_PRESS (0) on arming below and nothing on
+/// disarming; LONG_PRESS for a committed gesture; CONFIRM (16) / REJECT (17) for the outcome pair
+/// (API 30+, a no-op below, the right failure mode for feedback). `Light` plays nothing: Material
+/// controls do not buzz on a plain tap (D11 in docs/plans/native-feel.md).
+#[cfg(any(target_os = "android", test))]
+fn android_haptic_constant(kind: ui::common::Haptic, sdk: i32) -> Option<i32> {
+    use ui::common::Haptic;
+    let api_34 = sdk >= 34;
+    Some(match kind {
+        Haptic::Light => return None,
+        Haptic::Selection => if api_34 { 26 } else { 4 },
+        Haptic::Threshold(true) => if api_34 { 23 } else { 0 },
+        Haptic::Threshold(false) => if api_34 { 24 } else { return None },
+        Haptic::Medium => 0,
+        Haptic::Success => 16,
+        Haptic::Error => 17,
+    })
+}
+
 /// `View.performHapticFeedback` on the decor view, not `Vibrator`: it needs no permission and it
 /// respects the user's "Touch feedback" system setting, which a raw vibration would override.
-///
-/// The constants are `HapticFeedbackConstants`: SEGMENT_TICK (27, API 34+) or CLOCK_TICK (4) below
-/// for a selection, LONG_PRESS (0) for a committed gesture, CONFIRM (16) / REJECT (17) for the
-/// outcome pair. The selection constant is picked by `SDK_INT` because an unknown one plays
-/// nothing. CONFIRM/REJECT are API 30+; the call simply does nothing on older devices, which is the
-/// right failure mode for feedback. `Light` plays nothing: Material controls do not buzz on a plain
-/// tap, which is all `Light` marks (D11 in docs/plans/native-feel.md).
 #[cfg(target_os = "android")]
 fn play_haptic(kind: ui::common::Haptic) {
     use ui::common::Haptic;
 
-    if kind == Haptic::Light {
-        return;
-    }
-
     fn call(env: &mut jni::JNIEnv, kind: Haptic) -> jni::errors::Result<()> {
-        let constant = match kind {
-            Haptic::Selection => {
-                let sdk = env.get_static_field("android/os/Build$VERSION", "SDK_INT", "I")?.i()?;
-                if sdk >= 34 { 27 } else { 4 }
-            }
-            Haptic::Light | Haptic::Medium => 0,
-            Haptic::Success => 16,
-            Haptic::Warning | Haptic::Error => 17,
-        };
+        let sdk = env.get_static_field("android/os/Build$VERSION", "SDK_INT", "I")?.i()?;
+        let Some(constant) = android_haptic_constant(kind, sdk) else { return Ok(()) };
         let ctx = ndk_context::android_context();
         let activity = unsafe { jni::objects::JObject::from_raw(ctx.context().cast()) };
         let window = env.call_method(&activity, "getWindow", "()Landroid/view/Window;", &[])?.l()?;
@@ -1352,6 +1391,8 @@ fn main() {
         ui::common::set_native_sharer(std::sync::Arc::new(share_text));
         ui::common::set_native_opener(std::sync::Arc::new(open_url));
         ui::common::set_native_file_sharer(std::sync::Arc::new(share_file));
+        #[cfg(not(feature = "server"))]
+        tricount::install();
         purge_exports();
     }
 
@@ -1853,7 +1894,24 @@ fn hide_form_accessory_bar() {
 
 #[cfg(test)]
 mod tests {
-    use super::{css_inset_vars, platform_markers, visible_insets};
+    use super::{android_haptic_constant, css_inset_vars, platform_markers, visible_insets};
+    use ui::common::Haptic;
+
+    /// HapticFeedbackConstants: SEGMENT_TICK is 26; 27 is SEGMENT_FREQUENT_TICK, which "may not make
+    /// any vibration" on a device that cannot make a soft enough one.
+    #[test]
+    fn a_selection_ticks_with_segment_tick_from_api_34_and_clock_tick_below() {
+        assert_eq!(android_haptic_constant(Haptic::Selection, 34), Some(26));
+        assert_eq!(android_haptic_constant(Haptic::Selection, 33), Some(4));
+    }
+
+    #[test]
+    fn a_swipe_threshold_activates_and_deactivates_from_api_34() {
+        assert_eq!(android_haptic_constant(Haptic::Threshold(true), 34), Some(23));
+        assert_eq!(android_haptic_constant(Haptic::Threshold(false), 34), Some(24));
+        assert_eq!(android_haptic_constant(Haptic::Threshold(true), 33), Some(0));
+        assert_eq!(android_haptic_constant(Haptic::Threshold(false), 33), None);
+    }
 
     #[test]
     fn ios_carries_its_major_version_and_android_only_the_platform() {
@@ -1877,7 +1935,14 @@ mod tests {
     fn the_client_offers_the_post_quantum_hybrid_first() {
         super::install_tls_provider();
         let provider = rustls::crypto::CryptoProvider::get_default().expect("a provider is installed");
-        assert_eq!(provider.kx_groups[0].name(), rustls::NamedGroup::X25519MLKEM768);
+        use rustls::NamedGroup;
+        let offered = [NamedGroup::X25519MLKEM768, NamedGroup::secp384r1, NamedGroup::X25519, NamedGroup::secp256r1];
+        let names = |provider: &rustls::crypto::CryptoProvider| provider.kx_groups.iter().map(|group| group.name()).collect::<Vec<_>>();
+        assert_eq!(names(provider), offered);
+        let config = super::tls_config().expect("the client's TLS config");
+        println!("mobile client: {:?}", names(config.crypto_provider()));
+        assert_eq!(names(config.crypto_provider()), offered);
+        assert_eq!(config.alpn_protocols, vec![b"http/1.1".to_vec()]);
     }
 
     // The bug these pin: `getRootWindowInsets()` returns the same numbers whether or not the

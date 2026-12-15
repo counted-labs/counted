@@ -18,6 +18,7 @@ use crate::common::fx_cache::{read_fx, CachedFx};
 use crate::common::local_storage::{cached_project_row, key_of, read_from_ls, LocalStorageState};
 use crate::common::offline_queue::{queued_edit_ids, queued_expenses, read_queue};
 use crate::common::persist::{file_for, read_json, read_raw};
+use crate::common::request_once::{self, Stored};
 use crate::common::store_seal::{self, open, seal, StoreKey};
 use crate::common::test_fixtures::TEST_KEY;
 use crate::common::{stored_theme, Theme};
@@ -375,6 +376,27 @@ pub fn hybrid(data: &[u8]) {
     crate::friends::friends_service::open_hostile(mode % 2 == 0, rest);
 }
 
+/// The first byte picks what the rest is: a signature under a fixed key, or a public key served for
+/// a fixed signature. Whatever parses re-encodes to the same bytes and verifies without panicking.
+pub fn composite_sig(data: &[u8]) {
+    use shared::composite_sig::{Signature, SigningKey, VerifyingKey};
+    static FIXED: std::sync::OnceLock<(VerifyingKey, Signature)> = std::sync::OnceLock::new();
+    let (key, signature) = FIXED.get_or_init(|| {
+        let key = SigningKey::from_seed(&[0x07; 32]);
+        (key.verifying_key(), key.sign(b"fuzz", b"fuzz").unwrap())
+    });
+    let Some((&mode, rest)) = data.split_first() else { return };
+    if mode % 2 == 0 {
+        if let Some(parsed) = Signature::from_bytes(rest) {
+            assert_eq!(parsed.to_bytes(), rest);
+            let _ = key.verify(b"fuzz", b"fuzz", &parsed);
+        }
+    } else if let Some(parsed) = VerifyingKey::from_bytes(rest) {
+        assert_eq!(parsed.to_bytes(), rest);
+        let _ = parsed.verify(b"fuzz", b"fuzz", signature);
+    }
+}
+
 pub fn store(data: &[u8]) {
     static SETUP: std::sync::Once = std::sync::Once::new();
     SETUP.call_once(|| {
@@ -418,7 +440,7 @@ fn read_queue_views() {
     }
 }
 
-const STORES: [Store; 7] = [
+const STORES: [Store; 8] = [
     Store {
         name: "counted_local_storage",
         read: || {
@@ -466,6 +488,12 @@ const STORES: [Store; 7] = [
         },
         take: parsed::<BTreeMap<String, Value>>,
         empty: || value(BTreeMap::<String, Value>::new()),
+    },
+    Store {
+        name: "counted_request_once",
+        read: || value(request_once::read_store()),
+        take: parsed::<Stored>,
+        empty: || value(Stored::default()),
     },
 ];
 
@@ -559,6 +587,19 @@ mod tests {
     }
 
     #[test]
+    fn the_composite_sig_seeds_are_the_fixed_key_and_a_signature_it_verifies() {
+        use shared::composite_sig::{Signature, SigningKey, VerifyingKey};
+        let signature = include_bytes!("../fuzz/seeds/composite_sig/signature");
+        let public_key = include_bytes!("../fuzz/seeds/composite_sig/public-key");
+        let key = SigningKey::from_seed(&[0x07; 32]).verifying_key();
+        assert_eq!(key.to_bytes(), public_key[1..]);
+        assert_eq!(VerifyingKey::from_bytes(&public_key[1..]).unwrap().to_bytes(), public_key[1..]);
+        assert!(key.verify(b"fuzz", b"fuzz", &Signature::from_bytes(&signature[1..]).unwrap()));
+        composite_sig(signature);
+        composite_sig(public_key);
+    }
+
+    #[test]
     fn the_import_seeds_run_through_the_target() {
         for seed in [
             &include_bytes!("../fuzz/seeds/import/export_small")[..],
@@ -570,7 +611,7 @@ mod tests {
         }
     }
 
-    const SEEDS: [&[u8]; 7] = [
+    const SEEDS: [&[u8]; 8] = [
         include_bytes!("../fuzz/seeds/store/local_storage"),
         include_bytes!("../fuzz/seeds/store/local_storage_plain"),
         include_bytes!("../fuzz/seeds/store/offline_queue"),
@@ -578,6 +619,7 @@ mod tests {
         include_bytes!("../fuzz/seeds/store/fx_rates"),
         include_bytes!("../fuzz/seeds/store/badges"),
         include_bytes!("../fuzz/seeds/store/queue_keys"),
+        include_bytes!("../fuzz/seeds/store/request_once"),
     ];
 
     #[test]
@@ -596,7 +638,7 @@ mod tests {
     #[test]
     fn a_plaintext_that_does_not_parse_is_set_aside_sealed_and_the_store_reads_empty() {
         in_store(|| {
-            for (i, store) in STORES.iter().enumerate().take(5) {
+            for (i, store) in STORES.iter().enumerate().filter(|(_, store)| store.name != "counted_cookies") {
                 assert!(!store_entry(&[&[i as u8][..], b"{\"projects\":"].concat()), "{}", store.name);
             }
         });

@@ -45,7 +45,8 @@ pub fn eligible(account: &Account, today: Date) -> Vec<(&'static str, u8)> {
     let created = account.created_at.date();
     let mut out = vec![];
     let (y, m, d) = PREMIERE_HEURE_BEFORE;
-    if Date::from_ymd_opt(y, m, d).is_some_and(|cutoff| created < cutoff) {
+    // created_at is rounded up to the day (backlog 25.27): the cutoff's eve reads as its midnight.
+    if Date::from_ymd_opt(y, m, d).and_then(|cutoff| cutoff.and_hms_opt(0, 0, 0)).is_some_and(|cutoff| account.created_at <= cutoff) {
         out.push((PREMIERE_HEURE, 0));
     }
     let years = years_since(created, today);
@@ -173,6 +174,8 @@ mod tests {
         assert_eq!(eligible(&account("2026-06-01"), day("2026-11-18")), vec![(PREMIERE_HEURE, 0)]);
         assert_eq!(eligible(&account("2026-06-01"), day("2027-06-01")), vec![(PREMIERE_HEURE, 0), (ANNIVERSAIRE, 1)]);
         assert_eq!(eligible(&account("2027-01-01"), day("2027-12-31")), vec![]);
+        let eve = Account { created_at: day("2027-01-01").and_hms_opt(0, 0, 0).unwrap(), ..Default::default() };
+        assert_eq!(eligible(&eve, day("2027-06-01")), vec![(PREMIERE_HEURE, 0)]);
     }
 
     struct Signer {

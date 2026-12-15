@@ -147,6 +147,7 @@ pub fn erase_device_stores() {
     remove_quarantined_ls();
     crate::badges::clear_store();
     clear_fx();
+    crate::common::request_once::forget_all();
     crate::common::store_seal::erase();
     write_to_ls(&kept);
     if theme != crate::common::Theme::default() {
@@ -167,6 +168,8 @@ mod tests {
 
     fn row(project_id: Uuid, key: Option<shared::EncryptedPair>) -> AccountProject {
         AccountProject {
+            claim_tag: None,
+            claim_tag_by: None,
             project_id,
             user_id: None,
             key,
@@ -286,6 +289,7 @@ mod tests {
             onboarding_seen: true,
             invite_mail_off: true,
             show_archived: true,
+            personal_after_sign_in: true,
             cached_projects_list: Some(vec![]),
             account_key: Some("k".into()),
             language: Some("fr".into()),
@@ -293,12 +297,20 @@ mod tests {
             typed_wrap_accounts: vec![account],
             friend_keys: [(account, "k".into())].into(),
             friend_kem_keys: [(account, "k".into())].into(),
+            friend_pins: [(account, Default::default())].into(),
             account_key_owner: Some(account),
             account_key_epoch: Some(1),
             amk_epoch_pins: [(account, 1)].into(),
             previous_account_keys: [(account, vec![crate::common::local_storage::PreviousAccountKey { key: "k0".into(), epoch: 0 }])].into(),
             membership_epochs: [(account, 1)].into(),
             pending_creations: vec![crate::common::PendingCreation { project_id: Uuid::new_v4(), key: "k".into(), creator_secret: None, account: None, sent_at: 0 }],
+            held_rotations: vec![crate::held_writes::HeldRotation { project_id: Uuid::new_v4(), removee: None }],
+            securing: vec![account],
+            password_held: vec![account],
+            recovery_held: vec![account],
+            account_faults: [(account, 1)].into(),
+            held_rpk: [(account, shared::EncryptedPair { ct: "c".into(), iv: "i".into() })].into(),
+            dismissed_notices: vec![shared::UndeliveredNotice { kind: "password_changed".into(), at: shared::time::DateTime::now_utc() }],
         };
 
         assert_eq!(erased(&state), LocalStorageState { language: Some("fr".into()), ..Default::default() });

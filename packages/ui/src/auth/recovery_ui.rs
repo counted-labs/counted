@@ -4,12 +4,13 @@ use dioxus::prelude::*;
 use shared::time::DateTime;
 use shared::Account;
 
-use crate::auth::account_key::remember;
-use crate::auth::account_rotation::{cancel_recovery_replacement, save_recovery_key};
+use crate::auth::account_rotation::{cancel_recovery_replacement, check_recovery_key, open_recovery_file, save_recovery_key};
+use crate::auth::held_rpk::needs_check;
 use crate::auth::recovery_flow::cancel_reset_with_password;
 use crate::auth::recovery_key;
-use crate::common::{copy_text, error_message, format_date, haptic, Flash, Haptic, ListRow, LocalStorageState, RowTile, SheetBar, SheetFooter, SHEET_TITLE};
-use crate::icons::{KeyIcon, UndoIcon};
+use crate::common::{copy_text, error_message, format_date, read_from_ls, Flash, ListRow, LocalStorageState, RowTile, SheetBar, SheetFooter, SHEET_TITLE};
+use crate::held_writes::{recovery_row, recovery_sent, HeldRow, HELD_RECOVERY};
+use crate::icons::{ClockIcon, FileTextIcon, KeyIcon, UndoIcon};
 use crate::tid;
 
 /// A server time (UTC) as the device's local date and time.
@@ -18,17 +19,34 @@ pub fn format_moment(at: DateTime) -> String {
     format!("{} {}", format_date(local.date()), local.hm())
 }
 
-/// Which group of the key the confirmation asks for: one the user cannot skip by reading the first.
+/// Which group of the key the confirmation asks for: the last, its final 4 characters.
 pub fn group_to_confirm(key_text: &str) -> usize {
-    2 + (key_text.bytes().map(usize::from).sum::<usize>() % 12)
+    key_text.split(' ').count()
+}
+
+pub fn confirms_copy(key_text: &str, typed: &str) -> bool {
+    recovery_key::group(key_text, group_to_confirm(key_text) - 1).is_some_and(|last| typed.trim().eq_ignore_ascii_case(last))
 }
 
 #[component]
 pub fn RecoveryKeyRow(account: Account) -> Element {
+    let ls_ctx = use_context::<Signal<LocalStorageState>>();
+    let key_ctx = use_context::<Signal<Option<[u8; 32]>>>();
     let mut sheet = use_signal(|| false);
     let mut cancelling = use_signal(|| false);
+    let mut checking = use_signal(|| false);
+    let to_check = needs_check(&account, &ls_ctx.read(), key_ctx().as_ref());
+    let held = recovery_row(&ls_ctx.read(), HELD_RECOVERY.read().as_ref(), account.id);
+    let pending = held == HeldRow::Pending;
+    let id = match held {
+        HeldRow::Pending => "recovery-key-pending",
+        HeldRow::ToRedo => "recovery-key-redo",
+        HeldRow::Idle => "recovery-key-open",
+    };
 
     let (status, status_class, tint) = match (account.recovery_pending_at.is_some(), account.has_recovery_key) {
+        _ if pending => (tid!("expense-pending"), "text-tile-amber-content", "bg-tile-amber text-tile-amber-content"),
+        _ if held == HeldRow::ToRedo => (tid!("fault-to-redo"), "text-tile-amber-content", "bg-tile-amber text-tile-amber-content"),
         (true, _) => (tid!("settings-recovery-key-replacing"), "text-tile-amber-content", "bg-tile-amber text-tile-amber-content"),
         (false, true) => (tid!("settings-recovery-key-created"), "text-base-content/70", "bg-tile-green text-tile-green-content"),
         (false, false) => (tid!("settings-recovery-key-missing"), "text-tile-amber-content", "bg-tile-amber text-tile-amber-content"),
@@ -36,19 +54,22 @@ pub fn RecoveryKeyRow(account: Account) -> Element {
 
     rsx! {
         ListRow {
-            id: "recovery-key-open",
+            id,
             class: "recovery-key-row",
             title: tid!("settings-recovery-key"),
             subtitle: status,
             subtitle_class: status_class,
-            chevron: true,
-            onclick: move |_| {
-                haptic(Haptic::Light);
-                sheet.set(true);
-            },
-            RowTile { tint, KeyIcon {} }
+            chevron: !pending,
+            onclick: (!pending).then(|| EventHandler::new(move |_| sheet.set(true))),
+            RowTile { tint,
+                if pending {
+                    ClockIcon {}
+                } else {
+                    KeyIcon {}
+                }
+            }
         }
-        if account.recovery_pending_at.is_some() {
+        if account.recovery_pending_at.is_some() && account.has_recovery_key {
             ListRow {
                 id: "recovery-key-cancel-open",
                 title: tid!("recovery-key-cancel-replacement"),
@@ -57,8 +78,20 @@ pub fn RecoveryKeyRow(account: Account) -> Element {
                 RowTile { tint: "bg-tile-red text-tile-red-content", UndoIcon {} }
             }
         }
+        if to_check {
+            ListRow {
+                id: "recovery-key-check-open",
+                title: tid!("security-recovery-check"),
+                chevron: true,
+                onclick: move |_| checking.set(true),
+                RowTile { tint: "bg-tile-amber text-tile-amber-content", KeyIcon {} }
+            }
+        }
         if sheet() {
             RecoveryKeySheet { replacing: account.has_recovery_key, on_close: move |_| sheet.set(false) }
+        }
+        if checking() {
+            CheckRecoveryKeySheet { account: account.clone(), on_close: move |_| checking.set(false) }
         }
         if cancelling() {
             CancelReplacementSheet { on_close: move |_| cancelling.set(false) }
@@ -66,7 +99,7 @@ pub fn RecoveryKeyRow(account: Account) -> Element {
     }
 }
 
-/// The key once, with copy, save and print; then one group typed back.
+/// The key once, with copy, save and print; then its last 4 characters typed back.
 #[component]
 pub fn KeyDisplay(key_text: String, email: String) -> Element {
     let mut copied = use_signal(|| false);
@@ -146,17 +179,16 @@ fn RecoveryKeySheet(replacing: bool, on_close: EventHandler<()>) -> Element {
     let mut password = use_signal(String::new);
     let mut error: Signal<Option<String>> = use_signal(|| None);
     let mut saving = use_signal(|| false);
-    let asked = group_to_confirm(&key_text);
     let email = auth.peek().as_ref().map(|a| a.email.clone()).unwrap_or_default();
 
-    let expected = recovery_key::group(&key_text, asked - 1).unwrap_or_default().to_string();
+    let confirm_text = key_text.clone();
     let on_confirm = move |e: FormEvent| {
         e.prevent_default();
-        if typed().trim().eq_ignore_ascii_case(&expected) {
+        if confirms_copy(&confirm_text, &typed()) {
             error.set(None);
             step.set(Step::Password);
         } else {
-            error.set(Some(tid!("recovery-key-confirm-wrong")));
+            error.set(Some(tid!("recovery-key-confirm-mismatch")));
         }
     };
     let saved_text = key_text.clone();
@@ -167,14 +199,11 @@ fn RecoveryKeySheet(replacing: bool, on_close: EventHandler<()>) -> Element {
             saving.set(true);
             error.set(None);
             match save_recovery_key(&current, &text).await {
-                Ok((account, master)) => {
-                    let (mut auth, mut key_ctx) = (auth, key_ctx);
-                    remember(ls_ctx, &account, &master);
-                    key_ctx.set(Some(master));
-                    auth.set(Some(account));
-                    haptic(Haptic::Success);
-                    let done = if replacing { tid!("recovery-key-replacement-done") } else { tid!("recovery-key-done") };
-                    flash.set(Some(Flash::ok(done)));
+                Ok(changed) => {
+                    if recovery_sent(ls_ctx, auth, key_ctx, changed) {
+                        let done = if replacing { tid!("recovery-key-replacement-done") } else { tid!("recovery-key-done") };
+                        flash.set(Some(Flash::ok(done)));
+                    }
                     on_close.call(());
                 }
                 Err(e) => {
@@ -221,7 +250,7 @@ fn RecoveryKeySheet(replacing: bool, on_close: EventHandler<()>) -> Element {
                     Step::Confirm => rsx! {
                         form { class: "flex flex-col flex-1 min-h-0", onsubmit: on_confirm,
                             div { class: "flex-1 overflow-y-auto flex flex-col gap-3 px-5 pt-1 pb-4",
-                            label { class: "text-sm", r#for: "recovery-key-group", {tid!("recovery-key-confirm-body", n: asked as i64)} }
+                            label { class: "text-sm", r#for: "recovery-key-group", {tid!("recovery-key-confirm-last")} }
                             input {
                                 id: "recovery-key-group",
                                 class: "input w-full font-mono uppercase",
@@ -283,6 +312,7 @@ fn RecoveryKeySheet(replacing: bool, on_close: EventHandler<()>) -> Element {
 fn CancelReplacementSheet(on_close: EventHandler<()>) -> Element {
     crate::common::use_modal_focus("recovery-cancel-sheet");
     let mut auth = use_context::<Signal<Option<Account>>>();
+    let mut ls_ctx = use_context::<Signal<LocalStorageState>>();
     let mut flash = use_context::<Signal<Option<Flash>>>();
     let mut key = use_signal(String::new);
     let mut error: Signal<Option<String>> = use_signal(|| None);
@@ -294,10 +324,11 @@ fn CancelReplacementSheet(on_close: EventHandler<()>) -> Element {
         spawn(async move {
             busy.set(true);
             match cancel_recovery_replacement(&text).await {
-                Ok(()) => {
-                    if let Ok(fresh) = api::auth::auth_controller::me().await {
+                Ok(fresh) => {
+                    if fresh.is_some() {
                         auth.set(fresh);
                     }
+                    ls_ctx.set(read_from_ls());
                     flash.set(Some(Flash::ok(tid!("recovery-key-cancel-done"))));
                     on_close.call(());
                 }
@@ -343,6 +374,90 @@ fn CancelReplacementSheet(on_close: EventHandler<()>) -> Element {
                     SheetFooter {
                         on_cancel: on_close,
                         button { id: "recovery-cancel-submit", r#type: "submit", class: "btn btn-error", disabled: busy(), {tid!("recovery-key-cancel-replacement")} }
+                    }
+                }
+            }
+            div { class: "modal-backdrop", onclick: move |_| on_close.call(()) }
+        }
+    }
+}
+
+/// The "To check" row's sheet (SPEC 15.8.4): the recovery key typed, pasted with its file text
+/// or opened from its file once, so this device computes its `rpk`.
+#[component]
+fn CheckRecoveryKeySheet(account: Account, on_close: EventHandler<()>) -> Element {
+    crate::common::use_modal_focus("recovery-check-sheet");
+    let mut ls_ctx = use_context::<Signal<LocalStorageState>>();
+    let mut flash = use_context::<Signal<Option<Flash>>>();
+    let mut key = use_signal(String::new);
+    let mut error: Signal<Option<String>> = use_signal(|| None);
+
+    let on_submit = move |e: FormEvent| {
+        e.prevent_default();
+        match check_recovery_key(&account, &key()) {
+            Ok(()) => {
+                ls_ctx.set(read_from_ls());
+                flash.set(Some(Flash::ok(tid!("recovery-check-done"))));
+                on_close.call(());
+            }
+            Err(e) => error.set(Some(error_message(&e))),
+        }
+    };
+
+    rsx! {
+        div {
+            id: "recovery-check-sheet",
+            class: "modal modal-open modal-bottom sm:modal-middle",
+            role: "dialog",
+            aria_modal: "true",
+            aria_labelledby: "recovery-check-title",
+            tabindex: "-1",
+            div { class: "modal-box max-w-md p-0 flex flex-col",
+                SheetBar { close_id: "recovery-check-close", task: true, on_close,
+                    h2 { id: "recovery-check-title", class: SHEET_TITLE, {tid!("settings-recovery-key")} }
+                }
+                form { class: "flex flex-col flex-1 min-h-0", onsubmit: on_submit,
+                    div { class: "flex-1 overflow-y-auto flex flex-col gap-3 px-5 pt-1 pb-4",
+                    if let Some(err) = error() {
+                        div { id: "recovery-check-error", role: "alert", class: "alert alert-error text-sm", "{err}" }
+                    }
+                    p { class: "text-sm text-base-content/70", {tid!("recovery-check-body")} }
+                    label { class: "fieldset-legend", r#for: "recovery-check-key", {tid!("recovery-key-field")} }
+                    textarea {
+                        id: "recovery-check-key",
+                        class: "textarea w-full font-mono uppercase",
+                        rows: "3",
+                        autocomplete: "off",
+                        autocapitalize: "characters",
+                        autocorrect: "off",
+                        spellcheck: "false",
+                        required: true,
+                        value: "{key}",
+                        oninput: move |e| key.set(e.value()),
+                    }
+                    button {
+                        id: "recovery-check-file",
+                        r#type: "button",
+                        class: "btn btn-sm btn-ghost self-start",
+                        onclick: move |_| {
+                            spawn(async move {
+                                match open_recovery_file().await {
+                                    Ok(Some(text)) => {
+                                        key.set(text);
+                                        error.set(None);
+                                    }
+                                    Ok(None) => {}
+                                    Err(e) => error.set(Some(error_message(&e))),
+                                }
+                            });
+                        },
+                        FileTextIcon {}
+                        {tid!("recovery-check-open-file")}
+                    }
+                    }
+                    SheetFooter {
+                        on_cancel: on_close,
+                        button { id: "recovery-check-submit", r#type: "submit", class: "btn btn-primary", {tid!("confirm")} }
                     }
                 }
             }
@@ -417,12 +532,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_confirmed_group_is_never_the_first() {
+    fn the_confirmed_group_is_the_last_4_characters() {
         for _ in 0..50 {
             let text = recovery_key::encode(&recovery_key::generate());
+            let compact: String = text.chars().filter(|c| *c != ' ').collect();
+            assert_eq!(compact.len(), 52);
             let n = group_to_confirm(&text);
-            assert!((2..=13).contains(&n), "{n}");
-            assert_eq!(recovery_key::group(&text, n - 1).map(str::len), Some(4));
+            assert_eq!(n, 13);
+            assert_eq!(recovery_key::group(&text, n - 1), Some(&compact[48..]));
+            assert!(confirms_copy(&text, &compact[48..]));
+            assert!(confirms_copy(&text, &format!(" {} ", compact[48..].to_ascii_lowercase())));
+            assert!(!confirms_copy(&text, &compact[48..51]));
+            assert!(!confirms_copy(&text, &compact[47..]));
+            assert!(!confirms_copy(&text, ""));
+            if compact[44..48] != compact[48..] {
+                assert!(!confirms_copy(&text, &compact[44..48]));
+            }
         }
     }
 }

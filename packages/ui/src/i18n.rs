@@ -111,8 +111,22 @@ pub fn locale_asset(code: &str) -> Option<Asset> {
 ///
 /// Reactive: reads the bundle signal, so a component calling this re-renders on a switch.
 fn translate(id: &str, args: Option<&FluentArgs>) -> Option<String> {
-    let i18n = i18n();
-    let bundle = i18n.bundle.read();
+    format_message(&i18n().bundle.read(), id, args)
+}
+
+/// [`translate`] in the locale `code`, with no Dioxus runtime: the Android push service renders a
+/// reminder before the app runs (backlog 14.8). Native only, where every locale is embedded.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn translate_in(code: &str, id: &str, args: Option<&FluentArgs>) -> Option<String> {
+    let lang = langid_of(code);
+    let resources = [FALLBACK, code, lang.language.as_str()]
+        .into_iter()
+        .filter_map(|c| Some((langid_of(c), embedded(c)?)))
+        .collect();
+    format_message(&build_bundle(&lang, &resources), id, args)
+}
+
+fn format_message(bundle: &FluentBundle<FluentResource>, id: &str, args: Option<&FluentArgs>) -> Option<String> {
     let (message_id, attribute) = match id.split_once('.') {
         Some((m, a)) => (m, Some(a)),
         None => (id, None),
@@ -893,7 +907,7 @@ mod tests {
         #[test]
         fn plural_messages_cover_the_language_cardinal_categories() {
             use intl_pluralrules::{PluralCategory, PluralRuleType, PluralRules};
-            let plural_ids = ["offline-pending", "charts-expense-count", "charts-my-share-skipped", "invite-sent", "expenses-search-summary", "move-members", "my-spending-search-summary", "expense-people"];
+            let plural_ids = ["offline-pending", "charts-expense-count", "charts-my-share-skipped", "invite-sent", "expenses-search-summary", "move-members", "my-spending-search-summary", "expense-people", "default-shares-count"];
             for (code, _) in SUPPORTED {
                 let rules = PluralRules::create(langid_of(code), PluralRuleType::CARDINAL)
                     .unwrap_or_else(|e| panic!("no plural rules for {code}: {e}"));

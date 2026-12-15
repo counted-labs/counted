@@ -13,7 +13,7 @@ use crate::common::{
     LEAVE_CONFIRM_TITLE, LEAVE_UNSENT,
 };
 use crate::common::offline_queue::{dropped_with_project, forget_project};
-use crate::expenses::rotation_sheets::ProjectRotation;
+use crate::expenses::rotation_sheets::{NewLink, ProjectRotation};
 use crate::expenses::helpers::my_spending::load_ledgers;
 use crate::expenses::my_spending::{CountedGroup, CountedGroupsSheet};
 use crate::preferences::{push_counted, uncounted_projects};
@@ -29,7 +29,8 @@ use crate::friends::friends_service::{invitee_emails, Invitee};
 use crate::friends::InviteFriendsModal;
 use crate::icons::{CloseIcon, ICON_INLINE};
 use crate::projects::{AddProjectModal, GroupPrefill, JoinProjectModal};
-use crate::decrypted::{pickable_users, status_edit};
+use crate::decrypted::{pickable_users, project_name, status_edit, user_name};
+use crate::server_fault::{banner, Banner, ServerFaultBanner, ToRedoList};
 use crate::expenses::project_states::{
     ExpensesSkeleton, MissingKeyScreen, NoLocalDataScreen, Spinner,
 };
@@ -222,6 +223,7 @@ pub fn ExpensesPage(project_id: Uuid) -> Element {
                 on_rotate: Some(EventHandler::new(move |_| {
                     rotation.set(Some(RotationTarget { k1: key, users: users.clone(), removee: None }));
                 })),
+                rotate_held: crate::held_writes::key_change_held(&ls_ctx.read(), project_id),
                 on_remove: Some(EventHandler::new(move |_| show_edit_modal.set(true))),
                 on_hide: EventHandler::new(move |_| show_edit_modal.set(true)),
                 on_recreate: EventHandler::new(move |_| recreate.set(Some(prefill.clone()))),
@@ -257,6 +259,48 @@ pub fn ExpensesPage(project_id: Uuid) -> Element {
         });
     }));
     let invite = (auth_ctx().is_some() && !personal).then(|| EventHandler::new(move |_| show_invite_modal.set(true)));
+
+    let (fault_since, to_redo, held_removals, landed) = {
+        let ls = ls_ctx.read();
+        let entry = ls.projects.iter().find(|p| p.project_id == project_id);
+        (
+            entry.and_then(|e| e.fault_since),
+            entry.map(|e| e.to_redo.clone()).unwrap_or_default(),
+            crate::held_writes::held_removals(&ls, project_id),
+            crate::held_writes::landed_change(&ls, project_id),
+        )
+    };
+    let asking = fault_since.is_some_and(|since| banner(since, shared::time::DateTime::now_utc().unix_secs()) == Banner::AskForLink);
+    let fault_name = cached_project.as_ref().map(|p| project_name(&key, p)).unwrap_or_default();
+    let ask_link = EventHandler::new(move |_| {
+        let text = tid!("fault-ask-message", name: fault_name.clone());
+        spawn(async move {
+            if share_message(&text).await {
+                return;
+            }
+            if copy_text(&text).await {
+                flash.set(Some(Flash::ok(tid!("friends-notify-copied"))));
+            } else {
+                flash.set(Some(Flash::err(tid!("copy-link-failed"))));
+            }
+        });
+    });
+    let redo_users = store.data_for(project_id).map(|d| d.users.clone()).unwrap_or_default();
+    let landed = landed.filter(|_| key_opens && rotation().is_none() && fault_since.is_none()).map(|change| {
+        let removed = change.removee.and_then(|id| redo_users.iter().find(|u| u.id == id)).map(|u| user_name(&key, u)).filter(|n| !n.is_empty());
+        (change, removed)
+    });
+    let redo: Vec<(String, Option<i32>)> = if can_rotate && fault_since.is_none() {
+        to_redo
+            .iter()
+            .filter_map(|change| match change.removee {
+                None => Some((tid!("rotation-confirm-rotate"), None)),
+                Some(id) => redo_users.iter().find(|u| u.id == id).map(|u| (tid!("fault-redo-remove", name: user_name(&key, u)), Some(id))),
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
 
     rsx! {
         super::share_preview::SharePreview {}
@@ -330,6 +374,17 @@ pub fn ExpensesPage(project_id: Uuid) -> Element {
                 }
             }
 
+            if let Some((change, removed)) = landed {
+                NewLink {
+                    project_id,
+                    k2: key,
+                    removed,
+                    boxed: change.boxed,
+                    by_link: change.by_link,
+                    on_close: move |_| crate::common::local_storage::update_ls(ls_ctx, |s| crate::held_writes::dismiss_landed(s, project_id)),
+                }
+            }
+
             if show_counted_groups() {
                 CountedGroupsSheet {
                     groups: ledgers.read().iter().filter(|l| l.me.is_some()).map(CountedGroup::from).collect::<Vec<_>>(),
@@ -342,6 +397,22 @@ pub fn ExpensesPage(project_id: Uuid) -> Element {
 
             // What the create or edit modal could not send. It closed anyway, so the offer to send
             // them again lives here.
+            if fault_since.is_some() {
+                ServerFaultBanner { id: "project-fault", asking, on_ask: Some(ask_link) }
+            }
+            if !redo.is_empty() {
+                ToRedoList {
+                    rows: redo.iter().map(|(label, _)| label.clone()).collect::<Vec<_>>(),
+                    on_redo: {
+                        let removees: Vec<Option<i32>> = redo.iter().map(|(_, removee)| *removee).collect();
+                        move |i: usize| {
+                            let users = redo_users.clone();
+                            rotation.set(Some(RotationTarget { k1: key, users, removee: removees.get(i).copied().flatten() }));
+                        }
+                    },
+                }
+            }
+
             if let Some(retry) = invite_retry().filter(|r| r.project_id == project_id) {
                 div { role: "alert", id: "invite-retry", class: "alert alert-warning alert-soft text-sm items-start",
                     div { class: "flex flex-col gap-2 flex-1",
@@ -479,12 +550,13 @@ pub fn ExpensesPage(project_id: Uuid) -> Element {
                                     project_id,
                                     encryption_key: key,
                                     me: stored_user_id(),
+                                    pending: held_removals.clone(),
                                     on_close: move |_| show_members.set(false),
                                 }
                             }
                         }
 
-                        if !personal && d.has_reversed_gains() && !gain_rule_notice_seen {
+                        if d.shows_gain_rule_notice() && !gain_rule_notice_seen {
                             div { id: "gain-rule-notice", class: "alert alert-info alert-soft text-sm flex flex-wrap justify-between gap-2",
                                 span { {tid!("gain-rule-notice")} }
                                 button {
@@ -527,6 +599,7 @@ pub fn ExpensesPage(project_id: Uuid) -> Element {
                                     on_expenses_changed: move |m| on_expenses_changed.call(m),
                                     ledgers,
                                     ledgers_loading,
+                                    on_share: share_link,
                                 }
                             },
                             Tab::Balance => rsx! {

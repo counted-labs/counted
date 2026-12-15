@@ -6,7 +6,7 @@ use crate::common::creator_proof::holds_creator_secret;
 use crate::common::{LocalStorageState, SheetBar};
 use crate::crypto::decrypt_json;
 use crate::decrypted::user_name;
-use crate::icons::{EyeOffIcon, KeyIcon, LockIcon, ShieldIcon, UserMinusIcon, ICON_HEADER, ICON_INLINE};
+use crate::icons::{ClockIcon, EyeOffIcon, KeyIcon, LockIcon, ShieldIcon, UserMinusIcon, ICON_HEADER, ICON_INLINE};
 use crate::projects::GroupPrefill;
 
 /// What the group's admin actions say to this device (docs/plans/key-lifecycle.md §8.7). They are
@@ -144,6 +144,8 @@ pub struct GroupSecurity {
     pub access: AdminAccess,
     /// Phase 6 (the rotation). `None` keeps an admin's rows inert until then.
     pub on_rotate: Option<EventHandler<()>>,
+    /// A key change the server held back, queued (SPEC 15.10.7): pending, not offered again.
+    pub rotate_held: bool,
     pub on_remove: Option<EventHandler<()>>,
     /// Opens the group editor, where a participant is hidden (D8).
     pub on_hide: EventHandler<()>,
@@ -176,6 +178,23 @@ pub fn GroupSecuritySection(security: GroupSecurity, on_close: EventHandler<()>)
             }
             div { class: "bg-base-200 rounded-box overflow-hidden divide-y divide-base-300",
                 match security.access.clone() {
+                    AdminAccess::Admin if security.rotate_held => rsx! {
+                        ActionRow {
+                            id: "group-rotate",
+                            title: tid!("group-rotate"),
+                            hint: tid!("expense-pending"),
+                            onclick: None,
+                            ClockIcon { size: ICON_HEADER }
+                        }
+                        ActionRow {
+                            id: "group-remove",
+                            title: tid!("group-remove"),
+                            hint: tid!("group-remove-hint"),
+                            danger: true,
+                            onclick: security.on_remove.map(|h| EventHandler::new(pick(h))),
+                            UserMinusIcon { size: ICON_HEADER }
+                        }
+                    },
                     AdminAccess::Admin => rsx! {
                         ActionRow {
                             id: "group-rotate",
@@ -313,21 +332,23 @@ fn ActionRow(
 /// account's claimed participant.
 pub async fn grant_admin(project_id: uuid::Uuid, user_id: i32) -> Result<(), ServerFnError> {
     crate::common::project_token::scope(project_id);
-    api::projects::projects_controller::grant_admin(dioxus::fullstack::Json(shared::GrantAdmin { project_id, user_id })).await
+    api::projects::projects_controller::grant_admin(dioxus::fullstack::Json(shared::GrantAdmin { claim_tag: None, project_id, user_id: Some(user_id) })).await
 }
 
 /// `POST /projects/admins/revoke` (D18): an admin takes the role from the account that claimed
 /// `user_id`. Succession runs as for a departure.
 pub async fn revoke_admin(project_id: uuid::Uuid, user_id: i32) -> Result<(), ServerFnError> {
     crate::common::project_token::scope(project_id);
-    api::projects::projects_controller::revoke_admin(dioxus::fullstack::Json(shared::RevokeAdmin { project_id, user_id })).await
+    let revoked = shared::RevokeAdmin { claim_tag: None, project_id, user_id: Some(user_id) };
+    crate::common::request_once::send_same("revoke_admin", revoked, |r| api::projects::projects_controller::revoke_admin(dioxus::fullstack::Json(r))).await
 }
 
 /// `POST /projects/admins/step-down` (D18): this account gives the role up. A last admin hands it
 /// to the longest-standing key holder, or leaves the project without one.
 pub async fn step_down_admin(project_id: uuid::Uuid) -> Result<(), ServerFnError> {
     crate::common::project_token::scope(project_id);
-    api::projects::projects_controller::step_down_admin(dioxus::fullstack::Json(shared::ProjectRef { project_id })).await
+    let project = shared::ProjectRef { project_id };
+    crate::common::request_once::send_same("step_down", project, |p| api::projects::projects_controller::step_down_admin(dioxus::fullstack::Json(p))).await
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -509,6 +530,7 @@ mod tests {
                 security: GroupSecurity {
                     access: props.access.clone(),
                     on_rotate: Some(log("rotate")),
+                    rotate_held: false,
                     on_remove: Some(log("remove")),
                     on_hide: log("hide"),
                     on_recreate: log("recreate"),

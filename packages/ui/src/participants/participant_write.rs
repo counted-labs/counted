@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use uuid::Uuid;
 
 use crate::common::is_stale_rev_error;
+use crate::common::request_once::{self, Action};
 use crate::decrypted::{decrypt_user, DecryptedUser};
 use crate::ids::ParticipantId;
 use crate::entity_ids::participant_edit;
@@ -29,7 +30,7 @@ pub async fn save_participants(key: &[u8; 32], project_id: Uuid, served: &[User]
 
 trait Rows {
     async fn read(&self, project_id: Uuid) -> Result<Vec<User>, ServerFnError>;
-    async fn write(&self, batch: Vec<EditableUser>) -> Result<Vec<i32>, ServerFnError>;
+    async fn write(&self, batch: Vec<EditableUser>, sent: (Action, Uuid)) -> Result<Vec<i32>, ServerFnError>;
 }
 
 struct Live([u8; 32]);
@@ -40,9 +41,9 @@ impl Rows for Live {
         get_users_by_project_id(project_id).await
     }
 
-    async fn write(&self, batch: Vec<EditableUser>) -> Result<Vec<i32>, ServerFnError> {
+    async fn write(&self, batch: Vec<EditableUser>, (action, id): (Action, Uuid)) -> Result<Vec<i32>, ServerFnError> {
         crate::common::project_token::scope_key(Some(&self.0));
-        edit_users(Json(batch)).await
+        request_once::send(action, id, batch, |b| edit_users(Json(b))).await
     }
 }
 
@@ -95,19 +96,26 @@ async fn save<R: Rows>(rows: &R, key: &[u8; 32], project_id: Uuid, served: &[Use
     if changes.is_empty() {
         return Ok(Saved::Written);
     }
-    let batch = match named_batch(key, project_id, served, changes).map_err(ServerFnError::new)? {
-        Some(batch) => batch,
+    let action = sent_as(project_id, served, changes);
+    let (id, batch) = match request_once::kept::<Vec<EditableUser>>(&action) {
+        Some(kept) => kept,
         None => {
-            let fresh = rows.read(project_id).await?;
-            match compared(served, &fresh, changes) {
-                Fresh::Unrevised => unnamed_batch(key, project_id, served, changes),
-                Fresh::Same => named_batch(key, project_id, &fresh, changes).map(Option::unwrap_or_default),
-                Fresh::Changed => return Ok(Saved::Reloaded(fresh)),
-            }
-            .map_err(ServerFnError::new)?
+            let batch = match named_batch(key, project_id, served, changes).map_err(ServerFnError::new)? {
+                Some(batch) => batch,
+                None => {
+                    let fresh = rows.read(project_id).await?;
+                    match compared(served, &fresh, changes) {
+                        Fresh::Unrevised => unnamed_batch(key, project_id, served, changes),
+                        Fresh::Same => named_batch(key, project_id, &fresh, changes).map(Option::unwrap_or_default),
+                        Fresh::Changed => return Ok(Saved::Reloaded(fresh)),
+                    }
+                    .map_err(ServerFnError::new)?
+                }
+            };
+            (Uuid::new_v4(), batch)
         }
     };
-    match rows.write(batch).await {
+    match rows.write(batch, (action, id)).await {
         Ok(_) => Ok(Saved::Written),
         Err(e) if is_stale_rev_error(&e) => Ok(Saved::Reloaded(rows.read(project_id).await?)),
         Err(e) if is_gone(&e) => {
@@ -117,6 +125,14 @@ async fn save<R: Rows>(rows: &R, key: &[u8; 32], project_id: Uuid, served: &[Use
         }
         Err(e) => Err(e),
     }
+}
+
+/// The same changes over the same served rows are the same press: after an answer that never came
+/// the batch goes again as it was (backlog 33.36).
+fn sent_as(project_id: Uuid, served: &[User], changes: &[Change]) -> Action {
+    let rows: Vec<(i32, Option<i64>, Option<Uuid>)> =
+        changes.iter().filter_map(|(id, _)| served.iter().find(|u| u.id == *id)).map(|u| (u.id, u.rev, u.eid)).collect();
+    request_once::action(&[b"edit_users", project_id.as_bytes(), &serde_json::to_vec(&(changes, rows)).unwrap_or_default()])
 }
 
 /// The batch named a row the server does not hold for this project: gone, or refused as a
@@ -215,7 +231,7 @@ mod tests {
             Ok(self.rows.borrow().clone())
         }
 
-        async fn write(&self, batch: Vec<EditableUser>) -> Result<Vec<i32>, ServerFnError> {
+        async fn write(&self, batch: Vec<EditableUser>, _: (Action, Uuid)) -> Result<Vec<i32>, ServerFnError> {
             self.sent.borrow_mut().push(batch);
             match self.answers.borrow_mut().pop_front() {
                 Some(e) => Err(e),

@@ -139,8 +139,7 @@ pub fn FriendsPage() -> Element {
                                 section { id: "friends-to-check", class: "flex flex-col",
                                     h2 { class: "list-header", {tid!("friends-to-check")} }
                                     ul { class: "list-group", style: "--separator-inset: 4.25rem",
-                                        for row in changed {
-                                            {
+                                        {changed.into_iter().map(|row| {
                                                 let opened = row.clone();
                                                 rsx! {
                                                     ListRow {
@@ -155,8 +154,7 @@ pub fn FriendsPage() -> Element {
                                                         {changed_friend_avatar(&row)}
                                                     }
                                                 }
-                                            }
-                                        }
+                                            })}
                                     }
                                 }
                             }
@@ -242,8 +240,7 @@ pub fn FriendsPage() -> Element {
                                     section { class: "flex flex-col",
                                         h2 { class: "list-header flex justify-between", span { {tid!("friends-list-title")} } span { class: "tabular-nums", "{settled.len()}" } }
                                         ul { id: "friends-list", class: "list-group", style: "--separator-inset: 4.25rem",
-                                            for row in settled {
-                                                {
+                                            {settled.into_iter().map(|row| {
                                                     let opened = row.clone();
                                                     let (subtitle, subtitle_class) = match row.fingerprint.clone() {
                                                         Some(code) => (code, "font-mono text-base-content/70 tracking-wide"),
@@ -262,8 +259,7 @@ pub fn FriendsPage() -> Element {
                                                             Avatar { initials: email_initials(&row.email), color_class: account_color_class(row.account_id).to_string(), size: SizeClass::W10 }
                                                         }
                                                     }
-                                                }
-                                            }
+                                                })}
                                         }
                                     }
                                 }
@@ -287,8 +283,7 @@ pub fn FriendsPage() -> Element {
                                     section { class: "flex flex-col",
                                         h2 { class: "list-header", {tid!("friends-outgoing-title")} }
                                         ul { id: "friends-outgoing", class: "list-group", style: "--separator-inset: 4.25rem",
-                                            for out in lists.outgoing.clone() {
-                                                {
+                                            {lists.outgoing.clone().into_iter().map(|out| {
                                                     let opened = out.clone();
                                                     let from_project = notify_address(&out.label).is_none();
                                                     rsx! {
@@ -304,8 +299,7 @@ pub fn FriendsPage() -> Element {
                                                             Avatar { initials: email_initials(&out.label), size: SizeClass::W10, guest: true }
                                                         }
                                                     }
-                                                }
-                                            }
+                                                })}
                                         }
                                     }
                                 }

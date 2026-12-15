@@ -29,6 +29,36 @@ pub fn request_push() {
     }
 }
 
+/// `CountedPushService.reminderSentence` (packages/mobile/android-kotlin/CountedPushService.kt): the
+/// lock-screen sentence of a pushed reminder, or null for the generic line (backlog 14.8). The push
+/// service may load this library in a process where the app never started, or beside a running one:
+/// this entry runs no `main()`, no Dioxus runtime and no process-wide state, only the store key it is
+/// handed. A panic is caught here, never unwound into the JVM.
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_dev_dioxus_main_CountedPushService_reminderSentence<'l>(
+    mut env: jni::JNIEnv<'l>,
+    _service: jni::objects::JObject<'l>,
+    dir: jni::objects::JString<'l>,
+    key: jni::objects::JByteArray<'l>,
+    lang: jni::objects::JString<'l>,
+    record: jni::objects::JString<'l>,
+) -> jni::sys::jstring {
+    let sentence = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let dir: String = env.get_string(&dir).ok()?.into();
+        let key: [u8; 32] = env.convert_byte_array(&key).ok()?.try_into().ok()?;
+        let lang: String = env.get_string(&lang).ok()?.into();
+        let record: String = env.get_string(&record).ok()?.into();
+        ui::projects::lock_screen_sentence(std::path::Path::new(&dir), &key, &lang, &record)
+    }))
+    .ok()
+    .flatten();
+    match sentence.and_then(|s| env.new_string(s).ok()) {
+        Some(s) => s.into_raw(),
+        None => std::ptr::null_mut(),
+    }
+}
+
 #[cfg(target_os = "ios")]
 pub fn request_push() {
     use block2::RcBlock;

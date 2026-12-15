@@ -141,8 +141,7 @@ pub fn MoveExpenseSheet(
                 }
                 div { class: "flex-1 overflow-y-auto flex flex-col gap-3 px-5 pt-1 pb-6",
                     ul { class: "flex flex-col",
-                        for d in destinations {
-                            {
+                        {destinations.into_iter().map(|d| {
                                 let id = d.project_id;
                                 let detail = destination_detail(&d, &from_currency);
                                 let tile = if d.personal {
@@ -181,8 +180,7 @@ pub fn MoveExpenseSheet(
                                         }
                                     }
                                 }
-                            }
-                        }
+                            })}
                     }
                     match from_group {
                         Some(group) => rsx! {

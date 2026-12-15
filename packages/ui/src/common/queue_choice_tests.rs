@@ -651,7 +651,7 @@ fn a_haptic_plays_only_on_the_outcome_it_stands_for() {
     assert_eq!(haptic_after_write(Some(Written::Moved)), None);
     assert_eq!(haptic_after_write(Some(Written::Failed)), Some(Haptic::Error));
     assert_eq!(haptic_after_write(None), Some(Haptic::Error));
-    assert_eq!(haptic_after_discard(Some(Discarded::Done)), Some(Haptic::Warning));
+    assert_eq!(haptic_after_discard(Some(Discarded::Done)), None, "a discard the user confirmed plays nothing");
     assert_eq!(haptic_after_discard(Some(Discarded::NothingLeft)), None);
     assert_eq!(haptic_after_discard(Some(Discarded::Moved)), None);
     assert_eq!(haptic_after_discard(Some(Discarded::Failed)), Some(Haptic::Error));
@@ -677,16 +677,16 @@ fn a_choice_on_the_version_shown_before_a_park_again_is_not_written() {
 fn a_choice_trips_the_retry_though_the_queue_keeps_its_length() {
     let mut store = stored(unbased_raw(&taxi()));
     let parked = queue_as(Build::V341, &mut store);
-    let last = std::cell::Cell::new(sendable(&parked));
-    assert!(!sendable_grew(&last, &parked));
+    let last = std::cell::Cell::new(retry_mark(&parked));
+    assert!(!may_send_more(&last, &parked));
     let shown = live(&mut store);
     let (theirs, _) = both_changed();
     let chosen = chosen_op(&own(&shown), &NextVersion { base: seal(&theirs), base_rev: Some(3), intent: Some(seal(&taxi())) }).unwrap();
     assert_eq!(choose_on_open(&mut store, Build::V341, &shown, &chosen, Uuid::from_u128(1)), Written::Done);
     let chosen_queue = queue_as(Build::V341, &mut store);
     assert_eq!(chosen_queue.len(), parked.len());
-    assert!(sendable_grew(&last, &chosen_queue));
-    assert!(!sendable_grew(&last, &chosen_queue), "once");
+    assert!(may_send_more(&last, &chosen_queue));
+    assert!(!may_send_more(&last, &chosen_queue), "once");
 }
 
 fn removal(view: View) -> Removal {
@@ -1318,4 +1318,23 @@ fn a_copy_remove_that_fails_after_the_remove_left_reloads_and_only_the_remove_s_
     land_copy(&mut store, Some(100));
     store.refuse = Some(format!("{prefix}x."));
     assert_eq!(cancel_after_copy(&mut store, Build::V350, &remove, &copy_remove_raw()), Discarded::Failed);
+}
+
+#[test]
+fn a_discard_trips_the_retry_for_what_stood_behind_it() {
+    let mut store = stored(unbased_raw(&taxi()));
+    let behind = Uuid::from_u128(7);
+    let mut later = based_raw(&taxi(), &with(&taxi(), json!({"name": "Gare"})));
+    later["id"] = json!(behind);
+    assert!(write_entries(&mut store, &[later]));
+    let stopped = queue_as(Build::V341, &mut store);
+    assert_eq!(crate::common::queue_store::next_to_send(&stopped, |_| false), None, "the later change of the row stands behind the parked one");
+    let last = std::cell::Cell::new(retry_mark(&stopped));
+    assert!(!may_send_more(&last, &stopped));
+    let shown = live(&mut store);
+    assert_eq!(discard_choice(&mut store, Build::V341, &shown), Discarded::Done);
+    let freed = queue_as(Build::V341, &mut store);
+    assert_eq!(crate::common::queue_store::next_to_send(&freed, |_| false), Some(0), "it may be sent");
+    assert!(may_send_more(&last, &freed), "nothing asks for the replay that would send it");
+    assert!(!may_send_more(&last, &freed), "once");
 }

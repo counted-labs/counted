@@ -36,6 +36,7 @@ fn LoginForm() -> Element {
     let mut resend_done = use_signal(|| false);
     let mut undoable = use_signal(|| false);
     let mut undoing = use_signal(|| false);
+    let mut undo_held = use_signal(|| false);
     let mut flash = use_context::<Signal<Option<crate::common::Flash>>>();
 
     let nav = use_navigator();
@@ -94,7 +95,7 @@ fn LoginForm() -> Element {
         spawn(async move {
             undoing.set(true);
             next_paint().await;
-            match crate::auth::recovery_flow::undo_reset(email_val, &password_val).await {
+            match crate::auth::recovery_flow::undo_reset(email_val, &password_val, move || undo_held.set(true)).await {
                 Ok((account, account_key)) => {
                     ls_ctx.set(remember_account_key(&account, &account_key));
                     account_enc_key_ctx.set(Some(account_key));
@@ -108,6 +109,7 @@ fn LoginForm() -> Element {
                 }
             }
             undoing.set(false);
+            undo_held.set(false);
         });
     };
 
@@ -163,6 +165,12 @@ fn LoginForm() -> Element {
             if undoable() {
                 div { id: "login-undoable", role: "alert", class: "alert alert-warning flex flex-col items-start gap-2",
                     p { {tid!("login-reset-undoable")} }
+                    if undo_held() {
+                        p { id: "login-undo-pending", role: "status", class: "flex items-center gap-2 text-sm",
+                            crate::icons::ClockIcon {}
+                            {tid!("expense-pending")}
+                        }
+                    }
                     button {
                         id: "login-undo-reset",
                         class: "btn btn-sm btn-outline",

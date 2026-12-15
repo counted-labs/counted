@@ -63,6 +63,34 @@ pub fn web_storage() -> Option<web_sys::Storage> {
     }
 }
 
+/// A store that ends with the tab on web, in sessionStorage whatever the demo flag says. Native has
+/// no tab: it is a store as [`read_json`] keeps it, so its owner deletes it with the session.
+pub fn read_session_json<T: DeserializeOwned + Default>(key: &str) -> T {
+    #[cfg(target_arch = "wasm32")]
+    return session_storage()
+        .and_then(|s| s.get_item(key).ok().flatten())
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default();
+    #[cfg(not(target_arch = "wasm32"))]
+    read_json(key)
+}
+
+pub fn write_session_json<T: Serialize>(key: &str, value: &T) -> bool {
+    #[cfg(target_arch = "wasm32")]
+    return serde_json::to_string(value).ok().zip(session_storage()).is_some_and(|(json, s)| s.set_item(key, &json).is_ok());
+    #[cfg(not(target_arch = "wasm32"))]
+    write_json(key, key, value)
+}
+
+pub fn remove_session_store(key: &str) {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(s) = session_storage() {
+        let _ = s.remove_item(key);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    remove_store(key);
+}
+
 /// Reads a store, falling back to `T::default()` when there is nothing to read.
 ///
 /// **A parse failure is not the same as an empty store, and used to be indistinguishable from one.**

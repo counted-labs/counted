@@ -219,8 +219,7 @@ fn ShownChoice() -> Element {
         section { class: "flex flex-col",
             h2 { class: "list-header", {tid!("badges-shown")} }
             div { class: "list-group", role: "radiogroup", aria_label: tid!("badges-shown"),
-                for (id , text , fact) in options {
-                    {
+                {options.into_iter().map(|(id , text , fact)| {
                         let selected = chosen.as_deref() == id;
                         let account = account.clone();
                         rsx! {
@@ -249,8 +248,7 @@ fn ShownChoice() -> Element {
                                 }
                             }
                         }
-                    }
-                }
+                    })}
             }
             ListFooter { {tid!("badges-shown-hint")} }
         }

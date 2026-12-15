@@ -17,7 +17,8 @@ ignore = [
   # release of the `rsa` crate exists, so this cannot be resolved by upgrading.
   #
   # Not reachable here. The only use of `rsa` is `RsaPrivateKey::new` - keygen - in the Tricount
-  # import handshake (packages/api/src/tricount/tricount_client.rs). The key is minted per request,
+  # import handshake (packages/api/src/tricount/tricount_request.rs, run by the server for the web
+  # and by the mobile app on the phone, backlog 25.20). The key is minted per import,
   # used to receive a session token, and dropped on return. Nothing in this codebase performs an
   # RSA *decryption*, and the Marvin oracle needs a decryption it can time repeatedly against a
   # long-lived key. Re-check this if the Tricount client ever decrypts with the private key, or if

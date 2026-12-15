@@ -21,13 +21,7 @@ pub async fn seed_demo(ls_ctx: Signal<LocalStorageState>, data: &'static Dataset
     let seal = |id, key: &[u8; 32]| {
         Ok(CreatableProject {
             id: Some(id),
-            payload: encrypt_padded_json(key, &ProjectPayload {
-                name: data.project.to_string(),
-                currency: "EUR".to_string(),
-                description: None,
-                status: Some(shared::ProjectStatus::Ongoing),
-                extra: Default::default(),
-            })?,
+            payload: encrypt_padded_json(key, &ProjectPayload::new_project(data.project.to_string(), "EUR".to_string(), None))?,
             claim_verifier: Some(claim_verifier(key).to_vec()),
             demo: true,
             creator_verifier: None,

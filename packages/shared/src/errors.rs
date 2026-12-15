@@ -68,11 +68,22 @@ pub const NOT_PROJECT_ADMIN: &str = "Only the group's admins can do this";
 pub const PROJECT_KEY_ROTATED: &str = "The group key changed";
 /// The new password of a reset that has not taken effect yet (docs/plans/key-lifecycle.md §6.3).
 pub const RESET_PENDING: &str = "This password works once the reset takes effect";
+/// A move of the account's master-key epoch (a compromise rotation, a first password change or a
+/// first recovery key at epoch 0) while a reset is pending, from a session policy Y does not trust,
+/// with a password too young to cancel that reset (backlog 0.64). Nothing was written.
+pub const RESET_BLOCKS_KEY_CHANGE: &str = "A pending reset blocks this key change";
+/// A deletion while a reset or a recovery-key replacement is pending, or while a generation a
+/// password change retired can still be restored with its key, made without the password or key
+/// that would cancel that hold (backlog 0.68, 0.94). Nothing was written.
+pub const DELETION_HELD: &str = "A pending reset or key change holds this deletion";
 /// An account deleted while a reset was younger than 30 days: disabled until it is erased.
 pub const ACCOUNT_DISABLED: &str = "This account is disabled and will be erased";
 /// A recovery key that matches nothing the account has, or that is too young to cancel a pending
 /// reset.
 pub const RECOVERY_KEY_INVALID: &str = "This recovery key does not open this account";
+/// The queued replacement key, still inside its 72 hours or due but held back with every key change
+/// (SPEC 15.10.7, backlog 0.47, 0.136): until it takes effect it opens nothing.
+pub const RECOVERY_KEY_HELD: &str = "This new recovery key is not in effect yet";
 
 // -------- 404 --------
 /// Sent when a project id resolves to no row. Shared so the client can recognise a deleted
@@ -93,11 +104,20 @@ pub const USER_HAS_PAYMENTS: &str =
 /// `account_projects_identity_uniq`, never by a preceding `SELECT` - the constraint is what makes
 /// two simultaneous claims impossible.
 pub const IDENTITY_TAKEN: &str = "Identity already claimed by another account";
+/// The claim tag is held by another account's row as `restaged` (an admin's removal commit swapped
+/// it there): it yields only to that account's own write. The device keeps its identity and tries
+/// again at its next sync (docs/plans/participant-tag.md §2.6, backlog 25.39).
+pub const IDENTITY_RESTAGED: &str = "Identity held for another account until it syncs";
+/// A project edit names a claim-secret hash other than the stored one: the secret moves only at a
+/// removal's commit (docs/plans/participant-tag.md §2.5, backlog 25.30).
+pub const CLAIM_SECRET_PINNED: &str = "The claim secret of this project is pinned";
 /// `PUT /auth/payment-methods` with an `expected_iv` that no longer matches the stored blob:
 /// another device saved in between, and the caller must reload before writing.
 pub const PAYMENT_METHODS_STALE: &str = "Payment methods were changed elsewhere";
 /// `PUT /auth/preferences` with an `expected_iv` that no longer matches the stored blob.
 pub const PREFERENCES_STALE: &str = "Preferences were changed elsewhere";
+/// `PUT /friends/pins` with an `expected_iv` that no longer matches the stored record.
+pub const FRIEND_PINS_STALE: &str = "Friend pins were changed elsewhere";
 /// `PUT /auth/keypair/wrap` for a public key that is not the stored one.
 pub const KEYPAIR_CHANGED: &str = "The account keypair is not the one presented";
 /// `PUT /projects` with an `expected_iv` that no longer matches the stored payload, or a conversion
@@ -133,6 +153,15 @@ pub const ACCOUNT_KEY_CHANGED: &str = "The account key changed on another device
 /// A rotation that does not name exactly the account's escrow rows and friend labels: one was
 /// added or removed while it was being built.
 pub const ROTATION_INCOMPLETE: &str = "The account changed while its key was being rotated";
+/// A compromise rotation while a rotation box the device did not drain is addressed to the account:
+/// it arrived after the device listed them, and the new keypair would never open it.
+pub const BOXES_PENDING: &str = "A new group key arrived while the account keys were being replaced";
+/// A rotation commit with a box sealed to keys its recipient no longer has (SPEC 15.10.4): they
+/// replaced them since the member list was read. Read it again and box the keys served now.
+pub const BOX_KEY_UNKNOWN: &str = "A member's keys changed during the key change";
+/// The new password of a reset whose account moved past its epoch since it was requested: the reset
+/// was dropped, never applied, and the owner told (backlog 0.65). No route should leave one.
+pub const RESET_DROPPED: &str = "This reset no longer applies";
 /// A password that was this account's until a reset in the last 30 days: the reset can be undone.
 pub const RESET_UNDOABLE: &str = "This password was replaced by a recent reset";
 /// A creation under an id a stored row holds, or for a project, one a deleted project held (SPEC
@@ -144,12 +173,29 @@ pub const STALE_REV: &str = "This was changed elsewhere";
 /// A write without `expected_rev` once `MIN_APP_VERSION` reaches `EXPECTED_REV_FROM`.
 pub const REV_REQUIRED: &str = "A newer version of the app is needed to save this change";
 
+/// A key, roster or account-key change while an operator holds them after a recovery (SPEC 15.10.7,
+/// A4). Nothing was written; it goes through once the operator lifts the hold.
+pub const PINNED_WRITES_FROZEN: &str = "Key changes are on hold while the server is checked";
+
+// -------- 422 --------
+/// An `Idempotency-Key` already recorded for another body (backlog 33.36). Only a client bug sends one,
+/// so it has no message of its own.
+pub const REQUEST_ID_REUSED: &str = "Request id already used for another request";
+
 // -------- 429 --------
 pub const RESEND_COOLDOWN: &str = "Veuillez attendre 60 secondes avant de renvoyer l'email.";
 pub const TOO_MANY_FRIEND_REQUESTS: &str = "Too many friend requests";
 pub const TOO_MANY_INVITATIONS: &str = "Too many pending invitations";
 /// Never shown: push registration is silent, and the app simply tries again at its next boot.
 pub const TOO_MANY_PUSH_CHALLENGES: &str = "Too many push verifications";
+
+// -------- 503 --------
+/// A key, roster or account-key change while no synchronous WAL receiver is named (SPEC 15.10.7,
+/// A1). Nothing was written; sent with `Retry-After`. Never a phrase `is_network_error` matches.
+pub const NOT_DURABLE: &str = "Key changes are paused for a moment";
+/// The `Retry-After` a `NOT_DURABLE` answer carries, in seconds. The client reads no header, so it
+/// waits this long.
+pub const NOT_DURABLE_RETRY_AFTER_SECS: u32 = 60;
 
 // -------- 500 --------
 /// Everything a caller must not see: sqlx errors, upstream bodies, task joins. The detail goes to

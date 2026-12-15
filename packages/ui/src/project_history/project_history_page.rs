@@ -164,6 +164,7 @@ fn HistoryTimeline(props: HistoryTimelineProps) -> Element {
                 ul { class: "timeline timeline-vertical timeline-compact",
                     for (i, entry) in group_entries.iter().enumerate() {
                         HistoryItem {
+                            key: "{i}",
                             entry: entry.clone(),
                             is_last: i == group_entries.len() - 1,
                         }

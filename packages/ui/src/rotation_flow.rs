@@ -10,14 +10,14 @@ use api::projects::rotation_controller::{
 use dioxus::fullstack::Json;
 use dioxus::prelude::*;
 use shared::{
-    errors, Account, AbortRotation, CommitRotation, EncryptedPair, HistoryAction, HistoryContext, HistoryEntity, HistoryPayload,
-    ProjectRef, QuarantinedRow, ReadRotationRows, RotationMember, RotationRow, SetMemberKey, StageRotationRows,
+    errors, Account, AccountProject, AbortRotation, CommitRotation, EncryptedPair, HistoryAction, HistoryContext, HistoryEntity, HistoryPayload,
+    ProjectDto, ProjectRef, QuarantinedRow, ReadRotationRows, RotationBox, RotationMember, RotationRow, SetMemberKey, StageRotationRows,
     ProjectSync, StartRotation, UpsertAccountProject, User,
 };
 use uuid::Uuid;
 
 use crate::common::local_storage::{key_of, read_from_ls, LocalStorageState};
-use crate::common::{MeAnswered, MeRetry};
+use crate::common::{answered, is_rate_limited, MeAnswered, MeRetry, CONFIRM_WAITS_MS, RATE_LIMIT_RETRY_MS};
 use crate::common::project_token::{scope, scope_key};
 use crate::common::{update_ls, upsert_project_key};
 use crate::crypto::{
@@ -27,7 +27,7 @@ use crate::crypto::{
 use crate::entity_ids::sealed_history;
 use crate::decrypted::{pickable_users, user_name};
 use crate::friends::friends_service::own_keys;
-use crate::rotation::{chained_payload, member_key_entry, may_switch, open_box, recipient_keys, restage, seal_box};
+use crate::rotation::{chained_payload, may_escrow, member_key_entry, may_switch, open_box, recipient_keys, restage, seal_box};
 use crate::tid;
 
 /// What the scan found, with every readable row already staged under the new key. Nothing is
@@ -140,11 +140,22 @@ fn project_error() -> ServerFnError {
 
 /// Freezes the project, reads every row, re-seals each under a new key and stages it. A wrong key
 /// stops here: the project row must open under `k1`, or nothing is staged. `hidden` is the
-/// participant a removal hides under the new key.
-pub async fn begin(project_id: Uuid, k1: [u8; 32], me: Uuid, hidden: Option<i32>) -> Result<Scan, ServerFnError> {
+/// participant a removal hides under the new key. `rotation_id` is drawn once per sheet: a start
+/// whose answer was lost is lifted by it, or answered by it when sent again (backlog 33.32).
+/// `sealed` hears the rows staged so far after each page (backlog 0.87).
+pub async fn begin(project_id: Uuid, rotation_id: Uuid, k1: [u8; 32], me: Uuid, hidden: Option<i32>, sealed: impl FnMut(usize)) -> Result<Scan, ServerFnError> {
     scope_key(Some(&k1));
-    let started = start_rotation(Json(StartRotation { project_id })).await?;
-    let scanned = scan(project_id, started.rotation_id, &k1, me, hidden).await;
+    let started = match start_rotation(Json(StartRotation { project_id, rotation_id: Some(rotation_id) })).await {
+        Ok(started) => started,
+        Err(e) => {
+            if !answered(&e) {
+                scope_key(Some(&k1));
+                let _ = abort_rotation(Json(AbortRotation { project_id, rotation_id })).await;
+            }
+            return Err(e);
+        }
+    };
+    let scanned = scan(&ScanServer { k1 }, project_id, started.rotation_id, &k1, me, hidden, sealed).await;
     if scanned.is_err() {
         scope_key(Some(&k1));
         let _ = abort_rotation(Json(AbortRotation { project_id, rotation_id: started.rotation_id })).await;
@@ -155,27 +166,117 @@ pub async fn begin(project_id: Uuid, k1: [u8; 32], me: Uuid, hidden: Option<i32>
     Ok(Scan { project_id, rotation_id: started.rotation_id, key_epoch: started.key_epoch, k2, quarantine, members })
 }
 
+/// The scan's two calls and its clock, apart so a test can answer them.
+trait ScanCalls {
+    fn now_ms(&self) -> i64;
+    async fn pause(&self, ms: u32);
+    async fn read(&self, req: ReadRotationRows) -> Result<Vec<RotationRow>, ServerFnError>;
+    async fn stage(&self, req: StageRotationRows) -> Result<(), ServerFnError>;
+}
+
+struct ScanServer {
+    k1: [u8; 32],
+}
+
+impl ScanCalls for ScanServer {
+    fn now_ms(&self) -> i64 {
+        shared::time::DateTime::now_utc().unix_millis()
+    }
+    async fn pause(&self, ms: u32) {
+        crate::common::sleep(ms).await;
+    }
+    async fn read(&self, req: ReadRotationRows) -> Result<Vec<RotationRow>, ServerFnError> {
+        scope_key(Some(&self.k1));
+        read_rotation_rows(Json(req)).await
+    }
+    async fn stage(&self, req: StageRotationRows) -> Result<(), ServerFnError> {
+        scope_key(Some(&self.k1));
+        stage_rotation_rows(Json(req)).await
+    }
+}
+
+/// The scan's share of nginx's general zone (10 r/s, burst 30): 8 a second after a burst of 10,
+/// so the page's other requests keep the rest and a key change of any size stays under the limit
+/// (backlog 0.82).
+const SCAN_PER_MS: f64 = 8.0 / 1_000.0;
+const SCAN_BURST: f64 = 10.0;
+/// Tries after a 429 for one request, each waiting [`RATE_LIMIT_RETRY_MS`] longer: nginx sends no
+/// `Retry-After` with it.
+const SCAN_RETRIES: u32 = 5;
+
+struct Pace {
+    tokens: f64,
+    at: i64,
+}
+
+impl Pace {
+    fn new(now: i64) -> Self {
+        Pace { tokens: SCAN_BURST, at: now }
+    }
+
+    fn wait_ms(&mut self, now: i64) -> u32 {
+        let tokens = (self.tokens + (now - self.at).max(0) as f64 * SCAN_PER_MS).min(SCAN_BURST);
+        let wait = ((1.0 - tokens).max(0.0) / SCAN_PER_MS).ceil();
+        self.tokens = tokens + wait * SCAN_PER_MS - 1.0;
+        self.at = now + wait as i64;
+        wait as u32
+    }
+
+    fn empty(&mut self, now: i64) {
+        self.tokens = 0.0;
+        self.at = now;
+    }
+}
+
+async fn paced<T, F: std::future::Future<Output = Result<T, ServerFnError>>>(
+    calls: &impl ScanCalls,
+    pace: &mut Pace,
+    mut send: impl FnMut() -> F,
+) -> Result<T, ServerFnError> {
+    let mut refusals = 0;
+    loop {
+        let wait = pace.wait_ms(calls.now_ms());
+        if wait > 0 {
+            calls.pause(wait).await;
+        }
+        match send().await {
+            Err(e) if is_rate_limited(&e) && refusals < SCAN_RETRIES => {
+                refusals += 1;
+                calls.pause(RATE_LIMIT_RETRY_MS * refusals).await;
+                pace.empty(calls.now_ms());
+            }
+            sent => return sent,
+        }
+    }
+}
+
 async fn scan(
+    calls: &impl ScanCalls,
     project_id: Uuid,
     rotation_id: Uuid,
     k1: &[u8; 32],
     me: Uuid,
     hidden: Option<i32>,
+    mut sealed: impl FnMut(usize),
 ) -> Result<([u8; 32], Vec<QuarantinedRow>), ServerFnError> {
     let k2 = generate_key();
     let mut quarantine = Vec::new();
+    let mut staged_so_far = 0;
+    let mut pace = Pace::new(calls.now_ms());
     for table in shared::ROTATION_TABLES {
         let mut after: Option<String> = None;
         loop {
-            scope_key(Some(k1));
-            let page = read_rotation_rows(Json(ReadRotationRows { project_id, rotation_id, table: table.into(), after: after.clone() })).await?;
+            let read = ReadRotationRows { project_id, rotation_id, table: table.into(), after: after.clone() };
+            let page = paced(calls, &mut pace, || calls.read(read.clone())).await?;
             let full = page.len() >= shared::ROTATION_PAGE;
             after = page.last().map(|r| r.id.clone());
             let (staged, set_aside) = restage_page(table, page, hidden, me, k1, &k2)?;
             quarantine.extend(set_aside);
             if !staged.is_empty() {
-                scope_key(Some(k1));
-                stage_rotation_rows(Json(StageRotationRows { project_id, rotation_id, table: table.into(), rows: staged })).await?;
+                staged_so_far += staged.len();
+                let stage = StageRotationRows { project_id, rotation_id, table: table.into(), rows: staged };
+                paced(calls, &mut pace, || calls.stage(stage.clone())).await?;
+                sealed(staged_so_far);
             }
             if !full || table == "projects" {
                 break;
@@ -222,9 +323,21 @@ pub async fn abort(scan: &Scan, k1: &[u8; 32]) {
     let _ = abort_rotation(Json(AbortRotation { project_id: scan.project_id, rotation_id: scan.rotation_id })).await;
 }
 
+/// The new key boxed to every member whose directory entry checks (D11), each box naming the keys
+/// it is sealed to.
+fn seal_boxes(k1: &[u8; 32], members: &[RotationMember], me: Uuid, leaving: &[Uuid], project_id: Uuid, key_epoch: i32, k2: &[u8; 32]) -> Vec<shared::BoxedRotationKey> {
+    boxable(k1, members, me, leaving)
+        .filter_map(|(m, (x25519, kem))| {
+            let sealed = seal_box(&x25519, &kem, project_id, m.account_id, key_epoch, k2)?;
+            Some(shared::BoxedRotationKey { to_account_id: m.account_id, sealed, box_key_hash: Some(shared::box_key_hash(&x25519, &kem).to_vec()) })
+        })
+        .collect()
+}
+
 /// The switch. `remove` leaves in the same transaction; every other member whose directory entry
-/// checks gets the new key boxed (D11). The rotater's other devices pull it from the escrow written
-/// here. Answers how many boxes went out.
+/// checks gets the new key boxed (D11). A member who replaced their keys since the scan is boxed
+/// again from the member list as it stands (backlog 33.20). The rotater's other devices pull it
+/// from the escrow written here. Answers how many boxes went out.
 pub async fn commit(
     ls_ctx: Signal<LocalStorageState>,
     scan: &Scan,
@@ -235,34 +348,43 @@ pub async fn commit(
     history: Option<HistoryContext>,
 ) -> Result<usize, ServerFnError> {
     let project_id = scan.project_id;
-    let boxes: Vec<_> = boxable(&k1, &scan.members, account.id, &remove)
-        .filter_map(|(m, (x25519, kem))| {
-            let sealed = seal_box(&x25519, &kem, project_id, m.account_id, scan.key_epoch, &scan.k2)?;
-            Some(shared::BoxedRotationKey { to_account_id: m.account_id, sealed })
-        })
-        .collect();
-    let boxed = boxes.len();
     let escrow = wrap_key(&account_key, WrapUse::Escrow(project_id), &scan.k2).ok_or_else(project_error)?;
     let raw_ok = read_from_ls().raw_wraps_ok(account.id);
     let member_key = own_member_key_entry(&scan.k2, account, &account_key, raw_ok);
     let wrote_entry = member_key.is_some();
-    scope_key(Some(&k1));
-    let committed = commit_rotation(Json(CommitRotation {
-        project_id,
-        rotation_id: scan.rotation_id,
-        new_verifier: claim_verifier(&scan.k2).to_vec(),
-        escrow,
-        amk_epoch: crate::auth::account_key::held_amk_epoch(),
-        member_key,
-        boxes,
-        remove,
-        quarantine: scan.quarantine.clone(),
-        history,
-        hidden_user_id: None,
-    }))
-    .await;
-    crate::auth::account_key::note(&committed);
-    committed?;
+    let mut members = scan.members.clone();
+    let mut attempt = 0;
+    let boxed = loop {
+        attempt += 1;
+        let boxes = seal_boxes(&k1, &members, account.id, &remove, project_id, scan.key_epoch, &scan.k2);
+        let boxed = boxes.len();
+        scope_key(Some(&k1));
+        let committed = commit_rotation(Json(CommitRotation {
+            project_id,
+            rotation_id: scan.rotation_id,
+            new_verifier: claim_verifier(&scan.k2).to_vec(),
+            escrow: escrow.clone(),
+            amk_epoch: crate::auth::account_key::held_amk_epoch(),
+            member_key: member_key.clone(),
+            boxes,
+            remove: remove.clone(),
+            quarantine: scan.quarantine.clone(),
+            history: history.clone(),
+            hidden_user_id: None,
+        }))
+        .await;
+        crate::auth::account_key::note(&committed);
+        match committed {
+            Err(ServerFnError::ServerError { message, .. }) if message == errors::BOX_KEY_UNKNOWN && attempt < 3 => {
+                scope_key(Some(&k1));
+                members = rotation_members(Json(ProjectRef { project_id })).await?;
+            }
+            committed => {
+                commit_settled(&Server, committed, project_id, &scan.k2, &CONFIRM_WAITS_MS).await?;
+                break boxed;
+            }
+        }
+    };
     let stamp = wrote_entry.then(|| own_keys(account, &account_key, raw_ok).map(|own| member_key_stamp(&own))).flatten();
     update_ls(ls_ctx, |state| {
         let seen = state.projects.iter().find(|p| p.project_id == project_id).map_or(0, |p| p.chain_seen);
@@ -273,6 +395,28 @@ pub async fn commit(
         }
     });
     Ok(boxed)
+}
+
+/// A commit whose answer was lost landed when the project row, read with the new key's token, opens
+/// under it: before the commit that token is refused (backlog 33.35). While that read gets no answer
+/// either, it is made again after each of `waits`.
+async fn commit_settled(calls: &impl AdoptCalls, committed: Result<(), ServerFnError>, project_id: Uuid, k2: &[u8; 32], waits: &[u32]) -> Result<(), ServerFnError> {
+    let lost = match committed {
+        Err(e) if !answered(&e) => e,
+        committed => return committed,
+    };
+    for wait in std::iter::once(0).chain(waits.iter().copied()) {
+        if wait > 0 {
+            crate::common::sleep(wait).await;
+        }
+        scope_key(Some(k2));
+        match calls.project(project_id).await {
+            Ok(project) if project.id == project_id && decrypt(k2, &project.payload).is_ok() => return Ok(()),
+            Err(e) if !answered(&e) => continue,
+            _ => break,
+        }
+    }
+    Err(lost)
 }
 
 /// A finished rotation: the key this device switched to, and how many members got it boxed.
@@ -286,6 +430,7 @@ pub struct Rotated {
 /// (D16) and the actor inside it. A removed participant is hidden under the new key either way, and
 /// one an account claims also loses its membership in the commit (D13). A failed commit lifts the
 /// freeze.
+#[allow(clippy::too_many_arguments)]
 pub async fn rotate(
     ls_ctx: Signal<LocalStorageState>,
     project_id: Uuid,
@@ -294,8 +439,10 @@ pub async fn rotate(
     account_key: [u8; 32],
     my_user_id: Option<i32>,
     removal: Option<Removal>,
+    rotation_id: Uuid,
+    sealed: impl FnMut(usize),
 ) -> Result<Rotated, ServerFnError> {
-    let scan = begin(project_id, k1, account.id, removal.as_ref().map(|r| r.user_id)).await?;
+    let scan = begin(project_id, rotation_id, k1, account.id, removal.as_ref().map(|r| r.user_id), sealed).await?;
     let remove: Vec<Uuid> = removal.as_ref().and_then(|r| claimant(&scan.members, r.user_id)).into_iter().collect();
     let summary = match &removal {
         Some(r) => tid!("history-member-removed", name: r.name.clone()),
@@ -314,7 +461,10 @@ pub async fn rotate(
     )
     .ok();
     match commit(ls_ctx, &scan, k1, account, account_key, remove, history).await {
-        Ok(boxed) => Ok(Rotated { k2: scan.k2, boxed }),
+        Ok(boxed) => {
+            update_ls(ls_ctx, |state| crate::server_fault::record_change(state, project_id, scan.key_epoch, removal.as_ref().map(|r| r.user_id)));
+            Ok(Rotated { k2: scan.k2, boxed })
+        }
         Err(e) => {
             abort(&scan, &k1).await;
             Err(e)
@@ -337,6 +487,7 @@ pub fn switch_local(state: &mut LocalStorageState, project_id: Uuid, k1: &[u8; 3
         entry.previous_keys.push((key_epoch - 1, key_to_fragment(k1)));
         entry.key_opened = true;
         entry.chain_seen = chain_seen;
+        entry.key_epoch_pin = entry.key_epoch_pin.max(key_epoch);
         entry.key_rotated = false;
         entry.member_key_at = None;
         entry.member_key_for = None;
@@ -361,6 +512,66 @@ pub enum Adopted {
     NoKey,
     /// The account is not known yet: nothing was tried and nothing marked.
     Deferred,
+    /// A call got no answer: nothing marked, the cache kept, adoption runs again later.
+    Retry,
+}
+
+/// The three reads an adoption makes, apart so a test can answer them.
+trait AdoptCalls {
+    async fn account_projects(&self) -> Result<Vec<AccountProject>, ServerFnError>;
+    async fn rotation_boxes(&self) -> Result<Vec<RotationBox>, ServerFnError>;
+    async fn project(&self, project_id: Uuid) -> Result<ProjectDto, ServerFnError>;
+}
+
+struct Server;
+
+impl AdoptCalls for Server {
+    async fn account_projects(&self) -> Result<Vec<AccountProject>, ServerFnError> {
+        get_account_projects().await
+    }
+    async fn rotation_boxes(&self) -> Result<Vec<RotationBox>, ServerFnError> {
+        rotation_boxes().await
+    }
+    async fn project(&self, project_id: Uuid) -> Result<ProjectDto, ServerFnError> {
+        get_project(project_id).await
+    }
+}
+
+const ADOPT_RETRY_FIRST_MS: u32 = 2_000;
+const ADOPT_RETRY_MAX_MS: u32 = 60_000;
+
+/// Runs adoption again after an `Adopted::Retry`: two seconds, then twice as long each time, at
+/// most a minute apart, as `MeRetry` does for `me()`.
+#[derive(Clone, Copy, PartialEq)]
+pub struct AdoptRetry {
+    tick: Signal<u32>,
+    delay: Signal<u32>,
+}
+
+pub fn use_adopt_retry() -> AdoptRetry {
+    AdoptRetry { tick: use_signal(|| 0), delay: use_signal(|| ADOPT_RETRY_FIRST_MS) }
+}
+
+impl AdoptRetry {
+    /// Subscribes the calling resource, so it runs again when a retry is due.
+    pub fn track(&self) {
+        let _ = self.tick.read();
+    }
+
+    pub fn schedule(mut self) {
+        let delay = *self.delay.peek();
+        self.delay.set((delay * 2).min(ADOPT_RETRY_MAX_MS));
+        spawn(async move {
+            crate::common::sleep(delay).await;
+            *self.tick.write() += 1;
+        });
+    }
+
+    pub fn settled(mut self) {
+        if *self.delay.peek() != ADOPT_RETRY_FIRST_MS {
+            self.delay.set(ADOPT_RETRY_FIRST_MS);
+        }
+    }
 }
 
 /// Who opens the boxes. `Unknown` until `me()` answers: the boxes of an account still loading are
@@ -400,8 +611,13 @@ impl Holder {
 
 /// After a `PROJECT_KEY_ROTATED`: the account's own escrow and its rotation boxes are the only
 /// candidates, and each must pass `may_switch` against the row the server serves under it. A box
-/// never fills an empty slot: with no key held, nothing is taken from one.
+/// never fills an empty slot: with no key held, nothing is taken from one. The project is marked
+/// lost only once every call answered (I4).
 pub async fn adopt(ls_ctx: Signal<LocalStorageState>, project_id: Uuid, holder: &Holder) -> Adopted {
+    adopt_through(&Server, ls_ctx, project_id, holder).await
+}
+
+async fn adopt_through(calls: &impl AdoptCalls, ls_ctx: Signal<LocalStorageState>, project_id: Uuid, holder: &Holder) -> Adopted {
     let (account, account_key) = match holder {
         Holder::Unknown => return Adopted::Deferred,
         Holder::SignedOut => (None, None),
@@ -411,26 +627,44 @@ pub async fn adopt(ls_ctx: Signal<LocalStorageState>, project_id: Uuid, holder: 
         return Adopted::NoKey;
     };
     let mut candidates: Vec<([u8; 32], bool)> = Vec::new();
+    let mut unanswered = false;
     if let (Some(account), Some(ak)) = (account, account_key) {
-        if let Ok(rows) = get_account_projects().await {
-            let escrowed = rows
-                .iter()
-                .find(|r| r.project_id == project_id)
-                .and_then(|r| r.key.as_ref())
-                .and_then(|k| open_wrap(&ak, WrapUse::Escrow(project_id), k))
-                .filter(|o| o.typed);
-            candidates.extend(escrowed.map(|o| (o.key, false)));
+        match calls.account_projects().await {
+            Ok(rows) => {
+                let escrowed = rows
+                    .iter()
+                    .find(|r| r.project_id == project_id)
+                    .and_then(|r| r.key.as_ref())
+                    .and_then(|k| open_wrap(&ak, WrapUse::Escrow(project_id), k))
+                    .filter(|o| o.typed);
+                candidates.extend(escrowed.map(|o| (o.key, false)));
+            }
+            Err(e) => unanswered |= !answered(&e),
         }
-        if let (Some(own), Ok(boxes)) = (own_keys(account, &ak, false), rotation_boxes().await) {
-            for b in boxes.iter().filter(|b| b.project_id == project_id) {
-                candidates.extend(open_box(&own.x25519, &own.kem_seed, project_id, account.id, b).map(|k| (k, true)));
+        if let Some(own) = own_keys(account, &ak, false) {
+            match calls.rotation_boxes().await {
+                Ok(boxes) => {
+                    for b in boxes.iter().filter(|b| b.project_id == project_id) {
+                        candidates.extend(open_box(&own.x25519, &own.kem_seed, project_id, account.id, b).map(|k| (k, true)));
+                    }
+                }
+                Err(e) => unanswered |= !answered(&e),
             }
         }
     }
     let chain_seen = read_from_ls().projects.iter().find(|p| p.project_id == project_id).map_or(0, |p| p.chain_seen);
     for (candidate, from_box) in candidates {
+        if candidate == held {
+            continue;
+        }
         scope_key(Some(&candidate));
-        let Ok(served) = get_project(project_id).await else { continue };
+        let served = match calls.project(project_id).await {
+            Ok(served) => served,
+            Err(e) => {
+                unanswered |= !answered(&e);
+                continue;
+            }
+        };
         if !may_switch(&held, &candidate, &served, chain_seen) {
             continue;
         }
@@ -441,6 +675,7 @@ pub async fn adopt(ls_ctx: Signal<LocalStorageState>, project_id: Uuid, holder: 
             let user_id = read_from_ls().projects.iter().find(|p| p.project_id == project_id).and_then(|p| p.user_id);
             scope_key(Some(&candidate));
             let written = upsert_account_project(Json(UpsertAccountProject {
+                claim_tag: None,
                 project_id,
                 user_id,
                 key: wrap_key(&ak, WrapUse::Escrow(project_id), &candidate),
@@ -453,6 +688,9 @@ pub async fn adopt(ls_ctx: Signal<LocalStorageState>, project_id: Uuid, holder: 
             let _ = drop_rotation_box(Json(ProjectRef { project_id })).await;
         }
         return Adopted::Switched;
+    }
+    if unanswered {
+        return Adopted::Retry;
     }
     // Nothing of the project stays on screen or on disk for a device the new key did not reach. The
     // held key stays: it is what a new link's row must name to replace it (§8.4).
@@ -559,15 +797,68 @@ pub fn lost_projects(state: &LocalStorageState, listed: &[Uuid]) -> Vec<Uuid> {
     state.projects.iter().filter(|p| p.key_rotated && !listed.contains(&p.project_id)).map(|p| p.project_id).collect()
 }
 
-/// D17: every rotated project switched through a box or the escrow when one passes §8.4. True
-/// when any did, so the list syncs again under the new keys.
-pub async fn adopt_all(ls_ctx: Signal<LocalStorageState>, ids: &[Uuid], holder: &Holder) -> bool {
-    let mut switched = false;
-    for id in ids {
-        switched |= adopt(ls_ctx, *id, holder).await == Adopted::Switched;
-    }
-    switched
+/// A box addressed to the account when it replaces its keypair (backlog 33.2, H2), and its key when
+/// that may take the escrow's place (`may_escrow`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Drained {
+    pub project_id: Uuid,
+    pub key_epoch: i32,
+    pub key: Option<[u8; 32]>,
 }
+
+/// Every box addressed to the account, opened with the keypair it is about to replace: nothing
+/// opens them once the replacement commits. `held` is the key the account holds for each project.
+/// A call with no answer stops the replacement rather than strand a box.
+pub async fn drain_boxes(
+    account: &Account,
+    account_key: &[u8; 32],
+    raw_ok: bool,
+    held: &std::collections::HashMap<Uuid, [u8; 32]>,
+) -> Result<Vec<Drained>, ServerFnError> {
+    let own = own_keys(account, account_key, raw_ok);
+    let mut drained = Vec::new();
+    for b in rotation_boxes().await? {
+        let opened = own.as_ref().and_then(|own| open_box(&own.x25519, &own.kem_seed, b.project_id, account.id, &b));
+        let key = match opened {
+            Some(key) => {
+                scope_key(Some(&key));
+                match get_project(b.project_id).await {
+                    Ok(served) => Some(key).filter(|key| may_escrow(held.get(&b.project_id), key, &served)),
+                    Err(e) if answered(&e) => None,
+                    Err(e) => return Err(e),
+                }
+            }
+            None => None,
+        };
+        drained.push(Drained { project_id: b.project_id, key_epoch: b.key_epoch, key });
+    }
+    Ok(drained)
+}
+
+/// What `adopt_all` did: whether any project switched, so the list syncs again under the new
+/// keys, and the projects to try again.
+#[derive(Debug, Default, PartialEq)]
+pub struct AdoptedAll {
+    pub switched: bool,
+    pub retry: Vec<Uuid>,
+}
+
+/// D17: every rotated project switched through a box or the escrow when one passes §8.4.
+pub async fn adopt_all(ls_ctx: Signal<LocalStorageState>, ids: &[Uuid], holder: &Holder) -> AdoptedAll {
+    let mut all = AdoptedAll::default();
+    for id in ids {
+        match adopt(ls_ctx, *id, holder).await {
+            Adopted::Switched => all.switched = true,
+            Adopted::Retry => all.retry.push(*id),
+            Adopted::NoKey | Adopted::Deferred => {}
+        }
+    }
+    all
+}
+
+#[cfg(test)]
+#[path = "rotation_scan_tests.rs"]
+mod scan_tests;
 
 #[cfg(test)]
 mod tests {
@@ -581,6 +872,8 @@ mod tests {
         let account_id = Uuid::new_v4();
         let (x, kem) = (vec![1u8; 32], vec![2u8; shared::KEM_PUBLIC_KEY_LENGTH]);
         RotationMember {
+            claim_tag: None,
+            claim_tag_by: None,
             account_id,
             user_id,
             member_key: entry.then(|| member_key_entry(k1, account_id, &x, &kem)).flatten(),
@@ -649,7 +942,7 @@ mod tests {
             ..Default::default()
         };
         let entry = own_member_key_entry(&k1, &genuine, &ak, false).unwrap();
-        let member = RotationMember { account_id: me, user_id: None, public_key: genuine.public_key.clone(), kem_public_key: genuine.kem_public_key.clone(), member_key: Some(entry) };
+        let member = RotationMember { claim_tag: None, claim_tag_by: None, account_id: me, user_id: None, public_key: genuine.public_key.clone(), kem_public_key: genuine.kem_public_key.clone(), member_key: Some(entry) };
         let (to_x, to_kem) = recipient_keys(&k1, &member).expect("the admin boxes to the device's own keys");
         let sealed = seal_box(&to_x, &to_kem, Uuid::nil(), me, 1, &k2).unwrap();
         let boxed = shared::RotationBox { project_id: Uuid::nil(), key_epoch: 1, sealed };
@@ -667,6 +960,33 @@ mod tests {
         assert!(!member_key_current(&on_record, 2, &stamp), "a new epoch is written again");
         on_record.member_key_for = Some("another keypair".into());
         assert!(!member_key_current(&on_record, 1, &stamp), "a new keypair is written again");
+    }
+
+    /// Backlog 33.20: each box names the keys it is sealed to, which the commit compares with the
+    /// recipient's keys as they are then; a member whose entry does not check gets none.
+    #[test]
+    fn each_box_names_the_keys_it_is_sealed_to() {
+        use crate::crypto::public_key_of;
+        use crate::hybrid::{generate_kem_seed, kem_public_key};
+        let (k1, k2, project_id) = (generate_key(), generate_key(), Uuid::new_v4());
+        let (x, seed) = (generate_key(), generate_kem_seed());
+        let (me, lea) = (Uuid::new_v4(), Uuid::new_v4());
+        let (public_key, kem) = (public_key_of(&x), kem_public_key(&seed));
+        let lea_member = RotationMember {
+            claim_tag: None,
+            claim_tag_by: None,
+            account_id: lea,
+            user_id: Some(2),
+            member_key: member_key_entry(&k1, lea, &public_key, &kem),
+            public_key: Some(public_key.clone()),
+            kem_public_key: Some(kem.clone()),
+        };
+        let unchecked = member(&k1, Some(3), false);
+        let boxes = seal_boxes(&k1, &[lea_member, unchecked], me, &[], project_id, 2, &k2);
+        assert_eq!(boxes.len(), 1);
+        assert_eq!(boxes[0].box_key_hash.as_deref(), Some(shared::box_key_hash(&public_key, &kem).as_slice()));
+        let boxed = shared::RotationBox { project_id, key_epoch: 2, sealed: boxes[0].sealed.clone() };
+        assert_eq!(open_box(&x, &seed, project_id, lea, &boxed), Some(k2));
     }
 
     /// A switch clears the member-key mark: the entry for the new epoch is written by the next
@@ -806,6 +1126,195 @@ mod tests {
         assert_eq!(run(Holder::SignedOut), Some((Adopted::NoKey, true, None)), "a link-only device still lands on T10");
     }
 
+    #[derive(Clone)]
+    struct Stub {
+        projects: Result<Vec<AccountProject>, u16>,
+        boxes: Result<Vec<RotationBox>, u16>,
+        project: Result<ProjectDto, u16>,
+    }
+
+    fn status(code: u16) -> ServerFnError {
+        ServerFnError::ServerError { message: errors::PROJECT_KEY_ROTATED.into(), code, details: None }
+    }
+
+    impl AdoptCalls for Stub {
+        async fn account_projects(&self) -> Result<Vec<AccountProject>, ServerFnError> {
+            self.projects.clone().map_err(status)
+        }
+        async fn rotation_boxes(&self) -> Result<Vec<RotationBox>, ServerFnError> {
+            self.boxes.clone().map_err(status)
+        }
+        async fn project(&self, _: Uuid) -> Result<ProjectDto, ServerFnError> {
+            self.project.clone().map_err(status)
+        }
+    }
+
+    /// Bob holds K1; the admin rotated to K2, boxed it to him and serves the row K2 opens, naming K1.
+    struct Rotated {
+        project: Uuid,
+        k1: [u8; 32],
+        k2: [u8; 32],
+        ak: [u8; 32],
+        holder: Holder,
+        boxed: RotationBox,
+        served: ProjectDto,
+    }
+
+    fn rotated() -> Rotated {
+        use crate::crypto::{public_key_of, wrap_kem_seed};
+        use crate::hybrid::{generate_kem_seed, kem_public_key};
+        let (project, k1, k2, ak) = (Uuid::from_u128(42), generate_key(), generate_key(), generate_key());
+        let (x, seed) = (generate_key(), generate_kem_seed());
+        let account = Account {
+            id: Uuid::from_u128(7),
+            public_key: Some(public_key_of(&x)),
+            kem_public_key: Some(kem_public_key(&seed)),
+            private_key: wrap_key(&ak, WrapUse::PrivateKey, &x),
+            kem_private_key: wrap_kem_seed(&ak, &seed),
+            ..Default::default()
+        };
+        let sealed = seal_box(&public_key_of(&x), &kem_public_key(&seed), project, account.id, 1, &k2).unwrap();
+        let mut served = crate::common::test_fixtures::make_project(&k1, project, "Voyage", "EUR");
+        let chained = chained_payload(&k1, &decrypt(&k1, &served.payload).unwrap()).unwrap();
+        served.payload = encrypt(&k2, &chained).unwrap();
+        served.key_epoch = 1;
+        Rotated { project, k1, k2, ak, holder: Holder::Account(Box::new(account), Some(ak)), boxed: RotationBox { project_id: project, key_epoch: 1, sealed }, served }
+    }
+
+    fn escrow(r: &Rotated, key: &[u8; 32]) -> AccountProject {
+        AccountProject {
+            claim_tag: None,
+            claim_tag_by: None,
+            project_id: r.project,
+            user_id: None,
+            key: wrap_key(&r.ak, WrapUse::Escrow(r.project), key),
+            claim_verifier_seeded: true,
+            payment_methods_shared: false,
+            history_has_actors: None,
+            admin: false,
+        }
+    }
+
+    /// One adoption against `stub`, polled once: every answer is ready, and a request outside the
+    /// stub would leave it pending. What it answered, and the entry it left.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn adopt_against(r: &Rotated, stub: Stub) -> (Adopted, LocalStorageProject) {
+        use crate::common::test_fixtures::with_data_dir;
+        use crate::common::write_to_ls;
+        use std::future::Future;
+        use std::task::{Context, Poll, Waker};
+        with_data_dir("adopt_against", |_| {
+            let mut state = LocalStorageState::default();
+            state.projects.push(LocalStorageProject {
+                project_id: r.project,
+                encryption_key: Some(key_to_fragment(&r.k1)),
+                cached_data_version: Some(3),
+                ..Default::default()
+            });
+            write_to_ls(&state);
+            fn app() -> Element {
+                rsx! {}
+            }
+            let mut dom = VirtualDom::new(app);
+            dom.rebuild_in_place();
+            let adopted = dom.in_scope(ScopeId::APP, || {
+                let ls_ctx = Signal::new(read_from_ls());
+                let mut adopting = std::pin::pin!(adopt_through(&stub, ls_ctx, r.project, &r.holder));
+                let Poll::Ready(adopted) = adopting.as_mut().poll(&mut Context::from_waker(Waker::noop())) else {
+                    panic!("a request outside the stub");
+                };
+                adopted
+            });
+            (adopted, read_from_ls().projects.into_iter().find(|p| p.project_id == r.project).unwrap())
+        })
+    }
+
+    /// 33.2 H1, I4: a call that got no answer is no proof that no key reached this device. The
+    /// project keeps its key, its cache and its row, and adoption runs again.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_failed_call_marks_nothing_and_asks_again() {
+        let r = rotated();
+        let answering = Stub { projects: Ok(vec![]), boxes: Ok(vec![r.boxed.clone()]), project: Ok(r.served.clone()) };
+        for code in [500, 502, 503, 408, 429] {
+            for (point, stub) in [
+                ("account projects", Stub { projects: Err(code), boxes: Ok(vec![]), ..answering.clone() }),
+                ("rotation boxes", Stub { boxes: Err(code), ..answering.clone() }),
+                ("project", Stub { project: Err(code), ..answering.clone() }),
+            ] {
+                let (adopted, entry) = adopt_against(&r, stub);
+                assert_eq!(adopted, Adopted::Retry, "{point} {code}");
+                assert!(!entry.key_rotated, "{point} {code}: not marked lost");
+                assert_eq!(entry.cached_data_version, Some(3), "{point} {code}: the cache stays");
+                assert_eq!(key_of(&entry), Some(r.k1), "{point} {code}: the held key stays");
+            }
+        }
+    }
+
+    /// A refusal is an answer: once every call answered and no candidate passes, the project is
+    /// marked lost as before.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn every_call_answered_and_no_key_passing_marks_the_project_lost() {
+        let r = rotated();
+        let stale_escrow = Ok(vec![escrow(&r, &r.k1)]);
+        for (case, stub) in [
+            ("nothing for this account", Stub { projects: Ok(vec![]), boxes: Ok(vec![]), project: Err(500) }),
+            ("only the key held, escrowed", Stub { projects: stale_escrow, boxes: Ok(vec![]), project: Err(500) }),
+            ("boxes refused", Stub { projects: Ok(vec![]), boxes: Err(401), project: Ok(r.served.clone()) }),
+            ("the box key refused", Stub { projects: Ok(vec![]), boxes: Ok(vec![r.boxed.clone()]), project: Err(403) }),
+        ] {
+            let (adopted, entry) = adopt_against(&r, stub);
+            assert_eq!(adopted, Adopted::NoKey, "{case}");
+            assert!(entry.key_rotated, "{case}");
+            assert_eq!(entry.cached_data_version, None, "{case}");
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn the_escrow_switches_the_device_though_the_boxes_call_failed() {
+        let r = rotated();
+        let (adopted, entry) = adopt_against(&r, Stub { projects: Ok(vec![escrow(&r, &r.k2)]), boxes: Err(500), project: Ok(r.served.clone()) });
+        assert_eq!(adopted, Adopted::Switched);
+        assert_eq!(key_of(&entry), Some(r.k2));
+        assert!(!entry.key_rotated);
+    }
+
+    fn settle_commit(r: &Rotated, committed: Result<(), ServerFnError>, project: Result<ProjectDto, u16>) -> Result<(), ServerFnError> {
+        use std::future::Future;
+        use std::task::{Context, Poll, Waker};
+        let stub = Stub { projects: Ok(vec![]), boxes: Ok(vec![]), project };
+        let mut settling = std::pin::pin!(commit_settled(&stub, committed, r.project, &r.k2, &[0, 0]));
+        let Poll::Ready(settled) = settling.as_mut().poll(&mut Context::from_waker(Waker::noop())) else {
+            panic!("a request outside the stub");
+        };
+        settled
+    }
+
+    /// Backlog 33.35: a commit that landed though its answer was lost (a 500 after the commit, a
+    /// timeout) is done once the project row, read with the new key's token, opens under it: the
+    /// device switches instead of aborting and telling the admin it failed.
+    #[test]
+    fn a_commit_whose_answer_was_lost_counts_once_the_new_key_opens_the_project() {
+        let r = rotated();
+        let timeout = ServerFnError::Request(dioxus::fullstack::RequestError::Timeout("after 30s".into()));
+        for lost in [status(500), status(503), timeout] {
+            assert!(settle_commit(&r, Err(lost), Ok(r.served.clone())).is_ok());
+        }
+    }
+
+    #[test]
+    fn a_commit_the_project_does_not_show_stays_failed() {
+        let r = rotated();
+        let mut under_k1 = r.served.clone();
+        under_k1.payload = encrypt(&r.k1, "{}").unwrap();
+        for (case, project) in [("the new token refused", Err(403)), ("no answer, three times", Err(500)), ("another key's row", Ok(under_k1))] {
+            assert!(matches!(settle_commit(&r, Err(status(500)), project), Err(ServerFnError::ServerError { code: 500, .. })), "{case}");
+        }
+        assert!(matches!(settle_commit(&r, Err(status(409)), Ok(r.served.clone())), Err(ServerFnError::ServerError { code: 409, .. })), "a refusal is an answer");
+    }
+
     #[test]
     fn three_names_at_most_then_how_many_more() {
         let names: Vec<String> = (0..30).map(|i| format!("P{i}")).collect();
@@ -829,8 +1338,8 @@ mod tests {
     #[test]
     fn a_rotated_project_keeps_its_row_until_a_key_reaches_it() {
         let syncs = vec![
-            ProjectSync { data_version: -1, project: None, users: None, expenses: None, payments: None, recurring: None, server_date: None, server_time: None, rotated: Some(Uuid::from_u128(1)) },
-            ProjectSync { data_version: 3, project: None, users: None, expenses: None, payments: None, recurring: None, server_date: None, server_time: None, rotated: None },
+            ProjectSync { claim_secret_hash: None, claims: None, data_version: -1, project: None, users: None, expenses: None, payments: None, recurring: None, server_date: None, server_time: None, rotated: Some(Uuid::from_u128(1)) },
+            ProjectSync { claim_secret_hash: None, claims: None, data_version: 3, project: None, users: None, expenses: None, payments: None, recurring: None, server_date: None, server_time: None, rotated: None },
         ];
         assert_eq!(rotated_ids(&syncs), vec![Uuid::from_u128(1)]);
         let mut state = LocalStorageState::default();

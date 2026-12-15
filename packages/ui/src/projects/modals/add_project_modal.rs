@@ -6,7 +6,7 @@ use shared::{
     Account as AccountData, CreatableProject, ProjectPayload, UpsertAccountProject, UserPayload,
 };
 
-use crate::entity_ids::{add_participants, decrypt_row, new_participant};
+use crate::entity_ids::{add_participants, decrypt_row, new_participants, DrawnIds};
 
 use crate::common::creator_proof::new_creator_proof;
 use crate::common::{
@@ -45,7 +45,8 @@ pub fn AddProjectModal(props: AddProjectModalProps) -> Element {
     crate::common::use_modal_focus("add-project-modal");
     let prefill = props.prefill.clone();
     let mut project_name = use_signal(|| prefill.as_ref().map(|p| p.name.clone()).unwrap_or_default());
-    let mut description = use_signal(String::new);
+    // Two steps (docs/plans/onboarding-ux.md, change 16): the project, then the people.
+    let mut on_people = use_signal(|| false);
     let mut emoji: Signal<Option<String>> = use_signal(|| None);
     let mut emoji_open = use_signal(|| false);
     // The project's currency is fixed at creation - every amount in it is stored converted into
@@ -69,6 +70,7 @@ pub fn AddProjectModal(props: AddProjectModalProps) -> Element {
     let mut created: Signal<Option<(Uuid, [u8; 32])>> = use_signal(|| None);
     // The creation a press left unknown, which the next press settles before anything else.
     let unsent: Signal<Option<Uuid>> = use_signal(|| None);
+    let mut participant_ids = use_signal(DrawnIds::default);
 
     let friend_list = use_friend_list();
     let nav = use_navigator();
@@ -99,7 +101,13 @@ pub fn AddProjectModal(props: AddProjectModalProps) -> Element {
 
         let name_val = project_name().trim().to_string();
         if name_val.is_empty() {
+            on_people.set(false);
             error_msg.set(Some(tid!("add-project-name-required")));
+            return;
+        }
+        if !on_people() {
+            error_msg.set(None);
+            on_people.set(true);
             return;
         }
         let me_val = me_name().trim().to_string();
@@ -116,7 +124,6 @@ pub fn AddProjectModal(props: AddProjectModalProps) -> Element {
         loading.set(true);
         error_msg.set(None);
 
-        let desc_val = description().trim().to_string();
         let emoji_val = emoji();
         let currency_val = currency();
         let account = auth_ctx();
@@ -137,7 +144,7 @@ pub fn AddProjectModal(props: AddProjectModalProps) -> Element {
                     let seal = |id, key: &[u8; 32]| {
                         Ok(CreatableProject {
                             id: Some(id),
-                            payload: encrypt_padded_json(key, &new_project_payload(&name_val, &currency_val, &desc_val, emoji_val.as_deref()))?,
+                            payload: encrypt_padded_json(key, &new_project_payload(&name_val, &currency_val, emoji_val.as_deref()))?,
                             claim_verifier: Some(claim_verifier(key).to_vec()),
                             demo,
                             creator_verifier: creator_verifier.clone(),
@@ -159,7 +166,7 @@ pub fn AddProjectModal(props: AddProjectModalProps) -> Element {
             // Step B - create encrypted users, you first
             let names: Vec<String> =
                 std::iter::once(me_val.clone()).chain(others.iter().map(|d| d.name.clone())).collect();
-            let creatables = match names.iter().map(|n| new_participant(&key, project_id, n.clone())).collect::<Result<Vec<_>, _>>() {
+            let creatables = match new_participants(&key, project_id, &names, &mut participant_ids.write()) {
                 Ok(v) => v,
                 Err(e) => { error_msg.set(Some(e)); loading.set(false); return; }
             };
@@ -198,6 +205,7 @@ pub fn AddProjectModal(props: AddProjectModalProps) -> Element {
                 // can be holding one, and `ensure_membership` attaches the label on the project
                 // page this navigates to a line below.
                 let escrowed = upsert_account_project(Json(UpsertAccountProject {
+                    claim_tag: None,
                     project_id,
                     user_id,
                     key: account_key.and_then(|ak| wrap_key(&ak, WrapUse::Escrow(project_id), &key)),
@@ -232,7 +240,7 @@ pub fn AddProjectModal(props: AddProjectModalProps) -> Element {
     };
 
     let on_close = props.on_close;
-    let typed = (project_name(), description(), emoji(), currency(), me_touched(), drafts());
+    let typed = (project_name(), emoji(), currency(), me_touched(), drafts());
     let opened = use_hook(|| typed.clone());
     let dirty = typed != opened;
     let mut discarding = use_signal(|| false);
@@ -243,9 +251,14 @@ pub fn AddProjectModal(props: AddProjectModalProps) -> Element {
             on_close.call(());
         }
     };
+    // Stable across renders: a closure built inline in a branch of the step `if` was freed by the
+    // next render while the bar still held it, and the press panicked (ValueDroppedError).
+    let go_back = use_callback(move |_: ()| on_people.set(false));
+    let close_bar = use_callback(move |_: ()| request_close());
     let taken = taken_names(&me_name(), &[], &[]);
     let invites = invite_count(&drafts.read());
     let ready = can_create(&me_name(), &drafts.read());
+    let named = !project_name().trim().is_empty();
     let (tile, tile_is_emoji) = tile_text(&project_name(), emoji().as_deref());
     let name_required = tid!("add-project-name-required");
     let name_error = error_msg().filter(|e| *e == name_required);
@@ -256,15 +269,27 @@ pub fn AddProjectModal(props: AddProjectModalProps) -> Element {
             class: "modal modal-open modal-bottom sm:modal-middle",
             role: "dialog",
             "data-sheet-dirty": if dirty { "true" },
+            "data-step": if on_people() { "people" } else { "project" },
             aria_modal: "true",
             aria_labelledby: "add-project-modal-title",
             tabindex: "-1",
             div { class: "modal-box max-w-sm p-0 flex flex-col",
-                SheetBar {
-                    close_id: "add-project-close",
-                    task: true,
-                    on_close: move |_| request_close(),
-                    h2 { id: "add-project-modal-title", class: SHEET_TITLE, {tid!("add-project-title")} }
+                if on_people() {
+                    SheetBar {
+                        close_id: "add-project-close",
+                        task: true,
+                        on_back: go_back,
+                        h2 { id: "add-project-modal-title", class: SHEET_TITLE, {tid!("add-project-people-title")} }
+                        StepDots { second: true }
+                    }
+                } else {
+                    SheetBar {
+                        close_id: "add-project-close",
+                        task: true,
+                        on_close: close_bar,
+                        h2 { id: "add-project-modal-title", class: SHEET_TITLE, {tid!("add-project-title")} }
+                        StepDots { second: false }
+                    }
                 }
 
                 form { id: "add-project-fields", class: "flex flex-col flex-1 overflow-hidden", onsubmit: on_submit,
@@ -273,7 +298,8 @@ pub fn AddProjectModal(props: AddProjectModalProps) -> Element {
                     div { id: "add-project-error", role: "alert", class: "alert alert-error text-sm", "{err}" }
                 }
 
-                    div { class: "flex flex-col gap-3",
+                if !on_people() {
+                    div { id: "add-project-step-project", class: "flex flex-col gap-4",
                         div { class: "flex items-end gap-3",
                             div { class: "flex flex-col items-center shrink-0",
                                 span { class: "text-xs font-semibold text-base-content/70 block mb-1", {tid!("emoji-picker-label")} }
@@ -299,8 +325,8 @@ pub fn AddProjectModal(props: AddProjectModalProps) -> Element {
                                     r#type: "text",
                                     enterkeyhint: "next",
                                     aria_required: "true",
-                                    aria_invalid: if error_msg().is_some() && project_name().trim().is_empty() { "true" },
-                                    aria_describedby: if name_error.is_some() { "add-project-name-error" } else if error_msg().is_some() { "add-project-error" } else { "" },
+                                    aria_invalid: if name_error.is_some() { "true" },
+                                    aria_describedby: if name_error.is_some() { "add-project-name-error" } else { "" },
                                     placeholder: tid!("add-project-name-placeholder"),
                                     value: "{project_name}",
                                     oninput: move |e| project_name.set(e.value()),
@@ -321,92 +347,91 @@ pub fn AddProjectModal(props: AddProjectModalProps) -> Element {
                                 },
                             }
                         }
-                        div { class: "flex gap-2",
-                            div { class: "flex-1 min-w-0",
-                                label { class: "text-xs font-semibold text-base-content/70 block mb-1.5", r#for: "add-project-description", {tid!("field-description")} }
+                        div { class: "flex flex-col gap-1.5",
+                            label { class: "text-xs font-semibold text-base-content/70", r#for: "add-project-currency", {tid!("project-currency")} }
+                            CurrencyPicker {
+                                id: "add-project-currency",
+                                value: currency(),
+                                label: tid!("project-currency"),
+                                button_class: "input w-full gap-1 font-medium cursor-pointer",
+                                onchange: move |code| currency.set(code),
+                            }
+                            span { class: "text-xs text-base-content/70", {tid!("add-project-currency-fixed")} }
+                        }
+                    }
+                } else {
+                    div { id: "add-project-step-people", class: "flex flex-col gap-5",
+                        div { class: "flex flex-col gap-1.5",
+                            label { class: "text-xs font-semibold text-base-content/70", r#for: "add-project-me", {tid!("participants-you-badge")} }
+                            label { class: "input w-full",
+                                span { class: "w-7 h-7 rounded-full bg-secondary text-secondary-content flex items-center justify-center text-xs font-semibold flex-shrink-0", aria_hidden: "true",
+                                    {crate::participants::participants_service::initial(&me_name())}
+                                }
                                 input {
-                                    id: "add-project-description",
-                                    class: "input w-full",
+                                    id: "add-project-me",
                                     r#type: "text",
                                     enterkeyhint: "next",
-                                    placeholder: tid!("field-optional"),
-                                    value: "{description}",
-                                    oninput: move |e| description.set(e.value()),
+                                    aria_required: "true",
+                                    autocapitalize: "words",
+                                    autocomplete: "off",
+                                    autocorrect: "off",
+                                    spellcheck: "false",
+                                    placeholder: tid!("add-project-me-placeholder"),
+                                    value: "{me_name}",
+                                    oninput: move |e| {
+                                        me_touched.set(true);
+                                        me_name.set(e.value());
+                                    },
+                                }
+                                span { class: "badge badge-secondary badge-sm", {tid!("participants-you-badge")} }
+                                if creates_admin {
+                                    span { id: "add-project-admin-badge", class: "badge badge-primary badge-sm", {tid!("participants-admin-badge")} }
                                 }
                             }
-                            div { class: "relative",
-                                label { class: "text-xs font-semibold text-base-content/70 block mb-1.5", r#for: "add-project-currency", {tid!("project-currency")} }
-                                CurrencyPicker {
-                                    id: "add-project-currency",
-                                    value: currency(),
-                                    label: tid!("project-currency"),
-                                    button_class: "input w-auto gap-1 font-medium cursor-pointer",
-                                    onchange: move |code| currency.set(code),
+                        }
+
+                        div { class: "flex flex-col gap-2",
+                            div { class: "flex items-center justify-between",
+                                h3 { class: "text-xs font-semibold text-base-content/70", {tid!("participants-with")} }
+                                if !drafts.read().is_empty() {
+                                    span { class: "badge badge-ghost badge-sm", "{drafts.read().len()}" }
                                 }
                             }
-                        }
-                    }
-
-                    div { class: "flex flex-col gap-1.5",
-                        label { class: "text-xs font-semibold text-base-content/70", r#for: "add-project-me", {tid!("participants-you-label")} }
-                        label { class: "input w-full",
-                            span { class: "w-7 h-7 rounded-full bg-secondary text-secondary-content flex items-center justify-center text-xs font-semibold flex-shrink-0", aria_hidden: "true",
-                                {crate::participants::participants_service::initial(&me_name())}
-                            }
-                            input {
-                                id: "add-project-me",
-                                r#type: "text",
-                                enterkeyhint: "next",
-                                aria_required: "true",
-                                autocapitalize: "words",
-                                autocomplete: "off",
-                                autocorrect: "off",
-                                spellcheck: "false",
-                                placeholder: tid!("add-project-participant-placeholder"),
-                                value: "{me_name}",
-                                oninput: move |e| {
-                                    me_touched.set(true);
-                                    me_name.set(e.value());
-                                },
-                            }
-                            span { class: "badge badge-secondary badge-sm", {tid!("participants-you-badge")} }
-                            if creates_admin {
-                                span { id: "add-project-admin-badge", class: "badge badge-primary badge-sm", {tid!("participants-admin-badge")} }
+                            ParticipantsEditor {
+                                drafts,
+                                taken,
+                                friends: friend_list.friends.clone(),
+                                signed_in: friend_list.signed_in,
+                                id_prefix: "add-project",
                             }
                         }
                     }
-
-                    div { class: "flex flex-col gap-2",
-                        div { class: "flex items-center justify-between",
-                            h4 { class: "text-xs font-bold uppercase tracking-wide text-base-content/70", {tid!("participants-others")} }
-                            if !drafts.read().is_empty() {
-                                span { class: "badge badge-ghost badge-sm", "{drafts.read().len()}" }
-                            }
-                        }
-                        ParticipantsEditor {
-                            drafts,
-                            taken,
-                            friends: friend_list.friends.clone(),
-                            signed_in: friend_list.signed_in,
-                            id_prefix: "add-project",
-                            show_empty: true,
-                        }
-                    }
+                }
 
                 } // end scrollable body
                     SheetFooter {
                         on_cancel: move |_| request_close(),
-                        button {
-                            id: "add-project-submit",
-                            r#type: "submit",
-                            class: "btn btn-primary",
-                            disabled: loading() || !ready,
-                            if loading() {
-                                {tid!("creating")}
-                            } else if invites > 0 {
-                                {tid!("add-project-create-invite", count: invites)}
-                            } else {
-                                {tid!("create")}
+                        if on_people() {
+                            button {
+                                id: "add-project-submit",
+                                r#type: "submit",
+                                class: "btn btn-primary",
+                                disabled: loading() || !ready,
+                                if loading() {
+                                    {tid!("creating")}
+                                } else if invites > 0 {
+                                    {tid!("add-project-create-invite", count: invites)}
+                                } else {
+                                    {tid!("create")}
+                                }
+                            }
+                        } else {
+                            button {
+                                id: "add-project-next",
+                                r#type: "submit",
+                                class: "btn btn-primary",
+                                disabled: !named,
+                                {tid!("add-project-next")}
                             }
                         }
                     }
@@ -430,16 +455,71 @@ pub fn AddProjectModal(props: AddProjectModalProps) -> Element {
     }
 }
 
-fn new_project_payload(name: &str, currency: &str, description: &str, emoji: Option<&str>) -> ProjectPayload {
-    let mut payload = ProjectPayload {
-        name: name.to_string(),
-        currency: currency.to_string(),
-        description: if description.is_empty() { None } else { Some(description.to_string()) },
-        status: Some(shared::ProjectStatus::Ongoing),
-        extra: Default::default(),
-    };
+/// Where the sheet is: two dots, the current one drawn long.
+#[component]
+fn StepDots(second: bool) -> Element {
+    let dot = |on: bool| if on { "h-[7px] w-[18px] rounded-full bg-primary" } else { "size-[7px] rounded-full bg-base-300" };
+    rsx! {
+        span { class: "flex items-center gap-[5px] shrink-0 pe-1", aria_hidden: "true",
+            span { class: dot(!second) }
+            span { class: dot(second) }
+        }
+    }
+}
+
+fn new_project_payload(name: &str, currency: &str, emoji: Option<&str>) -> ProjectPayload {
+    let mut payload = ProjectPayload::new_project(name.to_string(), currency.to_string(), None);
     payload.set_emoji(emoji);
     payload
+}
+
+#[cfg(test)]
+mod steps {
+    use super::*;
+    use crate::common::test_dom::{click, form_input, listener_ids, texts};
+    use dioxus::dioxus_core::VirtualDom;
+
+    #[derive(Routable, Clone, PartialEq)]
+    enum Host {
+        #[route("/")]
+        Sheet {},
+    }
+
+    #[component]
+    fn Sheet() -> Element {
+        rsx! { AddProjectModal { on_close: |_| {} } }
+    }
+
+    #[component]
+    fn Harness() -> Element {
+        crate::i18n::use_test_i18n();
+        use_context_provider(|| Signal::new(None::<AccountData>));
+        use_context_provider(|| Signal::new(None::<[u8; 32]>));
+        use_context_provider(|| Signal::new(LocalStorageState::default()));
+        use_context_provider(|| Signal::new(true));
+        use_context_provider(|| Signal::new(None::<InviteRetry>));
+        rsx! { Router::<Host> {} }
+    }
+
+    #[test]
+    fn typing_on_the_second_step_and_going_back_render() {
+        let mut dom = VirtualDom::new(Harness);
+        let first = dom.rebuild_to_vec();
+        let name = listener_ids(&first, "input")[0];
+        dom.runtime().handle_event("input", form_input("Ski"), name);
+        dom.render_immediate_to_vec();
+        let form = listener_ids(&first, "submit")[0];
+        dom.runtime().handle_event("submit", form_input(""), form);
+        let second = dom.render_immediate_to_vec();
+        assert!(texts(&second).iter().any(|t| t == "Participants"), "{:?}", texts(&second));
+        let me = listener_ids(&second, "input")[0];
+        dom.runtime().handle_event("input", form_input("Alice"), me);
+        dom.render_immediate_to_vec();
+        let back = listener_ids(&second, "click")[0];
+        dom.runtime().handle_event("click", click(), back);
+        let first_again = dom.render_immediate_to_vec();
+        assert!(texts(&first_again).iter().any(|t| t == "New project"), "{:?}", texts(&first_again));
+    }
 }
 
 #[cfg(test)]
@@ -484,10 +564,11 @@ mod tests {
 
     #[test]
     fn a_new_project_is_born_with_the_picked_emoji_or_none() {
-        let picked = new_project_payload("Ski", "EUR", "", Some("🎿"));
+        let picked = new_project_payload("Ski", "EUR", Some("🎿"));
         assert_eq!(picked.emoji().as_deref(), Some("🎿"));
         assert_eq!(picked.description, None);
-        assert_eq!(new_project_payload("Ski", "EUR", "Tignes", None).extra.get("emoji"), None);
+        assert_eq!(new_project_payload("Ski", "EUR", None).extra.get("emoji"), None);
+        assert!(picked.gains_debit_receiver() && !picked.predates_gain_rule());
     }
 
     #[test]

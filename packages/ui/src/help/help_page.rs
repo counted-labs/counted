@@ -74,6 +74,13 @@ pub fn HelpPage() -> Element {
                 }
 
                 FaqItem {
+                    question: tid!("help-gain-filter-q"),
+                    answer: rsx! {
+                        p { {tid!("help-gain-filter-a")} }
+                    },
+                }
+
+                FaqItem {
                     question: tid!("help-past-date-q"),
                     answer: rsx! {
                         p { {tid!("help-past-date-a")} }

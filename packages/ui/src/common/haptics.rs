@@ -12,10 +12,13 @@ pub enum Haptic {
     /// A tap on a trigger: a menu or sheet opening, the FAB. Silent on Android, where Material
     /// controls do not buzz on a plain tap.
     Light,
-    /// A gesture crossed a threshold or committed: a row swipe arming, a long press firing.
+    /// A gesture committed: a long press firing.
     Medium,
+    /// A swipe crossed its commit point (`true`) or backed off it (`false`).
+    Threshold(bool),
+    /// An outcome. Never after an action the user confirmed themselves, a delete included: that
+    /// is neither a success nor a warning (D5 in docs/plans/motion.md).
     Success,
-    Warning,
     Error,
 }
 

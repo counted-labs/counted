@@ -25,10 +25,15 @@ const ACCEPT: &str = ".json,application/json,text/plain";
 /// One byte past the limit is read, so a larger file is still refused for its size.
 const READ_AT_MOST: usize = MAX_BYTES + 1;
 
-#[cfg(target_arch = "wasm32")]
 pub async fn pick_json() -> Read {
-    use crate::common::web_dom::{pick_file, PickedFile};
-    match pick_file(ACCEPT, READ_AT_MOST).await {
+    pick_file(ACCEPT, READ_AT_MOST).await
+}
+
+/// At most `max` bytes of a file picked on this device; the apps refuse one past an import's limit.
+#[cfg(target_arch = "wasm32")]
+pub async fn pick_file(accept: &str, max: usize) -> Read {
+    use crate::common::web_dom::PickedFile;
+    match crate::common::web_dom::pick_file(accept, max).await {
         PickedFile::Bytes(bytes) => Read::Bytes(bytes),
         PickedFile::Cancelled => Read::Cancelled,
         PickedFile::Unreadable => Read::Refused(tid!("import-refused-unreadable")),
@@ -43,15 +48,15 @@ const CHUNK_CHARS: usize = 262_144;
 /// input in RSX does nothing on a phone. The bytes come back in base64 chunks, each with its index
 /// and the total, so a lost or reordered message refuses the file instead of corrupting it.
 #[cfg(not(target_arch = "wasm32"))]
-fn pick_js() -> String {
+fn pick_js(accept: &str, max: usize) -> String {
     let raw = CHUNK_CHARS / 4 * 3;
     format!(
         r#"
-        const RAW = {raw}, MAX = {READ_AT_MOST};
+        const RAW = {raw}, MAX = {max};
         return await new Promise((resolve) => {{
             const input = document.createElement('input');
             input.type = 'file';
-            input.accept = '{ACCEPT}';
+            input.accept = '{accept}';
             input.style.cssText = 'position:fixed;left:-10000px;opacity:0';
             document.body.appendChild(input);
             let settled = false, picking = false;
@@ -146,16 +151,16 @@ impl Assembler {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub async fn pick_json() -> Read {
+pub async fn pick_file(accept: &str, max: usize) -> Read {
     crate::common::arm_pick_purge();
-    let read = read_picked().await;
+    let read = read_picked(accept, max).await;
     crate::common::purge_picked();
     read
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-async fn read_picked() -> Read {
-    let mut eval = dioxus::prelude::document::eval(&pick_js());
+async fn read_picked(accept: &str, max: usize) -> Read {
+    let mut eval = dioxus::prelude::document::eval(&pick_js(accept, max));
     let mut assembler = Assembler::default();
     while let Ok(msg) = eval.recv::<ChunkMsg>().await {
         match assembler.push(&msg) {

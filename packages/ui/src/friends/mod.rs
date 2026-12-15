@@ -1,4 +1,5 @@
 mod friend_checklist;
+pub mod friend_pins;
 mod friend_sheets;
 pub mod friends_service;
 mod friends_page;

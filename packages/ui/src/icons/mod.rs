@@ -196,6 +196,25 @@ pub fn PlusIcon(#[props(default = ICON_ACTION)] size: u32) -> Element {
     }
 }
 
+#[component]
+pub fn MinusIcon(#[props(default = ICON_ACTION)] size: u32) -> Element {
+    rsx! {
+        svg {
+            xmlns: "http://www.w3.org/2000/svg",
+            "aria-hidden": "true",
+            width: rem(size),
+            height: rem(size),
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "1.75",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            path { d: "M5 12h14" }
+        }
+    }
+}
+
 /// The open state of a control whose closed state is `PlusIcon` - same stroke weight on purpose,
 /// so the two do not appear to change thickness when a FAB toggles between them.
 #[component]

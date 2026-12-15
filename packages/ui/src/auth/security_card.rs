@@ -1,24 +1,42 @@
 use dioxus::prelude::*;
 use shared::Account;
 
-use crate::auth::account_key::remember;
-use crate::auth::account_rotation::{change_password, compromise_rotation, Rotated};
+use crate::auth::account_rotation::{change_password, compromise_rotation};
 use crate::auth::credentials::password_error_key;
-use crate::common::{error_message, haptic, Flash, Haptic, ListFooter, ListRow, LocalStorageState, RowTile, SheetBar, SheetFooter, SHEET_TITLE};
-use crate::icons::LockIcon;
+use crate::common::{error_message, Flash, ListFooter, ListRow, LocalStorageState, RowTile, SheetBar, SheetFooter, SHEET_TITLE};
+use crate::held_writes::{password_row, password_sent, HeldRow, HELD_PASSWORD};
+use crate::icons::{ClockIcon, LockIcon};
+use crate::server_fault::{account_banner, Banner, ServerFaultBanner};
 use crate::tid;
 
 /// Password, recovery and key rotation (docs/plans/key-lifecycle.md). Shown only once the floor
-/// guarantees every client reads the account master key (`Account.key_lifecycle`).
+/// guarantees every client reads the account master key (`Account.key_lifecycle`). After a day an
+/// account fault points to `on_erase` if rewound, else to the compromise rotation (SPEC 15.10.7 A5,
+/// backlog 0.119, 0.123).
 #[component]
-pub fn SecurityCard(account: Account) -> Element {
+pub fn SecurityCard(account: Account, on_erase: EventHandler<()>) -> Element {
+    let ls_ctx = use_context::<Signal<LocalStorageState>>();
     let mut sheet_open = use_signal(|| false);
+    let mut finish_open = use_signal(|| false);
     let mut new_recovery_key: Signal<Option<String>> = use_signal(|| None);
     let email = account.email.clone();
-    let has_recovery_key = account.has_recovery_key;
+    let securing = ls_ctx.read().securing.contains(&account.id);
+    let retrying = HELD_PASSWORD.read().as_ref().is_some_and(|p| p.account == account.id && p.compromise);
+    let password = password_row(&ls_ctx.read(), HELD_PASSWORD.read().as_ref(), account.id);
+    let fault_since = ls_ctx.read().account_faults.get(&account.id).copied();
+    let rewound = crate::auth::account_key::rewound(account.amk_epoch, ls_ctx.read().amk_epoch_pins.get(&account.id).copied());
+    let fault = fault_since.map(|since| account_banner(since, rewound, shared::time::DateTime::now_utc().unix_secs()));
+    let replace_keys = use_callback(move |_| finish_open.set(true));
+    let (on_ask, ask_label) = match fault {
+        Some(Banner::EraseDevice) => (Some(on_erase), tid!("erase-device-row")),
+        Some(Banner::ReplaceKeys) => (Some(replace_keys), tid!("fault-replace-keys")),
+        _ => (None, String::new()),
+    };
+    let has_recovery_key = account.has_recovery_key || account.recovery_pending_at.is_some();
 
     let footnote = match account.recovery_pending_at {
-        Some(at) => Some(("recovery-key-pending", tid!("settings-recovery-key-pending", when: crate::auth::recovery_ui::format_moment(at)))),
+        Some(at) if account.has_recovery_key => Some(("recovery-key-pending", tid!("settings-recovery-key-pending", when: crate::auth::recovery_ui::format_moment(at)))),
+        Some(at) => Some(("recovery-key-pending", tid!("settings-recovery-key-pending-new", when: crate::auth::recovery_ui::format_moment(at)))),
         None if !account.has_recovery_key => Some(("recovery-key-missing", tid!("settings-recovery-key-footnote"))),
         None => None,
     };
@@ -26,24 +44,64 @@ pub fn SecurityCard(account: Account) -> Element {
     rsx! {
         section { id: "security-card", class: "flex flex-col",
             h2 { class: "list-header", {tid!("settings-security")} }
+            if fault.is_some() {
+                ServerFaultBanner { id: "account-fault", asking: on_ask.is_some(), on_ask, ask_label }
+            }
             ul { class: "list-group", style: "--separator-inset: 3.75rem",
+                if securing {
+                    ListRow {
+                        id: "security-securing",
+                        title: tid!("security-securing"),
+                        chevron: !retrying,
+                        onclick: (!retrying).then(|| EventHandler::new(move |_| finish_open.set(true))),
+                        RowTile { tint: "bg-base-200 text-base-content/70", ClockIcon {} }
+                    }
+                }
                 crate::auth::recovery_ui::RecoveryKeyRow { account: account.clone() }
-                ListRow {
-                    id: "change-password-open",
-                    title: tid!("settings-password"),
-                    chevron: true,
-                    onclick: move |_| sheet_open.set(true),
-                    RowTile { tint: "bg-base-200 text-base-content/70", LockIcon {} }
+                match password {
+                    HeldRow::Pending => rsx! {
+                        ListRow {
+                            id: "change-password-pending",
+                            title: tid!("settings-password"),
+                            subtitle: tid!("expense-pending"),
+                            subtitle_class: "text-tile-amber-content",
+                            RowTile { tint: "bg-tile-amber text-tile-amber-content", ClockIcon {} }
+                        }
+                    },
+                    HeldRow::ToRedo => rsx! {
+                        ListRow {
+                            id: "change-password-redo",
+                            title: tid!("settings-password"),
+                            subtitle: tid!("fault-to-redo"),
+                            subtitle_class: "text-tile-amber-content",
+                            chevron: true,
+                            onclick: move |_| sheet_open.set(true),
+                            RowTile { tint: "bg-tile-amber text-tile-amber-content", LockIcon {} }
+                        }
+                    },
+                    HeldRow::Idle => rsx! {
+                        ListRow {
+                            id: "change-password-open",
+                            title: tid!("settings-password"),
+                            chevron: true,
+                            onclick: move |_| sheet_open.set(true),
+                            RowTile { tint: "bg-base-200 text-base-content/70", LockIcon {} }
+                        }
+                    },
                 }
             }
             if let Some((id, footnote)) = footnote {
                 ListFooter { id, "{footnote}" }
             }
         }
-        if sheet_open() {
+        if sheet_open() || finish_open() {
             ChangePasswordSheet {
                 has_recovery_key,
-                on_close: move |_| sheet_open.set(false),
+                compromised: finish_open(),
+                on_close: move |_| {
+                    sheet_open.set(false);
+                    finish_open.set(false);
+                },
                 on_new_recovery_key: move |key: String| new_recovery_key.set(Some(key)),
             }
         }
@@ -61,9 +119,9 @@ pub fn change_password_error(new: &str, confirm: &str) -> Option<&'static str> {
 /// The switch turns the password change into a compromise rotation, which also replaces the
 /// master key and the keypair.
 #[component]
-fn ChangePasswordSheet(has_recovery_key: bool, on_close: EventHandler<()>, on_new_recovery_key: EventHandler<String>) -> Element {
+fn ChangePasswordSheet(has_recovery_key: bool, compromised: bool, on_close: EventHandler<()>, on_new_recovery_key: EventHandler<String>) -> Element {
     crate::common::use_modal_focus("change-password-sheet");
-    let mut compromise = use_signal(|| false);
+    let mut compromise = use_signal(|| compromised);
     let auth = use_context::<Signal<Option<Account>>>();
     let key_ctx = use_context::<Signal<Option<[u8; 32]>>>();
     let ls_ctx = use_context::<Signal<LocalStorageState>>();
@@ -90,14 +148,11 @@ fn ChangePasswordSheet(has_recovery_key: bool, on_close: EventHandler<()>, on_ne
                 change_password(&current_val, &new_val).await
             };
             match changed {
-                Ok(Rotated { account, master, recovery_key }) => {
-                    let (mut auth, mut key_ctx) = (auth, key_ctx);
-                    remember(ls_ctx, &account, &master);
-                    key_ctx.set(Some(master));
-                    auth.set(Some(account));
-                    haptic(Haptic::Success);
-                    let done = if compromise { tid!("compromised-done") } else { tid!("change-password-done") };
-                    flash.set(Some(Flash::ok(done)));
+                Ok(changed) => {
+                    let (done, recovery_key) = password_sent(ls_ctx, auth, key_ctx, compromise, changed);
+                    if let Some(done) = done {
+                        flash.set(Some(Flash::ok(tid!(done))));
+                    }
                     on_close.call(());
                     if let Some(key) = recovery_key {
                         on_new_recovery_key.call(key);
@@ -225,9 +280,10 @@ fn ChangePasswordSheet(has_recovery_key: bool, on_close: EventHandler<()>, on_ne
     }
 }
 
-/// After a compromise rotation: the replacement recovery key, shown once, in effect in 72 hours.
+/// After a compromise rotation: the replacement recovery key, shown once, in effect at once from a
+/// trusted session, else 72 hours later (key-replacement.md §4.2).
 #[component]
-fn NewRecoveryKeySheet(key_text: String, email: String, on_close: EventHandler<()>) -> Element {
+pub(crate) fn NewRecoveryKeySheet(key_text: String, email: String, on_close: EventHandler<()>) -> Element {
     crate::common::use_modal_focus("new-recovery-key-sheet");
     rsx! {
         div {
@@ -266,6 +322,56 @@ mod tests {
         assert_eq!(change_password_error("short", "short"), Some("error-password-too-short"));
         assert_eq!(change_password_error("long enough pass", "long enough pasS"), Some("change-password-mismatch"));
         assert_eq!(change_password_error("long enough pass", "long enough pass"), None);
+    }
+
+    #[component]
+    fn Card(account: Account, state: LocalStorageState) -> Element {
+        crate::i18n::use_test_i18n();
+        use_context_provider(|| Signal::new(state.clone()));
+        use_context_provider(|| Signal::new(None::<[u8; 32]>));
+        rsx! {
+            SecurityCard { account, on_erase: |_| {} }
+        }
+    }
+
+    /// Backlog 0.124: a write refused with `ACCOUNT_KEY_CHANGED` that re-reads a rewound account
+    /// hands it to the card, which points to Erase this device without waiting for the next start.
+    #[test]
+    fn a_rewound_account_a_refused_write_read_points_to_erasing_this_device() {
+        use crate::auth::account_key::{settled_account, Reconciled};
+        let id = uuid::Uuid::from_u128(7);
+        let read_before = Account { id, amk_epoch: 3, key_lifecycle: true, ..Default::default() };
+        let served = Account { amk_epoch: 2, ..read_before.clone() };
+        let state = LocalStorageState {
+            account_faults: [(id, shared::time::DateTime::now_utc().unix_secs() - 2 * 86_400)].into(),
+            amk_epoch_pins: [(id, 3)].into(),
+            ..Default::default()
+        };
+        let account = settled_account(served, &Reconciled::Rewound).unwrap_or(read_before);
+        let mut dom = dioxus::dioxus_core::VirtualDom::new_with_props(Card, CardProps { account, state });
+        let shown = crate::common::test_dom::texts(&dom.rebuild_to_vec());
+        assert!(shown.iter().any(|t| t == "Erase this device"), "{shown:?}");
+    }
+
+    /// Backlog 0.123: a keypair fault, served at the pinned epoch, offers to replace the keys after a
+    /// day and waits before.
+    #[test]
+    fn a_keypair_fault_offers_to_replace_the_keys_after_a_day() {
+        let id = uuid::Uuid::from_u128(7);
+        let account = Account { id, amk_epoch: 1, key_lifecycle: true, ..Default::default() };
+        let shown = |age: i64| {
+            let state = LocalStorageState {
+                account_faults: [(id, shared::time::DateTime::now_utc().unix_secs() - age)].into(),
+                amk_epoch_pins: [(id, 1)].into(),
+                ..Default::default()
+            };
+            let mut dom = dioxus::dioxus_core::VirtualDom::new_with_props(Card, CardProps { account: account.clone(), state });
+            crate::common::test_dom::texts(&dom.rebuild_to_vec())
+        };
+        let later = shown(2 * 86_400);
+        assert!(later.iter().any(|t| t == "Replace keys") && !later.iter().any(|t| t == "Erase this device"), "{later:?}");
+        let before = shown(3_600);
+        assert!(before.iter().any(|t| t == "Waiting") && !before.iter().any(|t| t == "Replace keys"), "{before:?}");
     }
 
     #[test]

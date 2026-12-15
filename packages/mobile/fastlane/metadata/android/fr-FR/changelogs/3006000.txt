@@ -1,0 +1,6 @@
+• Gains : un gain compte désormais contre la personne qui l’a reçu, qui doit leur part aux autres. Les soldes des groupes concernés changent, archivés compris
+• Un groupe soldé peut de nouveau afficher des dettes : réglez-les par un transfert
+• Si vous aviez inversé les personnes d’un gain pour compenser, remettez-les dans le bon sens
+• Les totaux déduisent les gains
+• Import Tricount : les revenus deviennent des gains
+• Petites corrections et améliorations
