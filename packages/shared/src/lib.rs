@@ -3477,12 +3477,16 @@ pub struct ProjectRef {
     pub project_id: Uuid,
 }
 
-/// `POST /requests/ack`: the client has the answer to the write it sent under this `Idempotency-Key`,
-/// so the server drops its outcome (backlog 33.36).
+/// `POST /requests/ack`: the client has the answers to the writes it sent under these `Idempotency-Key`s,
+/// so the server drops their outcomes (backlog 33.36), in one request for every answer of a second (33.72).
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct RequestAck {
-    pub request_id: Uuid,
+    #[serde(default)]
+    pub request_ids: Vec<Uuid>,
+    /// The one id 3.6.0 sends, built by F-Droid from `mobile-v3.6.0`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_id: Option<Uuid>,
 }
 
 /// `PUT /account/projects/member-key`: this account's directory entry for the project.

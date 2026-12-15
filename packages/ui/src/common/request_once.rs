@@ -207,12 +207,30 @@ fn unanswered(e: &ServerFnError) -> bool {
     }
 }
 
+thread_local! {
+    static ANSWERED: RefCell<Vec<Uuid>> = const { RefCell::new(Vec::new()) };
+}
+
+/// One acknowledgement for every answer of the next second, so a burst of writes never doubles
+/// against nginx's `req_limit` (backlog 33.72).
+const ACK_WINDOW_MS: u32 = 1_000;
+
+fn queue_ack(id: Uuid) -> bool {
+    ANSWERED.with(|a| {
+        let mut a = a.borrow_mut();
+        a.push(id);
+        a.len() == 1
+    })
+}
+
 fn acknowledge(id: Uuid) {
-    if dioxus::core::Runtime::try_current().is_none() {
+    if dioxus::core::Runtime::try_current().is_none() || !queue_ack(id) {
         return;
     }
     dioxus::core::spawn_forever(async move {
-        let _ = acknowledge_request(Json(shared::RequestAck { request_id: id })).await;
+        super::sleep(ACK_WINDOW_MS).await;
+        let request_ids = ANSWERED.with(|a| std::mem::take(&mut *a.borrow_mut()));
+        let _ = acknowledge_request(Json(shared::RequestAck { request_ids, request_id: None })).await;
     });
 }
 
@@ -293,6 +311,16 @@ mod tests {
     use super::*;
 
     in_memory!(u8, u32);
+
+    #[test]
+    fn only_the_first_answer_of_a_window_sends_and_the_rest_ride_with_it() {
+        let (a, b, c) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        assert!(queue_ack(a));
+        assert!(!queue_ack(b));
+        assert_eq!(ANSWERED.with(|q| std::mem::take(&mut *q.borrow_mut())), vec![a, b]);
+        assert!(queue_ack(c), "a new window once the last one was sent");
+        ANSWERED.with(|q| q.borrow_mut().clear());
+    }
 
     fn refused(code: u16, message: &str) -> ServerFnError {
         ServerFnError::ServerError { message: message.to_string(), code, details: None }
