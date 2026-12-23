@@ -32,6 +32,7 @@ fn entries_for(users: &[User], names: &[String], side: &Side, total: f64, rotati
                 checked: amount.is_some(),
                 amount: amount.unwrap_or(0.0),
                 shares: if side.exact { amount.map_or(0.0, |_| 1.0) } else { weight.unwrap_or(0.0) },
+                fixed: false,
             }
         })
         .collect()

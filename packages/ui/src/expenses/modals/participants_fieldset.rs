@@ -2,9 +2,10 @@ use dioxus::prelude::*;
 use crate::tid;
 use shared::sums_to_total;
 
-use super::super::helpers::expense_form_helpers::{parse_amount, redistribute, switch_share_mode, toggle_all, toggle_entry, UserEntry};
+use super::super::helpers::expense_form_helpers::{parse_amount, redistribute, switch_share_mode, toggle_all, toggle_entry, type_amount, unfix, UserEntry};
 use super::amount_input::AmountInput;
-use crate::common::{initials, user_color_class, Avatar, SizeClass};
+use crate::common::{haptic, initials, user_color_class, Avatar, Haptic, SizeClass};
+use crate::icons::LockIcon;
 
 /// Same filter as `active_amounts` in `expense_modal_helpers`, so what is displayed is exactly
 /// what submitting would validate.
@@ -83,6 +84,8 @@ pub fn ParticipantsFieldset(props: ParticipantsFieldsetProps) -> Element {
                         let checked = entries().get(i).map(|e| e.checked).unwrap_or(false);
                         let amount_val = entries().get(i).map(|e| e.amount).unwrap_or(0.0);
                         let shares_val = entries().get(i).map(|e| e.shares).unwrap_or(0.0);
+                        let fixed = entries().get(i).is_some_and(|e| e.fixed);
+                        let field_id = format!("{}-amount-{i}", props.id);
                         let sm = share_mode();
                         rsx! {
                             div { class: "flex items-center gap-3 min-h-11",
@@ -126,17 +129,37 @@ pub fn ParticipantsFieldset(props: ParticipantsFieldsetProps) -> Element {
                                         },
                                     }
                                 } else {
+                                    if fixed {
+                                        button {
+                                            r#type: "button",
+                                            class: "btn btn-ghost btn-sm btn-square text-base-content/70",
+                                            aria_label: tid!("participants-unfix", name: name.clone()),
+                                            onclick: {
+                                                let field_id = field_id.clone();
+                                                move |_| {
+                                                    haptic(Haptic::Light);
+                                                    // The button goes with the fix: a keyboard user keeps the focus on the row, a finger
+                                                    // gets no keyboard raised.
+                                                    #[cfg(target_arch = "wasm32")]
+                                                    if !crate::common::web_dom::coarse_pointer() {
+                                                        crate::common::web_dom::focus_field(&field_id);
+                                                    }
+                                                    #[cfg(not(target_arch = "wasm32"))]
+                                                    let _ = &field_id;
+                                                    unfix(&mut entries.write(), i, total());
+                                                }
+                                            },
+                                            LockIcon { size: 16 }
+                                        }
+                                    }
                                     AmountInput {
+                                        id: field_id,
                                         class: "input input-sm w-28 text-right tabular-nums",
                                         aria_label: tid!("participants-amount-for", name: name.clone()),
                                         value: amount_val,
                                         oninput: move |raw: String| {
                                             let Some(v) = parse_amount(&raw) else { return };
-                                            let mut e = entries.write();
-                                            if let Some(entry) = e.get_mut(i) {
-                                                entry.amount = v;
-                                                entry.checked = v > 0.0;
-                                            }
+                                            type_amount(&mut entries.write(), i, v, total());
                                         },
                                     }
                                 }
@@ -145,8 +168,8 @@ pub fn ParticipantsFieldset(props: ParticipantsFieldsetProps) -> Element {
                     }
                 }
             }
-            // Every path but a hand-typed amount goes through `redistribute`, which is exact - so
-            // this only lights up when a row is edited by hand.
+            // Exact while one ticked row is not fixed: this lights up when the fixed rows exceed the
+            // total or every ticked row is fixed (backlog 16.35).
             {
                 let amounts = checked_amounts(&entries());
                 let sum: f64 = amounts.iter().sum();
@@ -205,6 +228,7 @@ mod tests {
                     checked: false,
                     amount: 0.0,
                     shares: 0.0,
+                    fixed: false,
                 })
                 .collect::<Vec<_>>()
         });
@@ -297,18 +321,52 @@ mod tests {
         }
     }
 
-    /// A value the split moved from outside must still replace what was typed.
+    /// A value the split moved from outside must still replace what was typed: the lock frees the
+    /// typed row and it takes its even share again (backlog 16.35).
     #[test]
     fn a_redistributed_amount_replaces_the_typed_draft() {
         let (mut dom, spy, ids) = harness(false);
 
-        dom.runtime().handle_event("input", form_input("7."), ids[FIELD_0]);
-        dom.render_immediate_to_vec();
         dom.runtime().handle_event("input", form_input("on"), ids[CHECKBOX_1]);
+        dom.render_immediate_to_vec();
+        dom.runtime().handle_event("input", form_input("7."), ids[FIELD_0]);
+        let m = dom.render_immediate_to_vec();
+        let lock = listener_ids(&m, "click");
+        assert_eq!(lock.len(), 1, "the typed row shows its lock");
+        dom.runtime().handle_event("click", click(), lock[0]);
         let m = dom.render_immediate_to_vec();
 
         assert_eq!(spy.borrow()[0], (true, 15.0, 0.0));
         assert_eq!(value_writes(&m, ids[FIELD_0]).last().map(String::as_str), Some("15"));
+
+        dom.runtime().handle_event("input", form_input("20"), ids[FIELD_1]);
+        dom.render_immediate_to_vec();
+        assert_eq!(spy.borrow()[0], (true, 10.0, 0.0), "the freed row takes what the typed one leaves");
+    }
+
+    #[test]
+    fn a_typed_amount_leaves_the_rest_to_the_other_ticked_row() {
+        let (mut dom, spy, ids) = harness(false);
+
+        dom.runtime().handle_event("input", form_input("on"), ids[CHECKBOX_1]);
+        dom.render_immediate_to_vec();
+        dom.runtime().handle_event("input", form_input("12"), ids[FIELD_0]);
+        let m = dom.render_immediate_to_vec();
+
+        assert_eq!(*spy.borrow(), vec![(true, 12.0, 0.0), (true, 18.0, 0.0)]);
+        assert!(!rendered(&m).contains("over") && !rendered(&m).contains("left"), "balanced: {}", rendered(&m));
+    }
+
+    #[test]
+    fn ticking_a_row_leaves_a_typed_amount_alone() {
+        let (mut dom, spy, ids) = harness(false);
+
+        dom.runtime().handle_event("input", form_input("7"), ids[FIELD_0]);
+        dom.render_immediate_to_vec();
+        dom.runtime().handle_event("input", form_input("on"), ids[CHECKBOX_1]);
+        dom.render_immediate_to_vec();
+
+        assert_eq!(*spy.borrow(), vec![(true, 7.0, 0.0), (true, 23.0, 0.0)]);
     }
 
     #[test]

@@ -53,12 +53,9 @@ pub fn InviteFriendsModal(props: InviteFriendsModalProps) -> Element {
             .map(|all| {
                 all.iter()
                     .filter(|f| selected().contains(&f.account_id))
-                    .map(|f| Invitee {
-                        friend: f.clone(),
-                        user_id: preselected
-                            .iter()
-                            .find(|i| i.friend.account_id == f.account_id)
-                            .and_then(|i| i.user_id),
+                    .map(|f| {
+                        let before = preselected.iter().find(|i| i.friend.account_id == f.account_id);
+                        Invitee { friend: f.clone(), user_id: before.and_then(|i| i.user_id), participant: before.and_then(|i| i.participant) }
                     })
                     .collect()
             })

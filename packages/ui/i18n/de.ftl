@@ -196,6 +196,7 @@ erase-device-unreachable = Konnte nicht prüfen, ob deine Projekte in deinem Kon
 erase-device-at-risk = Diese Projekte sind nicht in deinem Konto und gehen verloren. Um sie zu behalten, brich ab und kopiere zuerst ihren Link:
 erase-device-unconfirmed = Ein auf diesem Gerät erstelltes Projekt wurde vom Server nicht bestätigt. Falls es existiert, hat nur dieses Gerät seinen Schlüssel, und durch das Löschen geht es endgültig verloren.
 erase-device-unconfirmed-other-account = Es wurde mit einem anderen Konto erstellt: Um es zu behalten, melde dich zuerst mit diesem Konto an.
+erase-device-unfinished = Die Sicherung ist nicht abgeschlossen: Nach dem Löschen kann dieses Gerät sie nicht mehr abschließen.
 erase-device-confirm = Löschen und abmelden
 erase-device-confirm-anyway = Trotzdem löschen
 erase-device-erasing = Wird gelöscht…
@@ -277,6 +278,7 @@ add = Hinzufügen
 create = Erstellen
 creating = Wird erstellt…
 edit = Bearbeiten
+duplicate = Duplizieren
 leave = Verlassen
 close = Schließen
 paste = Einfügen
@@ -666,6 +668,7 @@ expenses-search-summary =
     } · { $total } · alle Monate
 participants-shares-for = Anteile von { $name }
 participants-amount-for = Betrag für { $name }
+participants-unfix = Betrag für { $name } entsperren
 reimbursement-add = Ausgleich hinzufügen
 project-forget = Aus meiner Liste entfernen
 project-history-title = Verlauf
@@ -921,7 +924,8 @@ reimbursements-empty-title = Alles beglichen!
 reimbursement-record = Begleichen
 settlement-recorded = Ausgleich gespeichert.
 reimbursement-pay-with = Bezahlen
-reimbursement-pay-shared-by = Geteilt von { $name } - prüfe vor dem Senden den Empfängernamen, den deine App anzeigt.
+reimbursement-pay-shared-by-title = Geteilt von { $name }
+reimbursement-pay-check-recipient = Prüfe vor dem Senden den Empfängernamen, den deine App anzeigt.
 reimbursement-pay-title = { $name } bezahlen
 reimbursements-mine-title = Du schuldest
 reimbursements-others-title = Andere Rückzahlungen
@@ -999,7 +1003,7 @@ history-by = Von { $name }
 notifications-label = Benachrichtigungen
 notifications-title = Benachrichtigungen
 notifications-empty = Nichts Neues
-notifications-reminder = { $from }: Du schuldest { $amount } in { $project }
+notifications-reminder = Du schuldest { $amount } in { $project }
 
 ### Friends
 
@@ -1007,7 +1011,6 @@ friends-title = Freunde
 friends-anonymous-body = Freunde sind an dein Konto gebunden. Melde dich an, um Personen hinzuzufügen und sie ohne Link in deine Projekte einzuladen.
 friends-add-title = Freund hinzufügen
 friends-add-from-project = Als Freund hinzufügen
-friends-add-short = Hinzufügen
 friends-status-friend = Befreundet
 friends-status-sent = Gesendet
 friends-request-sent = Anfrage gesendet
@@ -1304,7 +1307,6 @@ error-recovery-key-held = Dieser neue Schlüssel ist noch nicht aktiv.
 error-project-key-required = Dieses Projekt braucht seinen Schlüssel. Öffne es erneut über seinen Freigabelink.
 names-or = { $first } oder { $last }
 participants-admin-badge = Admin
-edit-project-admins = Admins: { $count }
 edit-project-succession = Verlässt der letzte Admin das Projekt, wird das Mitglied mit Konto Admin, das am längsten dabei ist.
 member-sheet-account = Mitglied mit Konto
 member-actions = Aktionen für { $name }
@@ -1387,6 +1389,12 @@ rotation-names-and-others =
     }
 rotation-confirm-remove = Entfernen und Schlüssel ändern
 rotation-confirm-rotate = Schlüssel ändern
+claims-reset = Wer-ist-wer zurücksetzen
+claims-reset-title = Wer-ist-wer zurücksetzen?
+claims-reset-body = Jedes Mitglied bestätigt erneut, welche Person es ist.
+claims-reset-first = Setze zuerst Wer-ist-wer zurück
+claims-unsynced = Warte auf eine Synchronisierung
+claims-readable = Wer-ist-wer ist wieder lesbar
 rotation-sealed =
     { $count ->
         [one] { $shown } Eintrag neu verschlüsselt
@@ -1409,6 +1417,9 @@ rotation-new-link =
     }
 rotation-link-renewed = Der Link wurde erfolgreich erneuert.
 security-securing = Wird gesichert…
+login-securing-finish = Schließe sie auf dem Gerät ab, das du verwendet hast.
+login-securing-recovery = Wiederherstellungsschlüssel nutzen
+login-securing-reset = Passwort zurücksetzen
 security-recovery-check = Zu prüfen
 fault-title = Serverproblem
 fault-waiting = Wartet
@@ -1417,6 +1428,8 @@ fault-replace-keys = Schlüssel ersetzen
 fault-ask-message = Kannst du mir den Link zu „{ $name }“ nochmal schicken?
 fault-to-redo = Erneut machen
 fault-redo-remove = { $name } entfernen
+manifest-key-change = Schlüssel wird gewechselt
+manifest-member-check = Warten auf ein Mitglied
 history-key-changed = Projektschlüssel geändert
 history-member-removed = { $name } gehört nicht mehr zum Projekt
 project-rotated-row-hint = Der Schlüssel wurde geändert. Frag nach dem neuen Link.
@@ -1434,7 +1447,7 @@ settings-recovery-key-replacing = Ersetzung ausstehend
 settings-password = Passwort
 settings-recovery-key-footnote = Ohne Wiederherstellungsschlüssel löscht ein vergessenes Passwort deine Einstellungen, Zahlungsdaten und Freundescodes.
 erase-device-row = Dieses Gerät löschen
-erase-device-row-hint = Meldet dich ab und behält nur die Sprache.
+erase-device-row-hint = Meldet dich ab und löscht die auf diesem Gerät gespeicherten Daten.
 account-delete-hint = Sofort und endgültig.
 settings-open-source = Open Source, AGPL-3.0
 settings-upsell-short = Ohne Konto bleiben deine Projekte auf diesem Gerät. Mit Konto folgen sie dir überallhin, verschlüsselt.
@@ -1463,11 +1476,10 @@ friends-pending = Ausstehend
 friends-from-project = Aus einem Projekt
 friends-accept-label = Anfrage von { $email } annehmen
 friends-decline-label = Anfrage von { $email } ablehnen
-friends-add-hint-short = Hat die Person ein Konto, sieht sie deine Anfrage. Sonst sag ihr Bescheid.
 friends-send = Senden
 friends-sent-hint = Noch kein Konto? Sag Bescheid: Die Nachricht lädt die Person ein, sich mit dieser Adresse zu registrieren.
 friends-mail-checkbox = Zusätzlich eine Einladung per E-Mail senden
-friends-mail-helper = E-Mails sind nicht Ende-zu-Ende-verschlüsselt: Deine Adresse und die der Person laufen über unseren E-Mail-Dienstleister, und die Person sieht deine Adresse. Prüf die Adresse genau.
+friends-mail-helper = Die E-Mail ist nicht Ende-zu-Ende-verschlüsselt und wird von unserem Dienstleister verarbeitet. Deine Adresse steht in der gesendeten E-Mail.
 friends-mail-learn-more = Mehr erfahren
 friends-sent-mail-hint = Counted schreibt dieser Adresse eine E-Mail, außer sie hat kürzlich eine Einladung erhalten oder sich abgemeldet.
 friends-sent-private-hint = Nichts hat die Verschlüsselung verlassen.
@@ -1711,6 +1723,14 @@ badge-anniversaire-how = Jahre bei Counted: { $years }
 badge-shown-note = Es sagt nichts über die Zuverlässigkeit einer Person aus und gibt keine Rechte im Projekt.
 members-title = Mitglieder
 members-hint = Tippe auf ein Abzeichen, um die Details zu sehen.
+members-add = Hinzufügen
+members-share-link = Link teilen
+members-add-confirm = { $count } hinzufügen
+members-added = { $count ->
+    [one] Mitglied hinzugefügt
+   *[other] { $count } Mitglieder hinzugefügt
+}
+members-add-friend = Freund
 
 # First project (docs/plans/onboarding-ux.md)
 onboarding-question = Womit anfangen?

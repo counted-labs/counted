@@ -15,7 +15,7 @@ use shared::{
 };
 use uuid::Uuid;
 
-use crate::common::{adopt_project_key, answered, is_rate_limited, update_ls_if_changed, LocalStorageState};
+use crate::common::{adopt_project_key, answered, is_invitation_gone_error, is_rate_limited, update_ls_if_changed, LocalStorageState};
 use crate::crypto::{
     claim_token, decrypt, encrypt_padded_json_within, key_fingerprint, open_kem_seed, open_wrap, public_key_of,
     unwrap_key, WrapUse,
@@ -31,7 +31,8 @@ use super::friend_pins;
 const INVITE_CONTEXT: &[u8] = b"counted-invite-v1";
 
 /// What a hybrid invitation box holds: the key, and which project, sender and recipient it is for,
-/// so a box re-served for another project or account is refused (security-fixes §5).
+/// so a box re-served for another project or account is refused (security-fixes §5), and from
+/// backlog 25.64 the entity id of the participant the sender preselects (SPEC 15.2).
 #[derive(Serialize, Deserialize)]
 struct InviteKey {
     #[serde(rename = "use")]
@@ -40,6 +41,8 @@ struct InviteKey {
     from: Uuid,
     to: Uuid,
     key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    participant: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -373,7 +376,8 @@ pub async fn add_from_project(
     account_key: &[u8; 32],
 ) -> Result<(), ServerFnError> {
     let label = write_label(account_key, participant_name)?;
-    let sent = request_from_project(Json(FriendRequestFromProject { claim_tag: None, project_id, user_id: Some(user_id), label, amk_epoch: crate::auth::account_key::held_amk_epoch() })).await;
+    let claim_tag = crate::common::claim_tags::in_store(project_id, Some(user_id), crate::common::claim_tags::held_tag);
+    let sent = request_from_project(Json(FriendRequestFromProject { claim_tag, project_id, user_id: Some(user_id), label, amk_epoch: crate::auth::account_key::held_amk_epoch() })).await;
     crate::auth::account_key::note(&sent);
     sent
 }
@@ -472,23 +476,33 @@ pub fn private_key_is_typed(account: &Account, account_key: &[u8; 32]) -> bool {
         .is_some_and(|u| u.typed)
 }
 
-/// A friend to invite, and the participant created for them when there is one.
+/// A friend to invite, and the participant created for them when there is one: its row, and the
+/// entity id it is bound to, which the invitation seals.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Invitee {
     pub friend: Friend,
     pub user_id: Option<i32>,
+    pub participant: Option<Uuid>,
 }
 
-/// Who sends invitations from this device.
+impl Invitee {
+    pub fn of(friend: Friend, key: &[u8; 32], created: Option<&shared::User>) -> Self {
+        let participant = created.and_then(|u| crate::entity_ids::bound_eid(key, u));
+        Invitee { friend, user_id: created.map(|u| u.id), participant }
+    }
+}
+
+/// Who sends invitations from this device, and the master key its own copies are sealed under.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Sender {
     pub account_id: Uuid,
     pub private: [u8; 32],
+    pub master: [u8; 32],
 }
 
 pub fn sender(account: &Account, account_key: &[u8; 32], state: &LocalStorageState) -> Option<Sender> {
     let private = my_private_key(account, account_key, state.raw_wraps_ok(account.id))?;
-    Some(Sender { account_id: account.id, private })
+    Some(Sender { account_id: account.id, private, master: *account_key })
 }
 
 /// What was not sent: `failed` can be sent again; `waiting` friends have no ML-KEM key yet, which
@@ -512,13 +526,27 @@ pub enum Unboxed {
 }
 
 /// The project key for one friend, in the hybrid box only, whatever the server reports (SPEC 14.3):
-/// sealed to both pinned keys and typed with project, sender and recipient.
-pub fn box_for(sender: &Sender, project_id: Uuid, friend: &Friend, project_key: &[u8; 32]) -> Result<HybridBox, Unboxed> {
+/// sealed to both pinned keys and typed with project, sender and recipient, and the participant
+/// preselected for them.
+pub fn box_for(sender: &Sender, project_id: Uuid, friend: &Friend, project_key: &[u8; 32], participant: Option<Uuid>) -> Result<HybridBox, Unboxed> {
     let public = friend.public_key.as_deref().ok_or(Unboxed::Failed)?;
     let kem = friend.kem_public_key.as_deref().ok_or(Unboxed::Waiting)?;
-    let typed = InviteKey { use_: "invite".into(), project: project_id, from: sender.account_id, to: friend.account_id, key: URL_SAFE_NO_PAD.encode(project_key) };
-    let plaintext = serde_json::to_vec(&typed).map_err(|_| Unboxed::Failed)?;
+    let plaintext = invite_plaintext(project_id, sender.account_id, friend.account_id, project_key, participant).ok_or(Unboxed::Failed)?;
     seal_auth(&sender.private, public, kem, INVITE_CONTEXT, &plaintext).ok_or(Unboxed::Failed)
+}
+
+fn invite_plaintext(project: Uuid, from: Uuid, to: Uuid, project_key: &[u8; 32], participant: Option<Uuid>) -> Option<Vec<u8>> {
+    let participant = participant.map(|p| p.hyphenated().to_string());
+    serde_json::to_vec(&InviteKey { use_: "invite".into(), project, from, to, key: URL_SAFE_NO_PAD.encode(project_key), participant }).ok()
+}
+
+/// One friend's invitation as sent: the box, the participant's row the server still checks until
+/// S6, and the copy for this account's devices, bound to the project and the invitee. No clear
+/// claim tag.
+fn invitation_for(sender: &Sender, project_id: Uuid, invitee: &Invitee, hybrid: HybridBox) -> CreatableProjectInvitation {
+    let to = invitee.friend.account_id;
+    let sender_copy = invitee.participant.and_then(|p| super::invite_participant::seal_copy(&sender.master, project_id, to, p));
+    CreatableProjectInvitation { claim_tag: None, to_account_id: to, key: None, hybrid: Some(hybrid), user_id: invitee.user_id, sender_copy }
 }
 
 /// One invitation per friend, each carrying the key boxed to that friend, all in one request.
@@ -535,7 +563,7 @@ pub async fn invite_each(
     };
     let (mut boxed, mut unsent) = (Vec::new(), Unsent::default());
     for invitee in invitees {
-        let hybrid = match box_for(&sender, project_id, &invitee.friend, project_key) {
+        let hybrid = match box_for(&sender, project_id, &invitee.friend, project_key, invitee.participant) {
             Ok(sealed) => sealed,
             Err(Unboxed::Failed) => {
                 unsent.failed.push(invitee.clone());
@@ -546,7 +574,7 @@ pub async fn invite_each(
                 continue;
             }
         };
-        let invitation = CreatableProjectInvitation { claim_tag: None, to_account_id: invitee.friend.account_id, key: None, hybrid: Some(hybrid), user_id: invitee.user_id };
+        let invitation = invitation_for(&sender, project_id, invitee, hybrid);
         // One by one, a friend named twice kept the later invitation; the batch refuses a repeat.
         boxed.retain(|b: &CreatableProjectInvitation| b.to_account_id != invitation.to_account_id);
         boxed.push(invitation);
@@ -575,6 +603,16 @@ pub struct OpenedInvitation {
     /// `None` when the box did not open - the row can only be declined.
     pub project_key: Option<[u8; 32]>,
     pub project_name: Option<String>,
+    /// The entity id of the participant the box names, from a sender of backlog 25.64 on.
+    pub participant: Option<Uuid>,
+}
+
+/// What a box that opens gives: the key, the sender's email and the participant it preselects.
+#[derive(Debug, PartialEq)]
+pub struct Unsealed {
+    pub key: [u8; 32],
+    pub from_email: String,
+    pub participant: Option<Uuid>,
 }
 
 /// What opens invitations on this device: the X25519 key, and the ML-KEM seed once the account has
@@ -595,8 +633,8 @@ pub fn opener(account: &Account, account_key: &[u8; 32], raw_ok: bool) -> Option
 /// whose code the user can compare: the sender key served with the invitation is the server's word
 /// alone, and a box under a key of its own would otherwise open. Only the hybrid box, whatever the
 /// server reports (SPEC 14.3), and only if it names this project, that friend as sender and this
-/// account as recipient.
-pub fn open_invitation(inv: &ProjectInvitation, opener: &Opener, friends: &[Friend]) -> Option<([u8; 32], String)> {
+/// account as recipient. A participant named in any form but an entity id's refuses the box.
+pub fn open_invitation(inv: &ProjectInvitation, opener: &Opener, friends: &[Friend]) -> Option<Unsealed> {
     let sender = friends.iter().find(|f| f.public_key.as_deref() == Some(inv.from_public_key.as_slice()))?;
     let (None, Some(sealed)) = (&inv.key, &inv.hybrid) else {
         return None;
@@ -607,8 +645,12 @@ pub fn open_invitation(inv: &ProjectInvitation, opener: &Opener, friends: &[Frie
     if !fits {
         return None;
     }
+    let participant = match typed.participant.as_deref() {
+        Some(p) => Some(shared::entity::entity_id(p)?),
+        None => None,
+    };
     let key = URL_SAFE_NO_PAD.decode(typed.key).ok()?.try_into().ok()?;
-    Some((key, sender.email.clone()))
+    Some(Unsealed { key, from_email: sender.email.clone(), participant })
 }
 
 pub async fn load_invitations(
@@ -620,22 +662,29 @@ pub async fn load_invitations(
         true => get_pinned_friends(ls_ctx).await?.0.friends,
         false => Vec::new(),
     };
-    let boxed: Vec<(ProjectInvitation, Option<[u8; 32]>)> = invitations
+    let unsealed: Vec<(ProjectInvitation, Option<Unsealed>)> = invitations
         .into_iter()
         .map(|mut invitation| {
-            let key = opener.and_then(|o| open_invitation(&invitation, &o, &friends)).map(|(key, email)| {
-                invitation.from_email = email;
-                key
-            });
-            (invitation, key)
+            let opened = opener.and_then(|o| open_invitation(&invitation, &o, &friends));
+            if let Some(o) = &opened {
+                invitation.from_email = o.from_email.clone();
+            }
+            (invitation, opened)
         })
         .collect();
+    let boxed: Vec<(ProjectInvitation, Option<[u8; 32]>)> = unsealed.iter().map(|(i, o)| (i.clone(), o.as_ref().map(|o| o.key))).collect();
     let batch = opened_batch(&boxed);
     let projects = match batch.ids.is_empty() {
         true => Vec::new(),
         false => get_projects_by_ids(Json(batch)).await.unwrap_or_default(),
     };
-    Ok(boxed.into_iter().map(|(invitation, key)| opened_invitation(invitation, key, &projects)).collect())
+    Ok(unsealed
+        .into_iter()
+        .map(|(invitation, opened)| {
+            let participant = opened.as_ref().and_then(|o| o.participant);
+            OpenedInvitation { participant, ..opened_invitation(invitation, opened.map(|o| o.key), &projects) }
+        })
+        .collect())
 }
 
 /// The invited projects, each with the token of the key its box holds: that key is not in the store
@@ -662,21 +711,28 @@ fn opened_invitation(invitation: ProjectInvitation, boxed: Option<[u8; 32]>, pro
         },
         None => (None, None),
     };
-    OpenedInvitation { invitation, project_key, project_name }
+    OpenedInvitation { invitation, project_key, project_name, participant: None }
 }
 
 /// Accepting is a local act: the key goes into the store exactly as a pasted share link's would -
 /// through [`adopt_project_key`], so it cannot replace a held key it does not prove - and
 /// `ExpensesPage` takes it from there (membership, escrow, the identity picker). The key is written
 /// before the row is deleted - a delete that fails leaves the invitation visible, and accepting it
-/// again is harmless.
+/// again is harmless. A row already gone by then, withdrawn or accepted on another device, is done.
 pub async fn accept_invitation(
     ls_ctx: Signal<LocalStorageState>,
     invitation: &ProjectInvitation,
     project_key: &[u8; 32],
 ) -> Result<(), ServerFnError> {
     adopt_project_key(ls_ctx, invitation.project_id, *project_key).await;
-    decline_invitation(invitation.id).await
+    after_adoption(decline_invitation(invitation.id).await)
+}
+
+fn after_adoption(deleted: Result<(), ServerFnError>) -> Result<(), ServerFnError> {
+    match deleted {
+        Err(e) if is_invitation_gone_error(&e) => Ok(()),
+        done => done,
+    }
 }
 
 pub async fn decline_invitation(id: Uuid) -> Result<(), ServerFnError> {
@@ -726,11 +782,22 @@ pub(crate) fn open_hostile(raw: bool, data: &[u8]) -> Option<[u8; 32]> {
     };
     let friend = Friend { id: Uuid::nil(), account_id: HOSTILE_FROM, email: String::new(), public_key: Some(from_public), kem_public_key: None };
     let opener = Opener { account_id: HOSTILE_TO, x25519: recipient, kem_seed: Some(seed) };
-    open_invitation(&inv, &opener, &[friend]).map(|(key, _)| key)
+    open_invitation(&inv, &opener, &[friend]).map(|o| o.key)
 }
 
 #[cfg(test)]
 mod tests {
+    /// The key is held once the delete runs: a row the sender withdrew, or another of this account's
+    /// devices accepted first, is an accept that landed, not "This invitation no longer exists".
+    #[test]
+    fn an_invitation_gone_after_adoption_is_accepted() {
+        let error = |message: &str, code: u16| ServerFnError::ServerError { message: message.into(), code, details: None };
+        assert!(super::after_adoption(Err(error(shared::errors::INVITATION_NOT_FOUND, 404))).is_ok());
+        assert!(super::after_adoption(Err(error(shared::errors::INVITATION_NOT_FOUND, 500))).is_err());
+        assert!(super::after_adoption(Err(error(shared::errors::PROJECT_NOT_FOUND, 404))).is_err());
+        assert!(super::after_adoption(Ok(())).is_ok());
+    }
+
     use shared::time::DateTime;
     use super::*;
 
@@ -738,7 +805,7 @@ mod tests {
     fn a_hostile_invitation_opens_only_as_the_typed_plaintext_it_must_be() {
         let key = [9u8; 32];
         let typed = |project: Uuid, from: Uuid, to: Uuid, use_: &str| {
-            serde_json::to_vec(&InviteKey { use_: use_.into(), project, from, to, key: URL_SAFE_NO_PAD.encode(key) }).unwrap()
+            serde_json::to_vec(&InviteKey { use_: use_.into(), project, from, to, key: URL_SAFE_NO_PAD.encode(key), participant: None }).unwrap()
         };
         assert_eq!(open_hostile(false, &typed(HOSTILE_PROJECT, HOSTILE_FROM, HOSTILE_TO, "invite")), Some(key));
         assert_eq!(open_hostile(false, &typed(Uuid::from_u128(9), HOSTILE_FROM, HOSTILE_TO, "invite")), None, "another project");
@@ -1001,7 +1068,7 @@ mod tests {
 
     fn boxed_invitation(from: &Member, to: &Member, project_key: &[u8; 32]) -> ProjectInvitation {
         let project_id = Uuid::new_v4();
-        served(from, project_id, box_for(&sender_of(from), project_id, &to.friend, project_key).unwrap())
+        served(from, project_id, box_for(&sender_of(from), project_id, &to.friend, project_key, None).unwrap())
     }
 
     #[test]
@@ -1011,7 +1078,7 @@ mod tests {
         let inv = boxed_invitation(&alice, &bob, &project_key);
         let friends = [alice.friend];
 
-        assert_eq!(open_invitation(&inv, &bob.opener, &friends), Some((project_key, "alice@x.io".into())));
+        assert_eq!(open_invitation(&inv, &bob.opener, &friends), Some(Unsealed { key: project_key, from_email: "alice@x.io".into(), participant: None }));
         assert_eq!(open_invitation(&inv, &member("eve@x.io").opener, &friends), None);
         let swapped = ProjectInvitation { from_public_key: generate_keypair().0, ..inv };
         assert_eq!(open_invitation(&swapped, &bob.opener, &friends), None);
@@ -1358,7 +1425,7 @@ mod tests {
     }
 
     fn sender_of(m: &Member) -> Sender {
-        Sender { account_id: m.opener.account_id, private: m.opener.x25519 }
+        Sender { account_id: m.opener.account_id, private: m.opener.x25519, master: [7; 32] }
     }
 
     fn served(from: &Member, project_id: Uuid, sealed: HybridBox) -> ProjectInvitation {
@@ -1381,11 +1448,73 @@ mod tests {
     fn a_hybrid_invitation_opens_for_its_recipient() {
         let (alice, bob) = (member("alice@x.io"), member("bob@x.io"));
         let (project_id, project_key) = (Uuid::new_v4(), generate_key());
-        let sealed = box_for(&sender_of(&alice), project_id, &bob.friend, &project_key).unwrap();
+        let sealed = box_for(&sender_of(&alice), project_id, &bob.friend, &project_key, None).unwrap();
 
         let inv = served(&alice, project_id, sealed);
-        assert_eq!(open_invitation(&inv, &bob.opener, std::slice::from_ref(&alice.friend)), Some((project_key, "alice@x.io".into())));
+        assert_eq!(open_invitation(&inv, &bob.opener, std::slice::from_ref(&alice.friend)), Some(Unsealed { key: project_key, from_email: "alice@x.io".into(), participant: None }));
         assert_eq!(open_invitation(&inv, &Opener { kem_seed: None, ..bob.opener }, &[alice.friend]), None, "no ML-KEM seed");
+    }
+
+    /// Backlog 25.64: the box plaintext with the preselected participant after `key` (SPEC 15.2).
+    #[test]
+    fn the_invitation_plaintext_with_a_participant_matches_its_known_answer() {
+        let (project, from, to, participant) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3), Uuid::from_u128(0xb));
+        let with = invite_plaintext(project, from, to, &[9; 32], Some(participant)).unwrap();
+        assert_eq!(
+            String::from_utf8(with).unwrap(),
+            r#"{"use":"invite","project":"00000000-0000-0000-0000-000000000001","from":"00000000-0000-0000-0000-000000000002","to":"00000000-0000-0000-0000-000000000003","key":"CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk","participant":"00000000-0000-0000-0000-00000000000b"}"#
+        );
+        let without = invite_plaintext(project, from, to, &[9; 32], None).unwrap();
+        assert!(!String::from_utf8(without).unwrap().contains("participant"), "nothing sealed for a participant with no entity id");
+    }
+
+    /// Backlog 25.64: the reader built before it, `InviteKey` without the key, opens the new
+    /// plaintext and ignores the participant; the new one reads it, and refuses a box naming one in
+    /// any form but an entity id's.
+    #[test]
+    fn a_sealed_participant_is_ignored_by_the_built_reader_and_read_by_the_new_one() {
+        #[derive(Deserialize)]
+        struct BuiltInviteKey {
+            #[serde(rename = "use")]
+            use_: String,
+            key: String,
+        }
+        let (alice, bob) = (member("alice@x.io"), member("bob@x.io"));
+        let (project_id, project_key, participant) = (Uuid::new_v4(), generate_key(), Uuid::new_v4());
+        let plaintext = invite_plaintext(project_id, alice.opener.account_id, bob.opener.account_id, &project_key, Some(participant)).unwrap();
+        let built: BuiltInviteKey = serde_json::from_slice(&plaintext).unwrap();
+        assert_eq!((built.use_.as_str(), URL_SAFE_NO_PAD.decode(built.key).unwrap()), ("invite", project_key.to_vec()));
+
+        let sealed = box_for(&sender_of(&alice), project_id, &bob.friend, &project_key, Some(participant)).unwrap();
+        let opened = open_invitation(&served(&alice, project_id, sealed), &bob.opener, std::slice::from_ref(&alice.friend));
+        assert_eq!(opened, Some(Unsealed { key: project_key, from_email: "alice@x.io".into(), participant: Some(participant) }));
+
+        for bad in ["00000000-0000-0000-0000-000000000000", &participant.simple().to_string(), &participant.hyphenated().to_string().to_uppercase()] {
+            let typed = InviteKey { use_: "invite".into(), project: project_id, from: alice.opener.account_id, to: bob.opener.account_id, key: URL_SAFE_NO_PAD.encode(project_key), participant: Some(bad.into()) };
+            let to_public = bob.friend.public_key.as_deref().unwrap();
+            let sealed = seal_auth(&alice.opener.x25519, to_public, bob.friend.kem_public_key.as_deref().unwrap(), INVITE_CONTEXT, &serde_json::to_vec(&typed).unwrap()).unwrap();
+            assert_eq!(open_invitation(&served(&alice, project_id, sealed), &bob.opener, std::slice::from_ref(&alice.friend)), None, "{bad}");
+        }
+    }
+
+    /// Backlog 25.64: a new invitation sends no clear tag; it seals the participant for the invitee
+    /// and, for this account's devices, a copy bound to the project and the invitee (25.69 (b)).
+    #[test]
+    fn a_new_invitation_carries_no_clear_tag_and_a_copy_for_the_sender() {
+        let (alice, bob) = (member("alice@x.io"), member("bob@x.io"));
+        let (project_id, participant) = (Uuid::new_v4(), Uuid::new_v4());
+        let sender = sender_of(&alice);
+        let hybrid = box_for(&sender, project_id, &bob.friend, &generate_key(), Some(participant)).unwrap();
+        let invitee = Invitee { friend: bob.friend.clone(), user_id: Some(3), participant: Some(participant) };
+        let sent = invitation_for(&sender, project_id, &invitee, hybrid.clone());
+        assert_eq!((sent.claim_tag, sent.user_id, sent.to_account_id), (None, Some(3), bob.opener.account_id));
+        let copy = sent.sender_copy.clone().expect("a copy");
+        assert_eq!(super::super::invite_participant::open_copy(&sender.master, project_id, bob.opener.account_id, &copy), Some(participant));
+        let json = serde_json::to_value(&sent).unwrap();
+        assert!(json.get("claimTag").is_none() && json.get("id").is_none(), "{json}");
+
+        let unbound = invitation_for(&sender, project_id, &Invitee { participant: None, ..invitee }, hybrid);
+        assert_eq!((unbound.claim_tag, unbound.sender_copy, unbound.user_id), (None, None, Some(3)), "a participant created before 3.4.0");
     }
 
     /// The box names its project, sender and recipient: re-served under another project, to another
@@ -1394,7 +1523,7 @@ mod tests {
     fn a_hybrid_invitation_for_another_project_sender_or_recipient_is_refused() {
         let (alice, bob) = (member("alice@x.io"), member("bob@x.io"));
         let project_id = Uuid::new_v4();
-        let sealed = box_for(&sender_of(&alice), project_id, &bob.friend, &generate_key()).unwrap();
+        let sealed = box_for(&sender_of(&alice), project_id, &bob.friend, &generate_key(), None).unwrap();
 
         let moved = served(&alice, Uuid::new_v4(), sealed.clone());
         assert_eq!(open_invitation(&moved, &bob.opener, std::slice::from_ref(&alice.friend)), None, "another project");
@@ -1413,9 +1542,9 @@ mod tests {
         let (alice, bob) = (member("alice@x.io"), member("bob@x.io"));
         let (project_id, project_key) = (Uuid::new_v4(), generate_key());
         let no_kem = Friend { kem_public_key: None, ..bob.friend.clone() };
-        assert_eq!(box_for(&sender_of(&alice), project_id, &no_kem, &project_key), Err(Unboxed::Waiting));
+        assert_eq!(box_for(&sender_of(&alice), project_id, &no_kem, &project_key, None), Err(Unboxed::Waiting));
         let no_key = Friend { public_key: None, ..bob.friend };
-        assert_eq!(box_for(&sender_of(&alice), project_id, &no_key, &project_key), Err(Unboxed::Failed));
+        assert_eq!(box_for(&sender_of(&alice), project_id, &no_key, &project_key, None), Err(Unboxed::Failed));
     }
 
     /// Plan §5 c: the ML-KEM key is pinned like the X25519 one. A changed one is taken off and
@@ -1431,7 +1560,7 @@ mod tests {
         let mut served = [Friend { kem_public_key: Some(substitute.clone()), ..bob.friend.clone() }];
         assert_eq!(pin_keys(&mut state, None, &mut served), vec![bob.friend.account_id]);
         assert_eq!(served[0].kem_public_key, None);
-        assert!(box_for(&sender_of(&alice), Uuid::new_v4(), &served[0], &generate_key()).is_err());
+        assert!(box_for(&sender_of(&alice), Uuid::new_v4(), &served[0], &generate_key(), None).is_err());
 
         trust_key(&mut state, bob.friend.account_id, bob.friend.public_key.as_deref().unwrap(), Some(&substitute));
         let mut trusted = [Friend { kem_public_key: Some(substitute.clone()), ..bob.friend.clone() }];
@@ -1442,7 +1571,7 @@ mod tests {
     fn an_invitation_with_both_forms_or_neither_never_opens() {
         let (alice, bob) = (member("alice@x.io"), member("bob@x.io"));
         let project_id = Uuid::new_v4();
-        let hybrid = served(&alice, project_id, box_for(&sender_of(&alice), project_id, &bob.friend, &generate_key()).unwrap());
+        let hybrid = served(&alice, project_id, box_for(&sender_of(&alice), project_id, &bob.friend, &generate_key(), None).unwrap());
         let both = ProjectInvitation { key: Some(EncryptedPair { ct: "AA==".into(), iv: "AA==".into() }), ..hybrid.clone() };
         let neither = ProjectInvitation { hybrid: None, ..hybrid };
 

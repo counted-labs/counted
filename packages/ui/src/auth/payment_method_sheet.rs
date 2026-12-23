@@ -113,6 +113,12 @@ pub fn PaymentMethodSheet(
                     error.set(Some(tid!("payment-methods-stale")));
                     busy.set(false);
                 }
+                Err(SaveFailure::NotEverywhere(pair, e)) => {
+                    store_pair(auth_ctx, account_id, pair);
+                    flash.set(Some(Flash::err(e)));
+                    busy.set(false);
+                    on_close.call(());
+                }
                 Err(SaveFailure::Other(e)) => {
                     error.set(Some(e));
                     busy.set(false);
@@ -151,6 +157,12 @@ pub fn PaymentMethodSheet(
                     reload(auth_ctx).await;
                     error.set(Some(tid!("payment-methods-stale")));
                     busy.set(false);
+                }
+                Err(SaveFailure::NotEverywhere(pair, e)) => {
+                    store_pair(auth_ctx, account_id, pair);
+                    flash.set(Some(Flash::err(e)));
+                    busy.set(false);
+                    on_close.call(());
                 }
                 Err(SaveFailure::Other(e)) => {
                     error.set(Some(e));

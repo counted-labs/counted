@@ -11,7 +11,7 @@ use shared::{errors, Account};
 use uuid::Uuid;
 
 use crate::common::{flush_session, read_from_ls, write_to_ls, Flash, LocalStorageState};
-use crate::crypto::{forget_decrypted, key_to_fragment, open_amk, public_key_of, unwrap_key, WrapUse};
+use crate::crypto::{forget_decrypted, key_from_fragment, key_to_fragment, open_amh, open_amk, public_key_of, unwrap_key, WrapUse};
 
 /// Set by any write the server refused with `ACCOUNT_KEY_CHANGED`; `use_app_contexts` settles it.
 pub static ACCOUNT_KEY_STALE: GlobalSignal<bool> = Signal::global(|| false);
@@ -46,6 +46,59 @@ pub fn master_key(account: &Account, pw_key: &[u8; 32], pinned: Option<i32>) -> 
         return account.amk_wrap.is_none().then_some(*pw_key);
     }
     open_amk(pw_key, account.id, account.amk_epoch, account.amk_wrap.as_ref()?)
+}
+
+/// A device that opened a marked wrap: it keeps no key and sends nothing until the compromise
+/// rotation lands (backlog 0.552 (b2)).
+pub const ACCOUNT_SECURING: &str = "The account is being secured";
+
+pub fn securing_error() -> ServerFnError {
+    crate::common::refused(ACCOUNT_SECURING, 409)
+}
+
+pub fn is_securing(e: &ServerFnError) -> bool {
+    matches!(e, ServerFnError::ServerError { message, .. } if message == ACCOUNT_SECURING)
+}
+
+/// "Securing..." at a sign-in, carrying the served `has_recovery_key` so the login page names the
+/// way out: the recovery key, else a reset (SPEC 7.5 "The held key", backlog 37.137 (iii)).
+pub fn securing_error_for(account: &Account) -> ServerFnError {
+    ServerFnError::ServerError { message: ACCOUNT_SECURING.into(), code: 409, details: Some(serde_json::Value::Bool(account.has_recovery_key)) }
+}
+
+/// For a "Securing..." error, whether its account has a recovery key; `None` for any other error.
+pub fn securing_has_recovery_key(e: &ServerFnError) -> Option<bool> {
+    match e {
+        ServerFnError::ServerError { message, details, .. } if message == ACCOUNT_SECURING => Some(details.as_ref().and_then(|d| d.as_bool()).unwrap_or(false)),
+        _ => None,
+    }
+}
+
+/// The master keys this device holds for `account` at `epoch`, current then set aside: the only
+/// ones a marked wrap at that epoch may give back (SPEC 7.5 "The held key", backlogs 37.137, 37.140).
+pub fn held_at(state: &LocalStorageState, account: Uuid, epoch: i32) -> Vec<[u8; 32]> {
+    let current = state.account_key.as_deref().filter(|_| state.account_key_owner == Some(account) && state.held_amk_epoch() == epoch);
+    let aside = state.previous_account_keys.get(&account).into_iter().flatten().filter(|p| p.epoch == epoch).map(|p| p.key.as_str());
+    current.into_iter().chain(aside).filter_map(|k| key_from_fragment(k).ok()).collect()
+}
+
+/// What a plain sign-out leaves of the account key: nothing, but while this device shows
+/// "Securing..." for the account, the key set aside with its epoch for the next sign-in here to
+/// finish (SPEC 7.5 "The held key", 11). An erase or a deletion passes `keep_securing` false.
+/// Keys set aside before stay, as they always have at a deletion; an erase empties the store.
+pub fn drop_account_key(state: &mut LocalStorageState, keep_securing: bool) {
+    if keep_securing && state.account_key_owner.is_some_and(|a| state.securing.contains(&a)) {
+        state.set_aside_account_key(None);
+    }
+    state.account_key = None;
+    state.account_key_owner = None;
+    state.account_key_epoch = None;
+}
+
+/// The old master key `pw_key` opens from a marked wrap at the served epoch: the account is between
+/// the routine change of a held compromise rotation and its landing (backlog 0.552 (b2)).
+pub fn marked_key(account: &Account, pw_key: &[u8; 32]) -> Option<[u8; 32]> {
+    open_amh(pw_key, account.id, account.amk_epoch, account.amk_wrap.as_ref()?)
 }
 
 /// Served below the epoch this device pinned: a rollback or a restore, the account fault of SPEC
@@ -200,7 +253,7 @@ pub fn adopt_owner(state: &mut LocalStorageState, account_id: Uuid) -> bool {
 mod tests {
     use shared::time::DateTime;
     use super::*;
-    use crate::crypto::{encrypt_json, generate_key, wrap_amk, wrap_key};
+    use crate::crypto::{encrypt_json, generate_key, wrap_amh, wrap_amk, wrap_key};
 
     fn account(epoch: i32, amk_wrap: Option<shared::EncryptedPair>, sk_key: &[u8; 32], sk: &[u8; 32]) -> Account {
         Account {
@@ -260,6 +313,23 @@ mod tests {
 
         assert_eq!(reconcile(&rotated, &pw, 0), Reconciled::CaughtUp(amk));
         assert_eq!(reconcile(&rotated, &amk, 1), Reconciled::Unchanged);
+    }
+
+    /// Backlog 0.552 (b2), 37.135: a marked wrap holds the old master key of a compromise rotation
+    /// not yet landed. It is no master key: no device catches up to it, and the one that wrote it
+    /// keeps the key it already held.
+    #[test]
+    fn a_marked_wrap_is_no_master_key_and_catches_no_device_up() {
+        let (pw, amk, sk) = (generate_key(), generate_key(), generate_key());
+        let id = Uuid::from_u128(7);
+        let marked = account(2, wrap_amh(&pw, id, 2, &amk), &amk, &sk);
+
+        assert_eq!(master_key(&marked, &pw, None), None);
+        assert_eq!(marked_key(&marked, &pw), Some(amk));
+        assert_eq!(marked_key(&marked, &generate_key()), None, "another password");
+        assert_eq!(marked_key(&account(2, wrap_amk(&pw, id, 2, &amk), &amk, &sk), &pw), None, "an unmarked wrap");
+        assert_eq!(reconcile(&marked, &pw, 1), Reconciled::Lost);
+        assert_eq!(reconcile(&marked, &amk, 2), Reconciled::Unchanged);
     }
 
     #[test]
@@ -327,6 +397,31 @@ mod tests {
         assert!(usable(&tampered, &pw));
         assert_eq!(reconcile(&tampered, &pw, 0), Reconciled::Unchanged);
         assert!(faulted(&tampered, &Reconciled::Unchanged, &pw, false));
+    }
+
+    /// SPEC 7.5 "The held key", 11 (backlog 37.137 (ii+)): a plain sign-out drops the account key,
+    /// but sets it aside with its epoch while this device shows "Securing..." for its account; an
+    /// erase or a deletion drops it whatever.
+    #[test]
+    fn a_plain_sign_out_drops_the_key_but_sets_it_aside_while_securing() {
+        let a = Uuid::from_u128(1);
+        let signed_in = |securing: bool| {
+            let mut state = LocalStorageState::default();
+            state.remember_account_key(a, 2, "k2".into());
+            if securing {
+                state.securing.push(a);
+            }
+            state
+        };
+        let aside = |state: &LocalStorageState| state.previous_account_keys.get(&a).cloned().unwrap_or_default();
+        let kept = vec![crate::common::local_storage::PreviousAccountKey { key: "k2".into(), epoch: 2 }];
+
+        for (securing, plain, expected) in [(false, true, vec![]), (true, true, kept), (true, false, vec![])] {
+            let mut state = signed_in(securing);
+            drop_account_key(&mut state, plain);
+            assert_eq!((state.account_key.clone(), state.account_key_owner, state.account_key_epoch), (None, None, None), "{securing} {plain}");
+            assert_eq!(aside(&state), expected, "{securing} {plain}");
+        }
     }
 
     #[test]

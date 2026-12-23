@@ -4,16 +4,16 @@ use shared::Account;
 
 use super::friend_sheets::{changed_friend_avatar, IncomingRow};
 use super::use_friends::Friends;
-use crate::common::{amount, format_date, haptic, initials, user_color_class, Avatar, CheckFriend, Haptic, ListRow};
+use crate::common::{amount, format_date, haptic, CheckFriend, Haptic, ListRow, RowTile};
 use crate::expenses::project_actions_sheet::MenuSheet;
 use crate::expenses::OPEN_REIMBURSEMENTS;
 use crate::projects::reminders::{drop_seen, mark_seen, OpenReminder};
-use crate::icons::{BellIcon, ICON_HEADER};
+use crate::icons::{BellIcon, WalletIcon, ICON_HEADER};
 use crate::route::Route;
 
 /// What waits on the account: debt reminders opened on this device, incoming friend requests and
 /// friends whose code changed, worked out on this device from the friends list. Renders nothing
-/// for an anonymous user. Its sheet is [`NotificationsSheet`], rendered beside the page header,
+/// for a device without an account that holds no reminder. Its sheet is [`NotificationsSheet`], rendered beside the page header,
 /// never in it: the sticky bar is a
 /// stacking context under the dock (and once scrolled a containing block), so a sheet inside it
 /// would sit under the dock.
@@ -22,7 +22,7 @@ pub fn NotificationsBell(friends: Friends, reminders: Signal<Vec<OpenReminder>>,
     let auth_ctx = use_context::<Signal<Option<Account>>>();
     let mut open = open;
 
-    if auth_ctx().is_none() {
+    if auth_ctx().is_none() && reminders.read().is_empty() {
         return rsx! {};
     }
 
@@ -86,7 +86,7 @@ pub fn NotificationsSheet(friends: Friends, reminders: Signal<Vec<OpenReminder>>
                             ListRow {
                                 key: "{r.id}",
                                 id: "reminder-{r.id}",
-                                title: tid!("notifications-reminder", from: r.from.clone(), amount: amount(r.amount, &r.currency), project: r.project.clone()),
+                                title: tid!("notifications-reminder", amount: amount(r.amount, &r.currency), project: r.project.clone()),
                                 title_class: "font-medium",
                                 chevron: true,
                                 onclick: move |_| {
@@ -94,7 +94,7 @@ pub fn NotificationsSheet(friends: Friends, reminders: Signal<Vec<OpenReminder>>
                                     *OPEN_REIMBURSEMENTS.write() = Some(r.project_id);
                                     nav.push(Route::ExpensesPage { project_id: r.project_id });
                                 },
-                                Avatar { initials: initials(&r.from), color_class: user_color_class(0).to_string() }
+                                RowTile { tint: "bg-tile-amber text-tile-amber-content", WalletIcon {} }
                             }
                         }
                     }

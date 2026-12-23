@@ -4,6 +4,7 @@ use shared::Account;
 use uuid::Uuid;
 
 use super::friends_service::{accept_invitation, decline_invitation, load_invitations, opener, OpenedInvitation};
+use super::invite_participant::Preselection;
 use crate::common::{error_message, AcceptedInvite, Flash, LocalStorageState};
 use crate::route::Route;
 
@@ -57,7 +58,11 @@ pub fn InvitationsCard(props: InvitationsCardProps) -> Element {
                         project_id: inv.invitation.project_id,
                         from_email: inv.invitation.from_email.clone(),
                         project_name: inv.project_name.clone(),
-                        user_id: inv.invitation.user_id,
+                        preselection: Preselection {
+                            participant: inv.participant,
+                            user_id: inv.invitation.user_id,
+                            claim_tag: inv.invitation.claim_tag,
+                        },
                     }));
                     on_accepted.call(inv.invitation.project_id);
                     nav.push(Route::ExpensesPage { project_id: inv.invitation.project_id });

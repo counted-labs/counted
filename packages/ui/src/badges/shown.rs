@@ -15,6 +15,7 @@ use shared::{
 use std::cell::{Cell, RefCell};
 use uuid::Uuid;
 
+use crate::common::save_answer::{send_save, SaveRead, PER_PROJECT};
 use crate::common::{key_of, LocalStorageState};
 use crate::crypto::{claim_token, decrypt_json, encrypt_json};
 
@@ -112,7 +113,7 @@ pub fn verified(keys: &DistinctionKeys, user: &User, project_id: Uuid, project_k
 /// request each way; `None` takes it down everywhere.
 pub async fn publish(ls: &LocalStorageState, choice: Option<&str>) -> Result<(), ServerFnError> {
     let Some(badge) = choice.and_then(code_of) else {
-        return publish_distinctions(Json(PublishDistinctions { copies: vec![] })).await;
+        return sent(ls, PublishDistinctions { copies: vec![], per_project: PER_PROJECT }).await;
     };
     let signed = sign_distinctions(Json(SignDistinctions { badge })).await?;
     let copies = signed
@@ -124,11 +125,20 @@ pub async fn publish(ls: &LocalStorageState, choice: Option<&str>) -> Result<(),
             Some(DistinctionCopy { project_id: s.project_id, pair, token: Some(claim_token(&key).to_vec()) })
         })
         .collect();
-    publish_distinctions(Json(PublishDistinctions { copies })).await
+    sent(ls, PublishDistinctions { copies, per_project: PER_PROJECT }).await
+}
+
+async fn sent(ls: &LocalStorageState, copies: PublishDistinctions) -> Result<(), ServerFnError> {
+    let held: Vec<Uuid> = ls.projects.iter().map(|p| p.project_id).collect();
+    match send_save(&held, || publish_distinctions(Json(copies.clone()))).await? {
+        SaveRead::Landed => Ok(()),
+        SaveRead::NotLanded(mut not_landed) => Err(not_landed.swap_remove(0).1),
+        SaveRead::Malformed => Err(crate::common::refused(shared::errors::INTERNAL, 502)),
+    }
 }
 
 /// Whether a membership this device holds lacks a copy of `wanted` that verifies under the served
-/// keys and is not near its end: a new claim, a key rotation (which clears copies), a new signing
+/// keys and is not near its end: a new claim, a key change by an older build (which cleared copies), a new signing
 /// seed, a choice made elsewhere, a year gone by, or the yearly renewal.
 pub fn needs_publish(ls: &LocalStorageState, keys: &DistinctionKeys, wanted: (&str, u8), now: i64) -> bool {
     ls.projects.iter().filter(|p| Some(p.project_id) != ls.personal_project).any(|p| {
@@ -262,6 +272,20 @@ mod tests {
         assert!(needs_publish(&ls, &signer.public(), (PREMIERE_HEURE, 0), NOW));
         let (ls, _) = holding(signer.sign(SHOWN_ANNIVERSAIRE, 1, NOW + 86_400, Uuid::from_u128(1), 5));
         assert!(needs_publish(&ls, &signer.public(), (ANNIVERSAIRE, 1), NOW));
+    }
+
+    /// Backlog 25.18 S5, SPEC 15.10.6, D3: a badge copy a removal restages under the new key still
+    /// verifies, signed over the `user_id` membership, which a new claim-tag secret does not move.
+    #[test]
+    fn a_badge_copy_a_removal_restages_still_verifies() {
+        let signer = Signer::new(1);
+        let (ls, k1) = holding(signer.sign(SHOWN_PREMIERE_HEURE, 0, NOW + YEAR, Uuid::from_u128(1), 5));
+        let mine = ls.projects[0].cached_users.as_ref().unwrap()[0].clone();
+        let k2 = [8u8; 32];
+        let page = vec![shared::RotationRow { id: Uuid::from_u128(3).to_string(), payload: mine.distinctions.clone().unwrap() }];
+        let (staged, _) = crate::rotation_flow::restage_page("distinctions", page, None, Uuid::from_u128(4), &k1, &k2, &[7; 32]).unwrap();
+        let restaged = User { distinctions: Some(staged[0].payload.clone()), ..mine };
+        assert_eq!(verified(&signer.public(), &restaged, Uuid::from_u128(1), &k2, NOW), Some((PREMIERE_HEURE, 0)));
     }
 
     #[test]

@@ -53,6 +53,7 @@ const KEYS: &[(&str, &str)] = &[
     (shared::errors::TOO_MANY_RECURRING, "error-too-many-recurring"),
     (shared::errors::USER_IN_RECURRING, "error-user-in-recurring"),
     (shared::errors::ACCOUNT_KEY_CHANGED, "error-account-key-changed"),
+    (crate::auth::account_key::ACCOUNT_SECURING, "security-securing"),
     (shared::errors::ROTATION_INCOMPLETE, "error-rotation-incomplete"),
     (shared::errors::BOXES_PENDING, "error-rotation-incomplete"),
     (shared::errors::BOX_KEY_UNKNOWN, "error-rotation-rows-changed"),
@@ -77,7 +78,11 @@ const KEYS: &[(&str, &str)] = &[
     (shared::errors::PROJECT_HAS_ADMIN, "error-project-has-admin"),
     (shared::errors::STALE_REV, "error-stale-rev"),
     (shared::errors::REV_REQUIRED, "error-rev-required"),
+    (shared::errors::FORMAT_NEWER, "error-generic"),
     (crate::server_fault::SERVER_FAULT, "fault-title"),
+    (crate::rotation_flow::CLAIMS_RESET_FIRST, "claims-reset-first"),
+    (crate::rotation_flow::CLAIMS_UNSYNCED, "claims-unsynced"),
+    (crate::rotation_flow::CLAIMS_READABLE, "claims-readable"),
 ];
 
 fn is_network_error(e: &str) -> bool {
@@ -142,6 +147,16 @@ pub fn is_identity_taken_error(e: &ServerFnError) -> bool {
     )
 }
 
+/// Another account's row holds the claim tag as `restaged` (backlog 25.39): the device keeps its
+/// identity and tries again at its next sync.
+pub fn is_identity_restaged_error(e: &ServerFnError) -> bool {
+    matches!(
+        e,
+        ServerFnError::ServerError { message, code, .. }
+            if *code == 409 && message == shared::errors::IDENTITY_RESTAGED
+    )
+}
+
 /// True when the server refused an identity claim for want of the project key. Matched by code
 /// and message together, like `is_identity_taken_error`.
 pub fn is_claim_proof_error(e: &ServerFnError) -> bool {
@@ -178,6 +193,14 @@ pub fn is_id_taken_error(e: &ServerFnError) -> bool {
         e,
         ServerFnError::ServerError { message, code, .. }
             if *code == 409 && message == shared::errors::ID_TAKEN
+    )
+}
+
+pub fn is_invitation_gone_error(e: &ServerFnError) -> bool {
+    matches!(
+        e,
+        ServerFnError::ServerError { message, code, .. }
+            if *code == 404 && message == shared::errors::INVITATION_NOT_FOUND
     )
 }
 
@@ -221,6 +244,23 @@ pub fn is_payment_methods_stale_error(e: &ServerFnError) -> bool {
         ServerFnError::ServerError { message, code, .. }
             if *code == 409 && message == shared::errors::PAYMENT_METHODS_STALE
     )
+}
+
+pub fn is_format_newer_error(e: &ServerFnError) -> bool {
+    matches!(e, ServerFnError::ServerError { message, code: 409, .. } if message == shared::errors::FORMAT_NEWER)
+}
+
+/// SPEC 15.9.5 Q4 (backlog 0.566 (a')): "update the app" for a `FORMAT_NEWER` only when the
+/// device's own read of the project shows a newer format, never on the server's answer alone.
+pub fn refusal_key(e: &ServerFnError, reads_newer: bool) -> &'static str {
+    match reads_newer && is_format_newer_error(e) {
+        true => "error-rev-required",
+        false => error_key(e),
+    }
+}
+
+pub fn refusal_message(e: &ServerFnError, reads_newer: bool) -> String {
+    tid!(refusal_key(e, reads_newer))
 }
 
 /// True when the server refused this build outright - drives the blocking update screen.
@@ -410,6 +450,14 @@ mod tests {
     }
 
     #[test]
+    fn test_invitation_gone_requires_both_the_message_and_a_404() {
+        let gone = shared::errors::INVITATION_NOT_FOUND;
+        assert!(is_invitation_gone_error(&with_code(gone, 404)));
+        assert!(!is_invitation_gone_error(&with_code(gone, 500)));
+        assert!(!is_invitation_gone_error(&with_code(shared::errors::PROJECT_NOT_FOUND, 404)));
+    }
+
+    #[test]
     fn test_the_two_revision_refusals_are_told_apart_and_need_a_409() {
         let (stale, required) = (shared::errors::STALE_REV, shared::errors::REV_REQUIRED);
         assert!(is_stale_rev_error(&with_code(stale, 409)));
@@ -440,6 +488,23 @@ mod tests {
         assert!(!is_client_outdated_error(&with_code(outdated, 400)));
         assert!(!is_offline_error(&with_code(outdated, 426)));
         assert_eq!(error_key(&with_code(outdated, 426)), "error-client-outdated");
+    }
+
+    /// SPEC 15.5 and 15.9.5 Q4 (backlog 0.562, 0.566 (a')): a `FORMAT_NEWER` reads as any refusal
+    /// for good, and as "update the app" only beside the device's own read of a newer format.
+    #[test]
+    fn format_newer_shows_the_update_state_only_on_the_device_s_own_read() {
+        let newer = with_code(shared::errors::FORMAT_NEWER, 409);
+        assert!(is_format_newer_error(&newer));
+        assert!(!is_format_newer_error(&with_code(shared::errors::FORMAT_NEWER, 400)));
+        assert!(!is_format_newer_error(&with_code(shared::errors::STALE_REV, 409)));
+        assert!(answered(&newer) && !is_offline_error(&newer) && !is_client_outdated_error(&newer));
+        assert_eq!(error_key(&newer), "error-generic", "the server's answer alone");
+        assert_eq!(refusal_key(&newer, false), "error-generic");
+        assert_eq!(refusal_key(&newer, true), "error-rev-required");
+        for other in [with_code(shared::errors::STALE_REV, 409), with_code(shared::errors::FORMAT_NEWER, 403), with_code("x", 503)] {
+            assert_eq!(refusal_key(&other, true), error_key(&other), "{other:?}");
+        }
     }
 
     /// `error_message` calls `tid!` on a value, not a literal, so the crate-wide scanner in `i18n`

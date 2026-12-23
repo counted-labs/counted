@@ -212,6 +212,7 @@ erase-device-unreachable = Nepodařilo se ověřit, že tvoje projekty jsou na t
 erase-device-at-risk = Tyto projekty nejsou na tvém účtu a budou ztraceny. Pokud si je chceš ponechat, zruš to a nejdřív zkopíruj jejich odkaz:
 erase-device-unconfirmed = Projekt vytvořený na tomto zařízení server nepotvrdil. Pokud existuje, jeho klíč má jen toto zařízení a vymazáním ho nenávratně ztratíš.
 erase-device-unconfirmed-other-account = Byl vytvořen pod jiným účtem: pokud si ho chceš ponechat, nejdřív se přihlas tímto účtem.
+erase-device-unfinished = Zabezpečení není dokončeno: po vymazání ho toto zařízení už nedokončí.
 erase-device-confirm = Vymazat a odhlásit
 erase-device-confirm-anyway = Přesto vymazat
 erase-device-erasing = Mazání…
@@ -296,6 +297,7 @@ add = Přidat
 create = Vytvořit
 creating = Vytváření…
 edit = Upravit
+duplicate = Duplikovat
 leave = Opustit
 close = Zavřít
 paste = Vložit
@@ -668,7 +670,8 @@ reimbursement-owes = { $debtor } dluží { $creditor }
 reimbursement-record = Vyrovnat
 settlement-recorded = Vyrovnání zaznamenáno.
 reimbursement-pay-with = Zaplatit
-reimbursement-pay-shared-by = Sdílí { $name } - před odesláním zkontroluj jméno příjemce, které zobrazuje tvoje aplikace.
+reimbursement-pay-shared-by-title = Sdílí { $name }
+reimbursement-pay-check-recipient = Před odesláním zkontroluj jméno příjemce, které zobrazuje tvoje aplikace.
 reimbursement-pay-title = Zaplatit { $name }
 reimbursements-mine-title = Dlužíš
 reimbursements-others-title = Ostatní vyrovnání
@@ -745,6 +748,7 @@ expenses-search-summary =
     } · { $total } · všechny měsíce
 participants-shares-for = Podíly pro { $name }
 participants-amount-for = Částka pro { $name }
+participants-unfix = Odemknout částku pro { $name }
 reimbursement-add = Přidat vyrovnání
 project-forget = Odebrat z mého seznamu
 project-history-title = Historie
@@ -1007,13 +1011,12 @@ update-required-button = Aktualizovat
 notifications-label = Oznámení
 notifications-title = Oznámení
 notifications-empty = Nic nového
-notifications-reminder = { $from }: dlužíš { $amount } v { $project }
+notifications-reminder = Dlužíš { $amount } v { $project }
 
 friends-title = Přátelé
 friends-anonymous-body = Přátelé jsou vázáni na tvůj účet. Přihlas se, abys mohl přidávat lidi a zvát je do projektů bez sdílení odkazu.
 friends-add-title = Přidat přítele
 friends-add-from-project = Přidat jako přítele
-friends-add-short = Přidat
 friends-status-friend = Přátelé
 friends-status-sent = Odesláno
 friends-request-sent = Žádost odeslána
@@ -1314,7 +1317,6 @@ error-recovery-key-held = Tento nový klíč ještě není aktivní.
 error-project-key-required = Tento projekt potřebuje svůj klíč. Otevři ho znovu z odkazu pro sdílení.
 names-or = { $first } nebo { $last }
 participants-admin-badge = Admin
-edit-project-admins = Admini: { $count }
 edit-project-succession = Když v projektu nezůstane žádný admin, roli převezme osoba s účtem, která je v projektu nejdéle.
 member-sheet-account = Člen s účtem
 member-actions = Akce: { $name }
@@ -1401,6 +1403,12 @@ rotation-names-and-others =
     }
 rotation-confirm-remove = Odebrat a změnit klíč
 rotation-confirm-rotate = Změnit klíč
+claims-reset = Resetovat, kdo je kdo
+claims-reset-title = Resetovat, kdo je kdo?
+claims-reset-body = Každý člen znovu potvrdí svého účastníka.
+claims-reset-first = Nejdřív resetuj, kdo je kdo
+claims-unsynced = Čeká se na synchronizaci
+claims-readable = Kdo je kdo je zase čitelné
 rotation-sealed =
     { $count ->
         [one] { $shown } položka znovu zašifrována
@@ -1429,6 +1437,9 @@ rotation-new-link =
     }
 rotation-link-renewed = Odkaz byl úspěšně obnoven.
 security-securing = Zabezpečování…
+login-securing-finish = Dokonči na použitém zařízení.
+login-securing-recovery = Použít klíč pro obnovení
+login-securing-reset = Resetovat heslo
 security-recovery-check = Ke kontrole
 fault-title = Problém se serverem
 fault-waiting = Čeká se
@@ -1437,6 +1448,8 @@ fault-replace-keys = Nahradit klíče
 fault-ask-message = Můžeš mi znovu poslat odkaz na „{ $name }“?
 fault-to-redo = Zopakovat
 fault-redo-remove = Odebrat: { $name }
+manifest-key-change = Klíč se mění
+manifest-member-check = Čeká se na člena
 history-key-changed = Klíč projektu změněn
 history-member-removed = { $name } už není součástí projektu
 project-rotated-row-hint = Klíč byl změněn. Požádej o nový odkaz.
@@ -1456,7 +1469,7 @@ settings-recovery-key-replacing = Výměna čeká
 settings-password = Heslo
 settings-recovery-key-footnote = Bez klíče pro obnovení smaže zapomenuté heslo tvé předvolby, platební údaje a kódy přátel.
 erase-device-row = Vymazat toto zařízení
-erase-device-row-hint = Odhlásí tě a ponechá jen jazyk.
+erase-device-row-hint = Odhlásí tě a smaže data uložená v tomto zařízení.
 account-delete-hint = Okamžité a trvalé.
 settings-open-source = Otevřený zdrojový kód, AGPL-3.0
 settings-upsell-short = Bez účtu zůstanou tvé projekty na tomto zařízení. S účtem tě následují všude, šifrované.
@@ -1485,11 +1498,10 @@ friends-pending = Čeká
 friends-from-project = Z projektu
 friends-accept-label = Přijmout žádost od { $email }
 friends-decline-label = Odmítnout žádost od { $email }
-friends-add-hint-short = Tato osoba uvidí tvou žádost, pokud má účet. Jinak jí dej vědět.
 friends-send = Odeslat
 friends-sent-hint = Ještě nemá účet? Dej jí vědět: zpráva ji pozve k registraci s touto adresou.
 friends-mail-checkbox = Poslat také pozvánku e-mailem
-friends-mail-helper = E-mail není šifrovaný end-to-end: tvoje adresa i adresa té osoby projdou přes našeho poskytovatele e-mailu a ta osoba uvidí tvou adresu. Adresu pečlivě zkontroluj.
+friends-mail-helper = E-mail není šifrovaný end-to-end a zpracuje ho náš poskytovatel. Tvoje adresa bude uvedena v odeslaném e-mailu.
 friends-mail-learn-more = Zjistit víc
 friends-sent-mail-hint = Counted na tuto adresu pošle e-mail, pokud na ni nedávno nepřišla pozvánka a neodhlásila se.
 friends-sent-private-hint = Nic neopustilo šifrování.
@@ -1733,6 +1745,15 @@ badge-anniversaire-how = Roky v Countedu: { $years }
 badge-shown-note = Neříká nic o spolehlivosti člověka a nedává žádná práva v projektu.
 members-title = Členové
 members-hint = Klepni na odznak a zobraz podrobnosti.
+members-add = Přidat
+members-share-link = Sdílet odkaz
+members-add-confirm = Přidat { $count }
+members-added = { $count ->
+    [one] Člen přidán
+    [few] { $count } členové přidáni
+   *[other] { $count } členů přidáno
+}
+members-add-friend = Přítel
 
 # First project (docs/plans/onboarding-ux.md)
 onboarding-question = Čím začít?

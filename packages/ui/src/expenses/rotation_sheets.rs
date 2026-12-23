@@ -5,18 +5,20 @@ use uuid::Uuid;
 use crate::common::{copy_text, error_message, haptic, share_link_for, share_message, share_note, update_ls, whole_amount, Flash, Haptic, LocalStorageState, SheetBar, SheetFooter, SHEET_TITLE};
 use crate::held_writes::{rotation_failed, RotationFailure};
 use crate::decrypted::user_name;
-use crate::icons::{CheckIcon, LockIcon, ICON_HEADER, ICON_INLINE};
-use crate::rotation_flow::{load_audience, names_and_others, rotate, short_link, Audience, Removal, Rotated};
+use crate::icons::{CheckIcon, LockIcon, UsersIcon, ICON_HEADER, ICON_INLINE};
+use crate::rotation_flow::{cached_claims, load_audience, names_and_others, rotate, short_link, Audience, ClaimsAtKeyChange, Removal, Rotated};
 use crate::tid;
 
 /// The key change, from the confirmation (artboard T8) to the new link (T9). `removee` is the
-/// participant the rotation removes, or `None` for "Change the project key".
+/// participant the rotation removes, or `None` for "Change the project key". `reset`: the reset of
+/// the claims, the only key change a device with no usable claim secret makes (SPEC 8.5).
 #[component]
 pub fn ProjectRotation(
     project_id: Uuid,
     k1: [u8; 32],
     users: Vec<User>,
     removee: Option<i32>,
+    #[props(default)] reset: bool,
     my_user_id: Option<i32>,
     on_close: EventHandler<()>,
     on_switched: EventHandler<[u8; 32]>,
@@ -28,7 +30,21 @@ pub fn ProjectRotation(
     let mut sealed = use_signal(|| 0usize);
     let mut error: Signal<Option<String>> = use_signal(|| None);
     let mut done: Signal<Option<Rotated>> = use_signal(|| None);
+    let mut resetting = use_signal(|| reset);
     let rotation_id = use_hook(Uuid::new_v4);
+    let reset_claims = use_callback(move |_| {
+        haptic(Haptic::Light);
+        resetting.set(true);
+    });
+    let claims = cached_claims(&ls_ctx.read(), project_id, &k1);
+    let refused = match claims {
+        ClaimsAtKeyChange::ResetOnly => Some(tid!("claims-reset-first")),
+        ClaimsAtKeyChange::Refused => Some(tid!("fault-title")),
+        ClaimsAtKeyChange::Unsynced => Some(tid!("claims-unsynced")),
+        ClaimsAtKeyChange::Restage(_) | ClaimsAtKeyChange::CarryPin(_) | ClaimsAtKeyChange::Fresh => None,
+    }
+    .filter(|_| !busy());
+    let on_reset = (claims == ClaimsAtKeyChange::ResetOnly && removee.is_none()).then_some(reset_claims);
 
     let removal = removee.and_then(|id| users.iter().find(|u| u.id == id)).map(|u| Removal { user_id: u.id, name: user_name(&k1, u) });
     let audience_users = users.clone();
@@ -52,8 +68,9 @@ pub fn ProjectRotation(
         busy.set(true);
         sealed.set(0);
         error.set(None);
+        let reset = resetting();
         spawn(async move {
-            match rotate(ls_ctx, project_id, k1, &account, account_key, my_user_id, removal, rotation_id, move |n| sealed.set(n)).await {
+            match rotate(ls_ctx, project_id, k1, &account, account_key, my_user_id, removal, reset, rotation_id, move |n| sealed.set(n)).await {
                 Ok(rotated) => {
                     if !crate::badges::award(crate::badges::CLE_CHANGEE) {
                         haptic(Haptic::Success);
@@ -63,7 +80,7 @@ pub fn ProjectRotation(
                 }
                 Err(e) => {
                     let mut failure = RotationFailure::Shown("error-generic");
-                    update_ls(ls_ctx, |state| failure = rotation_failed(state, project_id, removee, &e));
+                    update_ls(ls_ctx, |state| failure = rotation_failed(state, project_id, removee, reset, &e));
                     match failure {
                         RotationFailure::Queued { .. } => {
                             haptic(Haptic::Light);
@@ -91,6 +108,19 @@ pub fn ProjectRotation(
         };
     }
 
+    if resetting() {
+        return rsx! {
+            ResetClaimsSheet {
+                audience: loaded.and_then(Result::ok),
+                busy: busy(),
+                sealed: sealed(),
+                error: error().or(load_error),
+                on_confirm,
+                on_cancel: on_close,
+            }
+        };
+    }
+
     rsx! {
         RotateSheet {
             removee: removal.map(|r| r.name),
@@ -98,6 +128,8 @@ pub fn ProjectRotation(
             busy: busy(),
             sealed: sealed(),
             error: error().or(load_error),
+            refused,
+            on_reset,
             on_confirm,
             on_cancel: on_close,
         }
@@ -146,6 +178,7 @@ pub fn NewLink(project_id: Uuid, k2: [u8; 32], removed: Option<String>, boxed: u
 }
 
 /// Artboard T8: what changing the key does and who it reaches. No recipient checklist (D11).
+/// `refused`: why this device makes no key change, with the reset of the claims where it applies.
 #[component]
 pub fn RotateSheet(
     removee: Option<String>,
@@ -153,6 +186,8 @@ pub fn RotateSheet(
     busy: bool,
     sealed: usize,
     error: Option<String>,
+    #[props(default)] refused: Option<String>,
+    #[props(default)] on_reset: Option<EventHandler<()>>,
     on_confirm: EventHandler<()>,
     on_cancel: EventHandler<()>,
 ) -> Element {
@@ -167,11 +202,12 @@ pub fn RotateSheet(
         Some(name) => (tid!("rotation-remove-title", name: name), tid!("rotation-remove-body"), tid!("rotation-confirm-remove")),
         None => (tid!("rotation-rotate-title"), tid!("rotation-rotate-body"), tid!("rotation-confirm-rotate")),
     };
-    let waiting = audience.is_none();
+    let waiting = audience.is_none() || refused.is_some();
     rsx! {
         div {
             id: "rotate-sheet",
             class: "modal modal-open modal-bottom sm:modal-middle",
+            "data-sheet-locked": if busy { "true" },
             role: "dialog",
             aria_modal: "true",
             aria_labelledby: "rotate-sheet-title",
@@ -183,33 +219,22 @@ pub fn RotateSheet(
                 }
                 div { class: "flex-1 overflow-y-auto flex flex-col gap-3 px-5 pt-1 pb-4",
                 p { id: "rotate-sheet-body", class: "text-sm text-base-content/80 leading-snug", "{body}" }
-                if let Some(a) = audience {
-                    div { class: "flex items-center gap-3 min-h-11",
-                        if a.boxed > 0 {
-                            span { class: "size-8 shrink-0 rounded-full bg-secondary text-secondary-content flex items-center justify-center", aria_hidden: "true",
-                                CheckIcon { size: ICON_INLINE }
+                if let Some(why) = refused.clone() {
+                    div { id: "rotate-refused", role: "alert", class: "alert alert-warning alert-soft text-sm flex flex-col items-stretch gap-2",
+                        span { "{why}" }
+                        if let Some(on_reset) = on_reset {
+                            button {
+                                id: "rotate-reset-claims",
+                                r#type: "button",
+                                class: "btn btn-sm btn-outline border-warning/50 bg-base-100",
+                                onclick: move |_| on_reset.call(()),
+                                UsersIcon { size: ICON_INLINE }
+                                {tid!("claims-reset")}
                             }
                         }
-                        p { id: "rotate-boxed", class: "flex-1 text-sm", {tid!("rotation-boxed", count: a.boxed as i64)} }
                     }
-                    if !a.by_link.is_empty() {
-                        div { id: "rotate-by-link", class: "bg-base-200 rounded-box px-4 py-3 flex flex-col gap-1",
-                            span { class: "text-xs font-semibold text-base-content/70", {tid!("rotation-by-link-title")} }
-                            span { class: "text-sm", {names_and_others(&a.by_link)} }
-                            span { class: "text-xs text-base-content/70 leading-snug", {tid!("rotation-by-link-hint")} }
-                        }
-                    }
-                } else if error.is_none() {
-                    span { class: "loading loading-spinner loading-sm self-center", aria_label: tid!("loading") }
-                }
-                if busy && sealed > 0 {
-                    p { id: "rotate-sealed", role: "status", class: "flex items-center gap-2 text-sm text-base-content/70 tabular-nums",
-                        LockIcon { size: ICON_INLINE }
-                        span { {tid!("rotation-sealed", count: sealed as i64, shown: whole_amount(sealed as f64, ""))} }
-                    }
-                }
-                if let Some(msg) = error.clone() {
-                    div { role: "alert", class: "alert alert-error alert-soft text-sm", "{msg}" }
+                } else {
+                    RotationStatus { audience, busy, sealed, error: error.clone() }
                 }
                 }
                 SheetFooter {
@@ -228,6 +253,106 @@ pub fn RotateSheet(
                             span { class: "loading loading-spinner loading-sm" }
                         }
                         "{confirm}"
+                    }
+                }
+            }
+            div { class: "modal-backdrop", onclick: move |_| cancel(()) }
+        }
+    }
+}
+
+/// Who the new key reaches, the rows sealed so far and what failed, under a key change's sheet.
+#[component]
+fn RotationStatus(audience: Option<Audience>, busy: bool, sealed: usize, error: Option<String>) -> Element {
+    rsx! {
+        if let Some(a) = audience {
+            div { class: "flex items-center gap-3 min-h-11",
+                if a.boxed > 0 {
+                    span { class: "size-8 shrink-0 rounded-full bg-secondary text-secondary-content flex items-center justify-center", aria_hidden: "true",
+                        CheckIcon { size: ICON_INLINE }
+                    }
+                }
+                p { id: "rotate-boxed", class: "flex-1 text-sm", {tid!("rotation-boxed", count: a.boxed as i64)} }
+            }
+            if !a.by_link.is_empty() {
+                div { id: "rotate-by-link", class: "bg-base-200 rounded-box px-4 py-3 flex flex-col gap-1",
+                    span { class: "text-xs font-semibold text-base-content/70", {tid!("rotation-by-link-title")} }
+                    span { class: "text-sm", {names_and_others(&a.by_link)} }
+                    span { class: "text-xs text-base-content/70 leading-snug", {tid!("rotation-by-link-hint")} }
+                }
+            }
+        } else if error.is_none() {
+            span { class: "loading loading-spinner loading-sm self-center", aria_label: tid!("loading") }
+        }
+        if busy && sealed > 0 {
+            p { id: "rotate-sealed", role: "status", class: "flex items-center gap-2 text-sm text-base-content/70 tabular-nums",
+                LockIcon { size: ICON_INLINE }
+                span { {tid!("rotation-sealed", count: sealed as i64, shown: whole_amount(sealed as f64, ""))} }
+            }
+        }
+        if let Some(msg) = error {
+            div { role: "alert", class: "alert alert-error alert-soft text-sm", "{msg}" }
+        }
+    }
+}
+
+/// The reset of the claims (SPEC 8.5, backlog 25.65 (d)): a key change whose commit names the new
+/// secret alone, so every tag is cleared and every member confirms their participant again.
+#[component]
+pub fn ResetClaimsSheet(
+    audience: Option<Audience>,
+    busy: bool,
+    sealed: usize,
+    error: Option<String>,
+    on_confirm: EventHandler<()>,
+    on_cancel: EventHandler<()>,
+) -> Element {
+    crate::common::use_modal_focus("reset-claims-sheet");
+    let cancel = move |_| {
+        if !busy {
+            on_cancel.call(());
+        }
+    };
+    let waiting = audience.is_none();
+    rsx! {
+        div {
+            id: "reset-claims-sheet",
+            class: "modal modal-open modal-bottom sm:modal-middle",
+            "data-sheet-locked": if busy { "true" },
+            role: "dialog",
+            aria_modal: "true",
+            aria_labelledby: "reset-claims-sheet-title",
+            aria_describedby: "reset-claims-sheet-body",
+            tabindex: "-1",
+            div { class: "modal-box max-w-md p-0 flex flex-col",
+                SheetBar { close_id: "reset-claims-close", task: true, on_close: cancel,
+                    h2 { id: "reset-claims-sheet-title", class: SHEET_TITLE, {tid!("claims-reset-title")} }
+                }
+                div { class: "flex-1 overflow-y-auto flex flex-col gap-3 px-5 pt-1 pb-4",
+                div { class: "flex items-center gap-3",
+                    span { class: "size-11 shrink-0 rounded-full bg-warning/15 text-warning flex items-center justify-center", aria_hidden: "true",
+                        UsersIcon { size: ICON_HEADER }
+                    }
+                    p { id: "reset-claims-sheet-body", class: "text-sm text-base-content/80 leading-snug", {tid!("claims-reset-body")} }
+                }
+                RotationStatus { audience, busy, sealed, error }
+                }
+                SheetFooter {
+                    on_cancel: cancel,
+                    button {
+                        id: "reset-claims-confirm",
+                        r#type: "button",
+                        class: "btn btn-error leading-tight",
+                        disabled: busy || waiting,
+                        onclick: move |_| {
+                            if !busy && !waiting {
+                                on_confirm.call(());
+                            }
+                        },
+                        if busy {
+                            span { class: "loading loading-spinner loading-sm" }
+                        }
+                        {tid!("claims-reset")}
                     }
                 }
             }

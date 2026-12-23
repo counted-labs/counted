@@ -506,6 +506,7 @@ mod tests {
             rate: None,
             recurring_id: None,
             estimate: false,
+            copyable: true,
         }
     }
 

@@ -12,6 +12,7 @@ mod home_balances;
 mod onboarding;
 mod project_row_sheet;
 mod projects_page;
+pub(crate) mod reminder_handles;
 pub(crate) mod reminders;
 #[cfg(not(target_arch = "wasm32"))]
 pub use reminders::lock_screen_sentence;

@@ -7,6 +7,8 @@ use serde::{de::DeserializeOwned, Serialize};
 /// helper - every native path in the app resolves from here.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn data_dir() -> std::path::PathBuf {
+    #[cfg(test)]
+    assert!(super::holds_env_lock(), "a test reached the data dir without env_lock or with_data_dir");
     let dir = std::env::var("COUNTED_DATA_DIR")
         .or_else(|_| std::env::var("HOME"))
         .unwrap_or_else(|_| ".".to_string());
@@ -320,7 +322,8 @@ fn write_bytes(state: StoreKey, name: &str, json: &[u8]) -> bool {
     }
     // Write to a sibling tmp file and rename: an interrupted write leaves the previous contents
     // intact instead of a truncated file. `sync_all` before the rename: otherwise a power loss can
-    // persist the rename ahead of the data and leave a zero-length store.
+    // persist the rename ahead of the data and leave a zero-length store. The directory sync after
+    // it makes the rename itself durable; a platform that cannot open a directory (Windows) skips it.
     let tmp = path.with_extension("json.tmp");
     let res = std::fs::File::create(&tmp)
         .and_then(|mut f| {
@@ -329,7 +332,12 @@ fn write_bytes(state: StoreKey, name: &str, json: &[u8]) -> bool {
         })
         .and_then(|_| std::fs::rename(&tmp, &path));
     match res {
-        Ok(()) => true,
+        Ok(()) => {
+            if let Some(dir) = path.parent().and_then(|parent| std::fs::File::open(parent).ok()) {
+                let _ = dir.sync_all();
+            }
+            true
+        }
         Err(e) => {
             let _ = std::fs::remove_file(&tmp);
             dioxus::logger::tracing::error!("counted: write {} failed: {e}", path.display());

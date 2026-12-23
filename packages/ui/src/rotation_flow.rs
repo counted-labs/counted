@@ -12,8 +12,9 @@ use dioxus::prelude::*;
 use shared::{
     errors, Account, AccountProject, AbortRotation, CommitRotation, EncryptedPair, HistoryAction, HistoryContext, HistoryEntity, HistoryPayload,
     ProjectDto, ProjectRef, QuarantinedRow, ReadRotationRows, RotationBox, RotationMember, RotationRow, SetMemberKey, StageRotationRows,
-    ProjectSync, StartRotation, UpsertAccountProject, User,
+    ProjectSync, RestagedClaimTag, StartRotation, UpsertAccountProject, User,
 };
+use shared::claim_tag::Bytes32;
 use uuid::Uuid;
 
 use crate::common::local_storage::{key_of, read_from_ls, LocalStorageState};
@@ -41,7 +42,132 @@ pub struct Scan {
     /// Rows no member's key opens (an AEAD failure, nothing else): set aside, never shown (D10).
     pub quarantine: Vec<QuarantinedRow>,
     pub members: Vec<RotationMember>,
+    /// The participant row ids the scan read, which a removal maps the claim tags through.
+    pub rows: Vec<i32>,
+    /// The claim-tag secrets every key change moves (backlog 25.18 S5, 25.60 (d)).
+    pub claim_secrets: ClaimSecrets,
+    /// The participant row a removal hides.
+    pub hidden: Option<i32>,
 }
+
+/// The secret this device computes the claim tags under (participant-tag.md §2.5), none where it may
+/// map nothing, and the one every key change seals in the restaged project payload (§2.2).
+/// `carried`: the pin carried into the new key in the server-fault state, no hash named (SPEC 8.5).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ClaimSecrets {
+    pub old: Option<[u8; 32]>,
+    pub new: [u8; 32],
+    pub carried: bool,
+}
+
+/// What a key change may do with the claims on this device (SPEC 8.5 "No silent wipe", backlog
+/// 25.65 (d), 25.66).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ClaimsAtKeyChange {
+    /// Every tag mapped under this secret is restaged under a new one.
+    Restage([u8; 32]),
+    /// The server-fault state on a pinned device: the pin goes into the new key, no tag cleared.
+    CarryPin([u8; 32]),
+    /// No secret yet, in the payload or stored, so no tag: the first hash, nothing to clear.
+    Fresh,
+    /// No usable secret outside the fault state: only the confirmed reset of the claims.
+    ResetOnly,
+    /// The server-fault state with no pin the stored hash names: no key change.
+    Refused,
+    /// The stored hash was taken in under an earlier key: no key change and no reset before a sync.
+    Unsynced,
+}
+
+pub fn claims_at_key_change(fault: bool, pin: Option<[u8; 32]>, payload: Option<[u8; 32]>, stored: Option<[u8; 32]>) -> ClaimsAtKeyChange {
+    match (fault, pin) {
+        (true, Some(pin)) if stored.is_none_or(|h| h == shared::claim_tag::claim_secret_hash(&pin)) => ClaimsAtKeyChange::CarryPin(pin),
+        (true, _) => ClaimsAtKeyChange::Refused,
+        (false, _) => match crate::common::claim_tags::usable_secret(false, payload, pin, stored) {
+            Some(usable) => ClaimsAtKeyChange::Restage(usable.secret),
+            None if payload.is_none() && stored.is_none() => ClaimsAtKeyChange::Fresh,
+            None => ClaimsAtKeyChange::ResetOnly,
+        },
+    }
+}
+
+/// [`claims_at_key_change`] for this device's entry under `k1`, the payload's secret given. The
+/// secret this device's own key change holds under `k1` counts as its pin; with neither, a hash
+/// taken in under an earlier key says nothing yet. With no hash stored, the claims list the last
+/// sync served decides: no secret is fresh only where it held no tag, and an unpinned device's
+/// payload secret that maps none of its tags to a roster row is another key holder's.
+pub fn claims_of(state: &LocalStorageState, project_id: Uuid, k1: &[u8; 32], payload: Option<[u8; 32]>) -> ClaimsAtKeyChange {
+    let Some(entry) = state.projects.iter().find(|p| p.project_id == project_id) else { return ClaimsAtKeyChange::Refused };
+    let pin = crate::common::local_storage::claim_secret_pin(entry, k1).or_else(|| crate::common::local_storage::held_claim_secret(entry, k1));
+    let synced = entry.claim_secret_hash_key.as_deref() == Some(crate::rotation::rotated_from_hash(k1).as_str());
+    if pin.is_none() && !synced {
+        return ClaimsAtKeyChange::Unsynced;
+    }
+    let stored = entry.claim_secret_hash.map(|h| h.0);
+    let served = entry.cached_claims.as_deref();
+    match claims_at_key_change(entry.fault_since.is_some(), pin, payload, stored) {
+        ClaimsAtKeyChange::Fresh if !served.is_some_and(|s| s.is_empty()) => ClaimsAtKeyChange::ResetOnly,
+        ClaimsAtKeyChange::Restage(secret) if pin.is_none() && stored.is_none() && !maps_a_served_tag(entry, project_id, &secret) => ClaimsAtKeyChange::ResetOnly,
+        claims => claims,
+    }
+}
+
+fn maps_a_served_tag(entry: &crate::common::local_storage::LocalStorageProject, project_id: Uuid, secret: &[u8; 32]) -> bool {
+    let Some(served) = entry.cached_claims.as_deref() else { return false };
+    if served.is_empty() {
+        return true;
+    }
+    let rows = entry.cached_users.as_deref().unwrap_or_default();
+    rows.iter().filter_map(|u| crate::common::claim_tags::tag(secret, project_id, u.id)).any(|t| served.iter().any(|c| c.claim_tag == t))
+}
+
+/// [`claims_of`] with the payload of the project row this device last saw, for the sheets. With
+/// no row to read, a device with no pin does not know the claims cannot be read: it waits for a sync.
+pub fn cached_claims(state: &LocalStorageState, project_id: Uuid, k1: &[u8; 32]) -> ClaimsAtKeyChange {
+    let payload = crate::common::local_storage::cached_project_row(state, project_id).and_then(|row| crate::crypto::decrypt_json::<shared::ProjectPayload>(k1, &row.payload).ok());
+    match payload {
+        Some(payload) => claims_of(state, project_id, k1, payload.claim_tag_secret()),
+        None => match claims_of(state, project_id, k1, None) {
+            ClaimsAtKeyChange::ResetOnly | ClaimsAtKeyChange::Fresh => ClaimsAtKeyChange::Unsynced,
+            claims => claims,
+        },
+    }
+}
+
+/// The secrets a key change commits with, or none where the claims refuse it: an ordinary one
+/// restages or carries the pin, a `reset` only where the device has no usable secret. `carry` is
+/// what the scan sealed in place of a new draw, `sealed` the secret it sealed.
+pub fn claim_secrets(claims: ClaimsAtKeyChange, reset: bool, carry: Option<[u8; 32]>, sealed: [u8; 32]) -> Option<ClaimSecrets> {
+    match (claims, reset, carry) {
+        (ClaimsAtKeyChange::Restage(old), false, None) => Some(ClaimSecrets { old: Some(old), new: sealed, carried: false }),
+        (ClaimsAtKeyChange::Fresh, false, None) => Some(ClaimSecrets { old: None, new: sealed, carried: false }),
+        (ClaimsAtKeyChange::CarryPin(pin), false, Some(carried)) if pin == carried && pin == sealed => Some(ClaimSecrets { old: None, new: pin, carried: true }),
+        (ClaimsAtKeyChange::ResetOnly, true, None) => Some(ClaimSecrets { old: None, new: sealed, carried: false }),
+        _ => None,
+    }
+}
+
+/// The refusal a key change the claims refuse answers with. A refusal the device can act on is an
+/// answer, so a held key change sent again leaves the queue; a fault or a sync still owed is not.
+pub fn claims_refusal(claims: ClaimsAtKeyChange) -> ServerFnError {
+    match claims {
+        ClaimsAtKeyChange::Refused | ClaimsAtKeyChange::CarryPin(_) => crate::server_fault::fault_error(),
+        ClaimsAtKeyChange::ResetOnly => crate::common::refused(CLAIMS_RESET_FIRST, 409),
+        ClaimsAtKeyChange::Unsynced => ServerFnError::ServerError { message: CLAIMS_UNSYNCED.into(), code: 0, details: None },
+        ClaimsAtKeyChange::Restage(_) | ClaimsAtKeyChange::Fresh => crate::common::refused(errors::ROTATION_ROWS_CHANGED, 409),
+    }
+}
+
+/// [`claims_refusal`], or for a reset of the claims that can be read, the refusal that says so.
+pub fn reset_refusal(claims: ClaimsAtKeyChange, reset: bool) -> ServerFnError {
+    match claims {
+        ClaimsAtKeyChange::Restage(_) | ClaimsAtKeyChange::Fresh if reset => crate::common::refused(CLAIMS_READABLE, 409),
+        claims => claims_refusal(claims),
+    }
+}
+
+pub const CLAIMS_RESET_FIRST: &str = "claims-reset-first";
+pub const CLAIMS_UNSYNCED: &str = "claims-unsynced";
+pub const CLAIMS_READABLE: &str = "claims-readable";
 
 /// The participant a rotation removes, by name for the history entry and the sheets.
 #[derive(Debug, Clone, PartialEq)]
@@ -50,10 +176,12 @@ pub struct Removal {
     pub name: String,
 }
 
-/// The account that claims this participant. With one, the removal is the commit's `remove`;
-/// without, there is no membership to delete and hiding the participant is all it takes (D13).
-pub fn claimant(members: &[RotationMember], user_id: i32) -> Option<Uuid> {
-    members.iter().find(|m| m.user_id == Some(user_id)).map(|m| m.account_id)
+/// The accounts that claim this participant, through an own tag (`tag`, the participant's under the
+/// secret this device computes with) or the `user_id` their account wrote, never a tag another
+/// account wrote (participant-tag.md §2.6, R2.F2). They are the commit's `remove`; with none, there
+/// is no membership to delete and hiding the participant is all it takes (D13).
+pub fn claimants(members: &[RotationMember], user_id: i32, tag: Option<Bytes32>) -> Vec<Uuid> {
+    shared::claim_tag::removed_accounts(members, user_id, tag)
 }
 
 /// Every member but the rotater and whoever leaves, whose directory entry checks (D11).
@@ -71,19 +199,19 @@ fn boxable<'a>(
 
 /// What the rotate sheet says (artboard T8): how many members get the key on their own, and the
 /// participants no boxed account claims, who get the new link from the rotater. Hidden participants
-/// and the one being removed get neither.
+/// and the one being removed get neither, nor does any participant a leaving account holds.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Audience {
     pub boxed: usize,
     pub by_link: Vec<String>,
 }
 
-pub fn audience(k1: &[u8; 32], users: &[User], members: &[RotationMember], me: Uuid, removee: Option<i32>) -> Audience {
-    let leaving: Vec<Uuid> = removee.and_then(|id| claimant(members, id)).into_iter().collect();
+pub fn audience(k1: &[u8; 32], users: &[User], members: &[RotationMember], me: Uuid, removee: Option<i32>, removee_tag: Option<Bytes32>) -> Audience {
+    let leaving: Vec<Uuid> = removee.map(|id| claimants(members, id, removee_tag)).unwrap_or_default();
     let boxed: Vec<&RotationMember> = boxable(k1, members, me, &leaving).map(|(m, _)| m).collect();
     let claimed: Vec<i32> = members
         .iter()
-        .filter(|m| m.account_id == me || boxed.iter().any(|b| b.account_id == m.account_id))
+        .filter(|m| m.account_id == me || leaving.contains(&m.account_id) || boxed.iter().any(|b| b.account_id == m.account_id))
         .filter_map(|m| m.user_id)
         .collect();
     Audience {
@@ -106,7 +234,17 @@ pub async fn load_audience(
 ) -> Result<Audience, ServerFnError> {
     scope_key(Some(&k1));
     let members = rotation_members(Json(ProjectRef { project_id })).await?;
-    Ok(audience(&k1, &users, &members, me, removee))
+    let removee_tag = removee.and_then(|row| sheet_removee_tag(&read_from_ls(), project_id, &k1, row));
+    Ok(audience(&k1, &users, &members, me, removee, removee_tag))
+}
+
+/// The removee's tag the sheet names its leavers by: under [`mapping_secret`], from the payload
+/// cached under `k1`, as the commit will.
+pub fn sheet_removee_tag(state: &LocalStorageState, project_id: Uuid, k1: &[u8; 32], row: i32) -> Option<Bytes32> {
+    let entry = state.projects.iter().find(|p| p.project_id == project_id)?;
+    let project = entry.cached_project.as_ref().filter(|p| p.id == project_id)?;
+    let payload: shared::ProjectPayload = crate::crypto::decrypt_json(k1, &project.payload).ok()?;
+    crate::common::claim_tags::tag(&mapping_secret(state, project_id, k1, payload.claim_tag_secret())?, project_id, row)
 }
 
 /// The names shown, at most three, and how many more there are.
@@ -142,8 +280,29 @@ fn project_error() -> ServerFnError {
 /// stops here: the project row must open under `k1`, or nothing is staged. `hidden` is the
 /// participant a removal hides under the new key. `rotation_id` is drawn once per sheet: a start
 /// whose answer was lost is lifted by it, or answered by it when sent again (backlog 33.32).
-/// `sealed` hears the rows staged so far after each page (backlog 0.87).
-pub async fn begin(project_id: Uuid, rotation_id: Uuid, k1: [u8; 32], me: Uuid, hidden: Option<i32>, sealed: impl FnMut(usize)) -> Result<Scan, ServerFnError> {
+/// `sealed` hears the rows staged so far after each page (backlog 0.87). Every key change draws a
+/// new claim-tag secret into the project payload (backlog 25.18 S5, D2 (b), 25.60 (d)) but a pinned
+/// device's in the server-fault state, which carries its pin; `reset` is the confirmed reset of the
+/// claims, the only key change a device with no usable secret makes (SPEC 8.5, backlog 25.65 (d)).
+#[allow(clippy::too_many_arguments)]
+pub async fn begin(
+    ls_ctx: Signal<LocalStorageState>,
+    project_id: Uuid,
+    rotation_id: Uuid,
+    k1: [u8; 32],
+    me: Uuid,
+    hidden: Option<i32>,
+    reset: bool,
+    sealed: impl FnMut(usize),
+) -> Result<Scan, ServerFnError> {
+    let cached = cached_claims(&read_from_ls(), project_id, &k1);
+    let carry = match cached {
+        ClaimsAtKeyChange::CarryPin(pin) => Some(pin),
+        _ => None,
+    };
+    if claim_secrets(cached, reset, carry, carry.unwrap_or_default()).is_none() {
+        return Err(reset_refusal(cached, reset));
+    }
     scope_key(Some(&k1));
     let started = match start_rotation(Json(StartRotation { project_id, rotation_id: Some(rotation_id) })).await {
         Ok(started) => started,
@@ -155,15 +314,66 @@ pub async fn begin(project_id: Uuid, rotation_id: Uuid, k1: [u8; 32], me: Uuid, 
             return Err(e);
         }
     };
-    let scanned = scan(&ScanServer { k1 }, project_id, started.rotation_id, &k1, me, hidden, sealed).await;
+    let scanned = scan(&ScanServer { k1 }, project_id, started.rotation_id, &k1, me, hidden, carry, sealed).await;
     if scanned.is_err() {
         scope_key(Some(&k1));
         let _ = abort_rotation(Json(AbortRotation { project_id, rotation_id: started.rotation_id })).await;
     }
-    let (k2, quarantine) = scanned?;
+    let Scanned { k2, quarantine, rows, payload_secret, new_secret, project_row } = scanned?;
+    let claims = claims_of(&read_from_ls(), project_id, &k1, payload_secret);
+    let Some(claim_secrets) = claim_secrets(claims, reset, carry, new_secret) else {
+        scope_key(Some(&k1));
+        let _ = abort_rotation(Json(AbortRotation { project_id, rotation_id: started.rotation_id })).await;
+        if let Some(row) = project_row {
+            update_ls(ls_ctx, |state| refresh_cached_payload(state, project_id, row));
+        }
+        return Err(reset_refusal(claims, reset));
+    };
     scope_key(Some(&k1));
-    let members = rotation_members(Json(ProjectRef { project_id })).await?;
-    Ok(Scan { project_id, rotation_id: started.rotation_id, key_epoch: started.key_epoch, k2, quarantine, members })
+    let members = match rotation_members(Json(ProjectRef { project_id })).await {
+        Ok(members) => members,
+        Err(e) => {
+            scope_key(Some(&k1));
+            let _ = abort_rotation(Json(AbortRotation { project_id, rotation_id: started.rotation_id })).await;
+            return Err(e);
+        }
+    };
+    Ok(Scan { project_id, rotation_id: started.rotation_id, key_epoch: started.key_epoch, k2, quarantine, members, rows, claim_secrets, hidden })
+}
+
+/// The project row a refused scan read, in place of the cached one, so the sheets judge the claims
+/// from it; the next sync is a full one, which brings the row's revision with it.
+fn refresh_cached_payload(state: &mut LocalStorageState, project_id: Uuid, row: shared::EncryptedPair) {
+    if let Some(listed) = state.cached_projects_list.as_mut().and_then(|list| list.iter_mut().find(|p| p.id == project_id)) {
+        listed.payload = row.clone();
+    }
+    let Some(entry) = state.projects.iter_mut().find(|p| p.project_id == project_id) else { return };
+    if let Some(project) = entry.cached_project.as_mut() {
+        project.payload = row;
+        entry.cached_data_version = None;
+    }
+}
+
+/// The secret §2.5 lets this device compute the project's claim tags under, from the payload the
+/// scan opened under `k1`; none in the server-fault state.
+pub fn mapping_secret(state: &LocalStorageState, project_id: Uuid, k1: &[u8; 32], payload: Option<[u8; 32]>) -> Option<[u8; 32]> {
+    let entry = state.projects.iter().find(|p| p.project_id == project_id).filter(|e| e.fault_since.is_none())?;
+    let pin = crate::common::local_storage::claim_secret_pin(entry, k1);
+    crate::common::claim_tags::usable_secret(false, payload, pin, entry.claim_secret_hash.map(|h| h.0)).map(|s| s.secret)
+}
+
+/// What a key change's commit names of the new claim-tag secret: its hash, and each claim tag to swap,
+/// the rotater's own included, which the commit stores as its own write, mapped through the
+/// participant rows the scan read but the hidden one, whose tags the commit clears (participant-tag.md §2.2).
+/// A carried pin names neither, and the commit keeps the hash and every tag (SPEC 8.5).
+pub fn claim_restaging(scan: &Scan, members: &[RotationMember], leaving: &[Uuid]) -> (Option<Bytes32>, Vec<RestagedClaimTag>) {
+    let secrets = scan.claim_secrets;
+    if secrets.carried {
+        return (None, vec![]);
+    }
+    let rows: Vec<i32> = scan.rows.iter().copied().filter(|r| Some(*r) != scan.hidden).collect();
+    let tags = secrets.old.map(|old| shared::claim_tag::restaged(&old, &secrets.new, scan.project_id, &rows, members, leaving));
+    (Some(Bytes32(shared::claim_tag::claim_secret_hash(&secrets.new))), tags.unwrap_or_default())
 }
 
 /// The scan's two calls and its clock, apart so a test can answer them.
@@ -250,6 +460,18 @@ async fn paced<T, F: std::future::Future<Output = Result<T, ServerFnError>>>(
     }
 }
 
+/// What the scan staged under `k2`, set aside, and read on the way: the participant rows and the
+/// claim-tag secret the project payload held, and the one it sealed there in its place.
+struct Scanned {
+    k2: [u8; 32],
+    quarantine: Vec<QuarantinedRow>,
+    rows: Vec<i32>,
+    payload_secret: Option<[u8; 32]>,
+    new_secret: [u8; 32],
+    project_row: Option<shared::EncryptedPair>,
+}
+
+#[allow(clippy::too_many_arguments)]
 async fn scan(
     calls: &impl ScanCalls,
     project_id: Uuid,
@@ -257,9 +479,12 @@ async fn scan(
     k1: &[u8; 32],
     me: Uuid,
     hidden: Option<i32>,
+    carry: Option<[u8; 32]>,
     mut sealed: impl FnMut(usize),
-) -> Result<([u8; 32], Vec<QuarantinedRow>), ServerFnError> {
+) -> Result<Scanned, ServerFnError> {
     let k2 = generate_key();
+    let new_secret = carry.unwrap_or_else(shared::claim_tag::new_secret);
+    let (mut rows, mut payload_secret, mut project_row) = (Vec::new(), None, None);
     let mut quarantine = Vec::new();
     let mut staged_so_far = 0;
     let mut pace = Pace::new(calls.now_ms());
@@ -270,7 +495,15 @@ async fn scan(
             let page = paced(calls, &mut pace, || calls.read(read.clone())).await?;
             let full = page.len() >= shared::ROTATION_PAGE;
             after = page.last().map(|r| r.id.clone());
-            let (staged, set_aside) = restage_page(table, page, hidden, me, k1, &k2)?;
+            match table {
+                "users" => rows.extend(page.iter().filter_map(|r| r.id.parse::<i32>().ok())),
+                "projects" => {
+                    project_row = page.first().map(|r| r.payload.clone());
+                    payload_secret = page.first().and_then(|r| crate::crypto::decrypt_json::<shared::ProjectPayload>(k1, &r.payload).ok()).and_then(|p| p.claim_tag_secret())
+                }
+                _ => {}
+            }
+            let (staged, set_aside) = restage_page(table, page, hidden, me, k1, &k2, &new_secret)?;
             quarantine.extend(set_aside);
             if !staged.is_empty() {
                 staged_so_far += staged.len();
@@ -283,26 +516,29 @@ async fn scan(
             }
         }
     }
-    Ok((k2, quarantine))
+    Ok(Scanned { k2, quarantine, rows, payload_secret, new_secret, project_row })
 }
 
 /// One page re-sealed under `k2`, and the rows no key opens, set aside (D10). A claim label or
 /// payment-methods copy is neither unless it is the rotater's own: it has one writer, its account,
-/// and the commit clears every one not staged for its owner's device to write back.
-fn restage_page(
+/// and the commit clears every one not staged for its owner's device to write back. A badge copy is
+/// restaged for every member (SPEC 15.10.6); one that does not open is cleared by the commit too.
+pub(crate) fn restage_page(
     table: &str,
     page: Vec<RotationRow>,
     hidden: Option<i32>,
     me: Uuid,
     k1: &[u8; 32],
     k2: &[u8; 32],
+    claim_tag_secret: &[u8; 32],
 ) -> Result<(Vec<RotationRow>, Vec<QuarantinedRow>), ServerFnError> {
     let membership = table == "claim_labels" || table == "payment_methods";
+    let on_membership_rows = membership || table == "distinctions";
     let (mut staged, mut quarantine) = (Vec::new(), Vec::new());
     for row in page {
         if table == "projects" {
             let plain = decrypt(k1, &row.payload).map_err(|_| project_error())?;
-            let chained = chained_payload(k1, &plain).map_err(|_| project_error())?;
+            let chained = chained_payload(k1, &plain, claim_tag_secret).map_err(|_| project_error())?;
             staged.push(RotationRow { id: row.id, payload: encrypt(k2, &chained).map_err(|_| project_error())? });
             continue;
         }
@@ -311,7 +547,7 @@ fn restage_page(
         }
         match restage(table, &row.id, hidden, k1, k2, &row.payload) {
             Some(payload) => staged.push(RotationRow { id: row.id, payload }),
-            None if membership => {}
+            None if on_membership_rows => {}
             None => quarantine.push(QuarantinedRow { table: table.into(), id: row.id }),
         }
     }
@@ -358,6 +594,7 @@ pub async fn commit(
         attempt += 1;
         let boxes = seal_boxes(&k1, &members, account.id, &remove, project_id, scan.key_epoch, &scan.k2);
         let boxed = boxes.len();
+        let (claim_secret_hash, claim_tags) = claim_restaging(scan, &members, &remove);
         scope_key(Some(&k1));
         let committed = commit_rotation(Json(CommitRotation {
             project_id,
@@ -371,6 +608,8 @@ pub async fn commit(
             quarantine: scan.quarantine.clone(),
             history: history.clone(),
             hidden_user_id: None,
+            claim_secret_hash,
+            claim_tags,
         }))
         .await;
         crate::auth::account_key::note(&committed);
@@ -389,7 +628,13 @@ pub async fn commit(
     update_ls(ls_ctx, |state| {
         let seen = state.projects.iter().find(|p| p.project_id == project_id).map_or(0, |p| p.chain_seen);
         switch_local(state, project_id, &k1, &scan.k2, scan.key_epoch, seen + 1);
-        if let (Some(stamp), Some(entry)) = (&stamp, state.projects.iter_mut().find(|p| p.project_id == project_id)) {
+        if scan.claim_secrets.carried {
+            crate::common::local_storage::pin_claim_secret(state, project_id, &scan.k2, &scan.claim_secrets.new, false);
+        } else {
+            crate::common::local_storage::hold_claim_secret(state, project_id, &scan.k2, &scan.claim_secrets.new);
+        }
+        let Some(entry) = state.projects.iter_mut().find(|p| p.project_id == project_id) else { return };
+        if let Some(stamp) = &stamp {
             entry.member_key_at = Some(scan.key_epoch);
             entry.member_key_for = Some(stamp.clone());
         }
@@ -426,10 +671,18 @@ pub struct Rotated {
     pub boxed: usize,
 }
 
+/// The accounts a removal of participant `removed` takes out in the commit, resolved under the
+/// secret the scan maps the tags with.
+pub fn leavers(scan: &Scan, removed: Option<i32>) -> Vec<Uuid> {
+    let Some(row) = removed else { return vec![] };
+    let tag = scan.claim_secrets.old.and_then(|old| crate::common::claim_tags::tag(&old, scan.project_id, row));
+    claimants(&scan.members, row, tag)
+}
+
 /// The whole rotation, from the freeze to the switch, with the history entry under the new key
 /// (D16) and the actor inside it. A removed participant is hidden under the new key either way, and
 /// one an account claims also loses its membership in the commit (D13). A failed commit lifts the
-/// freeze.
+/// freeze. `reset`: the confirmed reset of the claims (backlog 25.65 (d)).
 #[allow(clippy::too_many_arguments)]
 pub async fn rotate(
     ls_ctx: Signal<LocalStorageState>,
@@ -439,11 +692,12 @@ pub async fn rotate(
     account_key: [u8; 32],
     my_user_id: Option<i32>,
     removal: Option<Removal>,
+    reset: bool,
     rotation_id: Uuid,
     sealed: impl FnMut(usize),
 ) -> Result<Rotated, ServerFnError> {
-    let scan = begin(project_id, rotation_id, k1, account.id, removal.as_ref().map(|r| r.user_id), sealed).await?;
-    let remove: Vec<Uuid> = removal.as_ref().and_then(|r| claimant(&scan.members, r.user_id)).into_iter().collect();
+    let scan = begin(ls_ctx, project_id, rotation_id, k1, account.id, removal.as_ref().map(|r| r.user_id), reset, sealed).await?;
+    let remove = leavers(&scan, removal.as_ref().map(|r| r.user_id));
     let summary = match &removal {
         Some(r) => tid!("history-member-removed", name: r.name.clone()),
         None => tid!("history-key-changed"),
@@ -496,6 +750,8 @@ pub fn switch_local(state: &mut LocalStorageState, project_id: Uuid, k1: &[u8; 3
         entry.cached_expenses = None;
         entry.cached_payments = None;
         entry.cached_data_version = None;
+        let held_under = crate::rotation::rotated_from_hash(k2);
+        entry.held_claim_secrets.retain(|key, _| *key == held_under);
     }
     true
 }
@@ -675,7 +931,7 @@ async fn adopt_through(calls: &impl AdoptCalls, ls_ctx: Signal<LocalStorageState
             let user_id = read_from_ls().projects.iter().find(|p| p.project_id == project_id).and_then(|p| p.user_id);
             scope_key(Some(&candidate));
             let written = upsert_account_project(Json(UpsertAccountProject {
-                claim_tag: None,
+                claim_tag: crate::common::claim_tags::in_store(project_id, user_id, crate::common::claim_tags::own_claim_tag),
                 project_id,
                 user_id,
                 key: wrap_key(&ak, WrapUse::Escrow(project_id), &candidate),
@@ -900,6 +1156,23 @@ mod tests {
         assert_eq!(state.projects[0].previous_keys, vec![(0, key_to_fragment(&k0)), (1, key_to_fragment(&k1))]);
     }
 
+    /// A claim secret this device held for a key it has moved past is dropped at the switch: a sync
+    /// serving its hash would settle it only under that key, which no sync serves again.
+    #[test]
+    fn a_held_claim_secret_of_a_key_moved_past_is_dropped_at_the_switch() {
+        let (project_id, k1, k2, k3) = (Uuid::from_u128(3), generate_key(), generate_key(), generate_key());
+        let mut state = LocalStorageState {
+            projects: vec![LocalStorageProject { project_id, encryption_key: Some(key_to_fragment(&k1)), ..Default::default() }],
+            ..Default::default()
+        };
+        switch_local(&mut state, project_id, &k1, &k2, 2, 2);
+        crate::common::local_storage::hold_claim_secret(&mut state, project_id, &k2, &[0x6e; 32]);
+        assert_eq!(state.projects[0].held_claim_secrets.len(), 1);
+
+        switch_local(&mut state, project_id, &k2, &k3, 3, 3);
+        assert!(state.projects[0].held_claim_secrets.is_empty());
+    }
+
     fn hidden(k1: &[u8; 32], id: i32, name: &str) -> User {
         User { id, payload: encrypt_json(k1, &UserPayload { name: name.into(), removed: true, extra: Default::default() }).unwrap(), ..Default::default() }
     }
@@ -909,9 +1182,9 @@ mod tests {
         let k1 = generate_key();
         let (me, lea, paul, old_client) = (member(&k1, Some(1), true), member(&k1, Some(2), true), member(&k1, Some(3), true), member(&k1, Some(4), false));
         let members = vec![me.clone(), lea, paul, old_client];
-        assert_eq!(audience(&k1, &[], &members, me.account_id, None).boxed, 2);
-        assert_eq!(audience(&k1, &[], &members, me.account_id, Some(2)).boxed, 1, "Léa leaves with the commit");
-        assert_eq!(audience(&k1, &[], &members, me.account_id, Some(9)).boxed, 2, "a participant no account claims");
+        assert_eq!(audience(&k1, &[], &members, me.account_id, None, None).boxed, 2);
+        assert_eq!(audience(&k1, &[], &members, me.account_id, Some(2), None).boxed, 1, "Léa leaves with the commit");
+        assert_eq!(audience(&k1, &[], &members, me.account_id, Some(9), None).boxed, 2, "a participant no account claims");
     }
 
     #[test]
@@ -919,7 +1192,7 @@ mod tests {
         let k1 = generate_key();
         let me = member(&k1, Some(1), true);
         let users = vec![make_user(&k1, 1, "Marie"), make_user(&k1, 2, "Tom"), make_user(&k1, 3, "Sam"), hidden(&k1, 4, "Hugo"), make_user(&k1, 5, "Léa")];
-        let by_link = |removee| audience(&k1, &users, std::slice::from_ref(&me), me.account_id, removee).by_link;
+        let by_link = |removee| audience(&k1, &users, std::slice::from_ref(&me), me.account_id, removee, None).by_link;
         assert_eq!(by_link(None), vec!["Tom", "Sam", "Léa"]);
         assert_eq!(by_link(Some(5)), vec!["Tom", "Sam"]);
     }
@@ -1038,7 +1311,7 @@ mod tests {
         let k1 = generate_key();
         let (me, paul, old_client) = (member(&k1, Some(1), true), member(&k1, Some(2), true), member(&k1, Some(3), false));
         let users = vec![make_user(&k1, 1, "Marie"), make_user(&k1, 2, "Paul"), make_user(&k1, 3, "Tom")];
-        let audience = audience(&k1, &users, &[me.clone(), paul, old_client], me.account_id, None);
+        let audience = audience(&k1, &users, &[me.clone(), paul, old_client], me.account_id, None, None);
         assert_eq!((audience.boxed, audience.by_link), (1, vec!["Tom".to_string()]));
     }
 
@@ -1046,8 +1319,318 @@ mod tests {
     fn a_removee_an_account_claims_leaves_through_the_commit_else_by_hiding() {
         let k1 = generate_key();
         let lea = member(&k1, Some(2), false);
-        assert_eq!(claimant(std::slice::from_ref(&lea), 2), Some(lea.account_id));
-        assert_eq!(claimant(&[lea], 3), None);
+        assert_eq!(claimants(std::slice::from_ref(&lea), 2, None), vec![lea.account_id]);
+        assert_eq!(claimants(&[lea], 3, None), Vec::<Uuid>::new());
+    }
+
+    /// Backlog 25.18 S5, R2.F2: a member-written tag on C's row naming H's participant, and removing
+    /// H's participant removes H, through the `user_id` H wrote or H's own tag, never C; nor does
+    /// the sheet tell the rotater that C leaves.
+    #[test]
+    fn a_removal_never_takes_out_the_row_another_account_tagged_with_the_participant() {
+        use shared::claim_tag::ClaimTagBy;
+        let (k1, secret, project_id) = (generate_key(), [0x50u8; 32], Uuid::from_u128(9));
+        let named = crate::common::claim_tags::tag(&secret, project_id, 4);
+        let me = member(&k1, Some(1), true);
+        let c = RotationMember { claim_tag: named, claim_tag_by: Some(ClaimTagBy::Converted), ..member(&k1, Some(3), true) };
+        let h = member(&k1, Some(4), true);
+        let members = [me.clone(), c.clone(), h.clone()];
+
+        assert_eq!(claimants(&members, 4, named), vec![h.account_id]);
+        assert_eq!(claimants(&[me.clone(), c.clone()], 4, named), Vec::<Uuid>::new(), "with H gone, C is not the claimant either");
+        let users = vec![make_user(&k1, 1, "Marie"), make_user(&k1, 3, "Chloé"), make_user(&k1, 4, "Hugo")];
+        let sheet = audience(&k1, &users, &members, me.account_id, Some(4), named);
+        assert_eq!((sheet.boxed, sheet.by_link), (1, vec![]), "C keeps its box and needs no link; H leaves");
+        let own_h = RotationMember { user_id: None, claim_tag: named, claim_tag_by: Some(ClaimTagBy::Own), ..h.clone() };
+        assert_eq!(claimants(&[me, c, own_h], 4, named), vec![h.account_id], "an own tag, the user_id gone at S6");
+    }
+
+    /// The sheet names its leavers under the secret the commit maps with: the pinned one over the
+    /// cached payload's, none in the server-fault state.
+    #[test]
+    fn the_removal_sheet_names_the_removee_under_the_commits_secret() {
+        use crate::common::test_fixtures::{make_project, test_key};
+        let (k1, project_id) = (test_key(), Uuid::from_u128(9));
+        let (pinned, replaced) = ([0x50u8; 32], [0x51u8; 32]);
+        let mut payload = shared::ProjectPayload { name: "Corse".into(), currency: "EUR".into(), description: None, status: None, extra: Default::default() };
+        payload.take_claim_tag_secret(Some(replaced));
+        let mut state = LocalStorageState::default();
+        crate::common::local_storage::upsert_project_key(&mut state, project_id, key_to_fragment(&k1));
+        crate::common::local_storage::pin_claim_secret(&mut state, project_id, &k1, &pinned, true);
+        state.projects[0].cached_project = Some(shared::ProjectDto { payload: crate::crypto::encrypt_padded_json(&k1, &payload).unwrap(), ..make_project(&k1, project_id, "Corse", "EUR") });
+
+        let payload_secret = Some(replaced);
+        assert_eq!(sheet_removee_tag(&state, project_id, &k1, 4), mapping_secret(&state, project_id, &k1, payload_secret).and_then(|s| crate::common::claim_tags::tag(&s, project_id, 4)));
+        assert_eq!(sheet_removee_tag(&state, project_id, &k1, 4), crate::common::claim_tags::tag(&pinned, project_id, 4));
+        state.projects[0].fault_since = Some(1);
+        assert_eq!(sheet_removee_tag(&state, project_id, &k1, 4), None, "the commit maps nothing in the server-fault state");
+    }
+
+    /// Second S5 review, L4 and L5: Y2 claims H's participant by its own tag over another
+    /// `user_id`; removing H takes Y2 out, its box is not sealed, and the new-link list names neither
+    /// H nor the participant Y2's `user_id` holds.
+    #[test]
+    fn the_new_link_list_never_names_a_leavers_participant() {
+        use shared::claim_tag::ClaimTagBy;
+        let (k1, secret, project_id) = (generate_key(), [0x50u8; 32], Uuid::from_u128(9));
+        let named = crate::common::claim_tags::tag(&secret, project_id, 4);
+        let me = member(&k1, Some(1), true);
+        let y2 = RotationMember { claim_tag: named, claim_tag_by: Some(ClaimTagBy::Own), ..member(&k1, Some(5), true) };
+        let users = vec![make_user(&k1, 1, "Marie"), make_user(&k1, 4, "Hugo"), make_user(&k1, 5, "Paul"), make_user(&k1, 6, "Tom")];
+
+        let sheet = audience(&k1, &users, &[me.clone(), y2], me.account_id, Some(4), named);
+
+        assert_eq!((sheet.boxed, sheet.by_link), (0, vec!["Tom".to_string()]));
+    }
+
+    /// The commit's leavers: Y by `user_id`, Y2 by its own tag under the old secret, never C's
+    /// converted tag; with no secret to map, only Y; with no removal, nobody.
+    #[test]
+    fn a_removals_leavers_are_resolved_under_the_old_secret() {
+        use shared::claim_tag::ClaimTagBy;
+        let (k1, old, new) = (generate_key(), [0x50u8; 32], [0x6eu8; 32]);
+        let named = crate::common::claim_tags::tag(&old, Uuid::from_u128(9), 4);
+        let y = member(&k1, Some(4), true);
+        let y2 = RotationMember { claim_tag: named, claim_tag_by: Some(ClaimTagBy::Own), ..member(&k1, Some(5), true) };
+        let c = RotationMember { claim_tag: named, claim_tag_by: Some(ClaimTagBy::Converted), ..member(&k1, Some(3), true) };
+        let with = |claim_secrets| Scan { members: vec![member(&k1, Some(1), true), y.clone(), y2.clone(), c.clone()], ..scan_of(claim_secrets, vec![1, 3, 4, 5]) };
+
+        let mut both = leavers(&with(ClaimSecrets { old: Some(old), new, carried: false }), Some(4));
+        both.sort();
+        let mut expected = vec![y.account_id, y2.account_id];
+        expected.sort();
+        assert_eq!(both, expected);
+        assert_eq!(leavers(&with(ClaimSecrets { old: None, new, carried: false }), Some(4)), vec![y.account_id]);
+        assert_eq!(leavers(&with(ClaimSecrets { old: Some(old), new, carried: false }), None), Vec::<Uuid>::new());
+    }
+
+    fn scan_of(claim_secrets: ClaimSecrets, rows: Vec<i32>) -> Scan {
+        Scan { project_id: Uuid::from_u128(9), rotation_id: Uuid::nil(), key_epoch: 2, k2: [2; 32], quarantine: vec![], members: vec![], rows, claim_secrets, hidden: None }
+    }
+
+    /// Backlog 25.18 S5 (D2 (b)), 25.60 (d): every key change's commit names the new secret's hash and
+    /// the tags of the claims that map under the secret this device computes with, a removal's
+    /// leaving none for its leavers.
+    #[test]
+    fn every_key_changes_commit_names_the_new_secret_and_the_tags_to_swap() {
+        use shared::claim_tag::{claim_secret_hash, ClaimTagBy};
+        let (k1, old, new) = (generate_key(), [0x50u8; 32], [0x6eu8; 32]);
+        let project_id = Uuid::from_u128(9);
+        let t = |secret: &[u8; 32], row| crate::common::claim_tags::tag(secret, project_id, row).unwrap();
+        let mine = RotationMember { claim_tag: Some(t(&old, 1)), claim_tag_by: Some(ClaimTagBy::Own), ..member(&k1, Some(1), true) };
+        let leaving = RotationMember { claim_tag: Some(t(&old, 2)), claim_tag_by: Some(ClaimTagBy::Own), ..member(&k1, Some(2), true) };
+        let members = [mine.clone(), leaving.clone()];
+
+        let mine_staged = RestagedClaimTag { account_id: mine.account_id, read: t(&old, 1), staged: t(&new, 1) };
+        let scan = scan_of(ClaimSecrets { old: Some(old), new, carried: false }, vec![1, 2, 3]);
+        let (hash, tags) = claim_restaging(&scan, &members, &[leaving.account_id]);
+        assert_eq!(hash, Some(Bytes32(claim_secret_hash(&new))));
+        assert_eq!(tags, vec![mine_staged.clone()], "the rotater's own too, stored as its own");
+        let plain = claim_restaging(&scan, &members, &[]);
+        let staying = RestagedClaimTag { account_id: leaving.account_id, read: t(&old, 2), staged: t(&new, 2) };
+        assert_eq!(plain, (Some(Bytes32(claim_secret_hash(&new))), vec![mine_staged, staying]), "a key change without a removal restages every claim");
+    }
+
+    /// A device with no pin whose project payload carries a secret the stored hash does not match:
+    /// a hostile admin's commit (25.63) or a key holder's edit naming no hash (25.66).
+    fn mismatched(k1: &[u8; 32], project_id: Uuid) -> LocalStorageState {
+        let (stored, edited) = ([0x50u8; 32], [0x51u8; 32]);
+        let mut payload = shared::ProjectPayload { name: "Corse".into(), currency: "EUR".into(), description: None, status: None, extra: Default::default() };
+        payload.take_claim_tag_secret(Some(edited));
+        let mut state = LocalStorageState::default();
+        crate::common::local_storage::upsert_project_key(&mut state, project_id, key_to_fragment(k1));
+        state.projects[0].cached_project = Some(ProjectDto { payload: crate::crypto::encrypt_padded_json(k1, &payload).unwrap(), ..crate::common::test_fixtures::make_project(k1, project_id, "Corse", "EUR") });
+        crate::common::local_storage::take_claim_secret_hash(&mut state.projects[0], Some(Bytes32(shared::claim_tag::claim_secret_hash(&stored))));
+        state
+    }
+
+    /// SPEC 8.5 "No silent wipe" (backlog 25.65 (d), 25.66): an ordinary key change on a device with
+    /// no usable secret is refused before anything is frozen, never a commit that clears every tag;
+    /// in the server-fault state with no pin, any key change is.
+    #[test]
+    fn a_key_change_on_a_device_with_no_usable_secret_is_refused() {
+        let (k1, project_id, new) = (generate_key(), Uuid::from_u128(9), [0x6eu8; 32]);
+        let mut state = mismatched(&k1, project_id);
+        assert_eq!(cached_claims(&state, project_id, &k1), ClaimsAtKeyChange::ResetOnly);
+        assert_eq!(claim_secrets(ClaimsAtKeyChange::ResetOnly, false, None, new), None, "refused, not a silent clear");
+        assert!(matches!(claims_refusal(ClaimsAtKeyChange::ResetOnly), ServerFnError::ServerError { message, .. } if message == CLAIMS_RESET_FIRST));
+        assert_eq!(crate::common::error_key(&claims_refusal(ClaimsAtKeyChange::ResetOnly)), "claims-reset-first");
+
+        state.projects[0].fault_since = Some(1);
+        assert_eq!(cached_claims(&state, project_id, &k1), ClaimsAtKeyChange::Refused);
+        assert_eq!(claim_secrets(ClaimsAtKeyChange::Refused, false, None, new), None);
+        assert_eq!(claim_secrets(ClaimsAtKeyChange::Refused, true, None, new), None);
+        assert!(crate::server_fault::is_server_fault(&claims_refusal(ClaimsAtKeyChange::Refused)));
+
+        let pinned = [0x50u8; 32];
+        crate::common::local_storage::pin_claim_secret(&mut state, project_id, &k1, &pinned, true);
+        assert_eq!(cached_claims(&state, project_id, &k1), ClaimsAtKeyChange::CarryPin(pinned), "a pinned device carries its pin");
+        state.projects[0].fault_since = None;
+        assert_eq!(cached_claims(&state, project_id, &k1), ClaimsAtKeyChange::Restage(pinned), "and restages under it outside the fault state");
+        assert_eq!(claim_secrets(ClaimsAtKeyChange::Restage(pinned), true, None, new), None, "no reset where the claims can be read");
+    }
+
+    /// Review of 25.65 (d), High 1: right after a key change and before a sync, the device holds the
+    /// new secret only as held under K2, its cached row dropped and its stored hash the K1 one. That
+    /// is no mismatch: the rotater's device restages under what it holds, another admin's device that
+    /// adopted K2 waits for a sync, and neither is offered the reset, which would clear every tag the
+    /// commit just restaged.
+    #[test]
+    fn right_after_a_key_change_the_reset_of_the_claims_is_not_offered() {
+        use shared::claim_tag::claim_secret_hash;
+        let (k1, k2, project_id) = (generate_key(), generate_key(), Uuid::from_u128(9));
+        let (old, new) = ([0x50u8; 32], [0x6eu8; 32]);
+        let mut before = mismatched(&k1, project_id);
+        crate::common::local_storage::pin_claim_secret(&mut before, project_id, &k1, &old, true);
+        before.projects[0].claim_secret_hash = Some(Bytes32(claim_secret_hash(&old)));
+        assert_eq!(cached_claims(&before, project_id, &k1), ClaimsAtKeyChange::Restage(old));
+
+        let mut rotater = before.clone();
+        assert!(switch_local(&mut rotater, project_id, &k1, &k2, 2, 2));
+        crate::common::local_storage::hold_claim_secret(&mut rotater, project_id, &k2, &new);
+        let claims = cached_claims(&rotater, project_id, &k2);
+        assert_ne!(claims, ClaimsAtKeyChange::ResetOnly);
+        assert_eq!(claims, ClaimsAtKeyChange::Restage(new), "the secret it holds under K2 is its own");
+        assert_eq!(claim_secrets(claims, true, None, [7; 32]), None, "no reset");
+
+        let mut adopter = before.clone();
+        assert!(switch_local(&mut adopter, project_id, &k1, &k2, 2, 2));
+        let claims = cached_claims(&adopter, project_id, &k2);
+        assert_ne!(claims, ClaimsAtKeyChange::ResetOnly);
+        assert_eq!(claim_secrets(claims, true, None, [7; 32]), None, "no reset before a sync under K2");
+        assert_eq!(claim_secrets(claims, false, None, [7; 32]), None, "nor a key change");
+    }
+
+    /// A device holding `key` with the cached row sealed under it carrying `secret`, `stored` taken in
+    /// under that key, no pin, and `claims` and `users` as the last sync served them.
+    fn unpinned(key: &[u8; 32], project_id: Uuid, secret: Option<[u8; 32]>, stored: Option<[u8; 32]>, claims: Option<Vec<shared::ProjectClaim>>, users: Vec<i32>) -> LocalStorageState {
+        let mut payload = shared::ProjectPayload { name: "Corse".into(), currency: "EUR".into(), description: None, status: None, extra: Default::default() };
+        if let Some(secret) = secret {
+            payload.take_claim_tag_secret(Some(secret));
+        }
+        let mut state = LocalStorageState::default();
+        crate::common::local_storage::upsert_project_key(&mut state, project_id, key_to_fragment(key));
+        let entry = &mut state.projects[0];
+        entry.cached_project = Some(ProjectDto { payload: crate::crypto::encrypt_padded_json(key, &payload).unwrap(), ..crate::common::test_fixtures::make_project(key, project_id, "Corse", "EUR") });
+        entry.cached_users = Some(users.into_iter().map(|id| crate::common::test_fixtures::make_user(key, id, "P")).collect());
+        crate::common::local_storage::take_claim_secret_hash(entry, stored.map(|s| Bytes32(shared::claim_tag::claim_secret_hash(&s))));
+        entry.cached_claims = claims;
+        state
+    }
+
+    fn own_claim(secret: &[u8; 32], project_id: Uuid, row: i32) -> shared::ProjectClaim {
+        let claim_tag = crate::common::claim_tags::tag(secret, project_id, row).unwrap();
+        shared::ProjectClaim { claim_tag, claim_tag_by: shared::claim_tag::ClaimTagBy::Own, admin: false }
+    }
+
+    /// Re-review of 25.65 (d), Medium: with no secret anywhere, the key change names the first hash
+    /// with nothing to clear only where the last sync served no tag; served tags written meanwhile
+    /// make it a mismatch.
+    #[test]
+    fn no_secret_with_served_tags_is_a_mismatch() {
+        let (k1, project_id, s) = (generate_key(), Uuid::from_u128(9), [0x50u8; 32]);
+        let tagged = unpinned(&k1, project_id, None, None, Some(vec![own_claim(&s, project_id, 4)]), vec![4]);
+        assert_eq!(cached_claims(&tagged, project_id, &k1), ClaimsAtKeyChange::ResetOnly);
+        let unknown = unpinned(&k1, project_id, None, None, None, vec![4]);
+        assert_eq!(cached_claims(&unknown, project_id, &k1), ClaimsAtKeyChange::ResetOnly, "no claims list served yet");
+        let untagged = unpinned(&k1, project_id, None, None, Some(vec![]), vec![4]);
+        assert_eq!(cached_claims(&untagged, project_id, &k1), ClaimsAtKeyChange::Fresh);
+    }
+
+    /// Re-review of 25.65 (d), Low 1: with no hash stored, a payload secret that maps none of the
+    /// served tags to a roster row is another key holder's, so the claims cannot be read.
+    #[test]
+    fn a_payload_secret_that_maps_no_served_tag_is_a_mismatch() {
+        let (k1, project_id, s, x) = (generate_key(), Uuid::from_u128(9), [0x50u8; 32], [0x51u8; 32]);
+        let replaced = unpinned(&k1, project_id, Some(x), None, Some(vec![own_claim(&s, project_id, 4)]), vec![4, 5]);
+        assert_eq!(cached_claims(&replaced, project_id, &k1), ClaimsAtKeyChange::ResetOnly);
+        let own = unpinned(&k1, project_id, Some(x), None, Some(vec![own_claim(&x, project_id, 4)]), vec![4, 5]);
+        assert_eq!(cached_claims(&own, project_id, &k1), ClaimsAtKeyChange::Restage(x));
+    }
+
+    /// Re-review of 25.65 (d), Low 2: with no cached row to read the payload from, the device does
+    /// not know the claims cannot be read; it waits for a sync.
+    #[test]
+    fn with_no_cached_row_an_unpinned_device_waits_for_a_sync() {
+        let (k1, project_id, s) = (generate_key(), Uuid::from_u128(9), [0x50u8; 32]);
+        let mut state = unpinned(&k1, project_id, Some(s), Some(s), Some(vec![]), vec![4]);
+        state.projects[0].cached_project = None;
+        assert_eq!(cached_claims(&state, project_id, &k1), ClaimsAtKeyChange::Unsynced);
+    }
+
+    /// Re-review of 25.65 (d), Low 3: the row a refused scan read replaces the one the sheets read,
+    /// from the projects list where the entry caches none.
+    #[test]
+    fn a_refused_scan_refreshes_the_list_row_too() {
+        let (k1, project_id) = (generate_key(), Uuid::from_u128(9));
+        let mut state = unpinned(&k1, project_id, None, None, Some(vec![]), vec![]);
+        let row = state.projects[0].cached_project.take().unwrap();
+        state.cached_projects_list = Some(vec![row.clone()]);
+        let read = crate::crypto::encrypt_padded_json(&k1, &"read".to_string()).unwrap();
+        refresh_cached_payload(&mut state, project_id, read.clone());
+        assert_eq!(crate::common::local_storage::cached_project_row(&state, project_id).map(|r| r.payload.clone()), Some(read));
+    }
+
+    /// Review of 25.65 (d), Low 4: a project with no secret yet holds no tag, so its key change
+    /// names the first hash with nothing to clear, as before, and offers no reset.
+    #[test]
+    fn a_project_with_no_secret_yet_changes_its_key_without_a_reset() {
+        let new = [0x6eu8; 32];
+        let fresh = claims_at_key_change(false, None, None, None);
+        assert_eq!(claim_secrets(fresh, false, None, new), Some(ClaimSecrets { old: None, new, carried: false }));
+        assert_eq!(claim_secrets(fresh, true, None, new), None);
+    }
+
+    /// Backlog 25.65 (d): the confirmed reset of the claims makes the commit a key change made
+    /// before: the new secret's hash and no tag, so the server clears every tag for its device to
+    /// re-tag under the new secret.
+    #[test]
+    fn reset_claims_names_the_new_hash_alone_and_clears_every_tag() {
+        use shared::claim_tag::{claim_secret_hash, ClaimTagBy};
+        let (k1, old, new) = (generate_key(), [0x50u8; 32], [0x6eu8; 32]);
+        let project_id = Uuid::from_u128(9);
+        let t = |row| crate::common::claim_tags::tag(&old, project_id, row);
+        let members = [
+            RotationMember { claim_tag: t(1), claim_tag_by: Some(ClaimTagBy::Own), ..member(&k1, Some(1), true) },
+            RotationMember { claim_tag: t(2), claim_tag_by: Some(ClaimTagBy::Own), ..member(&k1, Some(2), true) },
+        ];
+        let reset = claim_secrets(ClaimsAtKeyChange::ResetOnly, true, None, new).expect("the reset goes ahead");
+        assert_eq!(reset, ClaimSecrets { old: None, new, carried: false });
+        assert_eq!(claim_restaging(&scan_of(reset, vec![1, 2, 3]), &members, &[]), (Some(Bytes32(claim_secret_hash(&new))), vec![]));
+    }
+
+    /// Second S5 review, L3: a member who stays with a restaged tag naming the removed participant
+    /// is not staged onto the hidden row; the commit clears that tag.
+    #[test]
+    fn a_tag_naming_the_removed_participant_is_not_restaged() {
+        use shared::claim_tag::ClaimTagBy;
+        let (k1, old, new) = (generate_key(), [0x50u8; 32], [0x6eu8; 32]);
+        let project_id = Uuid::from_u128(9);
+        let t = |secret: &[u8; 32], row| crate::common::claim_tags::tag(secret, project_id, row).unwrap();
+        let mine = RotationMember { claim_tag: Some(t(&old, 1)), claim_tag_by: Some(ClaimTagBy::Own), ..member(&k1, Some(1), true) };
+        let parked = RotationMember { claim_tag: Some(t(&old, 2)), claim_tag_by: Some(ClaimTagBy::Restaged), ..member(&k1, Some(3), true) };
+        let scan = Scan { hidden: Some(2), ..scan_of(ClaimSecrets { old: Some(old), new, carried: false }, vec![1, 2, 3]) };
+
+        let (_, tags) = claim_restaging(&scan, &[mine.clone(), parked], &[]);
+
+        assert_eq!(tags, vec![RestagedClaimTag { account_id: mine.account_id, read: t(&old, 1), staged: t(&new, 1) }]);
+    }
+
+    /// §2.5: the secret a removal maps the tags under is the pinned one, never a key holder's
+    /// replacement; none in the server-fault state.
+    #[test]
+    fn a_removal_maps_the_tags_under_the_pinned_secret_only() {
+        let (k1, pinned, replaced) = (generate_key(), [0x50u8; 32], [0x51u8; 32]);
+        let project_id = Uuid::from_u128(9);
+        let mut state = LocalStorageState::default();
+        crate::common::local_storage::upsert_project_key(&mut state, project_id, key_to_fragment(&k1));
+        crate::common::local_storage::pin_claim_secret(&mut state, project_id, &k1, &pinned, true);
+        state.projects[0].claim_secret_hash = Some(Bytes32(shared::claim_tag::claim_secret_hash(&pinned)));
+
+        assert_eq!(mapping_secret(&state, project_id, &k1, Some(replaced)), Some(pinned));
+        assert_eq!(mapping_secret(&state, project_id, &k1, Some(pinned)), Some(pinned));
+        state.projects[0].fault_since = Some(1);
+        assert_eq!(mapping_secret(&state, project_id, &k1, Some(pinned)), None);
     }
 
     /// D10 and the commit check (rotation_repository::swap_all): junk in a project set is listed
@@ -1060,13 +1643,28 @@ mod tests {
         let row = |id: &str, key: &[u8; 32]| RotationRow { id: id.into(), payload: encrypt(key, "x").unwrap() };
         for table in ["claim_labels", "payment_methods"] {
             let page = vec![row(&me.to_string(), &k1), row(&them.to_string(), &k1), row("junk", &other)];
-            let (staged, quarantine) = restage_page(table, page, None, me, &k1, &k2).unwrap();
+            let (staged, quarantine) = restage_page(table, page, None, me, &k1, &k2, &[7; 32]).unwrap();
             assert_eq!(staged.iter().map(|r| r.id.clone()).collect::<Vec<_>>(), vec![me.to_string()], "{table}");
             assert!(quarantine.is_empty(), "{table}");
         }
-        let (staged, quarantine) = restage_page("expenses", vec![row("1", &k1), row("2", &other)], None, me, &k1, &k2).unwrap();
+        let (staged, quarantine) = restage_page("expenses", vec![row("1", &k1), row("2", &other)], None, me, &k1, &k2, &[7; 32]).unwrap();
         assert_eq!((staged.len(), quarantine), (1, vec![QuarantinedRow { table: "expenses".into(), id: "2".into() }]));
-        assert!(restage_page("projects", vec![row("p", &other)], None, me, &k1, &k2).is_err(), "a wrong key stops the scan");
+        assert!(restage_page("projects", vec![row("p", &other)], None, me, &k1, &k2, &[7; 32]).is_err(), "a wrong key stops the scan");
+    }
+
+    /// SPEC 15.10.6: every member's badge copy is restaged, where 8.5 cleared them; one that does not
+    /// open is neither staged nor set aside, for the commit to clear.
+    #[test]
+    fn a_rotation_restages_every_members_badge_copy() {
+        let (k1, k2, other) = (generate_key(), generate_key(), generate_key());
+        let (me, them) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let row = |id: &str, key: &[u8; 32]| RotationRow { id: id.into(), payload: encrypt(key, "x").unwrap() };
+        let page = vec![row(&me.to_string(), &k1), row(&them.to_string(), &k1), row("junk", &other)];
+        let (staged, quarantine) = restage_page("distinctions", page, None, me, &k1, &k2, &[7; 32]).unwrap();
+        assert_eq!(staged.iter().map(|r| r.id.clone()).collect::<Vec<_>>(), vec![me.to_string(), them.to_string()]);
+        assert!(staged.iter().all(|r| decrypt(&k2, &r.payload).as_deref() == Ok("x")));
+        assert!(quarantine.is_empty());
+        assert!(shared::ROTATION_TABLES.contains(&"distinctions"), "the scan reads them");
     }
 
     #[test]
@@ -1175,7 +1773,7 @@ mod tests {
         };
         let sealed = seal_box(&public_key_of(&x), &kem_public_key(&seed), project, account.id, 1, &k2).unwrap();
         let mut served = crate::common::test_fixtures::make_project(&k1, project, "Voyage", "EUR");
-        let chained = chained_payload(&k1, &decrypt(&k1, &served.payload).unwrap()).unwrap();
+        let chained = chained_payload(&k1, &decrypt(&k1, &served.payload).unwrap(), &[7; 32]).unwrap();
         served.payload = encrypt(&k2, &chained).unwrap();
         served.key_epoch = 1;
         Rotated { project, k1, k2, ak, holder: Holder::Account(Box::new(account), Some(ak)), boxed: RotationBox { project_id: project, key_epoch: 1, sealed }, served }
@@ -1338,8 +1936,8 @@ mod tests {
     #[test]
     fn a_rotated_project_keeps_its_row_until_a_key_reaches_it() {
         let syncs = vec![
-            ProjectSync { claim_secret_hash: None, claims: None, data_version: -1, project: None, users: None, expenses: None, payments: None, recurring: None, server_date: None, server_time: None, rotated: Some(Uuid::from_u128(1)) },
-            ProjectSync { claim_secret_hash: None, claims: None, data_version: 3, project: None, users: None, expenses: None, payments: None, recurring: None, server_date: None, server_time: None, rotated: None },
+            ProjectSync { claim_secret_hash: None, reminder_handle_kid: None, manifest: None, list: None, delta: None, claims: None, data_version: -1, project: None, users: None, expenses: None, payments: None, recurring: None, server_date: None, server_time: None, rotated: Some(Uuid::from_u128(1)) },
+            ProjectSync { claim_secret_hash: None, reminder_handle_kid: None, manifest: None, list: None, delta: None, claims: None, data_version: 3, project: None, users: None, expenses: None, payments: None, recurring: None, server_date: None, server_time: None, rotated: None },
         ];
         assert_eq!(rotated_ids(&syncs), vec![Uuid::from_u128(1)]);
         let mut state = LocalStorageState::default();

@@ -1,0 +1,2 @@
+• Padalijimas: kai įvedi vieno žmogaus sumą, ji nebesikeičia, o likusi dalis padalijama tarp kitų. Paliesk spynelę, kad atrakintum sumą
+• Smulkūs pataisymai ir patobulinimai

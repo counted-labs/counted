@@ -72,6 +72,8 @@ pub const OCCURRENCES: RangeInclusive<u64> = 0..=u32::MAX as u64;
 pub const NEXTS: RangeInclusive<u64> = 0..=u32::MAX as u64;
 /// A history entry's `target.rev`, `rev` within the JSON bound.
 pub const TARGET_REVS: RangeInclusive<u64> = 1..=MAX_JSON_INT;
+/// A payment-method copy's `sourceRev` (backlog 0.176 (d)).
+pub const SOURCE_REVS: RangeInclusive<u64> = 1..=MAX_JSON_INT;
 
 pub fn write(value: &Value) -> String {
     let mut out = String::new();
@@ -146,9 +148,29 @@ pub fn read(bytes: &[u8]) -> Result<Value, Malformed> {
 /// [`read`] for a slot the table of SPEC §15.2 pads: the trailing spaces are the padding, and
 /// their length is exactly what `pad_json` gives the bytes before them (backlog 37.42).
 pub fn read_padded(bytes: &[u8]) -> Result<Value, Malformed> {
+    read_padded_within(bytes, usize::MAX)
+}
+
+/// The length SPEC §5.3 pads `len` bytes to under a cap whose largest fitting plaintext is
+/// `largest`: `pad_json`'s, never past `largest`, and nothing added to a longer plaintext.
+fn padded_len_within(len: usize, largest: usize) -> usize {
+    len.max(256).next_power_of_two().min(largest).max(len)
+}
+
+/// SPEC §5.3, §15.2.
+pub fn write_padded_within(value: &Value, largest: usize) -> String {
+    let mut json = write(value);
+    let target = padded_len_within(json.len(), largest);
+    json.push_str(&" ".repeat(target - json.len()));
+    json
+}
+
+/// [`read_padded`] for a slot padded within its cap: a slot padded within the cap keeps its own
+/// rule (SPEC §15.2.1).
+pub fn read_padded_within(bytes: &[u8], largest: usize) -> Result<Value, Malformed> {
     let end = bytes.iter().rposition(|&b| b != b' ').map_or(0, |last| last + 1);
     let value = read(&bytes[..end])?;
-    if bytes.len() != end.max(256).next_power_of_two() {
+    if bytes.len() != padded_len_within(end, largest) {
         return Err(Malformed::Padding);
     }
     Ok(value)

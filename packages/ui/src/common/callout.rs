@@ -1,44 +1,54 @@
+use crate::icons::{CheckIcon, InfoIcon, ShieldIcon, ICON_HEADER};
 use dioxus::prelude::*;
 
-#[derive(PartialEq, Props, Clone)]
-pub struct CalloutComponentProps {
-    callout_type: CalloutComponentTypes,
-    error_message: String,
-}
-
-#[derive(PartialEq, Clone)]
-pub enum CalloutComponentTypes {
+#[derive(PartialEq, Clone, Copy)]
+pub enum Tone {
+    Info,
     Success,
     Warning,
-    Info,
     Error,
 }
 
-#[component]
-pub fn CalloutComponent(props: CalloutComponentProps) -> Element {
-    let callout_type = match props.callout_type {
-        CalloutComponentTypes::Success => "success",
-        CalloutComponentTypes::Warning => "warning",
-        CalloutComponentTypes::Info => "info",
-        CalloutComponentTypes::Error => "error",
-    };
+impl Tone {
+    fn class(self) -> &'static str {
+        match self {
+            Tone::Info => "alert alert-info",
+            Tone::Success => "alert alert-success",
+            Tone::Warning => "alert alert-warning",
+            Tone::Error => "alert alert-error",
+        }
+    }
+}
 
+#[component]
+pub fn Callout(tone: Tone, title: String, #[props(default = "note")] role: &'static str, children: Element) -> Element {
     rsx! {
-        div { role: "alert", class: "alert alert-{callout_type} p-3 mt-2 mb-2",
-            svg {
-                xmlns: "http://www.w3.org/2000/svg",
-                "aria-hidden": "true",
-                class: "h-6 w-6 shrink-0 stroke-current",
-                fill: "none",
-                view_box: "0 0 24 24",
-                path {
-                    stroke_linecap: "round",
-                    stroke_linejoin: "round",
-                    stroke_width: "2",
-                    d: "M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z",
+        div { role, class: "{tone.class()} items-start",
+            span { class: "shrink-0",
+                match tone {
+                    Tone::Success => rsx! { CheckIcon { size: ICON_HEADER } },
+                    Tone::Warning => rsx! { ShieldIcon { size: ICON_HEADER } },
+                    Tone::Info | Tone::Error => rsx! { InfoIcon { size: ICON_HEADER } },
                 }
             }
-            span { "{props.error_message}" }
+            div { class: "flex flex-col gap-0.5",
+                strong { class: "text-[0.9375rem] font-semibold leading-snug", "{title}" }
+                span { class: "text-sm leading-normal", {children} }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn every_callout_tone_is_a_tile_pair_in_each_stylesheet() {
+        for file in ["../web/tailwind.input.css", "../mobile/tailwind.input.css"] {
+            let css = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/").to_string() + file).unwrap();
+            for (tone, tile) in [("info", "blue"), ("success", "green"), ("warning", "amber"), ("error", "red")] {
+                let rule = format!(".alert.alert-{tone}, .alert.alert-soft.alert-{tone} {{\n    background: var(--color-tile-{tile});\n    color: var(--color-tile-{tile}-content);");
+                assert!(css.contains(&rule), "{file}: alert-{tone} is not the {tile} tile pair");
+            }
         }
     }
 }

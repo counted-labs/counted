@@ -41,7 +41,7 @@ The server is not in this repository. Statements are therefore of three kinds:
 | --- | --- | --- |
 | A project member (anyone holding the project key, signed in or not) | The key, from the share link, an invitation or escrow | Read, alter, add or delete every row of the project, under any participant's name. Nothing authenticates who wrote a row, an account holder's included: the author and actor fields are inside the payload and self-asserted |
 | A project admin (an account member holding the role, section 8.4) | The key, and a role the server stores in clear | Change the key and remove members (8.5), grant and take the role. The server enforces the role **[Not independently verified]**; it gives no cryptographic power beyond the key, and no write to another member's claim label or payment-method copy (8.5) **[Not independently verified]**. One exception: during a rotation the admin can rewrite or set aside any history entry, since history is otherwise append-only, a rotation must re-encrypt it, and nothing tells a faithful reseal from a forged one until entries are signed |
-| A former member | The key they held, and whatever they read or cached | Everything above, until an admin changes the key (8.5). After the switch: against an honest server, nothing (the old key's token is refused); against a hostile server alone, nothing written under the new key; **colluding with a hostile server**, get a key of their own adopted by a member device that has not switched yet, or boxed to by the admin (8.5, 8.6). A project with no admin cannot change its key (8.4): there a former member keeps everything above for as long as the project exists |
+| A former member | The key they held, and whatever they read or cached | Everything above, until an admin changes the key (8.5). After the switch: against an honest server, nothing (the old key's token is refused); against a hostile server alone, nothing written under the new key; **colluding with a hostile server**, get a key of their own adopted by a member device that has not switched yet, or boxed to by the admin (8.5, 8.6). A project with no admin cannot change its key (8.4): there a former member keeps everything above for as long as the project exists. From the F2b floor any account member may switch (15.10, 14.3), and what a project with no admin loses is the removal of a current member (backlog 37.67) |
 | Anyone holding a project id (a UUID), without the key | The id, which is in the share link | On a project with a verifier, once the server enforces project tokens (8.1): nothing, every request is refused. Otherwise: read the project's ciphertext, and write or delete its rows. Rows written without the key fail the AEAD check and are dropped by members' clients (section 5.5) |
 | The server, passive | Every ciphertext and all metadata | Learn the metadata in section 12. Nothing else |
 | The server, active | The above, and control over what it serves | Everything a UUID holder can do on every project. Also: serve old or missing rows, swap rows within a project (section 5.1), substitute public keys (section 9), make an account holder who accepts a forged invitation switch to a project key the server chose, in the cases left in section 9.1, withhold typed wraps from a device that has never opened one (section 7.3), withhold rotation boxes or serve a fresh device an escrow row from before a rotation (8.5), and serve altered JavaScript to web users |
@@ -262,7 +262,8 @@ limit. A plaintext already over it is not padded, and the server refuses it as i
 The caps are `MAX_PREFERENCES_LENGTH` (4096, top bucket 3056 bytes), `MAX_PAYMENT_METHODS_LENGTH`
 (32768, top bucket 24560 bytes) and `MAX_FRIEND_LABEL_LENGTH` (1024, top bucket 752 bytes), in
 [`shared/src/lib.rs`](packages/shared/src/lib.rs). The friend pins (9.2), capped at
-`MAX_FRIEND_PINS_LENGTH` (1 MiB), start their power of two at 320 bytes per entry instead of 256.
+`MAX_FRIEND_PINS_LENGTH` (1 MiB), start their power of two at 320 bytes per entry instead of 256, and from the F2b floor 64 more per
+chain key beyond the first (backlog 0.606 (b')).
 
 Not every blob is padded; see the table below. The length leaks are in section 12. Clients up to
 mobile 3.2.7 and web v1.24.3 wrote preferences, payment methods and friend labels unpadded, and
@@ -396,7 +397,8 @@ A project key or the private key is stored under the account key as a wrap (`wra
 `(use, project)` match the expected purpose. Otherwise it reads the plaintext as a bare fragment
 and marks the result untyped. A JSON string (such as a typed friend label) parses as neither.
 
-Three more uses exist only typed, each opened by its own function with no untyped fallback (7.5):
+Four more uses exist only typed, each opened by its own function with no untyped fallback (7.5),
+the marked wrap below being the fourth:
 
 ```
 amk_wrap      = encrypt_json(password_key, {"use":"amk","account":"<uuid>","epoch":<n>,"key":"<base64url>"})   // open_amk
@@ -406,6 +408,19 @@ kem_wrap      = encrypt_json(account_key, {"use":"account-kem","key":"<base64url
 
 `open_amk` returns the key only for the account and epoch the server serves, and `open_recovery`
 only for the account.
+
+**The marked wrap** (decided by the owner on 2026-12-22, backlog 0.552 (b2), after an industry
+benchmark of 2026-12-19, in docs/research/reviews/, not in this mirror) is the `amk` wrap with the
+`use` `amh`, of the same length, so that its ciphertext tells it from an `amk` wrap by nothing:
+
+```
+amk_wrap      = encrypt_json(password_key, {"use":"amh","account":"<uuid>","epoch":<n>,"key":"<base64url>"})   // marked (7.5)
+```
+
+In a compromise rotation, every wrap under the new password that holds the master key the rotation
+replaces is marked (7.5); a routine password change writes `amk`. It is stored and served as
+`amk_wrap`, opened for the account and epoch served as an `amk` wrap is, and a device keeps no key
+from it.
 
 From the F2a floor (15.10) the typed escrow wrap also names the epoch of the key it wraps,
 `{"use":"escrow","project":"<uuid>","epoch":<n>,"key":"<base64url>"}`, which the switch rule
@@ -502,12 +517,14 @@ floor allows (section 1).
   Only a holder of the password key can write a wrap that opens, so one that opens to a master key
   opening no served private key is a server fault (15.8.1), never a changed key: sign-in says so
   and keeps no key, and a device catching up keeps the key it holds, signed in, in the account
-  fault state (backlog 0.74). There a routine password change says so and sends nothing, and a
+  fault state (backlog 0.74). There a routine password change says so and sends nothing, but for
+  the one that opens a compromise rotation (below), whose commit replaces the keypair, and a
   compromise rotation goes through: it writes a fresh keypair and reads the old private key only to
   drain the rotation boxes; it drops those it cannot open, as any box that does not open, and their
   projects wait for a new link (backlog 0.117). After 24 hours the fault's banner offers that
   rotation, through the password sheet's own confirmation (15.10.7 A5, backlog 0.123). A wrap that
-  does not open is the changed key.
+  does not open is the changed key. A wrap that opens marked (7.1) is neither: the device keeps no
+  key from it, as the compromise rotation below says.
   At epoch 0 a sign-in makes no such check: a served public key that is not the private key's is
   caught by the keypair check wherever a key is used (`own_keys`, `my_private_key`) and shown as a
   warning, and a session restored from the cookie runs no key check at all beyond the epoch.
@@ -518,28 +535,115 @@ floor allows (section 1).
   `login_salt`, a new `kdf_salt` and the master key wrapped under the new password key. At epoch 0
   the account first moves to a fresh master key: every account blob is decrypted and the same
   bytes sealed under it, and the request must cover exactly the escrow rows and friend labels the
-  server lists; a blob that does not open is sent as missing and cleared. Past epoch 0 only
+  server lists, and, from the build that names them, the pending invitation copies it lists (15.2.1,
+  decided by the owner on 2026-12-22, backlog 25.68 (a)): a rotation whose field is absent, from an
+  older build, clears them; one that carries the field, an empty list included, covers them exactly,
+  as the escrow rows and friend labels, so a copy another device wrote between the set's fetch and
+  the commit is refused with the rotation's `ROTATION_INCOMPLETE`, the set fetched again, never
+  cleared unseen; a blob that does not open is sent as missing and cleared. Past epoch 0 only
   `amk_wrap` changes. The keypair is kept, so friend codes do not change. Other sessions are
   deleted **[Not independently verified]**.
-- **Compromise rotation** ("Someone may know my password"): a password change that always moves to
-  a fresh master key, with a fresh X25519 key and ML-KEM-768 key. Friends see this account's code
+- **Compromise rotation** ("Someone may know my password"): a flow that changes the password and
+  always moves to a fresh master key, with a fresh X25519 key and ML-KEM-768 key, in one request
+  until the device's build carries the compromise commit of 15.10.5, the server's switch is on and
+  the device has pinned the F2b floor (15.5 step 2), and from then in the requests below, the password change first and the key rotation in that
+  commit; the F2a floor stays the server's precondition (15.10.5), and the first build that carries
+  the commit is the F2b build (decided by the owner on 2026-12-22, backlog 0.565 (c), after an
+  industry benchmark of 2026-12-19, in docs/research/reviews/, not in this mirror). Friends see this account's code
   change (9.2), and pending invitations are dropped **[Not independently verified]**. Whoever had
   the password keeps the project keys they opened; only each project's key rotation (8.5), or from
-  the F2a floor the forward switches committed with it (15.10.5), cuts them off from later rows.
+  that build the forward switches committed with it (15.10.5), cuts them off from later rows.
+  **The password first** (decided by the owner on 2026-12-17, backlog 0.236 (c), after an industry
+  benchmark of that day, in docs/research/reviews/, not in this mirror; with the staged commit of
+  15.10.5, from the F2a floor, v1's one request standing until then, as amended by backlog 0.565 (c)
+  above). **A pending reset is
+  cancelled first**: while a reset without the recovery key (below) is pending, the flow's first
+  request is the reset's cancel, carrying the current password's proof, or the recovery key typed in
+  the flow (below), under the age rule, since the commit moves `amk_epoch` and would otherwise be
+  refused under A3 (15.10.7) with 403 `RESET_BLOCKS_KEY_CHANGE`, a proof of the new password being
+  too young to cancel it; when neither cancels it, the device says so and starts nothing, since the
+  commit could not land. The flow then opens
+  with the routine password change above, current proof, new proof over the same `login_salt`, new
+  `kdf_salt` and the current master key wrapped under the new password key, which deletes every
+  other session of the account as it always does; the device then drains, starts, stages and
+  commits from the one session left (15.10.5), and the commit's account part, proved with the new
+  password, moves to the fresh master key and keypair. The server's part is the change's own: every
+  session but the changer's is gone and a new one needs the new password (or the recovery routes
+  below); that every start, part and commit until the compromise commit then comes from that one
+  session, none discarded but by it, is the device's behaviour, the server linking the change to
+  no later request. No cap and no delay is added. At epoch 0 the change already moves to a fresh
+  master key, so such an account moves twice, the second time at once. Between the change and the
+  commit the account shows "Password changed", and Security "Securing...", and a device stopped
+  between them finishes the key rotation on its own once it runs again, as after a freeze, with no
+  bound on that gap. This is the order 0.48 took during an operator freeze (below), made the flow's
+  own, and Proton's order for an unrequested reset, cancel the request, change the password, revoke
+  the other sessions: Google signs out everywhere at a password change and Apple removes the other
+  devices with it, each cutting the stolen device first. A thief who holds the password and changes
+  it before the owner does is not stopped by the order, as before; nor is a reset requested between
+  the change and the commit, which the new password is too young to cancel: the commit is then
+  refused, unless its session was signed in 72 hours before the request (A3, backlog 0.93) or the
+  recovery key typed in the flow cancels the reset, and otherwise the reset runs its 72 hours.
   **The recovery key in it** (decided by the owner on 2026-12-09, backlog 33.44; from the F2a
   build): the flow asks for the recovery key, typed, pasted or opened from its saved file, with "I
-  don't have it" beside. Typed, the new master key is wrapped again under that same key
-  (`recovery_wrap` under its `rk_key`), so no new recovery key is made and nothing waits 72 hours;
-  from the F2b floor the same key signs the revocations of 15.8.4. A new recovery key is made only
-  when the user says the recovery key itself leaked, or when the account has none, and it is shown
+  don't have it" beside. Every compromise rotation of an account that has a recovery key, or a
+  replacement pending, makes a new one, v1's rule, since the old one may sit where the thief looked
+  (decided by the owner on 2026-12-22, backlog 0.553 (a), amending 33.44's "no new recovery key is
+  made", and 0.553 (v), after industry benchmarks of 2026-12-19 and 2026-12-22, in
+  docs/research/reviews/, not in this mirror): the new master key is wrapped under the new key's
+  `rk_key`; typed, the old key authorises the new one at once, so nothing waits 72 hours, and from
+  the F2b floor it signs the revocations of 15.8.4, whose next commitment is the new key's
+  generation 0. A new recovery key is also made when the account has none, and it is shown
   and confirmed as saved before the commit is sent, never after: a commit whose answer is lost is
   settled by reading what landed (backlog 33.31), so no outcome leaves the account with a recovery
   key its user never saw. Without a recovery key a compromise rotation still runs, and from the F2b
   floor its memberships take the re-join of 15.8.4 (R4). During an operator freeze (15.10.7, A4) the
-  password change goes through at once, past epoch 0 only `amk_wrap` changing and the other sessions
-  deleted (at epoch 0 the move to epoch 1 is a pinned fact and waits for the thaw: decided by the
-  owner on 2026-12-09, backlog 0.48), and the device finishes the key rotation on its own once the freeze ends; the account
-  shows "Password changed", and Security "Securing...", until then.
+  password change that opens the flow goes through at once, as in every compromise rotation, past
+  epoch 0 only `amk_wrap` changing and the other sessions deleted (at epoch 0 the move to epoch 1 is
+  a pinned fact and waits for the thaw: decided by the owner on 2026-12-09, backlog 0.48), and the
+  device finishes the key rotation on its own once the freeze ends; the account shows "Password
+  changed", and Security "Securing...", until then.
+  **The marked wrap** (decided by the owner on 2026-12-22, backlog 0.552 (b2), after an industry
+  benchmark of 2026-12-19, in docs/research/reviews/, not in this mirror): every wrap under the new
+  password that holds the master key the rotation replaces, the password change that opens the flow
+  and the one sent first while the server holds the rotation (15.10.7 A1, A4) included, carries the
+  `use` `amh` (7.1) in place of `amk`. The mark is in the plaintext under the new password key, so
+  only a holder of the new password writes a wrap there: a server can neither forge an unmarked wrap
+  of the old master key nor strip the mark. A device that opens a marked wrap keeps no master key
+  it did not already hold (the held key, below), writes nothing and shows "Securing...", and waits
+  until it is served an unmarked wrap under the same password at a higher epoch; it offers no finish
+  of its own, the way out of a gap whose rotating device is lost being the recovery key or a reset.
+  The device that runs the flow holds the change and finishes as above. The master key the rotation
+  replaces is the one the old password opened (backlog 0.607): at epoch 0 the password change that
+  opens the flow moves to a fresh master key, which nobody but the rotating device has held, so its
+  wrap is `amk`, unmarked, and other devices take it rather than wait for nothing, as ProVerif `g17` holds (a change to a fresh master
+  key, its wrap unmarked); v1's `new_wrap` marks only a change that drew no fresh key, and on a hold
+  reply at epoch 0 v1 sends no routine change, the whole change held (`compromise_or_hold`, backlog 0.48). The mark
+  covers the wraps the flow writes, not those written before it: a password the user goes back to,
+  one that wrapped the old master key before the compromise, has an unmarked wrap a hostile server
+  may still hold (15.10.9, "A password used again").
+  **The held key** (decided by the owner on 2026-12-22, backlogs 37.137 (ii+) and 37.140, after an
+  industry benchmark of that day, in docs/research/reviews/, not in this mirror): a device with an
+  epoch pin that already holds the master key a marked wrap gives, as its current key or one set
+  aside, at the served epoch, takes that wrap at a sign-in, the rotating device included once its own
+  session has ended; it signs in on the key it held, in the rotating device's state: it shows
+  "Securing...", reads and writes under that key as before the gap, and its one new act is the
+  finish, the compromise rotation run again. Any other key, a key held at another epoch, and a device
+  with no pin are "Securing..." as above; a marked wrap below the pin is the fault of the epochs
+  above, and so is a held key that opens no served private key. It learns no key it lacked, so a
+  thief holding the old password gains nothing, and an earlier gap's marked wrap under a password used
+  again is refused by the pin (ProVerif `g31` to `g36`). A sign-in on a marked wrap with the held
+  key marks "Securing..." on that device, one on an unmarked wrap above the pin ends it there. While
+  a device shows "Securing...", a plain sign-out sets the master key aside rather than dropping it
+  (11), and Erase this device warns that the device can then no longer finish. The login page's
+  "Securing..." names the way out: the device used, or the recovery key when the account has one,
+  else a reset, with the action that opens it.
+  In v1, before the F2a floor, the mark is written by the routine change its one request falls
+  back to when answered past epoch 0 with a hold, 503 `NOT_DURABLE` or 409 `PINNED_WRITES_FROZEN`,
+  which any server can send (backlog 37.135). `open_amk` never opens it, and builds before it fail
+  closed on it (`ACCOUNT_KEY_CHANGED`). On a marked wrap a sign-in, a routine password change and a
+  recovery-key save say "Securing...", but for a sign-in on a device holding its key (the held key,
+  above); a compromise rotation from it goes through only on the device already holding its key,
+  and a retired generation whose wrap is marked is never restored.
 - **Recovery key.** With the account id (its 16 bytes) as salt, so that one search does not cover
   every account:
 
@@ -559,6 +663,21 @@ floor allows (section 1).
   is saved, typed or opened from its file (15.8.4). Recovering takes the emailed link and `auth`; the server then serves the wrap,
   and the client sets a new password over the same master key **[Not independently verified]**.
   The wrap carries no epoch, so a wrap kept from an earlier generation still opens.
+  **A recovery out of a marked gap** (decided by the owner on 2026-12-22, backlog 0.605 (a) and
+  (c), after an industry benchmark of that day, in docs/research/reviews/, not in this mirror):
+  during a compromise rotation's gap `recovery_wrap` still holds the master key the rotation
+  replaces, which the thief may hold. A device that opened a marked wrap of the account (above), or
+  whose recovery opens a master key under which the gap record says `gap`, wraps that key under
+  the new password marked `amh`, and runs the compromise rotation again at once, before it writes
+  anything else, as the rotating device finishes one (v1's one request before the F2b floor, the
+  staged commit of 15.10.5 from it), so no recovery lands the account, unmarked, on that key. The
+  gap record (`gap-record`, 15.2, 15.2.1) tells a device that opened no marked wrap, the new
+  password forgotten too: every wrap of the master key under a password that an F2a build writes
+  comes with it, under that master key, `gap` exactly when the wrap is marked and `none` otherwise,
+  one length either way, so the server cannot tell a gap from a routine change. A hostile server
+  with the thief that serves an older record still lands a fresh device on the old key (15.10.9,
+  "An older gap record"). 1Password makes a new keyset at a recovery; Bitwarden and Signal
+  re-wrap the same key, Bitwarden advising a rotation after a compromise.
 - **Reset without the recovery key** gives the account new keys, 72 hours after the request.
   Only the proof of a password, or a recovery key, in place at least 72 hours when it was requested
   cancels it (the age rule; the server dates a password to the end of the day it was set, so 72 to 96
@@ -608,9 +727,15 @@ the batch routes carry one token per project in their body
 project with a verifier answers only to its token: 403 `PROJECT_KEY_REQUIRED` without it, and a
 batch leaves the project out. Projects without a verifier stay open to anyone holding the id.
 Leaving a project, creating one and the invitee's own invitation routes need no token **[Not
-independently verified]**. From format v2 a leave carries the tombstones of the leaver's claim
-label, payment-method copy and badge copy and the project's manifest, and so needs the token too
-(15.2, backlog 0.145 (b)).
+independently verified]**. From format v2 a leave stays membership-only and needs no token: the
+leaver's device writes the tombstones of its claim label, payment-method copy and badge copy with the
+manifest when it can, and otherwise the next key change's commit writes them (15.2; decided by the
+owner on 2026-12-14, backlog 0.162 (a)), counted against that commit's rotation entry (15.8.3,
+backlog 0.178 (a)). A suspended instance's lift needs no token either (decided by the owner on
+2026-12-18, backlog 37.122 (a), after an industry benchmark of that day, in docs/research/reviews/,
+not in this mirror): its device holds no key from its suspension on, and the honest server takes it
+on the account's session from the clear roster and its records, refusing it for an account it
+recorded as reset or deleted since the instance started (15.8.3).
 
 **After a key rotation** (8.5) the server keeps every earlier verifier. A request whose token
 matches one of them answers 403 `PROJECT_KEY_ROTATED`, which sends the device looking for the new
@@ -637,7 +762,8 @@ sends `expected_iv`, the nonce of the account blob it started from, which the se
 hold **[Not independently verified]**. Because every encryption draws a fresh nonce, the IV serves as
 a compare-and-swap token (unordered, not a version number). Unsharing asks the server to delete copies. A dishonest server can keep serving
 an old copy, and members cannot tell. A key rotation (8.5) re-seals only the rotating admin's own
-copy and clears the others, which their owners' devices write back under the new key.
+copy and clears the others, which their owners' devices write back under the new key. From v2 a
+save is not atomic across projects: each project's copy is its own write (15.2, backlog 0.161 (a)).
 
 ### 8.4 Project roles and proof of creator
 
@@ -656,7 +782,21 @@ admin leaves, and the server already knows who belongs to each project.
 - **Succession.** When the last admin's membership goes (leaving, account deletion, a reset, a
   removal) or the last admin gives the role up, the account member who joined first among those
   holding the key (an escrowed key or a claimed participant) becomes admin, in the same database
-  transaction. With no such member the project has no admin **[Not independently verified]**.
+  transaction. With no such member the project has no admin **[Not independently verified]**. In a
+  project with a signed roster (format v2) the roster carries the succession: every reader computes
+  it at the entry that leaves no admin, the first-started live account instance, and the server's
+  trigger follows that signed order; the leave sheet of a last admin names the member who becomes
+  admin (15.8.3, "Succession"; decided by the owner on 2026-12-16, backlog 37.67 (c)). There a
+  reset, or a deletion whose `leave` did not land, only suspends the instance, which keeps its role,
+  so no reset makes an heir; an account's new instance that ends its earlier one, and its voucher,
+  are never heir; and the account whose instance last held admin regains it at its new instance
+  under the same project identity key, so a really reset sole account member stays without admin
+  (15.8.3; decided by the owner on 2026-12-17, backlog 37.78 (f) + (g), 37.79 (c')). A suspended
+  instance signs nothing but its own `leave` and its lift, so a suspended admin does not act; a
+  re-entry under a new key ends a running instance by vouch only, by link only where its account is
+  the only account member or under the key of the account's last admin instance; a removal's end never regains the role; and a last admin whose heir would
+  be "Reset, waiting" is asked by the leave sheet to name a successor first (15.8.3; decided by the
+  owner on 2026-12-17, backlog 37.94 (b), 37.96 (i), 37.98 (s), 37.102 (b)).
 - **Proof of creator.** A project created without an account gets a creator secret: 32 random
   bytes from the creating device, kept in its local store as standard base64, never in a link, an
   escrow row or a synced payload ([`creator_proof.rs`](packages/ui/src/common/creator_proof.rs)).
@@ -674,8 +814,8 @@ admin leaves, and the server already knows who belongs to each project.
   the creator can still become admin.
 - **Projects without an admin** (created without an account by a client before the key lifecycle,
   or whose last key-holding account member left) cannot change their key. Removing someone there
-  only hides the participant (`removed` inside its payload), and the app says that this does not
-  revoke access.
+  only hides the participant (`removed` inside its payload; in v2 the project payload's removed set,
+  15.2.1), and the app says that this does not revoke access.
 - **The role is not cryptographic.** Any key holder can still write any row (section 2), and a
   hostile server can grant or withhold the role as it likes. It cannot use the role to rotate a key
   it does not hold (8.5).
@@ -692,7 +832,10 @@ project by id.
 
 1. **Freeze.** The admin starts a rotation (session, K1's token, role). For one hour, or until the
    commit or an abort, every write to the project's rows answers 409 `PROJECT_ROTATING`;
-   membership rows are not frozen. One rotation at a time per project; read-only and demo
+   membership rows are not frozen (in format v2 a leave's membership still goes, its `leave` entry
+   refused, kept by the device to send again after the freeze, and the removal listing her instance,
+   15.8.3, backlog 37.63 (a)). One rotation at a time
+   per project; read-only and demo
    projects are refused **[Not independently verified]**. Without the freeze, a member being
    removed, who holds K1 and a valid token until the commit, could keep writing rows and make every
    commit fail. The app asks whoever is refused to try again in a moment. The admin's device draws
@@ -701,10 +844,14 @@ project by id.
    hour not extended, while any other start still gets 409 **[Not independently verified]**.
 2. **Staged rewrite.** The device reads every row in pages of `ROTATION_PAGE` (200), set by set
    (`ROTATION_TABLES`: the project row, participants, expenses, payments, recurring rules,
-   history, and the admin's own claim label and payment-method copy), and uploads them
-   re-encrypted. Another member's label or copy has one writer, that member's account: the server
-   refuses to stage it **[Not independently verified]**, the commit clears it, and the member's
-   device writes it back under K2. The project row
+   history, the admin's own claim label and payment-method copy, and every member's badge copy), and
+   uploads them re-encrypted. Another member's label or copy has one writer, that member's account:
+   the server refuses to stage it **[Not independently verified]**, the commit clears it, and the
+   member's device writes it back under K2. A badge copy holds the server's signature, so the
+   rotater reseals it like any row (backlog 25.18 S5); one that does not open, or one new since the
+   read, is cleared, one replaced since the read is reverted to the copy read, and one taken down
+   meanwhile stays down. Builds before S5
+   left badge copies out and the commit cleared them. The project row
    must open under K1, or the rotation stops there: a wrong key never reaches the commit. Every
    other row is decrypted to bytes and the same bytes are sealed under K2 with a fresh nonce
    (`reseal`), so padding, fields this client does not know and plaintext that does not parse
@@ -718,7 +865,16 @@ project by id.
    is listed as set aside (`quarantine`) and stays as it is, unreadable under K2 as it was under K1;
    the server keeps the list 30 days **[Not independently verified]**. The admin's own claim label
    or payment-method copy is left out and the commit clears it. There is no threshold: a cap would let
-   the person being removed block the rotation with a few rows of random bytes.
+   the person being removed block the rotation with a few rows of random bytes. From the F2a floor
+   a removal under a keyring also sets aside a row at an epoch its own head marks as a gap and a row
+   below the previous `live`, each brought back when a device opens it, through the exception of
+   15.10.2 or from its own cache: a v2 row by a reseal, a v1 row never resealed but, from the F2b
+   floor, converted by that device in a slot the conversion checks, a membership slot's by its
+   owner's device alone (15.5, 15.10.6, backlog 0.231 (b), 0.232 (b); decided by the
+   owner on 2026-12-18, backlog 0.314 (d) with 0.324 (e), after an industry benchmark of that day,
+   in docs/research/reviews/, not in this mirror). Before the F2b floor no honest history gives a
+   set-aside row any device opens, as no gap exists before it (15.10.4), so such a row stays as it
+   is, as 8.5's junk does under v1.
 3. **Commit**, one transaction **[Not independently verified]**. The staged and set-aside ids must
    be exactly the live ids, set by set (for claim labels and copies, the admin's own staged one must
    still exist). Then the ciphertexts are swapped; the memberships listed in `remove` are deleted, here
@@ -727,9 +883,47 @@ project by id.
    `SHA-256(claim_token(K2))`, and `key_epoch + 1` are set; the admin's escrow of K2 and own
    directory entry (8.6) are stored, and every other member's escrow row and directory entry,
    both K1 ciphertext, cleared; pending invitations, which box K1, and older rotation boxes are
-   deleted; the new boxes are stored for accounts still members; the history entry, under K2 with
+   deleted (from the F2b floor but each recipient's box at the stored manifest's epoch, 15.8.2, as
+   amended by backlog 0.490 (i)); the new boxes are stored for accounts still members; the history entry, under K2 with
    its actor inside the payload, is written. The members who stay get a push of a new kind, "a
    project's key changed". On iOS the push kind reaches Apple in clear.
+
+   Every key change also moves the claim-tag secret, a removal or not (backlog 25.18 S5, 25.60 (d),
+   docs/plans/participant-tag.md §2.2): the server cannot tell a plain key change from the removal
+   of a participant no account claims, and the secret leaves every K1 holder the key change cuts.
+   The admin's device draws a new `claimTagSecret` into the project payload it restages and
+   sends its hash as `claimSecretHash`, with `claimTags`: for each member who stays and holds an
+   own or restaged tag that maps to a participant other than the removed one, if any, under the
+   secret it reads with, the tag read and that participant's tag under the new secret. Until slice S6 the
+   commit removes every account claiming the removed participant by its own tag or by its
+   `user_id`. The commit stores the hash, the only move of `projects.claim_secret_hash` after its
+   first write but the first manifest's clear (15.2.1, backlog 0.184 (d)), and swaps each listed tag while the row still holds the one read, stored
+   `restaged`; the admin's own entry is stored `own`, under the rules of an own write
+   (`IDENTITY_TAKEN`, `IDENTITY_RESTAGED`, a converted tag displaced). Every other tagged row,
+   a `converted` one included, is cleared for its device to re-tag. The admin's device holds the new
+   secret under K2 and pins it at the first sync that serves its hash, dropping it if another hash
+   is served. A key change by a build before S5, or one without a removal by a build before 25.60,
+   names neither field and keeps the secret **[Not independently verified]**.
+
+   **No silent wipe** (decided by the owner on 2026-12-16, backlog 25.65 (d) with 25.66, after an
+   industry benchmark of that day, in docs/research/reviews/, not in this mirror). A device with no
+   usable secret under K1 maps no tag, so its key change would name the new hash with an empty
+   `claimTags` and the commit would clear every tag. It has none in the server-fault state, and
+   when it holds no pin under K1 and the project payload's secret is not the one whose hash is
+   stored, or there is none. The second state follows a hostile admin's commit naming a hash no
+   payload matches (backlog 25.63), and also a key holder's project edit that names no hash, which
+   the server does not check against the pin; a pinned device writes its secret back at its next
+   sync, but before the F2b floor no device can tell the two apart. Such a device makes no ordinary
+   key change: in the server-fault state a device that holds a pin carries its pinned secret into
+   K2, naming no hash and clearing no tag, and any other refuses it. Where the device sees the
+   mismatch, its admin is offered instead a distinct "reset claims", a sheet of its own confirmed
+   before it runs, which makes the same commit (the new hash, no tag listed, every tag cleared) and
+   says that every member confirms their participant again; each claimant's device then pins the
+   new secret and tags again. So the recovery from 25.63 stays and no honest device clears the
+   claims as a side effect, as MLS reports a failed commit and leaves reinitialisation to an
+   explicit operation (RFC 9420 §16.12). A hostile admin can still clear every tag at any key change.
+   A removal made in the server-fault state by a pinned device carrying its pin names no new hash,
+   so the removed member keeps `claimTagSecret`, an exception to 25.60 (d) (15.7).
 
 From then on, a request with K1's token gets 403 `PROJECT_KEY_ROTATED` (8.1).
 
@@ -1004,8 +1198,8 @@ An active server can serve a public key it controls in place of a friend's and r
 detect this, each friend's code is shown next to them and the account's own code at the top. Two
 people compare them out of band (`key_fingerprint`).
 
-**Until the F2a build**, and for a friend whose identity key no device of this account has pinned,
-the code covers the X25519 key alone:
+**Until the F2a floor** (backlog 0.564 (d), below), and for a friend whose identity key no device
+of this account has pinned, the code covers the X25519 key alone:
 
 ```
 code = base32(SHA-256(public_key)[0..10])     // 80 bits, RFC 4648 alphabet A-Z 2-7, most significant bit first,
@@ -1017,8 +1211,8 @@ Faking that code means finding an X25519 key whose code matches a given one: a p
 of N targets. A code over both encryption keys was rejected, because the server picks both
 substitutes, which turns forging into a birthday search at half the bits.
 
-**From the F2a build** (decided by the owner on 2026-12-09, backlog 0.31), the code is a hash of the
-account identity key (15.8.1) alone, and that key signs the account's X25519 key and ML-KEM-768 key,
+**From the F2a floor** (decided by the owner on 2026-12-09, backlog 0.31, shown from the floor by
+backlog 0.564 (d), below), the code is a hash of the account identity key (15.8.1) alone, and that key signs the account's X25519 key and ML-KEM-768 key,
 so one code covers all three:
 
 ```
@@ -1030,14 +1224,26 @@ code      = base32(SHA-256(field("counted/v2/friend-code") || field(identity pub
 
 The code is 128 bits, 26 base32 characters (decided by the owner on 2026-12-09, backlog 0.38). It is
 compared mainly by scanning its QR form, reading it aloud being the fallback. Its shape and its QR
-were decided by the owner on 2026-12-13 (backlog 37.49 (b)), pinned in 16 ("Identity key"):
+were decided by the owner on 2026-12-13 (backlog 37.49 (b)), the QR's text on 2026-12-14 (below),
+all built and pinned in 16 ("Identity key"):
 
 ```
 digest(key) = SHA-256(field("counted/v2/friend-code") || field(identity public key))
 text        = the 26 characters in groups of 5, 5, 5, 5 and 6, joined by "-"   // XXXXX-XXXXX-XXXXX-XXXXX-XXXXXX
-qr          = "counted-fc1:" || b64url(min(d_own, d_friend) || max(d_own, d_friend))
+qr          = "COUNTED-FC1:" || base32(min(d_own, d_friend) || max(d_own, d_friend))
               // d_own, d_friend: the full 32-byte digests of the two identity keys, ordered by their bytes
+              // base32: RFC 4648, no padding, 103 characters, the 3 pad bits of the last one zero
 ```
+
+The QR's text (decided by the owner on 2026-12-14, backlog 37.56 (b), after an industry benchmark of
+that day, in docs/research/reviews/, not in this mirror) is 115 characters, every one in the QR
+alphanumeric set, written as one alphanumeric segment at error-correction level M, version 5, and
+read by each platform's own scanner as text (backlog 37.57 (a)); a reader parses it strictly, so one
+QR has one text: the prefix and the 103 characters in upper case only, the pad bits zero and the two
+digests in order, anything else refused. Base32 is the alphabet the code already uses; BIP 173 writes upper case for QR
+alphanumeric mode and FIDO's hybrid QR a printable payload in a dense mode, and iOS's scanner gives
+no string for a binary payload. Against `b64url` in byte mode the code is one version smaller at M,
+its modules about 11 % larger on one screen.
 
 The text, in groups of five as Signal and WhatsApp group their digits, joined by hyphens, differs
 visibly from the 16-character code in four groups of four with spaces, so that a user who compares
@@ -1052,8 +1258,16 @@ for each friend, the identity public key, both encryption keys and `keys_sig`; a
 encryption keys only if `keys_sig` verifies under the friend's pinned identity key. One key behind
 the code answers the birthday argument above: the server picks a single substitute, and forging
 needs a second preimage of a given key's code, about 2^128 work. A device shows the new shape for a
-friend once it has pinned that friend's identity key, so F2a and F2b builds show the same code for
-the same friend.
+friend once it has pinned the F2a floor and that friend's identity key, so F2a and F2b builds show
+the same code for the same friend.
+
+**When the shape changes** (decided by the owner on 2026-12-22, backlog 0.564 (d), after an
+industry benchmark of 2026-12-19, in docs/research/reviews/, not in this mirror). An F2a build
+writes the account identity key, its wrap and `keys_sig` (15.8.1) and pins friends' identity keys
+from its release, but shows the 128-bit code, the account's own included, only once it has pinned
+the F2a floor (15.10), and the 80-bit code until then: while builds older than F2a are admitted,
+this account and a friend on one of them show the same form, and every pin is in place when the
+shape changes. The QR (backlog 37.57) may come in a later build.
 
 **A formula change is not a key change.** Moving from the old code to the new one flags no friend,
 counts nothing, moves no pin and takes no key off: the keys pinned before stay pinned, and the
@@ -1062,7 +1276,16 @@ identity key is pinned on first sight as below. A real change is told by key:
 - a new identity key, which only a compromise rotation or a reset makes (7.5), changes the code: it
   is taken off that friend on this device as below, until "The code matches";
 - new encryption keys under the same pinned identity key, their `keys_sig` verifying, are taken
-  with no prompt, but for a friend marked "Verified" (below).
+  with no prompt, but for a friend marked "Verified" (below);
+- from the F2b floor, a new identity key a counted revocation carries moves the account's one pin
+  along its chain (15.8.1, decided by the owner on 2026-12-22, backlog 0.540 (a1), after an
+  industry benchmark of 2026-12-19, in docs/research/reviews/, not in this mirror), which ends the
+  hold above for a friend not marked Verified; a Verified friend shows "compare again" and gets no
+  new invitation box until the code matches. The same holds for a new key a counted vouch opens a
+  segment under in a roster (backlog 0.603 (a+)). The hold above stays for every change neither
+  carries: a key nothing traces in a roster is held, never refused (backlog 0.660 (h)), and in a
+  roster the hold is the device's own, withholding only what this device sends to that key, every
+  entry the held instance signs counting (15.8.1, backlog 0.666 (a+)).
 
 Each device pins a friend's keys the first time the friends list serves them
 (`LocalStorageState.friend_keys`, `pin_keys` in
@@ -1070,7 +1293,8 @@ Each device pins a friend's keys the first time the friends list serves them
 key; the identity key from the F2a build). A keypair changes only through a compromise rotation
 (7.5), and only a verified account can log in to become a friend **[Not independently verified]**,
 so a changed key is either that or a substitution. A key that differs from the pin, under the rule
-above, is taken off that friend on this device: nothing is boxed to it, no box opens with it, and
+above, is taken off that friend on this device: nothing is boxed to it (in a roster, only no
+invitation box, 15.8.1 "What a hold is"), no box opens with it, and
 the row says the code changed and shows the new one. Once the two people have compared it out of
 band, "The code matches" pins the new key (`trust_key`); removing the friend and adding them again
 does the same.
@@ -1082,12 +1306,14 @@ a friend's keys on the word of the account's other devices rather than the serve
 
 ```
 pins_key = HKDF-SHA256(salt = account id (16 bytes), ikm = account master key, info = "counted-friend-pins-v1")
-record   = XChaCha20-Poly1305(pins_key, JSON {"friends": {<friend account id>: {"gen", "x25519", "kem", "verified"}}})
+record   = XChaCha20-Poly1305(pins_key, JSON {"friends": {<friend account id>: {"gen", "x25519", "kem", "verified", "identity"?, "chain"?}}})
+chain    = [["<b64url SHA-256 of an account identity key>", "counted" | "held" | "moved"], ...]
 ```
 
 `x25519` and `kem` are the base64url SHA-256 of the pinned keys; an entry with no `x25519` is a
-friend removed. The JSON is padded as in 5.3, but to at least 320 bytes per entry, so its length
-follows how many friends the record holds and never what their entries say; fields a build does not know are written back
+friend removed. The JSON is padded as in 5.3, but to at least 320 bytes per entry and 64 more per
+chain key beyond the first, so its length follows how many friends and chain keys the record holds
+and never what their entries say; fields a build does not know are written back
 untouched, so the identity key of the F2a build joins the entry without a new record. The record
 is its own blob, apart from the preferences, under its own HKDF label, so the server cannot file
 another account blob in its slot. The server stores it in `accounts.friend_pins_ct`/`_iv`, serves
@@ -1120,6 +1346,20 @@ the friends list is served, in this order:
    not rules 1 to 5 changed anything, so a write does not tell the server that a code was compared
    or a Verified mark switched. A write that fails is not retried before the next friends list.
 7. A record that does not open under the device's key is neither trusted nor written over.
+
+**The synced chain** (decided by the owner on 2026-12-22, backlog 0.606 (b'), after an industry
+benchmark of that day, in docs/research/reviews/, not in this mirror). From the F2b floor `chain`
+holds the friend's chain of 15.8.1 as the SHA-256 of each key, every older key coming in full in
+its `pcert`: a key is appended when the device first takes it into the chain (first sight, a
+counted revocation, a segment a counted vouch opens, or a held key), with its state, and a state
+changes in place, held to counted, held or counted to moved, never back, so "The code matches" changes
+no length; an element is at most 58 bytes, inside its 64 of padding. Rule 2 still governs the pin
+the friends list's key is checked against; rules 1 and 3 merge the chain by key list: adopting
+takes in every key and state the record holds, never dropping a key the device holds, and the
+union appends, in the order the device took them, each key the record lacks, a key's state being
+the furthest any device wrote. A rolled-back record only lacks keys, which holds, never admits
+(15.8.1), and a moved state taken from the record alone is a move the device has not verified,
+which refuses nothing until it does (15.8.1).
 
 **Verified**, the strong path, opt-in. After comparing a code out of band, a user can mark the
 friend "Verified" on this device. A real key change of a Verified friend, identity or encryption
@@ -1190,7 +1430,9 @@ does not hide, and the number of occurrences written per call over time reveals 
   computer backups, with `NSURLIsExcludedFromBackupKey` on the data directory
   ([`main.rs`](packages/mobile/src/main.rs)).
 - Signing out removes the account key. Project keys and caches stay, unless the user chooses
-  "Sign out and erase this device".
+  "Sign out and erase this device". While the account shows "Securing..." on that device (7.5, "The
+  held key"), signing out sets the account key aside instead, with its epoch, for the next sign-in
+  there to finish.
 - **Decryption cache.** `decrypt` keeps the plaintexts it has opened in memory, keyed by
   `SHA-256(key || iv || ":" || ct)`, where `iv` and `ct` are the base64 strings. Only plaintext that
   passed the AEAD check is stored. The cache is emptied at logout (`forget_decrypted`) and when it
@@ -1460,7 +1702,10 @@ this order holds, and the disagreement is a defect to correct, not a choice.
   where an id goes, and a reader refuses it as malformed (review 2026-12-09).
 - A member reference, `member_ref`, is 17 bytes: `u8(1) || account id` for an account member,
   `u8(2) || device id` for a link-only member's device, the id its roster member entry names
-  (15.10.4), a UUID v4 the device draws, never nil (review 2026-12-09).
+  (15.10.4), a UUID v4 the device draws, never nil (review 2026-12-09). A link-only device's device
+  id is drawn apart from any anonymous `member_id` it holds for the project, never equal to it nor
+  derived from it, and no route serves a `member_id` (decided by the owner on 2026-12-22, backlog
+  37.68 (d), its SPEC half (a)).
 - A list of fixed-size items is their concatenation in strictly ascending byte order of each item's
   key part, no key twice: the whole item for `member_ref`s and 32-byte hashes, the `member_ref` for a
   genesis's 18-byte memberships, the `box_key_hash` for a rotation entry's 64-byte boxes (15.8.3). A
@@ -1537,7 +1782,7 @@ its padding are those of the slot's v1 blob (5.3, 5.4) unless 15.2 says otherwis
 
 1. `ct` and `iv` both begin with the marker: a v2 pair. Neither: a v1 pair, read as 5.1 says, unless
    the slot exists only in v2 (`sig`, `roster-sealed`, `keyring`, `keyring-fill`, `identity-key`,
-   `recovery-record`, `device-list`) or the device has
+   `recovery-record`, `device-list`, `gap-record`) or the device has
    pinned a format entry at 2 for the project or the account the slot belongs to (15.5), which
    makes it unreadable; `amk-recovery` follows its own slot pin instead (15.2.1, backlog 0.132). The marker on one half only: unreadable. Both, in a slot that is never v2
    (15.2): unreadable (review 2026-12-09).
@@ -1596,7 +1841,7 @@ every id below is known before the seal.
 | `rule` | project | the row's entity id | yes: the rule's `version` column | `RecurringPayload`, padded |
 | `history` | project | the entry's own entity id | no | `HistoryPayload`, padded |
 | `claim-label` | project | the claimed participant's entity id, the claimant's account id | yes | a JSON string, padded |
-| `payment-copy` | project | the claimed participant's entity id, the claimant's account id | yes: that of the account's `payment-methods` blob written in the same request (the copies are derived from it) | `PaymentMethods`, padded within the cap |
+| `payment-copy` | project | the claimed participant's entity id, the claimant's account id | yes: its own, the `rev` of the account's `payment-methods` blob it is derived from carried in its payload as `sourceRev` (backlog 0.160 (a), 0.176 (d)) | 15.2.1, padded within the cap |
 | `badge-copy` | project | the claimed participant's entity id, the holder's account id | yes | the holder's badge copy, `account_projects.distinctions_ct` under v1 |
 | `member-key` | project | the member's account id | yes | `{"use":"member-key",..}` (8.6) |
 | `sig` | project | the signed blob's slot, as ASCII, then that blob's ids | that blob's, when its slot has one | 15.4.1 |
@@ -1612,13 +1857,16 @@ every id below is known before the seal.
 | `payment-methods` | account | none | yes | `PaymentMethods`, padded within the cap |
 | `friend-label` | account | the friend request's id | no | a JSON string, padded within the cap |
 | `friend-pins` | account | none | yes | `FriendPins` (9.2), padded from 320 bytes per entry within the cap |
+| `invite-copy` | account | the project id, the invitee's account id | no | `{"participant":"<entity id>"}`, unpadded (15.2.1) |
 | `recovery-record` | account | none | yes | 15.2.1, padded |
 | `device-list` | account | none | yes | 15.2.1, padded |
-| `amk` | password key | the account id, `u32_be(amk_epoch)` | no | `KeyWrap` `amk` (7.1) |
+| `gap-record` | account | the account id | no | 15.2.1, padded (backlog 0.605 (c)) |
+| `amk` | password key | the account id, `u32_be(amk_epoch)` | no | `KeyWrap` `amk`, or `amh` marked (7.1) |
 | `amk-recovery` | `rk_key` (7.5) | the account id | no | `KeyWrap` `amk-recovery` (7.1) |
 
-- **"account" is the master key** (7.5), whose blobs no password change reseals: none of them binds
-  `amk_epoch`, which moves at every password change while the key stays. `amk` binds it, as
+- **"account" is the master key** (7.5), whose blobs a password change reseals only when it moves
+  to a fresh master key (at epoch 0, and at a compromise rotation): none of them binds `amk_epoch`,
+  which moves with the master key and stays at a routine change past epoch 0. `amk` binds it, as
   `open_amk` checks it in the plaintext; `amk-recovery` does not, as its plaintext does not, so that
   a wrap kept from an earlier generation still opens (7.5, `wrap_recovery` in
   [`crypto.rs`](packages/ui/src/crypto.rs)). `account-sk` and `account-kem`, the two halves of one
@@ -1626,6 +1874,10 @@ every id below is known before the seal.
 - **Reserved.** `amk-opaque` and `amk-passkey`: no build writes or reads them, and their ids are
   fixed with OPAQUE and passkeys (14.6). A slot added later takes a label of its own and never one
   of these.
+- **`invite-copy` is v2 from its first write** (backlog 25.64): a v1 build writes it, it has no v1
+  form, and a pair without the marker is refused. The server stores it as the nonce followed by the
+  pair's body (commitment and ciphertext), 72 to 256 bytes, in `project_invitations.sender_copy_ct`
+  (15.2.1, "An invitation's preselected participant").
 - **Never v2**: the legacy `payments` rows (`PaymentPayload`, no longer written), the offline queue
   (local only, 15.9.5), the invitation and rotation boxes, which keep the hybrid construction of 8.6
   and 9.1 with its own context, and the cannot-open notice, signed and not sealed (15.10.4).
@@ -1636,25 +1888,330 @@ every id below is known before the seal.
   change deletes one: each is listed in the manifest (15.8.2) and ends only by its tombstone in its
   own slot (15.2.1), as an MLS member's leaf leaves only by a Commit (RFC 9420 §12.1.3) and a TUF
   snapshot keeps every file it listed (§5.5). Who writes that tombstone:
-  - a leave: the leaver's device, the blobs' one writer, in the leave request with the manifest it
-    swaps, so a leave needs the project key and its token (8.1);
+  - a leave: the leaver's device, the blobs' one writer, with the manifest it swaps, when it holds
+    the project key, the token and an accepted manifest. The leave itself is membership-only, needs
+    no token and never waits for the tombstones: a device that cannot write them (no box, a server
+    fault, "update the app", an epoch it waits on, a removal's freeze, which also refuses the
+    `leave` entry, kept and sent again after it, 15.8.3) leaves them to its closer, the next key
+    change that is not a self-heal outside the window after one, or the one that closes it, written
+    in its commit, in the rebuild its committer makes right after it or, when another member's
+    rebuild lands first, in its committer's next listed write (15.8.3, backlog 0.250 (a)), each counting
+    against that key change's rotation entry, which
+    lists the instance the leaver's `leave` entry already ended ("Whose tombstone counts" below;
+    15.8.3, backlog 0.178 (a)), and the leave screen says the copies stay served until the next key change (decided by the owner
+    on 2026-12-14, backlog 0.162 (a), after an industry benchmark of that day, in
+    docs/research/reviews/, not in this mirror), as a Matrix leave needs only a current membership
+    (room version 11, rule 4.5.1) and an MLS leaver's removal is committed by another member (RFC
+    9420 §12.2). Served is not shown: from the F2b floor a reader shows none of them past the
+    leaver's verified `leave` entry ("Whose version counts" below, backlog 0.194 (b)). The leaver's
+    own tombstones name a `roster_head` at or before its `leave` entry's `prev`, since its
+    certificates no longer count from that entry (15.10.4). Inside a removal's freeze the membership
+    still goes but its `leave` entry is refused, and the removal's commit lists the instance (15.8.3,
+    backlog 37.63 (a));
   - an unclaim, or payment methods no longer shared: the account's own device, in place of the delete
     of 8.3;
   - a removal: its commit, for the removed member's three, the other members' being restaged at m
-    with their signatures, as badge copies are (15.10.6), where 8.5 clears them;
-  - a reset or an account deletion, which leave no device of the account to write: the commit of the
-    project's next key change, for each account the server reports gone (15.10.4, 15.10.6), the blobs
-    staying readable until then to the members who could read them (15.7).
+    with their signatures, as badge copies are (8.5, 15.10.6);
+  - an account deletion: the deletion request, which runs on a signed-in device with the password's
+    proof, carries them per project as a leave does, with that project's signed `leave` entry,
+    best effort, project by project (decided by the owner on 2026-12-14, backlog 0.166 (a), as
+    Signal's account deletion leaves each group first and goes on when one fails; the `leave` entry
+    decided by the owner on 2026-12-17, backlog 37.78 (g), 15.8.3);
+  - what a leave or a deletion could not write: its closer, the next key change that is not a
+    self-heal outside the window, or the one that closes it, in its commit, the rebuild its committer makes right after it or
+    its committer's next listed write (15.8.3, backlog 0.250 (a)), a self-heal's commit writing none of them, a
+    bridge's that rebuilds in it included, nor that of a key change inside the window after one
+    that does not close it, which writes no listed row (15.8.2, 15.8.3, backlog 0.211 (iv'), 0.233
+    (a));
+  - a reset or a held erasure, which leave no device of the account to write, and a deletion whose
+    `leave` did not land: a rotation entry's listing only suspends the instance (15.8.3, decided by
+    the owner on 2026-12-17, backlog 37.78 (f)), so the blobs stay, readable to the members who
+    could read them (15.7), until the instance ends: an admin's removal writes them in its commit
+    (15.10.6), its own later `leave` leaves them to its closer, and at its account's new instance
+    the account's own device ends them at its first sync (below, "A re-joined account takes its rows
+    back", backlog 0.224 (b)).
 
-  A tombstone in these slots counts when its version is signed by the account its AAD names, or by
-  the device that commits a key change, in that commit: the one-writer rule (8.5; 15.2.1, claims step
-  5) is relaxed for that tombstone alone. `PUT /api/v1/auth/payment-methods` (8.3), which writes a
-  copy in every project the account holds, carries a manifest swap for each project it writes into
-  (15.8.2). Two points it leaves open: whether such a tombstone is terminal, as an expense's, when
-  the same account claims the same participant again, or when a server that reports a current member
-  gone has a key changer tombstone that member's blobs (backlog 0.151); and how their manifest
-  entries name the participant, whose link to the claiming account the claim tag keeps from the
-  server (backlog 25.18, 0.152).
+  **A third-party tombstone names its row by address** (decided by the owner on 2026-12-17, backlog
+  0.234 (c), after an industry benchmark of that day, in docs/research/reviews/, not in this
+  mirror). The tombstone a closer's or a removal's commit writes in these slots for another
+  account's row carries, in its AAD and in M (15.4.1), the row's `addr` where an own version carries
+  E, with the account A; its `rev` is one above the stored `rev` the server lists for the row, its
+  `parent` zero, its payload the fixed tombstone of 15.2.1 sealed under K_m, or under the key of
+  the later write that carries it (15.8.3, backlog 0.250 (a)), and it is signed at the
+  closing entry's `prev` (15.8.3), so its writer opens no row and a gap in its keyring stalls
+  nothing. A reader opens it by `addr`, and it counts as "Whose tombstone counts" below says, and
+  only at an `addr` that maps to (E, A) under the secret that formed it, any other being the
+  server fault of 15.10.7 for a reader that holds that secret. **A reader that lacks it** (decided
+  by the owner on 2026-12-17, backlog 0.280 (a), after an industry benchmark of that day, in
+  docs/research/reviews/, not in this mirror), such as a device lacking the key of the gap epoch
+  s whose S formed the `addr` of a tombstone a rebuild carried (below), has no mapping to check: the
+  tombstone reads `Unmapped`, neither counted nor a server fault, placed under no participant, so
+  it moves no claim, label, IBAN copy or balance that reader shows, and is checked again when a fill
+  or a later key gives it that S. A reader takes the verdicts in this order: `Writer`, a version
+  that is not a tombstone in the address form signed by the closer at its entry's `prev` ("Whose
+  tombstone counts" below); then `Rejoined`, while A holds a live instance, whatever the mapping,
+  A's own write-back following it; then, holding that S, `Address` on a mismatch, and lacking it,
+  `Unmapped`. So the server fault shows only where the reader could compute the mapping, as Matrix
+  clients tell an expected undecryptable event from a fault. The closer skips a listed row whose
+  `addr` it can compute and that does
+  not map to A, and the server takes it only over a row whose account holds no membership or that is
+  still marked as an earlier membership's (15.8.3, backlog 0.224 (b), 0.264). A's own write over it names its version hash as `parent`, computed from those public
+  fields (backlog 0.181 (d)).
+
+  **Where the server keeps them** (decided by the owner on 2026-12-14, backlog 0.157 (a) with 0.152
+  (b) widened). The server stores each such row under its slot, the account id and the keyed
+  address `addr` of 15.8.2, a SHA-256 commitment over the project id, the claim tag of E, A and `k`,
+  `k` being an HMAC over the project id, E and A under a key of the manifest secret that is not the
+  claim tag's, so `addr` never equals a tag (decided by the owner on 2026-12-16, backlog
+  0.182 (b) and 0.183 (b), after an industry benchmark of 2026-12-15, in docs/research/reviews/, not
+  in this mirror, as Matrix and Signal key each member's state by the member and WhatsApp names each
+  record by its own index MAC; the commitment over `k` decided by the owner on 2026-12-16, backlog
+  0.185 (c), below), never under the participant's entity id, which the participant row
+  carries in clear: the AAD keeps (E, A), the address names `addr` in E's place, and the server,
+  which cannot compute `k` and keeps none it is sent, never learns which participant an account
+  claims. The manifest entry
+  names `addr` alone, its `key` over the slot and `addr`: the account id sits only in a live row's
+  server address, where the server's one-writer check reads it, and in no entry (decided by the owner
+  on 2026-12-15, backlog 0.177 (a), after an industry benchmark of that day, in
+  docs/research/reviews/, not in this mirror, as an MLS Remove blanks the leaf and keeps its
+  position, RFC 9420 §12.1.3, and WhatsApp's app state names a record by an HMAC of its index alone;
+  the one id `addr` since 0.182 (b)). Since `addr` hashes the account, each account's rows about a
+  participant have their own key: another account's claim of a participant that keeps a tombstone
+  of A is a creation at its own `addr`, never meeting A's tombstone, so the collision of the claim
+  tag as address (backlog 0.182) does not arise. The server takes a creation in these three slots
+  from the session's own account only when its membership row holds an own claim tag, or one the
+  same request writes as own (a claim write carries its label, claims step 5 of 15.2.1), never a
+  `converted` or `restaged` one; the rule bears on creations alone, not on the first manifest's
+  moves or a rebuild's re-addressing. **A creation carries its own tag** (decided by the owner on
+  2026-12-22, backlog 0.187 (a'), after an industry benchmark of 2026-12-19, in
+  docs/research/reviews/, not in this mirror, as MLS resends an uncommitted proposal, Signal
+  rebuilds a refused group change and CloudKit merges and saves again): every creation in these
+  three slots carries the account's own claim tag write whenever the device holds an identity,
+  whatever tag was served, the write computed when the entry is sent, as Q5 builds what is sent
+  (15.9.5). The server answers the `FORMAT_NEWER` fence of 15.5 first, then checks the own tag
+  after applying that write; a creation that still finds none gets 409 `CLAIM_NOT_OWN`, and one
+  whose riding write is refused by `IDENTITY_RESTAGED` gets 409 `IDENTITY_RESTAGED`; one whose
+  riding write is refused by `IDENTITY_TAKEN` keeps that code, which Q4 counts refused for good.
+  The first two are not refused for good (15.9.5 Q4): the queue keeps the entry and sends it again at a later sync,
+  letting the project's entries about other rows pass it. So an honest device with an identity is
+  never refused after a removal or a rebuild restages its tag, and one with none sends again until
+  its user confirms a participant. A re-joined device whose account holds no claim, where its write-back
+  would be a creation at the current `addr` (15.7), therefore ends the row with its own tombstone
+  instead (backlog 0.181 (d)).
+
+  **Each address is its account's own** (decided by the owner on 2026-12-16, backlog 0.185 (c) with
+  (b)'s rule, after an industry benchmark of that day, in docs/research/reviews/, not in this
+  mirror). A creation in these three slots, each row the first manifest moves into them (15.2.1)
+  and each live row a rebuild or a provisional set applying a kept list re-addresses (below, 15.8.2,
+  backlog 0.351 (a)) carries, beside its address, the `k` of 15.8.2
+  that opens its `addr`, 32 bytes. The server recomputes `addr` from the project id, the claim tag
+  the row's account holds once the request is applied, that account id and the `k` sent, refuses
+  the request with 400 `INVALID_PAYLOAD` when it differs, as any check of 15.8.2, and stores no `k`;
+  the row's account is the session's own for a creation, its tag own as above, and the account of
+  the row's live address for a move or a re-addressing, its tag the one the same request restages.
+  The server runs this check before it looks the address up, so a creation at another account's
+  `addr` gets 400 `INVALID_PAYLOAD`, never 409 `ID_TAKEN`, and tells its writer nothing of what
+  is stored there. **A version over a tombstone** (decided by the owner on 2026-12-16, backlog 0.190
+  (a), after an industry benchmark of that day, in docs/research/reviews/, not in this mirror):
+  from the F2b floor, once the sweep below has dropped the account id from every tombstone's
+  address, a write in these slots that leaves a live row over a tombstone carries `k` too and is
+  checked as a creation, against the session's account and its own claim tag, never a `converted`
+  or `restaged` one nor any other tag the account holds, the check run first as above; the version
+  is stored under the session's account, as a creation is, and under no account the request names.
+  **A tombstone over a tombstone** (decided by the owner on 2026-12-17, backlog 0.201 (a), after an
+  industry benchmark of that day, in docs/research/reviews/, not in this mirror): from the F2b floor,
+  outside a key change's commit, a tombstone written over a tombstone in these slots leaves no live
+  row but carries `k` too, with the claim tag its `addr` opens with; the server recomputes `addr`
+  from the project id, that tag, the session's account and `k`, the check run first as above, and
+  checks the tag against no stored one: `addr` hashes the session's account, so any tag that opens
+  it works, the account's current own one or a past one, and a re-joined account still ends a row
+  of a participant it no longer claims (below, backlog 0.181 (d)), while another account's tombstone
+  over it is refused with 400 `INVALID_PAYLOAD` and nothing is stored. Inside a key change's commit,
+  whose committer ends rows of accounts other than its own (15.10.5, 15.10.6), a tombstone over a
+  tombstone carries no `k`. MLS, Matrix, Signal, keytrans and Keybase check the owner of a place at
+  every write, not only the first; MLS refuses a Remove of a blank leaf (RFC 9420 §12.1.3), and
+  Matrix needs the kick level to set another user's leave even when already left.
+  A member therefore creates only at its own `addr` for the participant it claims: reaching another
+  account's needs a SHA-256 second preimage over that account's tag and id, and a `k` that is not
+  the HMAC lands the row at its writer's own place, harming no one else. The server also keeps at
+  most one live row per project, slot and account once a request is applied, a partial unique index
+  on the live rows, so a re-pick ends the old row in the request that creates the new one. **No
+  live row without a claim** (confirmed by the owner on 2026-12-16 as part of 0.185 (c) with (b)'s
+  rule, backlog 0.189 (a)): the server refuses a request after which a member account holds a live
+  row in these three slots and no claim tag, so an unclaim, a re-pick to no participant and any
+  write that leaves the account without a tag carry the tombstones of its live rows in the same
+  request; a leaver's, a reset account's and a deleted account's rows, no longer a member's, are
+  ended as above, by the closer or the commit that ends the instance. A re-joined account's device therefore writes
+  back only the rows of the participant it claims and ends every other with its own tombstone
+  (below, backlog 0.181 (d)), and the first manifest moves no blob of an account that holds no
+  claim tag, so every live row a rebuild meets maps by its account's claim, or, when its account is
+  no longer a member or the row is marked as an earlier membership's, is carried (below, backlog
+  0.211 (v), 0.224 (b)). **Rows of an earlier membership** (decided by the owner on 2026-12-17,
+  backlog 0.224 (b), after an industry benchmark of that day, in docs/research/reviews/, not in
+  this mirror, amending 0.189 (a)'s scope as 0.211 (v) did): the request that starts an account's
+  membership marks every live row of that account in these three slots as an earlier membership's,
+  each such row being one, since a non-member creates none; 0.189 (a)'s check and the one-live-row
+  index count only unmarked rows, so a leaver, a reset account or an account whose join ends its
+  running instance (15.8.3) is never refused its join, nor a re-join before the closer, for rows its
+  earlier membership left; a rebuild carries a marked row as it carries a non-member's (below), at
+  its `addr` with no `k`; and the account's own write that ends or replaces the row, its first-sync
+  write-back (below, backlog 0.181 (d)), clears the mark. A removal whose admin cannot map the
+  claims under a provisional set's claims' s marks the same way the live rows of the members whose
+  tags it clears, until each one's re-tag and write-back (15.8.2, backlog 0.228 (e)). Readers are unchanged: an own version an
+  earlier instance wrote reads as ended (below, backlog 0.217). A re-joiner that never syncs keeps
+  its marked rows on the server, ended to every reader, until its next end, whose closer tombstones
+  every live row of the account. The mark is the server's own state and links nothing it does not
+  know (15.6). A
+  device whose creation meets 409 `ID_TAKEN` at its own `addr` reads the row there: when it is its
+  own account's, it writes over it at stored `rev` + 1 (below, backlog 0.151 (b)); any other row
+  there is no other account's creation, since none can create there, nor, from the F2b floor,
+  another account's version over one of this account's own tombstones, checked as a creation
+  (above, backlog 0.190 (a)), and is shown as the server fault of 15.10.7. The server
+  learns, per request, an opening that rebuilds only the address the request writes, for an account
+  and a tag it already holds; a dump holds no `k`, so it links nothing (15.6, backlog 0.183 (b)).
+  MLS lets a member update only its own leaf (RFC 9420 §12.1.2), Matrix refuses a state key that
+  does not match its sender, Signal's group server checks a writer against its own encrypted entry
+  and keytrans lets only a label's owner update it; none repairs a squat, each prevents it, and
+  this rule prevents it at creation and, from the F2b floor, at every write that leaves a live row
+  over a tombstone (backlog 0.190 (a)).
+
+  A request
+  that moves the manifest secret (a removal's commit, or the rebuild every other key change owes, 15.8.2)
+  re-addresses every live such row under its new `addr`, each account's one live row per slot mapped by that account's claim:
+  its E is the claim's participant, its new `k` computed from E and the A of the row's live address,
+  and its new `addr` from the claim's restaged tag, checked as above, so no two rows meet at one new
+  `addr` and no row stalls the rebuild (backlog 0.185 (c)); a row whose payload names another
+  participant than its account's claim moves with it and stays unreadable, as before the rebuild,
+  until its account writes over it. A tombstone
+  keeps its `addr` across that rebuild, its entry carried with its MAC renewed (backlog 0.177 (a)),
+  so no rebuild ever needs the account id of an ended row; a reader lacking the S that formed that
+  `addr` reads it `Unmapped` (above, backlog 0.280 (a)). **A non-member's live row is carried**
+  (decided by the owner on 2026-12-17, backlog 0.211 (v), after an industry benchmark of that day,
+  in docs/research/reviews/, not in this mirror): a live row whose account holds no membership of
+  the project once the request is applied, so no claim tag, a leaver's, a reset account's or a
+  deleted account's that no commit has tombstoned yet, is carried as a tombstone is, at its `addr`,
+  with no `k` and its entry's MAC renewed, and the server refuses a request that carries a member's
+  row so (15.8.2), but in a provisional set while its flag stands (15.8.2, backlog 0.210 (ii')).
+  A row of an earlier membership, marked at its account's join (above, backlog 0.224 (b)), is
+  carried the same way. Readers show such a row as ended once its instance has ended ("Whose
+  version counts" below), and the commit that closes or ends that instance, its closer, the next
+  key change that is not a self-heal outside the window after one, or the one that closes it, in
+  its commit, in the rebuild its committer makes right after it or in its committer's next listed
+  write (backlog 0.250 (a)), or an admin's removal,
+  tombstones it (15.8.3). So a leave, a reset or a deletion
+  between any key change's commit and the rebuild it owes keeps no rebuild from landing (backlog
+  0.220), as an MLS SelfRemove is committed by another member and its blank leaf keeps its place.
+  A tombstone keeps the account id in its server address until the F2b floor, the server taking a write over it only from the session of
+  that account; at the F2b floor the server drops the account id from the address of every
+  tombstone it holds, once, and from then stores each tombstone under its slot and `addr` alone,
+  dropping the account id the write names, so once a row
+  ends neither the row nor its entry keeps a trace that the account held it (the roster, from the
+  F2b floor, still names a leaver: 15.6), as a v1 leave deletes the membership row
+  (decided by the owner on 2026-12-14, backlog 0.166 (b'), as WhatsApp disassociates the data it
+  keeps of a deleted account; its start at the F2b floor decided by the owner on 2026-12-15, backlog
+  0.179 (a), after an industry benchmark of that day, as Signal's group server and Matrix's auth
+  rules check the writer where no signature does).
+
+  **A tombstone of these slots is not terminal** (decided by the owner on 2026-12-14, backlog 0.151
+  (b)). Unlike an expense's, it may be followed by a version at stored `rev` + 1: the device of the
+  account its AAD names writes the blob back at a re-claim of the same participant, a share again,
+  a reset's undo (`restore_generation`, which brings back the same claim for a reset made after the
+  project's first manifest, its retired tag under `k_claim`; one made before it and undone after it
+  brings back none, 15.2.1) or at a re-join by a new instance (below, backlog 0.181 (d)); a member
+  a server falsely named gone is only suspended and its rows are never tombstoned (15.7, 15.8.3,
+  backlog 37.78 (f), reopening 0.180 (a)). From the F2b
+  floor a device counts that version only signed by that account (15.4.1) while it holds a live
+  instance (below, backlog 0.194 (b)), and the manifest entry's
+  `rev` catches a rollback to the tombstone or before it, as an MLS leaf position is reused and
+  ordered by the epoch (RFC 9420 §12.1.3), keytrans and WhatsApp's AKD labels outlive a tombstone and
+  TUF orders files by version alone. Only the account the tombstone's AAD names writes over it: its
+  `addr` hashes that account, so another account's claim of the same participant writes at its own
+  `addr` (above, backlog 0.182 (b)). A tombstone a rebuild carried keeps its old `addr` (above): the
+  version that follows it after that rebuild is a creation at the current `addr` (15.4), the old
+  tombstone left as an entry no reader maps to a participant (backlog 0.177 (a)). Until the F2b floor
+  the tombstone keeps the account id in its address and the server takes a write over it only from
+  that account's session, the guard 0.151 (b) was taken with, since no signature is checked before
+  that floor (15.4.1); from the floor, the address swept (above), the signature rule guards it for
+  readers (decided by the owner on 2026-12-15, backlog 0.179 (a)) and the `k` check for the server:
+  a write that leaves a live row over the tombstone carries the `k` that opens its `addr` for the
+  session's account and that account's own claim tag (above, backlog 0.190 (a)), so a member's
+  version over another account's tombstone is refused with 400 `INVALID_PAYLOAD` and nothing is
+  stored, and so is any version over a tombstone a rebuild carried, whose old `addr` opens for no
+  current tag. Outside a key change's commit a tombstone over the tombstone carries `k` and the tag
+  its `addr` opens with, any tag (above, backlog 0.201 (a)), so a member's tombstone over another
+  account's is refused the same way, and the account's own still ends its row at a carried `addr`.
+
+  **Whose tombstone counts** (decided by the owner on 2026-12-14, backlog 0.164 (a), with 37.59 (a)).
+  A tombstone in these slots counts when its version is signed by the account its AAD names, or, for
+  the row (E, A), when its signer is the signer of the one verified rotation entry that **closed**
+  A's latest ended instance in the reader's verified roster: the removal whose instance list (15.8.3)
+  ended it, or, when it ended at A's own verified `leave` entry (decided by the owner on
+  2026-12-15, backlog 0.178 (a), after an industry benchmark of that day, as MLS extensions'
+  SelfRemove is committed by reference in another member's Commit), the one that listed it once
+  after as its closer, never a self-heal's, a bridge's that rebuilds in its commit, nor that of a
+  key change inside the window after one, whose commit writes no listed row (15.8.3, decided by the
+  owner on 2026-12-17, backlog 0.211 (iv'), 15.8.2; a non-removal listing only suspends since
+  backlog 37.78 (f)), its
+  `roster_head` that entry's `prev`, and A holds no live instance in the reader's verified roster, so
+  an older ender cannot end the rows of A's re-join: the one-writer
+  rule (8.5; 15.2.1, claims step 5) is relaxed for that tombstone alone, as an MLS removal is bound
+  to its epoch and a Matrix kick is the event that ends the membership. Any other third-party
+  tombstone is unreadable, an older ender's included: after A re-joined and its new instance ended,
+  the entry that ended an earlier instance holds no authority over A's rows (decided by the owner on
+  2026-12-16, backlog 0.193 (b), after an industry benchmark of that day, in docs/research/reviews/,
+  not in this mirror, as an MLS Remove is bound to its epoch, Matrix checks an event against the
+  current state and Signal applies a change at the stored revision + 1). The commit that ends an
+  instance of A, or closes it, therefore also tombstones every row of A in these slots whose latest
+  version is a tombstone counting against an entry other than the one that closed A's latest ended
+  instance, which would otherwise read as unreadable for good (15.10.5, 15.10.6). It selects them by
+  signer and `roster_head` alone, the `Writer` test, whatever their mapping, so a committer that
+  lacks the S that formed such a tombstone's `addr` still picks an older ender's (backlog 0.280 (a)).
+
+  **Whose version counts** (decided by the owner on 2026-12-16, backlog 0.194 (b) with (b'), after
+  an industry benchmark of that day, in docs/research/reviews/, not in this mirror). In these three
+  slots an account's own version that is not a tombstone counts only while the instance live for
+  that account at its `roster_head`, the one its signer's certificate was written in, is still live
+  in the reader's verified roster; once that instance has ended, its rows there read as ended, never
+  as a fault, a re-join by a new instance included (decided by the owner on 2026-12-17 with backlog
+  0.209 (b), backlog 0.217: a device certificate counts only in its own instance, so a version
+  counts only while that instance lasts, and a pre-reset device's version naming a head of the
+  earlier instance does not count again at the re-join). Its own tombstone counts as above, signed
+  under a certificate that counts at its `roster_head`, and in every slot a device certificate
+  counts only in the instance it was written in, at a position where that instance is live
+  (15.10.4). So the copies of a leaver are hidden at its verified `leave`
+  entry, as its own tombstones and v1's deleted membership row hide them, the next key change's
+  commit still tombstoning them for the server; Signal and WhatsApp end a leaver's sending at the
+  leave, and Matrix checks an event against the current state as well as the state it cites.
+
+  **A re-joined account takes its rows back** (decided by the owner on 2026-12-15, backlog 0.181
+  (d), after an industry benchmark of that day, in docs/research/reviews/, not in this mirror). The
+  liveness check above stays, so from A's new instance on a third-party tombstone that counted reads
+  as unreadable, and an own version an earlier instance of A wrote reads as ended (above, backlog
+  0.217). At its new instance's first sync A's device, once it has written its own `device` entry
+  in that instance (15.8.4, backlog 0.209 (b)), therefore takes each of its rows of these three
+  slots that a third-party tombstone ended, or whose latest version is one an earlier instance of A
+  wrote that is not a tombstone, and either writes it back, when A claims its
+  participant, or ends it with its own tombstone (backlog 0.189 (a)), at stored `rev` + 1, which
+  counts under A's own signature, that tombstone carrying `k` and the tag its `addr` opens with
+  (above, "A tombstone over a tombstone", backlog 0.201 (a)); until then those rows
+  read as unreadable. At a carried `addr`, one a rebuild left in place (a tombstone's, or A's own
+  live row carried while A was no member, backlog 0.177 (a), 0.211 (v)), a version written back
+  over the row opens for no current tag and is refused (above), so A's device ends the old row
+  there with its own tombstone at stored `rev` + 1, as the rule above allows at a carried `addr`,
+  and, when A claims its participant, writes the row back as a creation at its current `addr`
+  (15.7, backlog 0.177 (a)). Each row is at A's own `addr`, which no other account's claim of the same
+  participant can have taken meanwhile (backlog 0.182 (b)). Each such write is pending and sent again as any other (15.2, "A payment-method
+  save"). No reference judges a past deletion again when membership changes: MLS fixes each Commit
+  in the transcript, Matrix keeps an applied redaction, and AKD never tombstones a later value.
+
+  **A payment-method save** (decided by the owner on 2026-12-14, backlog 0.161 (a)). `PUT
+  /api/v1/auth/payment-methods` (8.3) writes the account's `payment-methods` blob once and each
+  project's copy as a write of its own, with its own `rev` (15.2.1) and that project's entry and
+  manifest (15.8.2), never all or none: a copy that cannot land (a stale manifest, a server fault,
+  "update the app", a project whose key the device lacks) stays pending, shown, and is sent again for
+  that project alone; an unsharing in a project whose key the device lacks stays pending and shown as
+  not yet withdrawn there until the device holds the key. `PUT /api/v1/distinctions` writes badge
+  copies the same way. CloudKit makes a write atomic within one record zone and never across zones.
 - **Entity ids.** The entity id is 16 bytes the client draws before its first encryption of the row,
   or derives (15.9.1). Expenses carry it as `client_op_id`, which v2 makes mandatory; the other
   tables carry the columns of 15.9.1. The friend request's id becomes a UUID v4 the client draws
@@ -1673,7 +2230,13 @@ account and a reset request carry, and who converts each slot. Until the F2b flo
 provenance state (own, converted or restaged, backlog 25.39) and the secret's stored hash are the
 server's word; from it a claim counts only through a claim label its own account signed, and the
 secret's hash sits in the removal's signed rotation entry (decided by the owner on 2026-12-11,
-backlog 25.46 (a), 25.47 (b)). An
+backlog 25.46 (a), 25.47 (b)). From a project's first manifest the claim tag is derived from the
+manifest secret over the participant's entity id, the one identifier of a claim, and `claimTagSecret`
+is retired (15.2.1, 15.8.2; decided by the owner on 2026-12-15, backlog 25.51 (a)), dropped from the
+project payload by that manifest's request (decided by the owner on 2026-12-16, backlog 0.184 (d)).
+The three membership slots are addressed by `addr`, a commitment over E's tag, the account and `k`,
+`k` over E and the account under another key of the same secret (15.2 above, backlog 0.182 (b),
+0.185 (c)). An
 earlier identity key that a device lists after a reset without the recovery key is the server's word
 until key transparency (backlog 25.8). A counter-signature of the verifier hash by the new recovery
 key's `rsk_0` may come later as an additive entry of the extension map (15.5.2).
@@ -1692,8 +2255,12 @@ its context through the KDF. Built from floor 3.2.10:
   only if `use` is `invite`, `project` the invitation's project, `from` the friend whose key opened it
   and `to` the recipient's own account, compared as 16 bytes, so the built reader takes any form of
   UUID that `uuid` parses; the writer writes the canonical one. `key` decodes as canonical `b64url`
-  to 32 bytes. This defeats reflection (9.1). From the F2b floor a writer appends `"min":<n>` after
-  `key` (15.5.2); the built reader ignores it.
+  to 32 bytes. This defeats reflection (9.1). From backlog 25.64's build a writer that preselects a
+  participant seals its entity id right after `key` as `"participant":"<entity id>"`, in the
+  canonical form of 15.9.1, which replaces the clear `claim_tag` (15.2.1, "An invitation's
+  preselected participant", backlog 0.186 (g)); a reader of that build refuses a box naming it in
+  any other form, and the built reader ignores it. From the F2b floor a writer appends
+  `"min":<n>` last, after `key` and any `participant` (15.5.2); the built reader ignores it.
 - An invitation for a project the device already holds is shown as "already a member" and never
   adopted.
 
@@ -1704,8 +2271,8 @@ of backlog 0.99, 0.100, 0.103, 0.125, 0.126, 25.18 (with 25.29 to 25.31, 25.38 a
 [`v2_shapes.rs`](packages/ui/src/v2_shapes.rs) reads and writes each plaintext below, the claims' reading apart, and no
 build calls it yet (section 16, "Payload shapes"). Every plaintext below is a JSON plaintext v2 introduces, read by the strict,
 byte-canonical reader of the notation. A slot this subsection does not name keeps the plaintext of its
-v1 blob (15.1, Writer), less `kep` (15.10.1), with its built reader: the claim label, the payment-method
-copy, the badge copy, the member-key entry, the account blobs and the wraps. The nine byte choices
+v1 blob (15.1, Writer), less `kep` (15.10.1), with its built reader: the claim label, the badge
+copy, the member-key entry, the account blobs and the wraps. The nine byte choices
 left open on 2026-12-10 were decided by the owner on 2026-12-11 (backlog 0.127 to 0.132, 25.46 to
 25.48), after a benchmark against established mechanisms
 (docs/research/reviews/industry-benchmark-2026-12-10c.md, not in this mirror); each is written where
@@ -1746,11 +2313,11 @@ the notation orders binary lists.
   group's object (`name`, `money`, `template`, `schedule`), and each object inside one, a category
   entry, `budgets`, an expense share, a rule's `payers` and `debtors` and each of their entries, a
   schedule's `rule` and `ends`, a history entry's `target`. Protobuf, TUF and COSE leave every layer
-  extensible; a reader as strict as this one can be extended only where an `ext` was frozen in. Three
+  extensible; a reader as strict as this one can be extended only where an `ext` was frozen in. Two
   kinds of object take none: an object keyed by ids (`monthly`, `budgetsCustom`, `defaultShares`),
-  whose keys are ids, its extension going in the `ext` of the object that holds it; an entry of an
-  `ext`, whose form 15.5.2 fixes; and the tombstone, whose plaintext is fixed below (backlog 37.54,
-  open). An occurrence of a rule copies each side entry's `ext` onto the share it builds, a side
+  whose keys are ids, its extension going in the `ext` of the object that holds it; and an entry of
+  an `ext`, whose form 15.5.2 fixes. The tombstone takes one with flags 0 only (below, backlog 37.54
+  (b)). An occurrence of a rule copies each side entry's `ext` onto the share it builds, a side
   entry having a share's form, so a share extension survives a recurring expense.
 - **Extensions.** A reader skips an unknown non-critical entry of any `ext`, and every writer keeps it
   byte for byte, whether or not it changes the group it sits in, as W5 of 15.9.2 keeps unknown keys
@@ -1812,6 +2379,7 @@ the notation orders binary lists.
  "categories":[<category entry>,...]?,
  "gainsDebitReceiver":"created"|true?,
  "defaultShares":{<participant entity id>:<integer>,...}?,
+ "removed":[<participant entity id>,...]?,
  "importing":true?,
  "rotatedFrom":[<b64>,...]?,
  "claimTagSecret":<b64url of 32 bytes>?,
@@ -1832,23 +2400,142 @@ the notation orders binary lists.
 - `gainsDebitReceiver` has the meaning of 15.9.6, as `lib.rs`:344 and :382 write it.
 - `defaultShares` replaces the v1 keys `defaultShares:<row id>` (`lib.rs`:346-352), keyed by the
   participant's entity id, each count from 2 to 99; a count of 1 is no entry.
+- `removed` is the set of the participants a removal or a plain hide removed, their entity ids
+  strictly ascending (below, "A removal touches no participant row"; backlog 0.175 (d)).
 - `importing` is there only while an import runs
   ([`import_write.rs`](packages/ui/src/projects/import_write.rs):28, :168, :184).
 - `rotatedFrom` is the chain of 8.5 as v1 wrote it, standard base64 ([`rotation.rs`](packages/ui/src/rotation.rs):14-34),
   the one `b64` value of a v2 payload; no v2 writer adds a hash (15.10.6).
 - `claimTagSecret` is the secret of backlog 25.18 ([participant-tag.md](docs/plans/participant-tag.md)
   §2.1, not in this mirror), written by a v1 build into `extra` from its slice S1 and kept by the
-  conversion. It changes only in a removal's commit (15.10.6, backlog 25.30), whose rotation entry
-  signs its `claim_secret_hash` (15.8.3; decided by the owner on 2026-12-11, backlog 25.47 (b)), as
+  conversion. It changes only in a key change's staged rewrite (8.5, 15.10.6, backlog 25.30), every
+  one of which writes a new one from backlog 25.60 (d); a removal's rotation entry signs its `claim_secret_hash` (15.8.3; decided by the owner on 2026-12-11, backlog 25.47 (b)), and the move of a plain key change's staged rewrite or of a removal that ends no instance is signed by a removal entry that ends no instance (15.8.3; decided by the owner on 2026-12-18, backlog 0.188 with 0.320 (a), after an industry benchmark of that day, in docs/research/reviews/, not in this mirror), as
   MLS group state moves only by signed Commits (RFC 9420 §6.1) and a TUF snapshot signs the versions
-  it vouches for.
+  it vouches for. From the project's first manifest it is retired: the claim tag is derived from the
+  manifest secret (15.8.2), and no device derives a tag from `claimTagSecret` or moves it again
+  (decided by the owner on 2026-12-15, backlog 25.51 (a)). The request that writes the first
+  manifest writes the project payload without it and clears `projects.claim_secret_hash`, and its
+  staged pages (15.8.2) also clear the clear `claim_tag` of every pending invitation
+  (`project_invitations`) and the `claim_tag` of every retired membership
+  (`retired_memberships`), so no tag under the retired secret stays live: a pending invitation
+  written before the box carried its participant (below) loses its preselection, its invitee
+  picking in the picker, and a reset made before the first manifest and undone after
+  it brings back no claim, its account picking again as after a stale tag (participant-tag.md
+  §2.4); a reset made after it retires a tag under `k_claim`, which nothing clears, so its undo
+  brings the claim back. The device pin
+  and claims step 5 below take the key's absence, and the stored hash's, as the first manifest's
+  one move (as amended by backlog 0.380 (a), claims step 5: in a manifested project a reader
+  ignores both the key and the served hash, the move recognised from the accepted manifest), and no device writes `claimTagSecret` back into a manifested project, nor names its
+  hash there: the server refuses the wire field `claimSecretHash` on any write to a manifested
+  project, so its rule of setting a hash when none is stored cannot pin one again after the clear,
+  and a rotation entry there carries `u32_be(s)` in the place of `claim_secret_hash`, the server
+  refusing the 32-byte or empty form there (15.8.3, backlog 0.172 (e), 0.198 (a))
+  (participant-tag.md §8) (decided by the owner on 2026-12-16, backlog 0.184 (d), after
+  an industry benchmark of 2026-12-15, in docs/research/reviews/, not in this mirror, as MLS
+  deletes a secret once consumed, RFC 9420 §9.2, Apple deletes the old service keys at Advanced
+  Data Protection's turn-on and WhatsApp expires the keys of smaller epochs; the hash's clearing in
+  the same request confirmed by the owner on 2026-12-16).
+  The keyring still opens the pre-manifest payload of an old dump (15.7). Until the first manifest,
+  a device with no usable secret makes no ordinary key change, and its admin gets a confirmed "reset
+  claims" in its place where the device sees the payload's secret differ from the stored hash (8.5,
+  backlog 25.65 (d)).
+- **An invitation's preselected participant** (decided by the owner on 2026-12-16, backlog 0.186
+  (g), reopening participant-tag.md D4 for its option (b), after an industry benchmark of that
+  day, in docs/research/reviews/, not in this mirror). The participant the sender preselects for
+  the invitee is its entity id E, sealed in the invitation box's plaintext as a key after `key`
+  (15.2, "Invitation boxes cannot take AAD"), with a copy for the sender's own devices sealed under
+  its account key, so they still show it invited; a new invitation carries no clear `claim_tag`.
+  At accept the invitee's picker preselects the participant whose entity id is E, its tag computed
+  as any claim's under the secret current then, so nothing in a pending invitation follows the
+  claim secret and no move of it ever restages one. Before (g)'s build an invitation carries the
+  clear tag of D4 (a); the first manifest clears every such tag still pending (above), and in a
+  manifested project the server stores no clear `claim_tag` an invitation carries, the invitation
+  itself landing, as it strips the tag riding the escrow write (15.5), since a tag from below F2b
+  or under the retired secret would preselect no participant for an F2b reader. The server enforces
+  nothing on that tag (participant-tag.md §1), and the built box reader ignores a key it does not
+  know (`InviteKey` derives `Deserialize` without `deny_unknown_fields`), as it ignores `min`. The
+  key is `participant`, right after `key` and before `min` (15.2). E is the entity id the
+  participant's row is bound to (15.9.2): sealed in its payload and served in clear alike. The
+  sender's copy is the `invite-copy` slot (15.2) under its master key, plaintext
+  `{"participant":"<E>"}`, its AAD binding the project and the invitee's account id, the
+  invitation's natural key (one pending invitation per project and invitee): no invitation id, so
+  the client draws none and a re-invite keeps the row's id, replacing the copy, while one from an
+  older build clears it (decided by the owner on 2026-12-16, backlog 25.69 (b), after an industry
+  benchmark of that day, in docs/research/reviews/, not in this mirror). The invitee is bound
+  because the device takes it from the server beside the copy: unbound, a server could serve one
+  invitee's copy beside another invitee of the same sender in the same project, and the sender's
+  devices would mark the wrong participant invited for that friend. An invitation id would stop
+  nothing more, the server serving it with the copy, so it could replay an older pair whole; MLS
+  binds a Welcome to the group and its joiner's KeyPackage by content, WhatsApp's app state MACs
+  each record's index and Matrix repeats an encrypted state event's type and key inside it, none an
+  id the server serves back. Nothing binds a copy or a box to when it was sealed, so the server can
+  serve an older copy for the same project and invitee, or an older box naming an older E: the
+  impact is a mark, or a preselection the invitee confirms in one tap, on a participant the sender
+  once chose for that friend, no worse than the clear `user_id` the server can already replace;
+  no device pins the slot (15.4). The server stores the copy in `project_invitations.sender_copy_ct`
+  and serves it only on the sender's own list of sent invitations (`sent_by`); the invitee's list
+  carries none. At accept the invitee's picker preselects the row bound to E and,
+  as 15.9.2 R6 says, never a row id beside it: a box that names E with no row bound to it
+  preselects nothing. A box with no E preselects as before 25.64, the served `user_id` (until S6
+  drops it), else the clear tag of an older sender mapped under the claim secret, else nothing. The
+  sender's devices mark "Invited" the row bound to the E their copy opens to, and without a copy
+  that opens, the served `user_id`. A participant created before 3.4.0 has no entity id until a
+  conversion write or the first manifest's request sets one (15.5, 15.8.2, backlog 0.147 (a)), so a
+  v1 sender seals nothing for it, in the box or a copy, and sends no clear tag: until S6 its
+  invitee preselects by `user_id`, after it picks in the picker (backlog 25.64). The copy is
+  under the master key alone, as every account slot is: a move of that key that does not reseal it
+  (7.5, the first password change or recovery key from `amk_epoch` 0) leaves it unopened and the
+  mark on `user_id` (backlog 25.68). **The move reseals the copies** (decided by the owner on
+  2026-12-22, backlog 25.68 (a), after an industry benchmark of 2026-12-19, in
+  docs/research/reviews/, not in this mirror, as Bitwarden's key rotation re-encrypts everything
+  under the key it moves): the account's pending invitation copies are part of the set a move of
+  the master key reseals, as friend labels are, the server serving each with its invitation's
+  project and invitee in the rotation's set, and retired and restored with the generation, a
+  restore bringing back no copy whose invitation is gone; a copy
+  that does not open under the old key, and every copy of a rotation from a build that names none,
+  is cleared, so an older build's password change still lands. So the mark survives the move, a
+  server that withholds or swaps a copy costs only that mark, the AAD failing a swapped one, and
+  the server learns nothing new, the copies being ciphertext in a column it stores. A compromise
+  rotation or a reset deletes the account's
+  invitations. An invitee whose build predates 25.64 opens such a box, ignores E and preselects by
+  the `user_id` still sent beside it; S6 drops `user_id` at a floor that already takes 25.64's
+  build, so no build that ignores E meets an invitation without it. No reference keeps a value derived from a moving secret in a pending
+  invitation: MLS seals the epoch's secrets to the joiner in its Welcome and drops an uncommitted
+  Add at an epoch change, Signal's pending member entry is bound to a group key that never moves,
+  and Matrix's and WhatsApp's invites carry no key.
 - Groups: `name`, `currency`, `status`, `emoji`, `kind`, `budgets`, `budgetsCustom`, `categories` and
-  `gainsDebitReceiver` as `merge.rs`:100-110; `defaultShares`, `importing`, `rotatedFrom` and
+  `gainsDebitReceiver` as `merge.rs`:100-110; `defaultShares`, `removed`, `importing`, `rotatedFrom` and
   `claimTagSecret` each one group, as `merge.rs` treats a key it does not list. The default shares of
-  every participant are one group, where each v1 key was one.
+  every participant are one group, where each v1 key was one, and so are the removed participants,
+  where each v1 participant row carried its own `removed`.
 
-**A participant** (`participant`): `{"name":<string>,"removed":true?,"ext":[...]?}`, one group,
-`participant` (`merge.rs`:98), from `UserPayload` (`lib.rs`:506).
+**A participant** (`participant`): `{"name":<string>,"ext":[...]?}`, one group,
+`participant` (`merge.rs`:98), from `UserPayload` (`lib.rs`:506), whose `removed` moves into the
+project payload's set (below).
+
+**A removal touches no participant row** (decided by the owner on 2026-12-14, backlog 0.165 (a),
+after an industry benchmark of that day, in docs/research/reviews/, not in this mirror). In v2 the
+participants a removal hides are a set of their entity ids in the project payload, which the
+removal's commit rewrites as a v1 key change moves the project row's `rev` (15.9.3); a participant
+is removed when that set names it, and no commit writes the removed participant's row, which would
+tell the server which participant the removed account was, where v1 keeps that from it. MLS shows
+the delivery service the membership change it must check and keeps the rest in encrypted content.
+**The set's bytes** (decided by the owner on 2026-12-16, backlog 0.175 (d), after an industry
+benchmark of that day, in docs/research/reviews/, not in this mirror): `"removed"` in the project
+layout, a strictly ascending list of entity ids, one group of its own after `defaultShares`, and
+no `removed` in the participant layout, so one fact has one place (backlog 37.45 (a)). Every hide
+and every restore writes the set, not a removal's alone: a plain edit that hides or restores a
+participant, which v1 makes by setting or clearing `removed` on that participant's row outside any
+key change (8.4), is in v2 a write of the project row's set and of no participant row. The
+conversion moves each v1 `"removed":true` into the set and drops it from the participant, and it
+stages a project's participant rows and its project row in parts, each within one request's byte
+budget, applied at once by the request that commits them, as a first manifest, a removal and a
+compromise commit stage theirs (15.5 step 3; decided by the owner on 2026-12-17, backlog 0.202 (b),
+after an industry benchmark of that day, in docs/research/reviews/, not in this mirror, replacing
+0.175 (d)'s one request), so no hidden participant shows again between two batches and no number of
+participants or length of their names keeps a project from converting. Signal
+keeps its banned members in the group state, and MLS keeps membership in the group state, replaced
+whole by a commit.
 
 **An expense** (`expense`), from `ExpensePayload` (`lib.rs`:541) and `ExpenseShare` (`lib.rs`:521):
 
@@ -1950,17 +2637,69 @@ the notation orders binary lists.
 - `changed` is present exactly with `updated`: the groups the write changed, at least one, in the
   order of the slot's layout above.
 - `at` is the writer's device time (backlog 25.28). A history entry is never edited and has no groups.
+- `ext` (decided by the owner on 2026-12-17, backlog 0.222 (c), after an industry benchmark of that
+  day, in docs/research/reviews/, not in this mirror) carries two types, both flags 0, in an entry
+  about no row: type 1 `anchor-copy`, `u32_be(e_A) || digest`, 36 bytes, in the history entry a
+  provisional set's request creates, naming the anchor it re-anchors; type 2 `anchor-confirmed`,
+  one `u32_be(e_A) || digest` per element confirmed, ascending by e_A, in the history entry of the
+  rebuild that confirms them (15.8.2, "The manifest's extension types"). From the F2b floor the
+  entry's `sig` pair names to readers who wrote the set or confirmed it, and nothing to the server.
 
 **The tombstone.** From the F2b floor a delete of an expense or a rule is a signed write (15.4.1) in
-the row's own slot, under its ids, at stored `rev` + 1, of the plaintext `{"deleted":true}`, padded
-(the F2a plan, §3.1). So is the end of a claim label, a payment-method copy or a badge copy (15.2,
-backlog 0.145 (b)), padded as its slot pads, a copy's at the `rev` of the `payment-methods` blob
-written in the same request. A participant is never deleted (`removed`, `lib.rs`:537). A tombstone is
-terminal: a device that holds a verified tombstone of a row reads as unreadable any version of it at a
-higher `rev` and any whose `parent` is the tombstone's version hash, and an edit that meets one parks
-with "Discard" as its only action. The server keeps the tombstone pair in the row's place while the
-project lives, answers a later write of the row as it answers a write of a gone row (404), and the
-manifest lists it (15.8.2). It carries no time; its history entry does.
+the row's own slot, under its ids, at stored `rev` + 1, of the plaintext
+`{"deleted":true,"ext":[...]?}`, padded (the F2a plan, §3.1). So is the end of a claim label, a
+payment-method copy or a badge copy (15.2, backlog 0.145 (b)), padded as its slot pads, at stored
+`rev` + 1 too, a copy's being its own (backlog 0.160 (a)). A participant is never deleted (`removed`,
+`lib.rs`:537; in v2 the project payload's set, above). The tombstone's `ext` (decided by the owner on
+2026-12-14, backlog 37.54 (b), after an industry benchmark of that day, in docs/research/reviews/,
+not in this mirror) is optional and last, and holds entries with flags 0 only, so a later version can
+add data a reader skips; an entry with flags 1 or 2, whose read-only or hidden effect on a deletion
+no rule defines, makes the reader refuse the tombstone as malformed. Its padding stays the slot's, so an extension may move it one bucket, which
+tells the server that one exists, as 15.6 says of the `sig` pair. ActivityStreams' Tombstone is an
+Object, COSE has headers at every layer and TUF allows extra fields in every object, while X.509 and
+JOSE fail what a reader must understand. A tombstone of an expense or a rule is terminal: a device
+that holds a verified one reads as unreadable any version of the row at a higher `rev` and any whose
+`parent` is the tombstone's version hash, and an edit that meets one parks with "Discard" as its only
+action; one of `claim-label`, `payment-copy` or `badge-copy` is not, a later version following it as
+15.2 says (backlog 0.151 (b)). The server keeps the tombstone pair in the row's place while the
+project lives (in those three slots under the account id and `addr` until the F2b floor and under `addr`
+alone from it, 15.2, backlog 0.179 (a)), answers a later write of an expense or a
+rule as it answers a write of a gone row (404), and the manifest lists it (15.8.2). It carries no
+time; its history entry does.
+
+**A payment-method copy** (`payment-copy`), from `PaymentMethods` (`lib.rs`:1586) and `PaymentMethod`
+(`lib.rs`:1565), decided by the owner on 2026-12-16 (backlog 0.176 (d), after an industry benchmark
+of that day, in docs/research/reviews/, not in this mirror):
+
+```
+{"methods":[{"kind":<string>,"value":<string>,"label":<string>?,"ext":[...]?},...],
+ "sourceRev":<integer>,
+ "ext":[...]?}
+```
+
+- A copy holds the shared methods only, so no method carries v1's `shared` flag, which its writer
+  strips today (`payment_methods.rs`:138-156).
+- `sourceRev` is the `rev` of the account's `payment-methods` blob the copy is derived from (15.4,
+  backlog 0.160 (a)), from 1 to 2^53 - 1, the notation's range, below the clear `rev`'s 2^63 - 1 and
+  out of an honest account's reach. Not the blob's version hash, which would let every member test
+  guesses of the account's unshared methods.
+- **Checked by the server.** No reader can check the sealed value, and the other members never see
+  the account blob, so each copy write also sends `sourceRev` in clear, and the server applies it
+  only while it equals the `rev` it stores for that account's `payment-methods` blob, the save's own
+  blob write applied first, as v1 refuses a stale `expected_iv` (8.3, 409 `PAYMENT_METHODS_STALE`):
+  no device puts back a copy derived from a blob a newer save replaced, whichever device resends it.
+  A copy so refused is derived again from the current blob, never sent again as it was. The code is
+  v1's; the write queue tells a refused copy write from a refused account save by the request it
+  sent.
+- Groups: the whole copy is one group, never merged: a copy that meets a newer version, of its own
+  or of the blob, is derived again from the current blob, so no merge mixes the methods of two saves.
+- The tombstone keeps the common layout above, with no `sourceRev`, and its write sends none: a
+  third-party writer (a removal's commit, a gone account's fallback) cannot know it.
+- No reader rule compares `sourceRev` across a copy's versions: a reset writes the account blobs
+  again at `rev` 1 (below, "A reset request"), so an honest copy after a reset names a lower one.
+
+TUF's snapshot names, in signed metadata, the version of each file it derives from (specification
+§4.4), and v1 already refuses a copy derived from a blob the server no longer holds.
 
 **A member entry's sealed part** (`roster-sealed`, 15.8.3):
 
@@ -1982,6 +2721,11 @@ manifest lists it (15.8.2). It carries no time; its history entry does.
   participant (backlog 25.18 D7 (a)). No badge: the sealed part carries the name only, and badges stay
   in `badge-copy`, written by their holder (decided by the owner on 2026-12-11, backlog 0.130 (a)),
   as a Signal group `Member` holds `userId`, role and `profileKey` while badges are a profile field.
+- `ext` type 1, flags 0, **unreached** (decided by the owner on 2026-12-22, backlog 0.663 (ii+)):
+  only in the continuing member entry of a revocation (15.8.4, "What a revocation cannot reach"),
+  its value the concatenation of the 32-byte instance names it lists (15.8.3), strictly ascending,
+  a length not a multiple of 32 or a name out of order refusing the sealed part as malformed; an
+  empty list is no entry. The padding of the sealed part covers it.
 - **A member the genesis names** (decided by the owner on 2026-12-10, backlog 0.99 (a)): its first
   member entry, which continues its genesis instance (15.8.3), carries `c_P` and the sealed `rpk` when
   its device holds one, as an entry that starts an instance does. It is the one entry that binds `c_P`
@@ -1996,15 +2740,72 @@ claim_tag         = HMAC-SHA256(claimTagSecret, field("counted/claim-tag") || fi
 claim_secret_hash = SHA-256(field("counted/claim-tag-secret") || field(claimTagSecret))
 ```
 
+**One claim identifier from the first manifest** (decided by the owner on 2026-12-15, backlog 25.51
+(a), after an industry benchmark of that day, in docs/research/reviews/, not in this mirror). From a
+project's first manifest the claim tag is the `claim_tag` of 15.8.2, over the participant's entity
+id under `k_claim`, a key of the manifest secret, so a claim's tag and the address `addr` of its
+three membership rows (15.2) come from one secret, where a tag under `claimTagSecret` would survive
+a compromise switch, after which a rebuild moves the manifest secret (15.8.2). The tag, over E alone, is the claim's one
+identifier for the server's one-account-per-participant check, invitations, reminders and badge
+signatures; `addr`, over E and the account under a third key of the same secret, addresses the
+account's rows about E, so two accounts' rows about one participant never share a key and an
+earlier claimant's tombstone never blocks a later claim (decided by the owner on 2026-12-16,
+backlog 0.182 (b), amending 25.51 (a)'s "`h` = claim tag", after an industry benchmark of
+2026-12-15, in docs/research/reviews/, not in this mirror: the tag indexes a participant's claim,
+`addr` an account's rows about it, two records, as WhatsApp keys each record by its own index MAC).
+Both move with the manifest secret: at the first manifest, which retires `claimTagSecret` and drops
+it from the project payload (above, backlog 0.184 (d)), and at each rebuild, which a staged rewrite's
+commit makes, a removal's or a plain one's (backlog 0.320 (a)), and the staged rebuild every other key change owes makes, a self-heal's included
+(15.8.2, backlog 0.172 (e), 0.173 (d), 0.191, 0.199 (a), 0.200 (b)), each of
+these requests restaging every claim's tag with the per-row
+compare-and-swap of a removal (participant-tag.md §2.2). **Every stored tag is staged** (decided by
+the owner on 2026-12-18, backlog 0.319 (d), after an industry benchmark of that day, in
+docs/research/reviews/, not in this mirror): a restaging names each stored tag of a member
+account, mapped (the tag read and the new one) or marked unmapped, the server refusing one that
+leaves a stored tag unstaged, so an empty restaging is visible as such; a tag stored after the
+committer's read, which has no pair, is cleared at the commit and its account's live rows marked,
+the check counting it staged as unmapped (15.8.2); an unmapped pair clears its tag, and the server
+marks that account's live rows in `claim-label`, `payment-copy` and `badge-copy` as 0.224 (b)'s join
+marks them (15.2), so the check that no member account keeps an unmarked live row without a claim
+tag still holds after it, its device tagging again; and a request that drops
+type 2 (15.8.2) also carries the token of the key of type 2's s, matched against that epoch's
+previous verifier or, at an epoch for which the server stores none (8.1: a project without an admin
+keeps none), taken with K_c's token alone for that epoch, as a set-aside row's reseal is (15.7,
+backlog 0.292 (b)), as a confirmation proves K_{e_A}; a request that applies the list a key
+change's committer staged (below) drops type 2 on that commit's token, whoever writes it and
+whatever keys it holds (decided by the owner on 2026-12-18, backlog 0.351 (a), after an industry
+benchmark of that day, in docs/research/reviews/, not in this mirror); and an admin's removal
+whose staging marks every stored tag but its admin's own unmapped needs no token, the server
+checking that form alone, while one that meets a kept list maps the claims through it and drops
+type 2 on that list's commit token (15.8.2, "An admin's removal goes through", backlog 0.228 (e);
+decided by the owner on 2026-12-18, backlog 0.350 (c), after an industry benchmark of that day, in
+docs/research/reviews/, not in this mirror). **The
+committer stages it** (decided by the
+owner on 2026-12-18, backlog 0.322 (c), after an industry benchmark of that day, in
+docs/research/reviews/, not in this mirror): a first manifest and a staged rewrite stage it in their own
+request; for every other key change its committer stages it in its commit, v1's `claimTags` with
+each account's new `addr`, and the rebuild that follows, whoever writes it, applies exactly those
+pairs (15.8.2, "Switch, then rebuild"), so below the F2b floor every tag a rebuild stores is one
+an admin staged, v1's set. The first manifest also clears pending
+invitations' clear tags and retired memberships' tags (above, backlog 0.186 (g)). After each of these requests each claimant's device writes its tag once as its own and,
+from slice S6, each badge holder's device signs its distinction again over the new tag
+(participant-tag.md §8). The first manifest is the one move of the tag's secret outside a key
+change: the device pin (participant-tag.md §2.5) and step 5 below accept it, and no other. Below F2b
+a device in a manifested project writes no claim tag (15.5, backlog 0.158 (a)). MLS, Signal's group
+parameters, WhatsApp's app state keys and Apple's SharePlay derive every per-group value from one
+secret under distinct labels, with one index per member.
+
 Each claim the server serves with the roster (`claimTag`, the 32 bytes in `b64`; `member`, the
 claimant's `member_ref` in `b64url`; `claimTagBy`; `admin`; and the `claim-label`, `payment-copy` and
 `badge-copy` pairs it has) is read in this order:
 
 1. The device takes `claimTagSecret` from the project payload only as the secret pin allows (the
    stored `claim_secret_hash` and the device's own pin, participant-tag.md §2.5, backlog 25.30), and
-   computes the tag of every served participant row over its row id. Row ids are transport and bound
-   by nothing (R6 of 15.9.2), so a matching tag says which participant the server presents the claim
-   for, no more. A claim whose tag matches no participant claims nothing.
+   computes the tag of every served participant row over its row id; in a project with a manifest it
+   computes each tag over the participant's entity id under the `k_claim` of the manifest it
+   accepted (15.8.2, backlog 25.51 (a)). Row ids are transport and bound by nothing (R6 of 15.9.2),
+   so a matching tag says which participant the server presents the claim for, no more. A claim whose
+   tag matches no participant claims nothing.
 2. `member` is `u8(1) || account id`; any other kind refuses the claim. With the participant's entity
    id E, bound by its AAD, and that account id A, the three pairs open with the ids (E, A) of 15.2 or
    are unreadable: a server that moves row ids between participants, or names another account, makes
@@ -2025,10 +2826,34 @@ claimant's `member_ref` in `b64url`; `claimTagBy`; `admin`; and the `claim-label
      a verified label shows no payment copy, as an MLS leaf is signed by its own member (RFC 9420
      §7.2);
    - a project version whose `claimTagSecret` differs from its parent's counts only if its
-     `claim_secret_hash` equals the one the newest verified removal entry signs (15.8.3, backlog 25.47
-     (b)), and that signed hash takes the place of the stored one in step 1, so a device with no pin
-     checks the secret against the roster, not the served hash. A project with no removal yet keeps
-     its first secret on first sight.
+     `claim_secret_hash` equals the one signed by the newest verified rotation entry carrying one
+     (15.8.3, backlog 25.47 (b), 25.60 (d)), and that signed hash takes the place of the stored one in
+     step 1, so a device with no pin checks the secret against the roster, not the served hash. A
+     project with no such entry yet keeps its first secret on first sight. In a project with a manifest, which retired `claimTagSecret`,
+     the tag's secret is the manifest secret, derived from the key of the epoch s the manifest
+     names and moved only by a rebuild, s checked by the server and, from the F2b floor, signed in
+     every rotation entry (15.8.2, 15.8.3, backlog 0.172 (e)), so no hash of it is carried or
+     pinned; the first manifest's move away from `claimTagSecret` is the one move of the
+     tag's secret outside a key change that a device accepts, its pin included (backlog 25.51 (a)).
+     That move is the project version the first manifest's request writes without
+     `claimTagSecret`, the same request clearing `projects.claim_secret_hash`: the key's absence
+     there, and the served hash's absence with it, is the first manifest's one move, and a version
+     that drops it in any other request is a move no device accepts (backlog 0.184 (d), the hash's
+     clearing confirmed by the owner on 2026-12-16; as amended by backlog 0.380 (a), next).
+   - **A manifested project's reader ignores both** (decided by the owner on 2026-12-22, backlog
+     0.380 (a) with (c), after an industry benchmark of 2026-12-19, in docs/research/reviews/, not
+     in this mirror, as a Matrix client takes nothing from `unsigned` and MLS never consults a
+     consumed secret again): in a project with a manifest the device accepted, a reader ignores a
+     `claimTagSecret` a project version still holds and a `claim_secret_hash` the server serves,
+     the move being recognised from the accepted manifest, which a key holder MACed, and the
+     payload's key alone, "the served hash's absence with it" above no longer part of it; neither
+     is a server fault nor refuses the version, and the rule above on a `claimTagSecret` that
+     differs from its parent's does not apply there, so a version that re-adds the key, a member's
+     name or currency edit included, still counts. No reader derives a tag from either there, so a
+     hostile server gains nothing by serving the hash, and a member that writes the key back
+     freezes no device. The server keeps its own invariant instead: no manifested project keeps a
+     `claim_secret_hash`, checked by the api test owed in section 16 and, once the server stores
+     manifests, by a release preflight check (backlog 0.380 (c)).
 
 **The recovery record** (`recovery-record`), the account's sealed `rpk` record of 15.8.4 (backlog
 0.37, 0.69, 0.71), under the master key, v2 only, with the AAD `field("counted/v2/recovery-record") ||
@@ -2066,9 +2891,12 @@ binary form.
   to put in effect (7.5), with its `rpk_0`. A device that finds the served current hash equal to the
   pending one writes the record again with `pending` as `current`, generation 0, and the earlier
   `rpk` in `replacedRpks`; a replacement with the old key typed, in effect at once, does the same in
-  one write. After a revocation (R2, 15.8.4) the compromise commit writes generation g + 1 with
-  `rpk_{g+1}` and moves `rpk_g` to `replacedRpks`. An account without a recovery key has no
-  `current`.
+  one write. A compromise rotation of an account with a recovery key makes a new one (7.5), so its
+  commit writes the new
+  key as `current`, generation 0 with its `rpk_0` and `verifierHash`, and moves the replaced `rpk`
+  to `replacedRpks`, a revocation (R2, 15.8.4) included (decided by the owner on 2026-12-22, backlog
+  0.553 (v), amending "generation g + 1 with `rpk_{g+1}`"). Every key therefore stays at
+  generation 0. An account without a recovery key has no `current`.
 - **Earlier keys** (decided by the owner on 2026-12-10, backlog 0.126 (a)). The device that replaces
   the account identity key, in a compromise rotation's commit, adds the replaced public key to
   `replacedIdentityKeys`; a reset adds the one the server served before it, which is the server's word
@@ -2076,11 +2904,20 @@ binary form.
   retired from the record. Nothing removes an entry, as Keybase keeps revoked keys in its sigchain;
   the two lists are what backlog 25.17 reads to show **Previous key**.
 - **The signature** (decided by the owner on 2026-12-10, backlog 0.125 (a)) covers the whole record and
-  verifies under the account identity key the device pinned (15.8.1), or on first sight the one the
-  server serves. A record that does not open or does not verify counts no `rpk` and changes nothing.
+  verifies under the account identity key the device pinned (its own identity pin, 15.8.1, backlog
+  0.550 (a)), or on first sight the one the server serves. A record that does not open or does not
+  verify counts no `rpk` and changes nothing.
   A compromise rotation reseals the record under the new master key and signs it again under the new
   identity key in its commit, as 15.5.1 does for the account's format entry. A counter-signature of
   `current` by that key's `rsk_0` may follow the freeze as a non-critical entry of `ext`.
+- **Starts** (decided by the owner on 2026-12-22, backlog 0.663 (ii+), after an industry benchmark
+  of that day, in docs/research/reviews/, not in this mirror): `ext` type 1, flags 0, `starts`, the
+  concatenation of the 32-byte names (15.8.3) of the instances the account's devices started under
+  the account identity key the record is signed by, strictly ascending, each appended before its
+  start entry is sent (15.8.4, "What a revocation cannot reach"); a length not a multiple of 32 or
+  a name out of order refuses the record as malformed. Nothing removes a name; a compromise
+  rotation or a reset writes the record under the new key with no `starts` entry. The record's
+  padding covers it, about 43 bytes of b64url per start.
 - **When an `rpk` counts.** It is used to bind `c_P` in a new member entry (15.8.4), and as the local
   truth backlog 25.17 checks, only while its `verifierHash` equals the hash the server serves for the
   key in effect (backlog 0.100 (b)); a revocation is never verified with it (15.8.4).
@@ -2107,6 +2944,28 @@ the recovery `auth` ([`recovery.rs`](packages/api/src/server/auth/recovery.rs):1
 
 The server derives both hashes from columns it holds and already holds the wrap; the hashes' row in
 docs/e2ee.md ships with 0.71.
+
+**The gap record** (`gap-record`; decided by the owner on 2026-12-22, backlog 0.605 (c), after an
+industry benchmark of that day, in docs/research/reviews/, not in this mirror), under the master key,
+v2 only, with the AAD `field("counted/v2/gap-record") || field(account id)`:
+
+```
+{"state":"none"} | {"state":"gap"}
+```
+
+padded by `pad_json`, so both states have one length. Every request from the F2a build that writes
+a wrap of the master key under a password (a password change, the compromise flow's first request,
+a recovery, the account part of a compromise commit, a reset request) carries it as `gapRecord`,
+sealed under the master key that wrap holds: `gap` exactly when the wrap is marked `amh` (7.1, 7.5)
+and `none` otherwise, so a move to a fresh master key writes `none` under the new key. The server
+stores it with the account, replaced by each request that carries it and left by one that does not
+(an older build's), serves it with the account to its own session and with the recovery wrap after
+the reset link and the recovery `auth`, and `retire_generation`, `restore_generation` and a reset's
+undo copy it with the master key it belongs to, as the recovery record. A reader takes it only if it
+opens under the master key the reader holds and parses exactly as above; absent, or under another
+master key (an older build's move to a fresh one leaves it under the earlier key), it reads `none`,
+a server withholding it being the residual of 15.10.9 ("An older gap record"). It has no v1 form and
+nothing converts it.
 
 **The own-device list** (`device-list`, reserved here; backlog 25.17 D1 (a), D2 (a), 0.103 (a)), under
 the master key, v2 only, a slot of its own so that the server cannot file another account blob in it,
@@ -2149,11 +3008,13 @@ The synced friend pins (9.2) take the slot `friend-pins` in the table of 15.2, t
 **A reset request** (`RequestReset`, `lib.rs`:1059-1078, built with a fresh master key and keypairs in
 [`recovery_flow.rs`](packages/ui/src/auth/recovery_flow.rs):168-189) carries none of the account's v2
 key material today. From the F2a floor it also carries, under the new master key: `identityWrap`, the
-`identity-key` pair of a fresh seed (15.8.1), and `identityPublicKey`; `accountFormat`, the account's
+`identity-key` pair of a fresh seed (15.8.1), `identityPublicKey` and `keysSig`, the `keys_sig` of
+9.2 over the new encryption keys, these three from the F2a build (backlog 0.564 (d)); `accountFormat`, the account's
 format entry F and its signature under that key (15.5.1); `recoveryRecord`, with neither `current`
 nor `pending` (a reset leaves no recovery key, `recovery_repository.rs`:500-502) and with
 `replacedIdentityKeys` holding the identity public key the server served before the reset, which
-`RecoveryStart` (`lib.rs`:1008) then serves; and `deviceList`, the resetting install's entry alone.
+`RecoveryStart` (`lib.rs`:1008) then serves; `deviceList`, the resetting install's entry alone; and,
+from the F2a build, `gapRecord`, `none` (above, backlog 0.605 (c)).
 `apply_reset` puts them in place with the keypair, a second request replaces them with the queued
 keys (backlog 0.96), and an undone reset brings the retired ones back. The blobs with `rev` carry
 `rev` 1 under the new master key, whose pins start empty (15.4; decided by the owner on 2026-12-11,
@@ -2163,13 +3024,14 @@ backlog 0.129 (a)).
 
 | Slot | Converted by | `rev` written | Signature (15.4.1) |
 | --- | --- | --- | --- |
-| `project`, `participant`, `expense`, `rule` | any member's device, in the project's batches, the project row last | stored `rev` + 1 (a rule: its `version` + 1) | kind 2 |
+| `project`, `participant`, `expense`, `rule` | any member's device, in the project's batches, the participant rows and the project row staged in parts and applied at once, last (backlog 0.175 (d), 0.202 (b)) | stored `rev` + 1 (a rule: its `version` + 1) | kind 2 |
 | `history` | the same | none | kind 2 |
-| `claim-label`, `badge-copy`, `member-key` | the claimant's, holder's or member's own device, at its first sync of the project after it pins `format {2}` | 1 | kind 1 |
-| `payment-copy` | its account's own device, with the conversion of `payment-methods` at login | that blob's, 1 | kind 1 |
+| `claim-label`, `badge-copy` | the claimant's or holder's own device, at its first sync of the project after it pins `format {2}` | stored `rev` + 1 (backlog 0.159 (a)) | kind 1 |
+| `member-key` | the member's own device, at its first sync of the project after it pins `format {2}` | 1 | kind 1 |
+| `payment-copy` | its account's own device, with the conversion of `payment-methods` at login | stored `rev` + 1 (backlog 0.159 (a), 0.160 (a)) | kind 1 |
 | `escrow`, `account-sk`, `account-kem`, `display-name`, `friend-label`, `friend-pins`, `payment-methods`, `preferences` (last), `amk` | the account's own device, at login | 1 where the slot has `rev` | none |
 | `amk-recovery` | the account's own device, the next time the recovery key is typed, saved or replaced (below) | none | none |
-| `identity-key`, `recovery-record`, `device-list`, `sig`, `roster-sealed`, `keyring`, `keyring-fill` | nothing: never v1 | | |
+| `identity-key`, `recovery-record`, `device-list`, `gap-record`, `sig`, `roster-sealed`, `keyring`, `keyring-fill` | nothing: never v1 | | |
 
 A converter never writes another account's blob, each of these having one writer (8.5): until its
 owner's device converts it, a claim label, payment copy, badge copy or member-key entry left v1 in a
@@ -2177,7 +3039,9 @@ project pinned at format 2 is unreadable (15.1, step 1), and the participant sho
 name or payment method, as after a v1 key change clears them (8.3, 8.5). A converted row maps the v1
 keys as above: row ids to the entity ids of bound rows (a row with none gets one the converter draws,
 15.5), `shares` to `payers` and `debtors`, `authorId`, `actorUserId`, `entity` and `entityId` to
-`author`, `actor` and `target`, `defaultShares:<row id>` to `defaultShares`, `null` values dropped,
+`author`, `actor` and `target`, `defaultShares:<row id>` to `defaultShares`, a participant's
+`"removed":true` to its entity id in the project payload's `removed` set (backlog 0.175 (d)),
+`null` values dropped,
 a value that would be `""`, `[]` or `{}` under a `?` key dropped (backlog 37.45 (a)), `eid`, `slot`
 and `kep` dropped; and the `at` of an expense or a history entry is the row's served
 `created_at` truncated to the second (review 2026-12-10 R4.1), which the migration of backlog 25.28
@@ -2187,6 +3051,18 @@ of it and every rate the `Display` form of its `f64`: the app calls an expense c
 `payments_are_inconsistent`, [`decrypted.rs`](packages/ui/src/decrypted.rs):285-293), so every row
 keeps its verdict by construction (backlog 0.128 (b)). A key no v1 build writes has no v2 form and
 is dropped.
+
+**The v1 membership blobs at the first manifest** (decided by the owner on 2026-12-14, backlog 0.159
+(a), with the `rev` rule of the protocol review of that day, after an industry benchmark of that day,
+in docs/research/reviews/, not in this mirror). When the three blobs leave the membership row
+(backlog 0.153), the server gives each v1 claim label, payment copy and badge copy `rev` 1, as 15.9.3
+starts at 1 a row that exists when the column arrives. The request that writes a project's first
+manifest moves every one of them to its address under `addr` (15.2, 15.8.2), which any key holder
+computes, and lists it at `fmt` 1 and `rev` 1; the server checks the move against the blobs it
+stores, each moved once, under its own account id and slot, and nothing else moved. The conversion
+then writes stored `rev` + 1, so no `rev` of these rows has two hashes, and every v1 delete path
+meets a listed row and goes through a tombstone (15.2). Git's SHA-256 transition, PEP 458 and
+Apple's Advanced Data Protection bring every existing item under the new protection at the switch.
 
 **`amk-recovery`** (decided by the owner on 2026-12-11, backlog 0.132 (a)). Its key comes from the
 recovery key, which no device keeps (15.8.4), so no login converts it. It stays outside the
@@ -2248,6 +3124,31 @@ Decided by the owner on 2026-12-13, with theirs under "Payload shapes":
 - **37.47 (a)**: `expenseType` spelled `expense`, `transfer`, `gain`, v1's bytes, as Git's SHA-256
   transition changes only what must change and ProtoJSON warns against renaming enum values.
 
+Decided by the owner on 2026-12-14, each written above where it applies, its vectors owed in
+section 16:
+
+- **37.54 (b)**: an optional `ext` on the tombstone, flags 0 only, as ActivityStreams, COSE and TUF
+  keep every object open and X.509 and JOSE fail what a reader must understand.
+- **0.151 (b)**: a tombstone of `claim-label`, `payment-copy` or `badge-copy` is not terminal, its
+  account writing again at stored `rev` + 1, as MLS reuses a leaf and keytrans labels outlive a
+  tombstone.
+- **0.159 (a)**: the v1 membership blobs at `rev` 1 when they leave the membership row, moved under
+  `addr` and listed by the first manifest, converted at stored `rev` + 1, as Git and PEP 458 bring
+  every existing item in at the switch.
+- **0.160 (a)**: a payment-method copy and its tombstone at their own stored `rev` + 1, the account
+  blob's `rev` carried in the copy's payload, as keytrans and TUF version a record by its own counter.
+- **0.165 (a)**: the removed participants a set in the project payload, no removal writing a
+  participant row, as MLS keeps application content from the delivery service.
+- **0.175 (d)**: that set as `"removed"`, a strictly ascending list of entity ids, its own group
+  after `defaultShares`, written by every hide and restore, the participant layout without
+  `removed`, a project's participant rows converted with its project row, as Signal and MLS
+  keep removals in the group state; staged in parts with it and applied at once (decided by the
+  owner on 2026-12-17, backlog 0.202 (b), in place of one request), as TUF splits a large set into
+  bins applied as one.
+- **0.176 (d)**: the payment-method copy's own layout, `sourceRev` named in it and sent in clear for
+  the server to check against the account blob's stored `rev`, as TUF's snapshot names source
+  versions and v1 checks `expected_iv`.
+
 ### 15.3 Key adoption
 
 Built ahead of v2, as it does not depend on the format: a held key that has opened the project on
@@ -2294,7 +3195,9 @@ local store and is not part of the format. The candidates it is offered are, byt
 change. It is absent from `history`, `escrow`,
 `account-sk`, `account-kem`, `identity-key`, `display-name`, `friend-label`, `amk` and
 `amk-recovery`, which are written once and replaced only under a new key or new ids, from the
-keyring pages and gap fills, which 15.10 orders, and from `roster-sealed`, which its entry orders.
+keyring pages and gap fills, which 15.10 orders, from `roster-sealed`, which its entry orders, and
+from `invite-copy`, which a re-invite replaces at the same ids and no device pins (below), and from
+`gap-record`, which each request that carries it replaces at the account's id (15.2.1).
 `sig` takes the `rev` of the blob it signs.
 
 It is a 64-bit integer from 1 to 2^63 - 1, **in clear** on the row, bound in the AAD as `u64_be`,
@@ -2306,9 +3209,12 @@ and stored < `rev` <= stored + 2^16, and stores that `rev`; otherwise it changes
 any other value refused the same way; a rule created in v2 also starts at 1, where a v1 rule starts
 its `version` at 0 (15.9.3). An honest writer writes stored + 1; the jump exists only for the exact
 re-upload and the superseding edit after a lost write (the F2a plan, §3.2 and §3.4), and
-freezing a row at the top would take 2^47 writes. A payment-method copy carries the new `rev` of
-the account's `payment-methods` blob written in the same request, which the server checks instead;
-account blobs, which keep `expected_iv` under v1, name `expected_rev` in v2.
+freezing a row at the top would take 2^47 writes. A payment-method copy follows the same rule with
+its own `rev`, the `rev` of the account's `payment-methods` blob it is derived from carried in its
+signed payload as `sourceRev`, and sent in clear on its write for the server to check (15.2.1, backlog 0.176 (d)), so a copy, its tombstone and a share again over it each move the copy's own counter
+(decided by the owner on 2026-12-14, backlog 0.160 (a), as keytrans versions each label by its own
+counter and TUF's snapshot records in signed metadata the version a file derives from); account
+blobs, which keep `expected_iv` under v1, name `expected_rev` in v2.
 
 **What a device keeps.** For each (project, slot, ids) it has opened, the highest `rev` and the
 version hash (15.4.1) of the version at it; for each account blob, the same per account. A served
@@ -2316,12 +3222,26 @@ version at a lower `rev` is unreadable (5.5): a rollback. At an equal `rev`, the
 is the same version, and another is a fork: the served version is unreadable, the device keeps the
 version it pinned if it has it, and shows the fork. A higher `rev` is accepted whatever its parent.
 A slot without `rev` pins its version hash per ids, and another hash there is a fork. The pins go
-with the project, as those of 15.10.3, and with the account's local data.
+with the project, as those of 15.10.3, and with the account's local data. A raised pin is written
+in the same local write as the version it pins (15.10.7, "When a pin is written", backlog 0.530
+(b')).
+
+**`invite-copy` pins nothing** (backlog 25.73, after 25.69 (b)). Its ids are the project and the
+invitee, and a re-invite reseals it there with a fresh nonce and maybe another participant, so an
+honest re-invite is another hash at the same ids, which the rule above reads as a fork. Its
+version is replaced, not ordered: no `rev`, no counter that survives the row (a decline, an accept
+or a withdraw deletes it, and the next invitation starts again), and a pin a re-invite replaces
+would also take a replayed older copy, which a device cannot tell from a re-invite. So a device
+keeps no version hash, keyed or bare, for this slot: it opens the copy served with the pending
+invitation, marks the row it names while that invitation is listed, and keeps nothing once it is
+not. The replay this leaves is that of 15.2.1 ("An invitation's preselected participant"): an older
+copy for the same project and invitee, the participant the sender once chose for that friend, as
+the invitee's box, which binds no time either.
 
 **Which hash a pin holds** (decided by the owner on 2026-12-13, backlog 37.43 (c)). A pin is of a v2
 version: a v1 version is never pinned, its `rev` bound by nothing (15.9.3), and its hash of M_u
 (15.4.1) serves only its manifest entry (15.8.2). A version of a slot of 15.4.1 pins the hash of its
-signed M; every blob of the account, with `rev` or without, pins
+signed M; every blob of the account, with `rev` or without, `invite-copy` aside (above), pins
 `HMAC-SHA256(k_pin, version_hash)` over its M_u (15.4.1), never the bare hash. A blob goes from
 unsigned to signed only by its conversion from v1 (15.5 step 3), which writes it at stored `rev` + 1,
 or at 1 for a slot with no v1 `rev`, with `parent` zero, so no `rev` of a row ever has two hashes:
@@ -2356,8 +3276,9 @@ it sees both.
 
 What a v1 write does with `rev` from 3.4.1, and the refusal a stale write gets, are frozen in
 15.9.3. A v1 key change moves the `rev` of the rows whose content it rewrites, never for `kep` alone
-(15.10.6). A v2 reseal moves the epoch in the AAD and never `rev`, so every signature holds; a
-removed participant's row is then a signed edit like any other.
+(15.10.6). A v2 reseal moves the epoch in the AAD and never `rev`, so every signature holds; a v2
+removal writes no participant row, the removed set being in the project payload (15.2.1, backlog
+0.165 (a)), so the server learns which participant was removed no more than under v1.
 
 #### 15.4.1 The signature pair
 
@@ -2366,7 +3287,8 @@ From the F2b floor every write of a blob in `project`, `participant`, `expense`,
 pair in the `sig` slot, sealed under the same key at the same epoch, whose AAD names the signed
 blob's slot, ids and `rev`. No such blob has an unsigned v2 form: a v2 blob served without its `sig`
 pair, or with one that fails below, is unreadable. The `sig` pair is unpadded (stored in `sig_ct`,
-`sig_iv` next to the blob), its size varying only with `ext` (15.6), and its plaintext is:
+`sig_iv` next to the blob, and on the wire inside the blob's own pair as `"sig"`, served and written
+alike, 15.8.2, backlog 0.680 (a)), its size varying only with `ext` (15.6), and its plaintext is:
 
 ```
 sig_plain = u8(kind) || field(author) || field(signer) || field(u64_be(seq)) || field(parent)
@@ -2398,11 +3320,22 @@ signature    = the composite signature of 15.11 over M, context `row` (kind 1) o
   reinstall draws a new device seed and with it a new key (15.11). It is signed, and no reader checks
   it until signed roster heads give a complete log (decided by the owner on 2026-12-09, backlog 0.26).
 - `parent` is the version hash of the version the write replaces, the one at `expected_rev`, or 32
-  zero bytes for a creation and for the first v2 version of a row that was v1.
+  zero bytes for a creation, for the first v2 version of a row that was v1, and for a third-party
+  tombstone of `claim-label`, `payment-copy` or `badge-copy`, whose AAD and M carry the row's `addr`
+  in the participant's place, so that a closer writes it without opening the row (15.2, decided by
+  the owner on 2026-12-17, backlog 0.234 (c)).
 - `roster_head` is the `roster_hash` (15.10.4) of the newest roster entry the writer had verified.
 - **Kind 2** is the converter's signature of 15.5 step 3: `author` is the converting member, the v1
   author stays in the payload as an unverified claim, `parent` is zero, and readers show the row as
-  converted by that member. A reader accepts kind 2 only for a version whose `parent` is zero.
+  converted by that member. A reader accepts kind 2 only for a version whose `parent` is zero, and
+  only where the row was v1 as far as the device knows: a kind 2 of a row it holds a pin of an
+  earlier version of (a pin is of a v2 version, 15.4) or whose entry, at an earlier `rev`, in the
+  last manifest it accepted shows a `fmt` other than 1 is unreadable
+  (decided by the owner on 2026-12-14, backlog 37.60 (a), after an industry benchmark of
+  that day, in docs/research/reviews/, not in this mirror), as Matrix refuses a create event with a
+  predecessor, TUF takes a root only at N + 1 and Signal a group change only at stored + 1. A fresh
+  device holds neither and takes it as first sight (15.7); the server cannot refuse it, `kind` being
+  sealed in the `sig` pair.
 
 **A version with no `sig` pair** (decided by the owner on 2026-12-13, backlog 0.144 (a) and 37.43
 (c), after an industry benchmark of that day, in docs/research/reviews/, not in this mirror): a blob
@@ -2431,7 +3364,7 @@ k_pin        = HKDF-SHA256(salt = none, ikm = master key, info = "counted/v2/ver
 
 So each version has one hash: a v2 version of a slot above has M's, having no unsigned v2 form; any
 other version M_u's. `parent` never names an M_u hash, being zero for a converted row's first v2
-version. Where a version hash rests it is keyed: in a manifest entry under `k_manifest` (15.8.2), in
+version. Where a version hash rests it is keyed: in a manifest entry under `k_entry` (15.8.2), in
 a device's pins of the account's blobs as `HMAC-SHA256(k_pin, version_hash)` (15.4), so local data
 holds no hash that a guessed display name or friend label can be tested against. The one exception
 is a device's pin of `roster-sealed`, `keyring` or `keyring-fill`, bare on every device, since each
@@ -2440,10 +3373,14 @@ plaintext carries 32 random bytes or more (15.4, backlog 0.146 (a)).
 **Reader.** The `sig` pair passes 15.1 under its AAD; `sig_plain` parses with `kind` 1 or 2 and a
 `signature` of 3,373 bytes; the signature verifies under the signer's key with the context of its
 kind; that key's certificate counts (15.10.4) in the roster as it stood at `roster_head`, an entry
-the device has verified or fetches and verifies, and names the account of `author` (for a link-only
+the device has verified or fetches and verifies, the instance it was written in being live there
+(backlog 0.194 (b'), 0.209 (b)), and names the account of `author` (for a link-only
 device, its member entry names that device); no format entry at or before `roster_head` has a `min`
 above the format the row is written in (15.5.1). Any failure makes the blob unreadable. Then the
-`rev` and version-hash pins above apply.
+`rev` and version-hash pins above apply. In `claim-label`, `payment-copy` and `badge-copy` an
+account's own version that is not a tombstone also counts only while the instance live for the
+account at its `roster_head` is still live in the reader's verified roster, its rows otherwise read
+as ended (15.2, backlog 0.194 (b), 0.217).
 
 `sig_plain` is parsed by the rules of the notation, every field length-prefixed, and a byte after
 `signature` refuses it (decided by the owner on 2026-12-09, backlog 37.25).
@@ -2462,8 +3399,9 @@ reader's roster and not by the `roster_head` it names (decided by the owner on 2
 signer above is checked in the reader's roster and PKIX validates at the verifier's time (RFC 5280
 §6.1.1); an honest conversion made before the format entry then counts once a manifest lists it,
 which on a device with a manifest pin it does at once, its rows compared with their entries
-(15.8.2). The compromise commit writes the manifest again
-under the new key (15.8.2), so every version the victim's devices held at the commit stays verified,
+(15.8.2). The rebuild each switch of the compromise commit owes, which its committer makes at once
+from the anchor the commit leaves (15.8.2, backlog 0.219 (d)), writes the manifest again under the
+new key, so every version the victim's devices held at the commit stays verified,
 on every device that reads that manifest, with nothing shown. Any other such version is
 **unverified** on every device: shown with a small mark, left out of every balance, never merged onto
 and never shown as its named author's. The account whose certificate was revoked gets one sheet,
@@ -2477,28 +3415,89 @@ verified chain is also evidence of a fork (backlog 25.16, open).
 ### 15.5 Rollout
 
 1. Clients that read v1 and v2 and write v1 ship (F2a), and the minimum client version the server
-   accepts is raised to them. From the F2a floor they write the keyring pages of 15.10.2 as v2, and
-   no other v2 pair (15.10.1).
-2. Clients from a later version (F2b) write v2 unconditionally: every creation and every edit of a
-   blob of 15.4.1 is a v2 pair with its `sig` pair, and no F2b build authors v1. No server switch,
-   which would reopen the downgrade of section 7.3. Step 2 starts only once the minimum version is a
-   step-1 build. A key change reseals each pair in its own format: a v1 pair as v1, byte for byte but
+   accepts is raised to them. From the F2a floor they write the keyring pages of 15.10.2 as v2
+   (reached by no honest build, 15.10 Floors), and
+   no other v2 pair (15.10.1) but the `identity-key` pair of 15.8.1, which they write from the F2a
+   build with the account identity public key and `keys_sig` (9.2; decided by the owner on
+   2026-12-22, backlog 0.564 (d), after an industry benchmark of 2026-12-19, in
+   docs/research/reviews/, not in this mirror; the older builds still admitted then are refused the
+   requests that would leave that key stale, 15.8.1 "Old builds", backlog 0.602 (b+)), and the
+   `gap-record` pair of 7.5 beside every wrap of the master key under a password (15.2.1, backlog
+   0.605 (c)), and no manifest. They read the manifest of all eight listed slots,
+   the one-id entries of `claim-label`, `payment-copy` and `badge-copy`, each naming `addr` alone
+   (backlog 0.177 (a), 0.182 (b)), and those slots' rows included, in the bytes of 15.8.2 frozen at step 1b, so a pinned F2a device never meets an entry
+   it refuses (decided by the owner on 2026-12-14, backlog 0.158 (a), after an industry benchmark of
+   that day, in docs/research/reviews/, not in this mirror), as no MLS commit holds a proposal type
+   some member does not support (RFC 9420 §13.2).
+2. Clients from a later version (F2b) write v2 from the F2b floor (decided by the owner on
+   2026-12-22, backlog 0.567 (b), after an industry benchmark of 2026-12-19, in
+   docs/research/reviews/, not in this mirror): once the server reports that floor every creation and
+   every edit of a blob of 15.4.1 is a v2 pair with its `sig` pair, and no F2b build authors v1;
+   before it an F2b build writes no v2, the identity key of 15.8.1 and the gap record of 7.5 being
+   F2a's exceptions (backlog 0.564 (d), 0.605 (c)), so no manifest, v2 row, keyring page or forward switch exists while a build below F2b
+   is admitted; F2c, the first release cut after that floor, writes v2 unconditionally, so a
+   server that withholds the report delays v2 by one release and no more, as for conversion (step
+   3). No other server switch, which would reopen the downgrade of section 7.3, and no
+   `release-f2b` gate. F2a's readers and the fence below stay the defence for an early or false
+   floor report. Step 2 starts only once the minimum version is a step-1 build. A key change reseals each pair in its own format: a v1 pair as v1, byte for byte but
    for `kep` (15.10.6), a v2 pair as v2 at the new epoch with its signature intact.
 3. An F2b build converts once the server reports the F2b floor; F2c, the first release cut after
    that floor, converts unconditionally, so a server that withholds the report delays conversion by
    one release and no more. A project is converted by a member's device in batches (conversion is
    capped per request today), each a compare-and-swap on `data_version`: every v1 row is written
-   again as v2 at stored `rev` + 1, its payload re-encoded as v2 (15.2), the project row last, then
-   the project's format entry `format {2}` (15.5.1) in the roster, in the last request. Each
+   again as v2 at stored `rev` + 1, its payload re-encoded as v2 (15.2), the project row last, the
+   participant rows staged in parts with it, each part within one request's byte budget (15.10.5),
+   and applied at once by the request that commits them, a compare-and-swap on `data_version` (as
+   amended by backlog 0.214 (a), below) as
+   every batch, as a first manifest, a removal and a compromise commit stage theirs, one part when
+   they fit, so the removed set lands with them and no bound on the participants is needed (15.2.1,
+   backlog 0.175 (d); decided by the owner on 2026-12-17, backlog 0.202 (b), after an industry
+   benchmark of that day, in docs/research/reviews/, not in this mirror, in place of one request), then
+   the project's format entry `format {2}` (15.5.1) in the roster, in the last request, signed by
+   the converting device, any unsuspended member's, admin or not, a link-only device's included
+   (backlog 0.297, 37.105 (c); decided by the owner on 2026-12-18, backlog 0.323 (c), after an
+   industry benchmark of that day, in docs/research/reviews/, not in this mirror), the last request
+   naming as set aside every v1 row of the checked slots the converter cannot open (15.5.1, backlog
+   0.324 (e)); any device that later opens a v1 row of those slots still stored, a set-aside one
+   included, converts it as above, before or after the pin. Each
    converted row is signed by the device of the converting member under the context
    `counted/convert` (15.11), the signed message naming the converter and keeping the v1 author
    field as an unverified claim: readers show the row as converted by that member, never as signed by
    its v1 author, and its next edit is an ordinary signed write (decided by the owner on 2026-12-08;
    15.4.1 kind 2). From the first v2 row of a project the server refuses every v1 write to it with
-   409 `FORMAT_NEWER` (it sees the marker). Account blobs are re-encrypted as v2 at login,
+   409 `FORMAT_NEWER` (it sees the marker), but for the leave and the claim label of "A manifested
+   project below F2b" (below). Account blobs are re-encrypted as v2 at login,
    `preferences` last, then the account's format entry `format {2}` is written (15.5.1);
    `amk-recovery` waits for its key (15.2.1, backlog 0.132). The
    `converted` flag and the account flag of earlier drafts are gone: the format entries replace both.
+   **The conversion staging** (decided by the owner on 2026-12-22, backlog 0.214 (a), after an
+   industry benchmark of 2026-12-19, in docs/research/reviews/, not in this mirror, as S3 keeps
+   multipart parts under their own id until an expiry and CloudKit compares each record of an
+   atomic batch by its own change tag), for the staged participant
+   rows and project row of 0.202 (b) above, whose compare-and-swap on `data_version` it replaces:
+   the parts are kept as a staged rebuild's pages are (15.8.2), per project, epoch and a stage id
+   the device draws, stored by its hash, a session sender's staging bound to its session (as
+   amended by backlog 0.597 (c'), which replaced "per project and session, or, for a link-only
+   device, by the current key's token and the device id of its roster entry"); the staging takes
+   no start and is not a staged commit, standing beside any staged commit or rebuild, none ending
+   another: it has routes of its own and a stage key apart from a rebuild's, so a conversion's
+   first part never ends a live rebuild stage (15.8.2 "The pages and commit"), nor a rebuild's
+   page 0 a conversion's parts; it ends at its commit, at another conversion's commit of the project, at a key
+   change of the project, at the hour (410 `STAGED_COMMIT_EXPIRED`) or at its session's deletion,
+   its total bounded in bytes (413 `STAGED_TOTAL_TOO_LARGE`), a commit whose staging a key change
+   ended getting 409 `KEY_EPOCH_NOT_CURRENT`, its pairs under an old key, and one whose staging
+   another conversion's commit ended 410 `STAGED_COMMIT_EXPIRED`; its commit takes each staged row at
+   that row's stored `rev` (409 `STALE_REV`), never a compare-and-swap on `data_version`, which
+   moves only with expense and payment writes and stays the expense batches' own; and the honest
+   server refuses a commit that would leave a participant row of the project v1 with 409
+   `ENTRY_MISMATCH`, those rows' ids in `details`, as the `min` 2 check of 15.5.1 refuses a v1 pair
+   left (decided by the owner on 2026-12-22, backlog 0.640 (b'): one meaning, a participant row would
+   stay v1, and one reaction, convert the rows named and send again, no fault rule reading the code),
+   a row on the set-aside list of 15.5.1, or named so by the same request, not counting, as that
+   check reads (decided the same day, backlog 0.641 (a), so a participant row nobody opens never
+   blocks the conversion).
+   So an expense written during the staging no longer refuses the commit, and a converter that
+   leaves a participant out cannot show a removed one again.
 4. A device that has verified a format entry with `min` 2 for a project, or for its account, pins it
    and refuses v1 there from then on: a v1 pair served in that project, or among that account's
    blobs but `amk-recovery`, which has its own slot pin (15.2.1), is unreadable (15.1 step 1). A
@@ -2506,14 +3505,42 @@ verified chain is also evidence of a fork (backlog 25.16, open).
    wrap or a link, 15.3) pins the project at that format from first sight. A pin never goes down.
 
 **Slots with no v1 `rev`** (decided by the owner on 2026-12-09, backlog 37.24): a rule per slot.
-Step 3's "stored `rev` + 1" holds for the slots that have a v1 `rev`; for `claim-label`,
-`payment-copy`, `badge-copy`, `member-key`, `preferences` and `payment-methods`, which have none
-(15.9.3), a conversion writes `rev` 1, as a creation. An account-owned blob is converted only by its
+Step 3's "stored `rev` + 1" holds for the slots that have a v1 `rev`; for `member-key`,
+`preferences` and `payment-methods`, which have none (15.9.3), a conversion writes `rev` 1, as a
+creation. `claim-label`, `payment-copy` and `badge-copy` take `rev` 1 when they leave the membership
+row, and their conversion writes stored `rev` + 1 (15.2.1, decided by the owner on 2026-12-14,
+backlog 0.159 (a)), so that `rev` 1, listed by the first manifest, never has a second hash. An
+account-owned blob is converted only by its
 owner's device, at login (step 3): a converter never writes another account's `payment-methods`
 blob. A converted row with no entity id gets one the converter draws, and the server takes a clear
 id on an existing row only in a conversion write and in the request that writes the project's first
 manifest (15.8.2, backlog 0.147 (a)). The table of slots, with who converts each, is in
 15.2.1.
+
+**A manifested project below F2b** (decided by the owner on 2026-12-14, backlog 0.158 (a) and 0.168
+(a), after an industry benchmark of that day, in docs/research/reviews/, not in this mirror). F2a
+writes no manifest, and a write of a listed slot carries its entry and the manifest (15.8.2). Once a
+project has a manifest, which only an F2b build writes, the server refuses there, from a build
+below F2b, every v1 write of a listed slot, a removal and every other key change, with 409
+`FORMAT_NEWER`: such a device is read-only in that project and shows "update the app". The fence
+refuses there, from below F2b, every claim-tag write, every `claimTagSecret` edit and every write
+that changes `userId`, with 409 `FORMAT_NEWER`, since a tag computed under the retired secret
+would claim no participant for an F2b reader, and a `userId` change without a tag clears the
+row's tag (docs/e2ee.md, not in this mirror), which would let a read-only device move its claim
+(decided by the owner on 2026-12-15, backlog 25.51 (a) with 0.158 (a)). The one strip is a tag
+riding the membership write that escrows the device's key: the server drops it as it drops the
+claim label below, so the key still lands, and leaves the row's `claim_tag`, `claim_tag_by` and
+`user_id` as stored. A clear `claim_tag` an invitation carries is stripped the same way, from any
+build, the invitation landing (15.2.1, backlog 0.186 (g)). Two
+exceptions keep its user whole: a leave, membership-only and always allowed (8.1, 15.2, backlog
+0.162 (a)); and a v1 claim label riding a membership write, which the server strips, as its `key_unproven` path
+already drops a label, so the escrowed key in the same write still lands. A payment-method or badge save from below F2b lands in every project without a
+manifest and answers "update the app" for each manifested one, never leaving an unsharing undone in
+silence. Apple's Advanced Data Protection, Git's SHA-256 repositories and Matrix room versions shut
+older software out of the new form rather than translate its writes. Under step 2 no honest build
+writes a manifest before the F2b floor (backlog 0.567 (b)), so honest builds on an honest server
+never reach this fence; it stays, with F2a's readers, the defence for an early or false floor
+report.
 
 #### 15.5.1 Format entries
 
@@ -2523,9 +3550,48 @@ manifest (15.8.2, backlog 0.147 (a)). The table of slots, with who converts each
 v1 and format 2 is v2. The server and every device refuse an entry whose `min` is not exactly one
 above the `min` of the counting format entry before it in the roster, 2 for the first (409
 `ENTRY_MISMATCH` at the server), and one whose signer is not an admin of the roster as it stood at
-that entry; in a roster with no admin at that position any member's is accepted. A format entry
-stops counting once a verified revocation revokes its signer's certificate, unless an admin whose
-certificate no revocation revoked signs the same `min` again (decided by the owner on 2026-12-09):
+that entry; in a roster with no admin at that position any member's is accepted. **`min` 2 by any
+unsuspended member** (decided by the owner on 2026-12-18, backlog 37.105 (c) with 0.297, after an
+industry benchmark of that day, in docs/research/reviews/, not in this mirror, and widened the same
+day from "any account member" by backlog 0.323 (c), after an industry benchmark of that day, in
+docs/research/reviews/, not in this mirror): the first format entry, `min` 2, may also be signed
+by any member whose instance runs at that position and is not suspended (15.8.3), admin or not,
+an account member's or a link-only device's (section 15, "Notation"), so the device that ends a
+conversion signs it whoever it is (15.5 step 3); the honest server takes a `min` 2 entry, whoever
+signs it, an admin included, as the decided option reads "once the server sees no v1 row", only
+once the request that writes it leaves the project no v1 pair of the slots a member's conversion
+writes (15.2.1, "Who converts each slot": `project`, `participant`, `expense`, `rule` and
+`history`) but the rows on its set-aside list, which it sees by their marker and its own list, and
+refuses it otherwise with 409 `ENTRY_MISMATCH`, the ids of the v1 rows left in `details` (backlog
+0.640 (b')); that check is the only gate. The slots each
+account converts for itself are left out of the check: `claim-label`, `badge-copy` and
+`member-key` convert after their account pins `format {2}`, and `payment-copy` with its account's
+`payment-methods` at login (15.2.1). **A v1 row the converter cannot open** (decided by the owner
+on 2026-12-18, backlog 0.324 (e), after an industry benchmark of that day, in
+docs/research/reviews/, not in this mirror): the conversion puts every v1 row of the checked slots
+it cannot open, 8.5's junk or a row a removal set aside (15.10.6), on the server's set-aside list,
+its last request naming them as 8.5's rotation names junk, and the honest server adds them to the
+list, its own record, refusing a request that names a v2 row there; any device that opens a v1
+row of those slots still stored, through the exception of 15.10.2 for a row below `live`,
+converts it at its next sync, before or after the pin (kind 2, stored `rev` + 1, 15.5 step 3),
+which takes it off the list, a pinned device showing it unreadable until then (15.5 step 4). So the
+pin never waits on a row nobody opens, and a late holder brings its row back by converting it, as
+a set-aside v1 row's one way back (15.10.6, backlog 0.314 (d)). The server learns which rows the
+converter could not open, the class its set-aside list already shows at a rotation
+(docs/e2ee.md, not in this mirror), now at a conversion too. A hostile member's false set-aside
+through the honest server leaves a readable row v1 until the next honest holder's sync converts
+it, attributed to that holder. Every `min` above 2 keeps the admin rule. So a project a member
+converts is pinned at that member's last request of the conversion, whatever the admins' state,
+every admin suspended included, and no report moves who signs, since no admin is needed; a hostile
+server with any member, a link joiner holding a leaked link included, can pin `min` 2 before the
+conversion ends, the v1 rows left then unreadable to pinned devices until the next honest holder's
+sync converts them, a denial in a class they hold already, as they can overwrite rows. The server
+learns nothing new from the signer, seeing each row's marker already. MLS lets the application
+decide who moves the version, and lets any member move it up, never down (RFC 9420 §12.1.5),
+where a Matrix room nobody may upgrade stalls. A format entry
+stops counting once a verified revocation revokes its signer's certificate, unless a member that
+may sign that `min` (an admin, or for `min` 2 any unsuspended member, as above) whose certificate no
+revocation revoked signs the same `min` again (decided by the owner on 2026-12-09):
 a password thief who signs a format entry cannot make a project read-only for good. A signed write is
 invalid if its format is below the `min` of a counting format entry at or before its `roster_head`
 (15.4.1). A device that verifies a `min` above the highest format it
@@ -2540,7 +3606,8 @@ F = field("counted/v2/account-format") || field(account id) || field(u16_be(min)
 
 The server stores `F` and its signature with the account, in clear, and serves them with it. A
 compromise rotation signs the newest one again under the new account identity key, in its commit. A device
-verifies it under the account's current identity key, refuses a `min` below the one it pinned, and
+verifies it under the account's current identity key, the key of its own identity pin (15.8.1,
+backlog 0.550 (a)), refuses a `min` below the one it pinned, and
 pins the highest; a `min` above what it reads makes the account's blobs read-only, with "update the
 app". The server refuses an `F` whose signature does not verify (400 `SIGNATURE_INVALID`) or whose
 `min` is below the stored one (409 `ENTRY_MISMATCH`).
@@ -2567,8 +3634,10 @@ entries in strictly ascending `type`, from 1. JSON form, the key absent when the
 "ext":[{"type":<t>,"flags":<0|1|2>,"value":"<b64url>"},...]
 ```
 
-keys in this order, entries in strictly ascending `type`, at least one, `value` possibly empty. No
-type is defined yet. A reader refuses the structure as malformed for an entry out of order or
+keys in this order, entries in strictly ascending `type`, at least one, `value` possibly empty. A
+type is numbered within the structure that carries it: a manifest's three are in 15.8.2 and a
+history entry's two in 15.2.1 (backlog 0.222 (c)), a member entry's sealed part's one and the
+recovery record's one also in 15.2.1 (backlog 0.663 (ii+)), and no other is defined yet. A reader refuses the structure as malformed for an entry out of order or
 repeated, a `type` of 0, `flags` above 2, a truncated entry, or a JSON form that breaks these rules.
 An unknown entry with flags 0 is skipped. One with flags 1, critical, makes read-only the unit that
 carries it, with "update the app": inside a group of a row payload (15.2.1), or inside an object of
@@ -2604,9 +3673,13 @@ freeze of step 1b, only additive types under this map may appear.
   accounts, kept for good so that none is registered again, which link nothing once every row that
   named them is gone. Friend request ids drawn by the client: random.
 - The identity key: one sealed wrap per account, written again at each compromise rotation; from
-  the F2a floor the account's identity public key, 1,984 bytes, in clear on the account (15.8.1),
-  which the server needs to verify the account's format entry and box-key records, links nothing
-  beyond that account, and changes at each compromise rotation (review 2026-12-09); and, from the
+  an F2a build's first write (backlog 0.564 (d)) the account's identity public key, 1,984 bytes, in
+  clear on the account (15.8.1), which the server needs to verify the account's format entry and
+  box-key records, links nothing beyond that account, and changes at each compromise rotation
+  (review 2026-12-09), with `keys_sig` (9.2), which tells nothing the keys it signs do not, the
+  server checking it against keys it already holds (backlog 0.604); `retired_generations` keeps the
+  three for the 30 days of their generation, linking the account to its previous identity key, which
+  `replacedIdentityKeys` and every friend's pin already hold; and, from the
   F2b floor, a different project identity key per project, derived from the master key, in the clear
   device certificates and member entries of that project, which links none of its projects; the
   account identity key that certifies each of them sits only in the sealed part of member entries
@@ -2620,30 +3693,205 @@ freeze of step 1b, only additive types under this map may appear.
 - `min` in boxes, invitations and escrow wraps is sealed, and in a link it sits in the fragment,
   never sent.
 - The manifest (15.8.2): per entry, for the eight slots it lists, its slot, ids, `rev` and `fmt`,
-  which the rows already tell, and a MAC of each version hash under a key the server does not
-  hold, so it learns no hash it can test against a guessed payload; the stored list's size follows
+  which the rows already tell, for `claim-label`, `payment-copy` and `badge-copy` the keyed `addr`
+  alone, never the account id, which only a live row's server address names (15.2, backlog 0.177
+  (a), 0.182 (b)), and never the participant's entity id, so the server learns which accounts hold these rows
+  from their live addresses, which it sees today, and never which participant each claims (backlog
+  0.152 (b), 0.157 (a)); and a MAC of each version hash under a
+  key the server does not hold, so it learns no hash it can test against a guessed payload; the stored list's size follows
   the number of live rows. Its `root` and `count` follow from entries the server already holds,
   so they tell it nothing new; a write sends only the entries of the rows it writes, which the
   server sees written; a read asks for the
-  whole list or the delta since the device's pinned `mepoch`, never single entries, so the server
-  learns nothing of which rows a device keeps. A web writer, which keeps no list, first asks for a
-  `path` or an `absent` for each key of the write it is about to send (15.8.2), so the server learns
-  which rows that device is about to write before it writes them: the keys of a write the device
-  then cancels or never sends included, and the keys of rows it has not created yet, which the
-  server ties to their new ids once the creation arrives. A key is the hash of a slot and ids,
-  which a sent write carries in clear anyway; what is new is the earlier time, and the writes that
-  never land.
+  whole list or the delta since the `mepoch` of the list the device keeps, never single entries, so the server
+  learns nothing of which rows a device keeps. A web writer, which keeps no list, builds on the
+  whole list its last sync served (15.8.2 "The web writer's root", backlog 0.588 (b)), so no request
+  tells the server the keys of a write before it is sent. The rest of the write's wire (15.8.2 "The write on the wire") tells it nothing new:
+  a write's `manifest`, `entries` and `expectedMepoch` are what it stores and checks, a
+  confirmation's tags and token what it builds its records from and matches against a verifier, a
+  409 `STALE_MANIFEST`'s `data` what a delta read serves, and a served `chain`, `pending` and
+  `records` entries, copies and records it keeps, a pending set's lists riding an answer only to a
+  request whose `listSince`, which it already names, is absent or below the `mepoch` at which the
+  element entered type 1, every device asking for them alike whatever keys it holds, so no request
+  tells which device holds the anchor's key (backlog 0.587 (c)). The fields of backlog 0.591 tell the live server nothing new: a served
+  pair's `epoch` is the column of 15.10.1 (15.10.8), a pair's `sig` the `sig` pair above, moved
+  inside the pair it signs (backlog 0.680 (a)), `setAside` a copy it keeps (15.10.6), a
+  save's answer per project its own answer, `perProject` an F2a build or later, which the build's
+  own requests tell, and the stage of a first manifest or a staged rebuild, for at most the hour,
+  which session stages which project, a sessionless stage naming no device (backlog 0.597 (c')),
+  which the commit tells, and stages
+  that never commit, a rebuild's telling that its session holds K_n and K_m and accepts the
+  anchor, so is a bridge (15.8.2 "The window after a self-heal"), its `stage`, stored only as its
+  SHA-256, `ids`, `moves`, `readdressed` and `type2Token` being what the commit sets and checks. A logical copy
+  gains two links: each v1 pair's `epoch` dates its last write to the span between two key
+  changes, and a dump taken within a stage's hour joins it to when its session signed in, as a
+  staged commit's does (15.10.8). A conversion's staging (15.5 step 3, backlog 0.214 (a)) tells the
+  same of a conversion: which session converts which project, none for a sessionless one, for at most
+  the hour, and stagings that never commit. A paged `history` read names the `mepoch` it reads at (backlog 0.148 (b)), which the
+  sync that served the manifest already told it, and from the second page the smallest row id it
+  was served, which it already served (backlog 0.174 (d)). A sync names `listSince`, the `mepoch`
+  of the list the device keeps (15.8.2 "The read on the wire"): the state it last read, which
+  `knownVersion` beside it already names in the data version's count. It is absent from a device
+  that keeps no list, a fresh one, which `knownVersion` -1 already tells, the web, which the
+  `X-App-Version` header only native builds send already tells
+  ([`app_version.rs`](packages/api/src/app_version.rs)), and a native device's first sync after
+  the update to a build that keeps one, which the version that header names tells as well; and from
+  a device with a list, with a `knownVersion` of its own, in the request that asks for the whole
+  list again: after a delta answered across a moved s, which the server served it, and in the one
+  retry after a list or delta it refused, which only a server that served a wrong list causes and
+  so already knows. For the delta the server stores, beside each entry, the `mepoch` of the write
+  that last changed it (15.8.2 "A write"), which tells which listed rows one request wrote together:
+  each edited row linked to the `history` row of its last edit, the link a `history` row no longer
+  names in clear, and, once backlog 25.28 rounds `created_at` to the day, every row to its last
+  write, for every row written since the last rebuild, which renews every entry at once; a row's
+  creation already shares its exact `created_at` with the `history` row the same transaction writes
+  (both `DEFAULT current_timestamp`). The live server sees each write anyway, and the marks are kept
+  in an `UNLOGGED` table, out of the WAL, the base backups and, with `--no-unlogged-table-data` and
+  the dump's own copy of each table leaving that table out, the nightly dump, so no copy of the
+  database holds them, a crash or a restore costing each device one whole list (15.8.2 "The marks",
+  decided by the owner on 2026-12-22, backlog 0.581 (f)); the per-project F tells the `mepoch` at
+  which the marks last started, one the server served. No copy holds a mark, and the link itself is
+  not new in the physical ones: the database's own files and its base backups already hold it in each row version's
+  `xmin`, the transaction that wrote it, which a row and the `history` row of its write share and
+  `VACUUM FREEZE` keeps, and the write-ahead log holds every write, each edit before the last
+  included, grouped by transaction with its commit time to the microsecond, for as long as its
+  segments are kept (docs/e2ee.md, not in this mirror, backlog 0.584); a restore from a dump draws
+  every `xmin` afresh and carries no log.
+- s, the epoch whose key derives the manifest secret, in the clear manifest and, from the F2b
+  floor, in every rotation entry (15.8.2, 15.8.3, backlog 0.172 (e)): the epoch of the project's
+  last rebuild, which the server applied anyway; an entry's v1 form binds its own m, and which form
+  an entry carries follows whether the server stores a manifest, which it knows (backlog 0.198 (a)).
+- A rebuild, which moves the manifest secret (15.8.2): a removal's commit, or the staged rebuild
+  every other key change owes, a self-heal's included (backlog 0.173 (d), 0.191, 0.199 (a), 0.200
+  (b)). Since every key change is followed by one, a rebuild tells the server nothing about why a
+  key changed, where a rebuild after some switches only would tell which ones a device chose to
+  follow up. It re-addresses
+  the three membership slots' rows: the server learns a one-to-one map of each account's old
+  addresses to its new ones and no participant; a former member who kept the old secret links them
+  up to the rebuild, which it saw as a member or, after a switch that cut it, saw until that switch
+  (backlog 0.152 (b)); each claim's three addresses
+  share one `addr`, so the map is one per claim per rebuild, beside the claim tag's own map below,
+  and after a switch it comes minutes later, with the rebuild, not with the switch's commit.
+  A tombstone keeps its `addr` across the rebuild, so the map names no ended row (backlog 0.177 (a)),
+  and so does the live row of an account no longer a member, which the server reported gone or saw
+  leave (backlog 0.211 (v)), or of an earlier membership, marked at its account's join (backlog
+  0.224 (b)); a carried entry tells it nothing it does not store (backlog 0.210
+  (xi)); the entries a carried one binds, which it keeps to serve the chain only for a row on its
+  set-aside list or at an epoch inside a gap run it recorded (backlog 0.311 (d)), are entries it stored
+  (backlog 0.223 (b)), each with the s of the manifest that stored it, which it saw in clear there
+  (backlog 0.305). A provisional re-anchor (15.8.2, backlog 0.210 (ii'), 0.222 (c)) tells it
+  that one happened, which it saw from the window it served: the manifest's `ext` names each set
+  by a pending element, the anchor's epoch, a digest of the anchor's bytes and `mac`, which it
+  stores, the set's epoch and `mepoch`, which it applied, and the id of a history row the same
+  request creates, so it learns that this row belongs to the provisional write, whose session it
+  saw; the claims' s it carries is an s it stored. It keeps the anchor's list, one it already held,
+  and the set's, which it took, until a bridge confirms the set, and the anchor's and the set's
+  bytes and `mac` and the confirmation records, each with an HMAC under a key it lacks, for good;
+  a confirmation sends the anchor key's token, which tells it that the confirming account still
+  holds a key the server boxed to it. A provisional set re-addresses no row when its writer lacks
+  the key of the claims' s and no list is kept, so the address map comes with the first rebuild by a
+  holder of it (backlog 0.228 (d)); one applying a kept list gives the map at P, the map any rebuild
+  gives (backlog 0.351 (a)). A kept list holds no `k`, and the commit that stages it sends none
+  (backlog 0.355 (a)). Their row in docs/e2ee.md "What the server sees".
+  Each creation in these slots, each row the first manifest moves into them, each row a rebuild
+  or a provisional set applying a kept list re-addresses (backlog 0.351 (a)) and, from the F2b
+  floor, each live write over a tombstone (backlog 0.190 (a)) sends the `k` that opens its `addr`, 32 bytes the server uses to recompute that one
+  address from the account and claim tag it holds, and keeps nowhere: a request opens only the
+  address it writes, a captured one gives `k` for that account's current claim alone, and a dump
+  holds none, so it cannot test an address against a tag (backlog 0.185 (c)). From the F2b floor a
+  tombstone over a tombstone outside a key change's commit sends `k` and the claim tag its `addr`
+  opens with (backlog 0.201 (a)): the server newly learns, at that write only, the tag of the
+  participant the account's ended row was about, a tag it held while that claim lasted.
+  Until the F2b floor a tombstone of these slots keeps the account id in its address, for the
+  server's session check over it; at the floor the server drops the account id from every tombstone
+  once, and stores each later one under `addr` alone, its manifest entry naming `addr` alone too, so
+  once an account's rows end neither its rows nor the manifest tell which of the three it held
+  (backlog 0.166 (b'), 0.177 (a), 0.179 (a)). No stored value ties two accounts to one participant
+  across time, through a tombstone or a retired row: `addr` hashes the account and is under a key of
+  its own, so it never equals a claim tag, and a tombstone's address sits beside no later
+  claimant's `account_projects.claim_tag` or invitation's `project_invitations.claim_tag`, nor,
+  after the floor's sweep, a reset account's `retired_memberships.claim_tag`; the stored link
+  "B claims, or is invited to, the participant A held" is gone (decided by the owner on 2026-12-16,
+  backlog 0.183 (b) with 0.182 (b), and 0.184 (d), after an industry benchmark of 2026-12-15, in
+  docs/research/reviews/, not in this mirror, as MLS's blank leaf and WhatsApp's HMAC index keep
+  nothing of an earlier holder). What stays is the equality the uniqueness check needs
+  (`account_projects_claim_tag_uniq`): a server that logs sees B's tag equal the one A held in the
+  same manifest-secret period, as under the tags of backlog 25.18, the price Signal's group server
+  pays for refusing one member twice. From the F2b floor the roster names a leaver anyway (its
+  `member_ref` in its member entries and its `leave` entry, below), so what (b') sheds from then is
+  which of the three slots an account held, a claim, an IBAN copy or a badge, not that it held the
+  project (decided by the owner on 2026-12-15, backlog 0.177 (a)).
+- A set-aside row's reseal (15.10.6, backlog 0.231 (b)): which account resealed which row a
+  removal set aside, a member that holds that epoch's key, and the set-aside list kept until a rebuild reads each row's reseal, with no time bound, not 30 days, and
+  for good after a junk reseal (backlog 0.277, docs/e2ee.md). The token of that epoch's key the
+  reseal carries tells it only that the account's device holds that key or a fill of it, which an
+  honest reseal, sent by a device that opened the row, showed already (backlog 0.277 (a)); at an epoch with no verifier it carries K_c's token alone, which every request about the project carries (backlog 0.292 (b)).
+  A v1 set-aside row is never resealed but converted (backlog 0.314 (d)), the conversion telling
+  which account opened it, as any converted row's signer does (15.5).
+- The conversion's set-aside rows (15.5.1, backlog 0.324 (e)): which v1 rows of the checked slots
+  the converter could not open, the class the set-aside list of a rotation already shows
+  (docs/e2ee.md), now at a conversion too and from any member's device, and which account later
+  converted each.
+- The claims' restaging, in full (15.2.1, 15.8.2, backlog 0.319 (d), 0.322 (c)): every stored tag
+  of a member account staged, mapped or marked unmapped, so which tags a restaging cleared, which
+  the columns show after the commit anyway; each account's new tag and `addr` at the key change's
+  commit rather than at its rebuild, kept with no `k` until a request at its epoch applies it or
+  the next key change drops it (backlog 0.322 (c), 0.355), the values v1's commit already sends; and,
+  on a request dropping type 2 or its commit, the token of the key of type 2's s, telling that the
+  account still holds a key the server boxed to it, as a confirmation's token does.
+- A v2 removal writes no participant row, the removed set riding in the project payload (15.2.1),
+  so the server does not learn which participant the removed account was, as under v1 (backlog
+  0.165 (a)). A plain hide or restore writes that set too (backlog 0.175 (d)), so the server sees a
+  project-row write where v1 shows it the hidden participant's own row.
+- From the F2b floor a leave's signed `leave` entry in the roster's clear fields, the instance it
+  ends a hash of an entry the server stores (backlog 37.63 (a)), and in a rotation
+  entry the instances a reset or an account deletion suspended (15.8.3, backlog 37.59 (a), 37.78
+  (f)), and the leave-ended instances whose rows it closes, every one waiting (backlog 0.178 (a),
+  0.233 (a)): who left and who is gone, which
+  the server already sees in the leave and reports itself; and the box keys each end or suspension
+  burns (15.10.4, backlog 37.65 (c)), which are those of the instance it saw end or reported.
+- From the F2b floor, the account's reset lineage and each roster instance's (15.8.3, backlog
+  37.123 (d)): which reset period of the account started the instance. Kept as long as the
+  instance's roster rows, it outlives the 30-day sweep of `retired_generations`, so the server
+  still knows after that sweep that the account was reset since the instance started; it is not
+  `accounts.membership_epoch`, which counts resets and which a reset's undo moves on too, so that
+  count cannot tell an undone reset. It links nothing beyond the account the clear roster names,
+  and the server performed every reset and undo and accepted every entry on the account's session
+  (docs/e2ee.md, not in this mirror).
+- The rows of an earlier membership (15.2, backlog 0.224 (b)): the server marks, in the request
+  that starts an account's membership, that account's live rows in the three membership slots, and
+  clears a mark at that account's own write over the row. It knows already whose rows they are,
+  that the account was a member before and when its membership starts, so the mark links nothing new
+  (docs/e2ee.md "What the server sees"). A third-party tombstone in those slots (15.2, backlog 0.234
+  (c)) names what the server already holds, the row's `addr`, its account and its stored `rev`.
+- The source `rev` in clear on each v2 payment-method copy's write (15.2.1, backlog
+  0.176 (d)): which version of the account's `payment-methods` blob each copy comes from, which the
+  same session's save and the blob's clear `rev` already tell it.
 - The payload shapes (15.2.1): a tombstone keeps a deleted row's last pair for good, sealed and padded
   as a small row, where the server already sees the delete. From the build of backlog 0.71 the
   recovery record, one sealed pair per account with its `rev` and write times (backlog 0.105), the two
   verifier hashes served to the account, which the server derives from columns it holds; from that
   of 0.70 the recovery wrap served to the account's own session, which it holds. From backlog 25.17 S3 the
   own-device list, one sealed pair per account, whose length follows how many devices and
-  certificates the account has. A reset request's identity wrap, recovery record and device list are
+  certificates the account has. From the F2a build the gap record (backlog 0.605 (c)), one sealed
+  pair per account of one length, written beside every wrap of the master key under a password, so
+  it tells only that such a wrap was written, which the request does, never whether it is marked. A
+  reset request's identity wrap, recovery record, device list and gap record are
   sealed; its identity public key is the one 15.8.1 already puts in clear. The claim tag, its
   provenance state and the secret's hash are in clear before v2, with their rows of backlog 25.18;
   from the F2b floor a removal's rotation entry also carries that hash, which ties the new secret's
-  hash to the removal the server already sees committed in the same request (backlog 25.47).
+  hash to the removal the server already sees committed in the same request (backlog 25.47). From a
+  project's first manifest the tag is the one of 15.8.2 and moves at that manifest and at each
+  rebuild (backlog 0.172 (e), 0.173 (d)), each a restaging of every claim the server sees as a one-to-one
+  map of old tags to new, as at a removal today (backlog 25.51 (a)); the first manifest also
+  clears every pending invitation's clear `claim_tag` and every `retired_memberships.claim_tag`,
+  and `projects.claim_secret_hash` (backlog 0.184 (d), 0.186 (g)). An invitation sealed under 0.186
+  (g) carries no clear tag: the participant it preselects is in its box and its sender's copy, so
+  the server no longer sees which tag an inviter preselected, nor, once S6 drops
+  `project_invitations.user_id`, which still names the participant until then, that the invitee
+  took it. What it newly sees is the copy's presence and the box's length, both telling whether
+  the invitation names a participant with an entity id, which `user_id` tells until S6 anyway
+  (backlog 25.64); the server still draws the invitation id, which a re-invite keeps (backlog
+  25.69 (b)).
 
 Each new plaintext column gets its row in the list of what the server sees before it ships.
 
@@ -2655,9 +3903,10 @@ own. The uniqueness of 15.9.1 across the whole table holds for the ids 3.4.x wri
 ### 15.7 What v2 does not fix
 
 - **Deletion and withholding.** Leaving a row out stays undetectable without the manifest (15.8.2),
-  and then only for a device that has seen a later manifest, until signed roster heads replace it.
+  and then only for a device that has pinned a later manifest, until signed roster heads replace it.
   Such a device, served a manifest or list it refuses or none at all, shows a server fault and
-  never reads the rows as a project without a manifest (15.8.2). A server that freezes a project
+  never reads the rows as a project without a manifest (15.8.2); one that keeps only the floor of a
+  manifest it could not read reads its rows as the update state left them (15.8.2). A server that freezes a project
   at exactly the state a device pinned, the manifest it pinned and the rows that match its entries,
   is undetectable to that device until a signed log head exists (14.6). A key holder colluding with
   the server can raise a device's pinned `mepoch` within the current epoch, so that the device
@@ -2665,11 +3914,59 @@ own. The uniqueness of 15.9.1 across the whole table holds for the ids 3.4.x wri
 - **The membership row's blobs** (decided by the owner on 2026-12-13, backlog 0.143 (d), then 0.145
   (b)). In v2 `claim-label`, `payment-copy` and `badge-copy` are listed rows the project keeps (15.2,
   15.8.2), so a device that holds a manifest pin sees one withheld or rolled back. What stays: a
-  reset or an account deletion leaves the account's three readable, to the members who could read
-  them before, until the next key change's commit tombstones them, where under v1 they go at once;
-  the roster has no leave entry, so the key changer learns who is gone from the server, and a server
-  that names a current member has that member's blobs tombstoned (backlog 0.151); and a device with
-  no manifest pin is as 15.4 leaves it, an older signed copy or none.
+  reset, a held erasure, and a leave that could not write its tombstones leave the
+  account's three stored, until the instance's closer (the next key change that is not a self-heal
+  outside the window after one, or the one that closes it, in its commit, its committer's rebuild
+  right after it or, when another member's rebuild lands first, its committer's next listed write,
+  backlog 0.250 (a)) or the removal that ends it tombstones them (15.8.3); a closer that never
+  writes a listed row again, or whose own instance ends first, leaves a leaver's three carried, ended to readers and readable to every
+  key holder, its leave having usually written them itself (decided by the owner on 2026-12-17,
+  backlog 0.250 (a), after an industry benchmark of that day, in docs/research/reviews/, not in this
+  mirror), where
+  under v1 they go at once (the leave screen says so, backlog 0.162
+  (a)); a leaver's are no longer shown from its verified `leave` entry on, every reader taking them
+  as ended once its account holds no live instance (15.2, backlog 0.194 (b)), while a reset's and a
+  held erasure's stay readable, to every member, later joiners included, until the instance
+  ends, which for an account that never returns takes an admin's removal: the "Reset, waiting"
+  member's sheet offers admins Remove and every removal offers it under "Also remove", with no timer
+  and no automatic end (15.8.3; decided by the owner on 2026-12-17, backlog 37.95 (b), after an
+  industry benchmark of that day, in docs/research/reviews/, not in this mirror). What stays: with
+  no acting admin (a suspended admin signs nothing, "Who becomes admin" below) those three rows, an IBAN
+  copy among them, stay readable to every member, later joiners included, for good, and with one
+  until she acts. The key changer learns from the server who is gone by a reset or a deletion, and lists
+  those instances in its signed rotation entry, which only suspends them (15.8.3, decided by the
+  owner on 2026-12-17, backlog 37.78 (f) + (g), after an industry benchmark of that day, in
+  docs/research/reviews/, not in this mirror): their box keys burn and they get no box, but they
+  stay members, keep their role and their rows, and are shown "Reset, waiting" until their own
+  `leave`, an admin's removal or their account's new instance ends them; a deletion signs its own
+  leaves, so only a reset, and a deletion whose `leave` did not land, are ever reported. So a server
+  that falsely names a current member gone only delays its keys, as withholding its box already
+  does: the member's device, its session and master key still valid, knows the report was false,
+  shows the server fault of 15.10.7, and repairs in place by its own next member entry under a new
+  box-key index, which lifts the suspension, taken with no project token (8.1, backlog 37.122 (a)),
+  and gets it a rescue box (15.8.4), its rows never
+  tombstoned (reopening backlog 0.180 (a), which had it re-enter by a new instance). The honest
+  server refuses a listing of an account it did not report gone (15.8.3, backlog 37.97 (a)), so a
+  listing of a member whose account was neither reset nor deleted is always a server fault. While
+  suspended the instance signs nothing but its own `leave` and its lift (15.8.3, backlog 37.94 (b)).
+  What stays: a
+  hostile server with a hostile member's vouch and an identity key it forged for the member's
+  account can end the instance by a fake new instance of that account, shown as "X rejoined" with a
+  changed key to every member who pinned the old one and as a server fault to the victim, its
+  voucher never heir; a join tag ends a running instance under a new key only where its account is
+  the only account member or under the key of the account's last admin instance, so no link holder does it alone in a shared project ("Who becomes admin"
+  below, 15.8.3, backlog 37.96 (i)); a hostile server and the thief of an old device that kept a
+  really reset member's keys can lift her suspension and then act as her, until key transparency
+  (backlog 37.94 (b)), and so can, with a hostile server, the holder of her old recovery key, whose
+  revoke lands on the suspended instance and whose lift follows, as it could already revoke her
+  live instance before the listing (15.8.3, backlog 37.127 (b)); a reader with a gap at a link join's epoch shows that join unchecked and
+  boxes it nothing, an honest joiner included, which waits for a holder's rescue (a self-heal so
+  placed commits without it, the honest server exempting it, backlog 37.106 (a)), while every holder of that key refuses a forged one, and a hostile server that
+  lands a stale link's join breaks the chain for every holder, a denial it has anyway (15.8.3,
+  backlog 37.99 (d) + (v), 37.101 (a)); and until key transparency
+  (backlog 25.8) no reader tells a real reset from a false report, which Keybase settles by
+  committing each reset to a public Merkle tree. A device with no manifest pin is
+  as 15.4 leaves it, an older signed copy or none.
 - **Rollback on first sight.** The `rev` rule protects only a device that has already seen the newer
   revision. A fresh device, or one whose store was cleared, accepts any revision.
 - **The format entry is first sight.** A server that keeps serving a project's last v1 rows, and
@@ -2678,10 +3975,235 @@ own. The uniqueness of 15.9.1 across the whole table holds for the ids 3.4.x wri
   account's format entry.
 - **Members.** A key holder can still write any slot. From the F2b floor it writes under its own
   signature only: a row it writes is never shown as another member's (15.4.1).
+- **A membership address is its account's own** (decided by the owner on 2026-12-16, backlog 0.185
+  (c) with (b)'s rule, after an industry benchmark of that day, in docs/research/reviews/, not in
+  this mirror). Every key holder holds the manifest secret, so it can compute the `k` of any
+  participant E and account A it knows, as it could compute (E, A)'s address under 0.182 (b) and
+  create a row there before A claimed E, closing that claim with 409 `ID_TAKEN` until the secret
+  moved. The address is now a commitment over A's claim tag, A and `k`, which the server checks at
+  each creation, move and re-addressing against the account whose row it is and the tag that account
+  holds (15.2), so no member creates at another account's `addr` short of a SHA-256 second preimage,
+  and a junk `k` lands only at its writer's own place, one live row per slot, which the next rebuild
+  maps by its writer's claim. What stays is the server's: a server can still answer a creation at a
+  device's own `addr` with `ID_TAKEN`, and a device that finds no row of its own account there shows
+  the server fault of 15.10.7 (15.2), as it does for any answer only a lying server gives. No
+  member account keeps a live row without a claim tag (15.2, backlog 0.189 (a)). From the F2b
+  floor a version over a tombstone is checked as a creation too, so no member parks a live row over
+  another account's own tombstone at that account's `addr` (15.2, decided by the owner on
+  2026-12-16, backlog 0.190 (a)).
+- **A leaver's writes in other slots** (decided by the owner on 2026-12-16, backlog 0.194 (b) with
+  (b'), after an industry benchmark of that day, in docs/research/reviews/, not in this mirror). In
+  the three membership slots a leaver's own versions stop counting at its verified `leave` entry, and
+  in every slot a certificate counts only in the instance it was written in, so for nothing at a
+  later position once that instance has ended, a later instance of its account included (15.2,
+  15.4.1, 15.10.4, backlog 0.209 (b)). What stays, for `expense`, `rule`, `participant`, `project` and
+  `history`: from its `leave` entry to the next key change a leaver whose server stores its writes
+  can still write versions that name a `roster_head` from before its leave, and readers count them,
+  as an MLS member keeps sending until the Commit that removes it.
+- **After a switch, before its rebuild** (decided by the owner on 2026-12-16, backlog 0.173 (d)
+  and 0.191, after industry benchmarks of that day, in docs/research/reviews/, not in this mirror;
+  the rebuild owed after every key change, decided by the owner on 2026-12-17, backlog 0.199 (a)).
+  A key change other than a staged rewrite (a removal or a plain one, backlog 0.320 (a)) reads no
+  row, keeps the manifest secret and, but a bridge's that
+  closes a window, writes no manifest in its commit (backlog 0.219 (d)); the staged rebuild it owes
+  moves it, at once by its committer as a rule, later after a self-heal (below, 15.8.2). In between, the holders the
+  key change cut, the thief of a compromise, a leaver, a link-only device or a leaked link's
+  holder, keep the secret: `k_claim` and `k_addr`, which map with a dump taken then the claims made
+  then, and `k_entry`, with which they can test guessed edits of rows they knew, a version hash
+  being guessable from `parent`, `author`, `signer`, `seq` and `roster_head` (15.4.1). The window
+  ends when any member's device that holds the new key and the anchor's finishes the rebuild, which
+  it tells from the anchor below the project's epoch, so a committer that stops after its commit,
+  or a compromise that writes no `revoke` entry, leaves it open no longer than that; after every key
+  change but a staged rewrite, listed writes wait until the window its commit opens closes (backlog 0.219
+  (d)), at the committer's rebuild when it stays, within the grace hour and one rebuild while a
+  member holding the anchor's key is present; otherwise a provisional set closes it, T after a member's device first
+  saw it open, on that device's own clock, or at once at a removal by an admin whose device is no
+  bridge, at a self-heal whose notice names the signer of the anchor's key change for a box or a
+  key (backlog 0.252 (b); as amended by backlog 0.480 (a+K), a self-heal whose own box at the
+  anchor's epoch did not open or whose key failed its verifier, whoever its notice names, 15.8.2) or by a member that does not wait T, but it
+  moves only `k_entry` when its writer lacks the key of the anchor's s: `k_claim` and `k_addr`
+  stay the anchor's until the first key change whose committer holds that key stages their
+  restaging (backlog 0.322 (c)), or a removal whose admin cannot map the claims clears their tags,
+  with no bound while neither comes (below, "A
+  provisional re-anchor", 15.8.2, backlog 0.200 (b), 0.210, 0.228 (d) + (e)). v1 moves `claimTagSecret` at every key change too (backlog 25.60 (d)).
+- **The rebuild after a self-heal** (backlog 0.200 (b), 0.203, 0.210). The bridge that rebuilds
+  holds the anchor's key and checks the anchor before it MACs anything at the current epoch
+  (15.8.2), but a hostile server can still serve it the oldest anchor its pin accepts, and the
+  rebuild then carries that list forward: the same risk as any committer's stale view, bounded by
+  that device's pin. A rebuild after the last rotation entry the server serves stays invisible to a
+  device served the anchor again, as any withheld write does.
+- **The anchor below the F2b floor** (decided by the owner on 2026-12-17, backlog 0.253 (b), after
+  an industry benchmark of that day, in docs/research/reviews/, not in this mirror). Below the floor
+  no rotation entry is counted, so a device accepts the anchor on the clear `kind` of the entry the
+  server serves just above it, not a removal, as check 4 takes the keyring's listing (15.8.2,
+  15.10.4). That alone left a residual wider than check 4's collusion (review of
+  spec.decisions11b, 2026-12-17, inf.): below the floor no entry is signed, so a hostile server
+  alone, no removed member needed, could withhold a removal's manifest from every device not yet
+  pinned to it and serve the manifest that removal replaced, its genuine bytes and `mac`, as the
+  anchor under an entry served as a switch, and a bridge rebuilding over it would carry the
+  rollback into every later manifest. **The anchor at or above `live`** (decided by the owner on
+  2026-12-18, backlog 0.296 (c), after an industry benchmark of that day, in
+  docs/research/reviews/, not in this mirror) closes it: below the floor a device also refuses an
+  anchor whose epoch is below the `live` of its keyring head, in a project without a keyring below
+  its current epoch, as a withheld removal manifest, the server fault of 15.10.7 (15.8.2). A
+  project without a keyring has never switched forward, since a forward switch writes one
+  (15.10.2); a manifested project refuses every key change from a build below F2b (15.5); and an
+  F2b staged rewrite, a removal or a plain one of 8.5, writes the manifest at its own m (15.8.2,
+  15.10.6; decided by the owner on 2026-12-18, backlog 0.320 (a), after an industry benchmark of
+  that day, in docs/research/reviews/, not in this mirror); so its honest anchor is at its current
+  epoch. `live` is sealed under the head's key, which the server does not hold, never goes down on
+  a device, and on an honest path only a staged rewrite raises it, "the last staged rewrite" of
+  15.10.2's one definition, to its own epoch, whose
+  commit writes the manifest at that epoch; so the manifest such a server serves in place of the
+  removal's is below every head at or above the removal, and no honest anchor is below `live`
+  (review of spec.decisions12, 2026-12-18: a removal's manifest, a provisional re-anchor's
+  included, is at its own epoch; a first manifest at the stored `key_epoch`; every rebuild and
+  provisional set at the current epoch; a self-heal starts at or above `live`, 15.10.4, so its gap
+  run holds no removal). What stays: a device that has opened no head at or above the removal
+  holds none of its keys (check 3 of 15.10.4 opens that head with the key), so it is delayed, as
+  any withheld write, never rolled back into a rebuild; nobody reads anything new, every row the
+  removal resealed being at m and every older copy below `live`, which readers refuse (15.10.6).
+  TUF checks new metadata against the version it trusts, its rollback check (specification §5.5),
+  as `live` is that mark here, sealed under a key the server lacks. One
+  commit form serves both sides of the floor, 0.163 (c)'s being kept for none.
+- **A provisional re-anchor** (decided by the owner on 2026-12-17, backlog 0.210 (ii'), after an
+  industry benchmark of that day, in docs/research/reviews/, not in this mirror). With no device
+  that holds the anchor's key for seven days, at a removal by an admin whose device holds none, or
+  at once at a self-heal that answers the anchor's own key change (decided by the owner on
+  2026-12-17, backlog 0.252 (b) with 0.278, after an industry benchmark of that day, in
+  docs/research/reviews/, not in this mirror), a member re-anchors the list it is served, flagged provisional (15.8.2): a server that keeps
+  every such device away that long can have it omit or roll back, above each present reader's pin,
+  rows a present member reads, until such a device returns and checks the copy of the anchor
+  against its own pin and floor (15.8.2). That check catches a copy below the confirmer's pin or
+  floor at e_M or at its pair with another `mac`, and any copy when one is above e_M from a manifest
+  without this copy, and none at or above them at e_M: a rollback within the anchor's epoch down to the confirmer's pin stays possible, as
+  for any rebuild (above), and a device holding K_{e_M} that syncs later with a higher pin or floor at e_M, or one above
+  e_M from a manifest without this copy, still reports it from the copy a confirmation record names
+  (15.8.2); if none ever returns, nobody alive holds the key that authenticated the old state,
+  which no protocol recovers (TUF specification §2.1.1). A signed manifest would narrow this to that
+  device's own residual, at the cost of telling the server which device made each listed write,
+  which 15.6 keeps from it (backlog 37.25); the owner kept 37.25. Rows a re-anchor cannot open are
+  carried, read by every reader that holds their key and checks their carried entry (15.8.2), and
+  a removal in the window by an admin whose device is no bridge leaves them set aside under their
+  stored epoch, which the removed member may hold, so the removal's invariant (15.10.6) excepts each
+  until the first device that opens it reseals it at the current epoch, or converts it when it is
+  v1, from the F2b floor, a membership slot's row by its owner's device alone (backlog 0.314 (d)),
+  one sync of a holder of
+  its key (backlog 0.231 (b)), or for good when a hostile member holding that key, or a member
+  colluding with any holder of it, the removed member included, sent a junk reseal first, the row
+  then read through its kept set-aside copy: a reseal carries that key's token, so a member without
+  it cannot be first (decided by the owner on 2026-12-17, backlog 0.277 (a), after an industry
+  benchmark of that day, in docs/research/reviews/, not in this mirror). A conversion carries no
+  K_e token (15.5 step 3) and takes the row off the list, dropping its kept copy and chain at once,
+  so from the F2b floor any member that may convert the slot, a holder of no key included, can be
+  first with a junk conversion of a set-aside v1 row, which then stays unreadable for good where a
+  junk reseal leaves the kept copy read: a residual, no worse than v1, which keeps such a row
+  unreadable for good, and from a hostile member, as any key holder can overwrite a row (14.1).
+  The token narrows the
+  senders only where some members lack that key: a row at a gap epoch and a row at e_M. For 8.5's
+  junk and a row below the previous `live`, at an epoch the keyring lists, every member holds the
+  key through the keyring (15.10.2), so there it narrows nothing. At an epoch for which the server
+  holds no verifier (8.1: a project without an admin keeps none), the server takes the reseal with
+  K_c's token alone, for that epoch only (decided by the owner on 2026-12-18, backlog 0.292 (b),
+  after an industry benchmark of that day, in docs/research/reviews/, not in this mirror): there a
+  current member without that key, at a gap of it, can send junk first, which leaves the row read
+  through its kept set-aside copy, the outcome a refusal of the reseal would give every such row
+  (15.10.6). The writer of a provisional set is the signer of the history entry
+  its pending element names, from the F2b floor, when that entry names the same anchor and its `sig`
+  verifies, and otherwise "the server or an unverified writer", as every row is before that floor; its
+  confirmation needs the anchor key's token, which the server checks, and carries a tag under a key
+  derived from the anchor's, which every reader holding that key verifies (15.8.2, decided by the
+  owner on 2026-12-17, backlog 0.222 (c), after an industry benchmark of that day, in
+  docs/research/reviews/, not in this mirror). So a member without the anchor's key cannot confirm
+  against an honest server, and a false confirmation through a hostile server is caught by every
+  reader that holds that key; a hostile holder of the anchor's key, or a member that colludes with
+  any holder the key changes since e_M cut (the thief of a compromise whose switch opened the
+  window, a leaver, a link-only device, the removed member), confirms falsely, as any key holder can
+  write falsely (above), attributed by the history entry its confirmation must create when that
+  entry's `sig` verifies and shown "unverified" otherwise, and any other holder whose pin or floor
+  is at e_M reports it. T runs on each device's own clock and no device can hold another to it: a
+  member that re-anchors before T, as a hostile one can at once, gains no power over rows, its set
+  flagged and carrying what it cannot open, and only flags the project until a bridge confirms the
+  set or reports it, which the first bridge that syncs does whatever its pin (15.8.2). When a
+  self-heal answers at once a hostile key change whose signer alone holds the anchor's key (backlog
+  0.252 (b)), the rows that signer omits or rolls back in its commit or rebuild, above each present
+  reader's pin, stay unconfirmed while it alone holds K_{e_M}, the project flagged provisional
+  until a holder of that key confirms or reports the set, for good when none but it ever syncs, as
+  when no holder returns (above); the provisional residual above
+  then runs from that self-heal rather than from seven days on, as an admin's removal by a device
+  that is no bridge already has it, and two colluding accounts keep alternating, each round closed
+  at once by one honest self-heal (15.10.9). While the
+  claims' s the set carries stands, the claims' tags and the membership rows' addresses stay under
+  that s's secret, the anchor's, as a provisional writer lacking its key restages none: every holder
+  the key changes since the anchor cut, the thief of a compromise, a leaver and a link-only device,
+  keeps its `k_claim` and `k_addr` mapping of the claims until the first key change whose committer
+  holds that s's key stages their restaging and the rebuild applying it moves them, and a device
+  lacking that key holds its own claims and membership writes back until then (decided by the owner
+  on 2026-12-17, backlog 0.228 (d) + (e), after an industry benchmark of that day, in
+  docs/research/reviews/, not in this mirror; the committer's restaging decided by the owner on
+  2026-12-18, backlog 0.322 (c), after an industry benchmark of that day, in
+  docs/research/reviews/, not in this mirror), a bridge's rebuild after a commit that staged none
+  carrying type 2 on. A removal moves them
+  either way: its admin's device restages them when it holds that key, and otherwise clears every
+  tag it cannot map, each member tagging its claim again under the removal's secret, so the removed
+  member keeps no mapping of the claims made after it.
+- **A committer's tombstone over a tombstone** (backlog 0.201 (a)). Outside a key change's commit a
+  tombstone over another account's tombstone is refused (15.2); inside one it carries no `k`, so a
+  key change's committer can still end, under its own signature, a row whose counted tombstone is
+  another account's, and the row then reads as unreadable, for good once that account is gone, as
+  no later ender's clean-up reaches a tombstone that counts against no entry (15.2, "Whose
+  tombstone counts"). It needs a key change, and its tombstone is signed by the committer, whom a
+  reader that opens its `sig` pair sees.
+- **A carried tombstone a reader cannot map** (decided by the owner on 2026-12-17, backlog 0.280
+  (a), after an industry benchmark of that day, in docs/research/reviews/, not in this mirror). A
+  reader that lacks the secret S that formed a third-party tombstone's `addr`, a gap reader before
+  its fill, cannot tell a forged one from an honest one: it reads both `Unmapped` and places neither
+  under a participant, so neither moves anything it shows, while every holder of that S sees a
+  wrong `addr` on a tombstone that passes `Writer` and not `Rejoined` as the server fault (15.2,
+  15.10.7) and the reader checks it again once a fill or a
+  later key gives it that S.
+- **An old dump and the retired claim secret** (backlog 0.184 (d)). The first manifest drops
+  `claimTagSecret` from the project payload and leaves no tag under it in the live database
+  (15.2.1), which closes the live path only: the keyring gives every member every earlier key
+  (15.10.2, 15.10.6), so a member who later holds a dump old enough to hold pre-manifest tags also
+  opens that dump's pre-manifest project payload and maps those tags to participants, as it opens
+  every earlier row; the manifest secret's own history is the same. MLS differs by design: a joiner
+  gets the current epoch only (RFC 9420 §3.2).
 - **Signers revoked later** (15.4.1). A version by a certificate a revocation later revoked counts
   only through a manifest written at or after the revocation; one that no such manifest lists stays
   unverified, out of balances, until its author keeps or discards it. A server that withholds the
   revocation from a device delays this for that device (15.10.9).
+- **Who becomes admin** (backlog 37.67 (c2)). The genesis lists its memberships in the order of the
+  server's stored `join_seq`, which no device can check, so whoever writes the genesis with the
+  server's order picks the heir among the genesis members, the server included. Memberships the
+  genesis omits, and an account back by an R4 re-join (15.8.4), start their instances by later
+  member entries and come after every named one. The server's report of a reset no longer steers
+  it: a listing only suspends, the suspended instance keeping its role and its place in the order,
+  and the new instance that ends its account's earlier one and its voucher are never heir (15.8.3,
+  backlog 37.78 (f) + (g)). A re-entry under a new identity key ends a running instance by vouch
+  only, by join tag only where its account is the only account member or under the key of the
+  account's last admin instance, so a holder of the current
+  key with a hostile server no longer steers the heir by forged join-tag re-entries (15.8.3,
+  decided by the owner on 2026-12-17, backlog 37.96 (i), after an industry benchmark of that day, in
+  docs/research/reviews/, not in this mirror). What stays: two colluding members with a hostile
+  server, one vouching for a forged key of each account started before the other's (shown, never
+  heir), make the other heir, until key transparency (backlog 25.8). A suspended instance stays
+  eligible and signs nothing while suspended, so a really reset member that never returns can
+  become the only admin, none acting, and no one can then remove her; the leave sheet steps over
+  such an heir by having the last admin name a successor first, so this stays only where the last
+  admin herself really resets or leaves by a path without that sheet (backlog 37.98 (s)). And a
+  really reset admin whose only fellow account member invites her back leaves the project with no
+  admin, the "Invite back" sheet saying so first (backlog 37.100 (e)): nobody then removes a member
+  or sets a role, while switches and `format` entries still work, the way out being an export and a
+  new project, as Keybase orphans a reset last admin's team. Likewise a really reset member whose
+  every fellow account member is suspended cannot re-enter by link under her new key, nobody being
+  able to vouch for her or remove them: her device says so in one line and offers the export and a
+  new project from the link's key, until one of them returns or key transparency (backlog 25.8)
+  (15.8.3, backlog 37.114 (e)).
+- **A removal in the server-fault state** (backlog 25.65 (d)). A pinned device in that state carries
+  its pinned secret into the new key and names no hash (8.5), so a removal it makes leaves the
+  removed member holding `claimTagSecret` until a later key change moves it, an exception to 25.60
+  (d), which moves it at every key change.
 
 ### 15.8 Questions answered
 
@@ -2697,11 +4219,12 @@ follow the list.
   deletion and withholding (15.7) for a device that has seen a later manifest; a fresh device
   accepts the first one it is served. Every key holder can compute the MAC, so it stops the
   server, not a member. Signed roster heads replace it once rows are signed. Every key change of
-  15.10, whatever its kind (a switch, a repair, a self-heal or a removal), writes the
-  manifest again in its own commit, MACed under the key derived from K_m, its epoch one above;
-  a device that holds K_m accepts no manifest MACed under an older key's derivation, so a removed
-  member cannot forge one between the key change and the next write (decided by the owner on
-  2026-12-08).
+  15.10, whatever its kind (a switch, a repair, a self-heal or a removal), moves the manifest to the
+  key derived from K_m (decided by the owner on 2026-12-08): a removal writes it again in its own
+  commit, its epoch one above, so a removed member cannot forge one between the key change and the
+  next write, and every other key change leaves the stored manifest as the anchor of 15.8.2 until
+  the rebuild it owes writes it at m (backlog 0.200 (b), 0.219 (d)); a device that holds K_m
+  accepts no manifest MACed under an older key's derivation but that anchor.
 - **Key commitment: adopted.** `commit = SHA-256("counted/v2/commit" || K || nonce)` is stored in
   each v2 pair and checked before decrypting, so "opens under K" means "was written under K"
   (14.2). It commits to the key only (CMT-1), not to the context: the slot and ids are bound by the
@@ -2767,7 +4290,9 @@ and nothing converts it. AAD `field("counted/v2/identity-key") || field(account 
 `serde_json` of `KeyWrap` ([`crypto.rs`](packages/ui/src/crypto.rs)) with `use` `identity`:
 `{"use":"identity","account":"<uuid>","key":"<b64url of the seed>"}`, unpadded. It names no epoch
 (decided by the owner on 2026-12-09, backlog 0.27): a password change rewrites only `amk_wrap` (7.5)
-and leaves the wrap as it is, and a compromise rotation replaces the master key, under which the old
+and leaves the wrap as it is, but at epoch 0, where the change first moves the account to a fresh
+master key and reseals every account blob under it (7.5), it reseals the wrap with them, and a
+compromise rotation replaces the master key, under which the old
 wrap no longer opens. Its reader is the strict one of the notation, not `open_wrap`'s (review
 2026-12-09): the bytes are exactly the writer's form, `use`, `account`, `key` in that order, the UUID
 in lower case, `key` canonical `b64url` of 43 characters; `project`, `epoch`, any other key, a key
@@ -2776,8 +4301,58 @@ identity public key the server serves for the account. **A wrap that is missing 
 a server fault** (review 2026-12-09): the device retries at each sync and never makes a new identity
 key while the account or a roster binds one; it makes one only when no identity public key is stored
 for the account. A mobile device also keeps the seed in its sealed store. The server stores the wrap
-and the account identity public key, 1,984 bytes, on the account, in clear, from its first write, and
-replaces both in the commit of a compromise rotation or a reset.
+and the account identity public key, 1,984 bytes, on the account, in clear, with `keys_sig` (9.2),
+from its first write, and replaces the three in the commit of a compromise rotation or a reset. An
+F2a build makes that first write (decided by the owner on 2026-12-22, backlog 0.564 (d), after an
+industry benchmark of 2026-12-19, in docs/research/reviews/, not in this mirror), so from the F2a
+build a compromise rotation, v1's one request included, and a reset carry the new key, its wrap
+and `keys_sig`, in the three fields of the reset request (`identityWrap`, `identityPublicKey`,
+`keysSig`, 15.2.1); v1's one request also carries the account's format entry signed again and the
+recovery record resealed and signed again under the new key, when the account has them (15.2.1,
+15.5.1). The first write is write-once: the server takes it only while no identity public key is
+stored for the account and refuses any other with 409 `IDENTITY_KEY_STORED` (decided by the owner on
+2026-12-22, backlog 0.604, after an industry benchmark of that day, in docs/research/reviews/, not in
+this mirror, a code of its own as `HISTORY_MOVED` is, since `ACCOUNT_KEY_CHANGED` means a master-key
+change to catch up with), so a device that loses that race reads the stored key, its wrap and
+`keys_sig` back and pins the key once read (below), as an etcd compare names the revision that won.
+The server checks `keys_sig` under the identity public key the same request carries, over the
+encryption keys it stores or the request writes (9.2), at the first write, in a reset request and in every commit
+that replaces the three, and refuses one that does not verify with 400 `SIGNATURE_INVALID`, as it checks
+F's (15.5.1) and Signal-Server checks each signed prekey against the stored identity key: a hostile
+server can skip the check, but an honest one so never stores a `keys_sig` every friend refuses.
+`retire_generation`, `restore_generation` and a reset's undo copy the key, its wrap and `keys_sig`
+with the master key they belong to, as they copy the recovery record (15.2.1): `retired_generations`
+holds the three as `accounts` does, all or none, so an undone reset or a restored generation never
+comes back with no key while own devices pinned one at its epoch (15.10.7 A5).
+**Old builds** (decided by the owner on 2026-12-22, backlog 0.602 (b+), after an industry benchmark
+of that day, in docs/research/reviews/, not in this mirror). Three requests change what the key
+binds and come from builds below F2a, still admitted, with none of the three fields: the password
+change at `amk_epoch` 0, which moves to a fresh master key, the compromise rotation's one request
+(7.5) and the reset request (15.2.1). On an account with an identity public key stored the server
+refuses each of them without the three fields with 400 `CLIENT_OUTDATED`, v1's answer to a request
+lacking a field, which every build since 2026-09-13 shows as "update the app"; on an account with
+none it takes them as v1 does. While a reset requested without the three fields is pending, it
+refuses the first write of an identity key with 403 `RESET_BLOCKS_KEY_CHANGE`, since the queued
+keys would orphan it 72 hours later; the device writes none and tries again at a later sync, once
+the reset has run or been cancelled. So an old build never leaves the wrap under a replaced master
+key, nor `keys_sig` over replaced encryption keys, the fault no F2a device may heal: a routine
+change past epoch 0 and a recovery keep the master key and are taken as before. Apple keeps ADP and
+Contact Key Verification off until every signed-in device meets the floor, and Signal's server
+refuses clients below a minimum version.
+
+**The account's own pin** (decided by the owner on 2026-12-22, backlog 0.550 (a), after an
+industry benchmark of 2026-12-19, in docs/research/reviews/, not in this mirror). A device of the
+account pins the pair (`amk_epoch`, identity key), the key being the one the identity wrap under
+the master key of that epoch gives, in the same local write as the epoch pin of 7.5 (15.10.7,
+"When a pin is written"). A higher epoch takes the key its wrap gives, the same key or a new one;
+a lower epoch is the account fault of 7.5 already; at the pinned epoch a different identity key is
+the account fault of 15.10.7 A5. The recovery record (15.2.1) and the account's format entry
+(15.5.1) verify under the pinned pair's key. A device pins a key it made only once the server
+serves it back as stored, so two devices that each make one at the first F2a sign-in never pin
+different keys. A device with no pin takes the pair from the wrap it opens, as on first sight. A
+device holding an own pin never makes the account's first identity key: an absent key at or above
+its pinned epoch is the account fault of 15.10.7 A5, the failure state IA5 allows, never a reason
+to make one (review 2026-12-22).
 
 **The project identity certificate**, the one structure the context `project-identity` signs, sits
 in the sealed part of each member entry of an account member (15.8.3):
@@ -2789,10 +4364,85 @@ pcert_sig = the composite signature over pcert by the account identity key, cont
 ```
 
 A device accepts a member entry's project identity key as the account's only if the sealed part
-opens, `pcert` parses and names the entry's project, account and key, and `pcert_sig` verifies under
-the account identity key it pinned for that account (9.2), or, on first sight, the one the server
-serves for it. A device that holds no key of the entry's epoch reads the entry's clear fields as the
+opens, `pcert` parses and names the entry's project, account and key, `pcert_sig` verifies under
+the account identity key the `pcert` names, and the chain below counts or holds that key for the
+entry: the key it pinned for that account (9.2) or one the chain reached, or, on first sight, the
+key the walk starts the chain at (backlog 0.660 (h)). A device that holds no key of the entry's epoch reads the entry's clear fields as the
 rest of a walk across a gap (15.10.4), and checks the certificate once it holds the key.
+
+**The pin moves along a chain** (decided by the owner on 2026-12-22, backlog 0.540 (a1), with
+0.603 (a+), 0.660 (h), 0.663 (ii+) with (r) and 0.666 (a+) the same day, after industry benchmarks
+of 2026-12-19 and 2026-12-22, in docs/research/reviews/, not in this mirror). From the F2b floor a
+device holds one pin per other account, a chain: the account identity keys it has taken for that
+account, in the order it first took them, each counted, held or moved from, and, for each instance
+of the account in a roster it walks, that instance's standing at the walk's head. Every honest walk
+so ends with each instance counted, held or closed, never refused (TLA+ `chain.tla`,
+`ch-h-links-undo-honest` and `ch-iip-compromise-honest`, in docs/research/, not in this mirror;
+undos with compromise rotations, lifts, the synced record and the record's `starts` not modelled):
+
+- **A key enters counted** by first sight (below), by 9.2, "The code matches" included, by a
+  counted revocation, or by a counted vouch. A counted revocation (15.8.4) moves the chain once, from
+  the replaced key, now moved from, to the key under which the continuing entry's `pcert_sig`
+  verifies, the continuing entry being the member entry of the same commit that continues the
+  instance, signed by the revocation's new project identity key, its `pcert` naming that key; a
+  continuing entry not so bound moves nothing. Two different successors of one key, from two
+  rosters, are a server fault (15.10.7 A5), a move repeated to the same successor being no move.
+- **A counted vouch opens a segment** (backlog 0.603 (a+)): a member entry that starts an instance
+  by a vouch that counts (15.8.3), its `pcert` naming a key the chain has never contained, opens a new
+  segment under that key, shown "X rejoined, key changed" (R3, 15.8.4), the voucher's act being
+  R4's human check, where the voucher's instance is counted on this device (a held voucher's vouch
+  opens a held key, below). Segments are not ordered across rosters: two vouches in two rosters each open
+  their own. A vouch opens no segment under a key the chain moved from (below).
+- **A key nothing traces is held** (backlog 0.660 (h)): a start under a key the chain lacks, past
+  the key first sight starts it at, that no revocation moved the chain to and no counted vouch opened (a genesis, a link join, R4's sole
+  member's join tag, backlog 0.662, or a start a hostile server forged), is walked, and its key
+  joins the chain held. The hold lifts by a counted vouch naming the key, its voucher's instance
+  itself counted on this device, by a counted revocation from it whose `c_P` a counted key bound, or
+  by "The code matches" (9.2); until then a later start under it is held too. A held instance's own
+  vouch, and a revocation whose authority only a held key bound, count in the roster as every entry
+  does (below) but give the chain only what they hold: the key they open or move to is held, so a
+  hold never lifts itself or another (review 2026-12-22).
+- **A key the chain moved from starts nothing new**, and three starts under it are not new
+  (backlog 0.663 (ii+) with (r)): one whose own instance carries a counted revocation of that key
+  to the chain's successor counts (r); one whose instance a counted revocation of that key lists
+  (15.8.4, "What a revocation cannot reach") counts; an unlisted one whose instance has ended at the walk's head is
+  held, unless its own roster moved from the key at an earlier position. Any other start under it
+  is refused, the server fault of 15.10.7 A5: an unlisted running or suspended instance, which is
+  the thief's late start the refusal is kept against, and a start after the move in the move's own
+  roster. A move the device holds from the synced record (9.2) alone, and has not verified in a
+  roster, refuses nothing: a start it would refuse is held until the device verifies that
+  revocation, then read again. A start that the second reading refuses is the A5 fault, shown,
+  and the entries the device counted under it meanwhile stay counted, as every walker counts
+  them: uncounting them would fork this device from the roster (backlog 0.736 (a)).
+- **An instance ended or suspended at the walk's head closes its segment**: its entries verify
+  under its own first `pcert` and the moves of its own revocations, and a held one keeps its key
+  held. An entry continuing an instance verifies under the key the chain held for that instance at
+  its position, so older entries still verify after a later move.
+- **The served key.** On first sight a walk starts the chain at the key of the first `pcert` it
+  verifies, and the key the server serves for the account is compared with the key of the account's
+  running, unsuspended instance in the roster walked; where the account has none there, the served
+  key enters counted as on first sight, and where none is served (a deleted account) nothing enters.
+  On a device that already holds a chain, and on first sight where the served key differs from the
+  running instance's, a served key the chain does not count is held as in 9.2, nothing boxed to it,
+  never a fault.
+- **What a hold is** (backlog 0.666 (a+)). A hold is the device's own and changes no walk: a held
+  instance's entries count for every walker as any member's, under the keys its own `pcert` and
+  device certificates give, every rule that applies to every instance applying (37.94 (b)'s
+  suspension, 37.96 (i), 37.55 (b), A5): its member entries, `device` and `leave` entries, its
+  vouches, removals, `role` entries, rotation entries and `format` entries, and its rows (15.4.1),
+  so every honest device computes the same membership, boxes and balances, with no forked view
+  (RFC 9750). What a hold withholds is what this device alone sends to that
+  key: no invitation box (9.1), "compare again" for a Verified pair (9.2), and R3's line "X's key
+  changed", each act on others the held instance signs (a vouch, a removal, a `role`, a key change)
+  shown on it as "by X, key not checked" until the hold lifts. Roster boxes follow coverage
+  (15.10.4): a held running instance's box keys are boxed as any member's, so a hold never meets
+  409 `BOXES_MISSING` (backlog 0.667), and its device certificates are in the device's own verified
+  roster (15.4.1, backlog 0.668).
+
+This pin is the friend pin of 9.2: a move or a counted segment ends 9.2's hold for a friend not
+marked Verified, a Verified friend or member shows "compare again" and gets no new invitation box
+until the code matches, and 9.2's hold stays for every change nothing above counts. What the hold
+leaves to a thief is a residual of 15.10.9 ("A thief's instance under a moved-from key").
 
 **The device certificate**, the one structure the context `identity` signs:
 
@@ -2830,30 +4480,189 @@ What is decided, byte for byte:
 ```
 k_manifest = HKDF-SHA256(salt = none, ikm = K_e, info = "counted/v2/manifest", L = 32)
 manifest   = field("counted/v2/manifest") || field(project id) || field(u32_be(e))
-             || field(u64_be(mepoch)) || field(u64_be(count)) || field(root) || field(ext)
+             || field(u32_be(s)) || field(u64_be(mepoch)) || field(u64_be(count)) || field(root)
+             || field(ext)
 mac        = HMAC-SHA256(k_manifest, manifest)                     // 32 bytes
 ```
 
 `count` is the number of entries and `root` the 32-byte root of their tree, both below; the entries
-themselves are not in the MACed bytes, the root commits to them.
+themselves are not in the MACed bytes, the root commits to them. `s` is the epoch whose key derives
+the manifest secret (below), at most `e`.
+
+**The manifest secret** (decided by the owner on 2026-12-14, backlog 0.152 (b) widened with 0.157
+(a) and 0.163 (c), after industry benchmarks of 2026-12-13 and 2026-12-14, in
+docs/research/reviews/, not in this mirror). Each project has one manifest secret, which every key
+holder of the project holds and the server never sees. Under three labels of its own it derives the
+key `k_entry` that MACs each entry's version hash (below), the key `k_claim` of the claim tag
+(decided by the owner on 2026-12-15, backlog 25.51 (a), after an industry benchmark of that day, in
+docs/research/reviews/, not in this mirror) and the key `k_addr` of the opening `k` of the address
+`addr` of the three membership slots' rows (decided by the owner on 2026-12-16, backlog 0.182 (b)
+and 0.183 (b), after an industry benchmark of 2026-12-15, in docs/research/reviews/, not in this
+mirror; `addr` a commitment over `k`, decided by the owner on 2026-12-16, backlog 0.185 (c), after
+an industry benchmark of that day). The secret is derived, never carried (decided by the owner on
+2026-12-16, backlog 0.172 (e), after an industry benchmark of that day, in docs/research/reviews/,
+not in this mirror):
+
+```
+S         = HKDF-SHA256(salt = none, ikm = K_s, info = "counted/v2/manifest-secret", L = 32)
+k_entry   = HKDF-SHA256(salt = none, ikm = S, info = "counted/v2/manifest-entry", L = 32)
+k_claim   = HKDF-SHA256(salt = none, ikm = S, info = "counted/v2/claim-tag", L = 32)
+k_addr    = HKDF-SHA256(salt = none, ikm = S, info = "counted/v2/membership-address", L = 32)
+claim_tag = HMAC-SHA256(k_claim, field("counted/claim-tag") || field(project id) || field(E))
+k         = HMAC-SHA256(k_addr, field("counted/v2/membership-address") || field(project id)
+                        || field(E) || field(A))                          // sent, never stored
+addr      = SHA-256(field("counted/v2/membership-commit") || field(project id)
+                    || field(claim_tag) || field(A) || field(k))
+address   = (slot, A, addr) // claim-label, payment-copy, badge-copy; E the participant's entity id,
+                            // A the account id, 16 bytes each; A dropped from a tombstone's
+                            // address at the F2b floor (15.2, backlog 0.179 (a))
+```
+
+S is the manifest secret and K_s the key of epoch s, the epoch of the project's first manifest or
+of the last request that rebuilt its set (below). No label equals an info string SPEC uses
+elsewhere; `k_addr`'s info repeats its HMAC message's label, as `k_manifest`'s does, and the claim
+tag's message label stays v1's `counted/claim-tag`, under a key no `claimTagSecret` equals, so a v1
+tag and a v2 tag never collide. MLS derives every value of an epoch from one secret under distinct
+labels (RFC 9420 §8), Signal's group parameters and Keybase's per-team keys come from one labelled
+derivation each, and WhatsApp names the key in use at each mutation, as s names it here.
+
+The claim tag stays over E alone (backlog 25.51 (a)): it is the claim's one identifier for the
+server's one-account-per-participant check, invitations, reminders and badge signatures, and the
+claim tag of 15.2.1 under `claimTagSecret` is retired at the project's first manifest, whose request
+restages every claim's tag under `k_claim` (15.2.1, participant-tag.md §8). `addr` is no longer the
+claim tag, which amends 25.51 (a)'s "`h` = claim tag" and keeps its reason: both come from the one
+secret and move together at every rebuild, so neither survives a move the other follows. `addr` hashes the account, so each account's rows about a participant have their own
+entry `key`, and a participant one account claimed and then unclaimed, left or was reset from
+leaves its tombstone at that account's `addr` alone: another account's claim of it is a creation
+at its own `addr`, and the collision the claim tag as address made (backlog 0.182) does not arise,
+as Matrix and Signal key each member's state by the member and WhatsApp names each record by its
+own index MAC. The slot sits in the address and in the entry beside `addr`, not in the hash, so one
+`addr` names an account's three rows about E, which the server already links through their account
+id. `addr` never equals a claim tag, so no stored address ties two accounts to one participant
+(15.6). The label of `k` is `counted/v2/membership-address`, which is also `k_addr`'s info (backlog
+0.172 (e)), written in the HMAC input as the claim tag writes its own; these bytes are
+fixed before step 1b, as the one-id entry's are (15.5 step 1).
+
+**The server checks the address and keeps no opening** (backlog 0.185 (c)). `k` is 0.182
+(b)'s HMAC, unchanged, and `addr` hides it under SHA-256 beside the claim tag of E and the account
+id, two values the server holds for the row's account (`account_projects.claim_tag`, 15.2). Each
+creation in the three slots, each row the first manifest moves into them, each live row a
+rebuild or a provisional set applying a kept list re-addresses (backlog 0.351 (a)) and, from the
+F2b floor, each live write over a tombstone (15.2, backlog 0.190
+(a)) carries `k`, from which the server recomputes `addr` and checks it against
+the row's account and that account's claim tag once the request is applied, keeping no `k` (15.2,
+the server's checks below); from the F2b floor a tombstone over a tombstone outside a key change's
+commit carries `k` too, with the claim tag its `addr` opens with, checked against the session's
+account (15.2, backlog 0.201 (a)). Without `k` nobody but a key holder computes `addr`, so a dump, which
+holds the claim tags and the addresses but no `k`, cannot test an address against a tag, and 0.183
+(b) holds; a request the server logs gives it `k` for that account's current claim alone, the
+address it already stores beside that account, or, for such a tombstone, for a claim the account
+held, with its tag, which the server held while that claim lasted. A key holder reaches another account's `addr` only
+by a SHA-256 second preimage over that account's tag and id, which keeps its 128-bit margin against
+a quantum attacker. Its label, `counted/v2/membership-commit`, and its bytes above are confirmed
+by backlog 0.172 (e) and frozen before step 1b, with the vectors of §16.
+
+**When the secret moves** (decided by the owner on 2026-12-16, backlog 0.172 (e) with 0.191, after
+an industry benchmark of that day, in docs/research/reviews/, not in this mirror; made a must at
+every key change by the owner on 2026-12-17, backlog 0.199 (a), after an industry benchmark of that
+day, in docs/research/reviews/, not in this mirror). It moves only by
+a rebuild of the set (below), which sets s to the project's current epoch m, so S then derives from
+K_m. Every key change must move it: a staged rewrite's
+commit, a removal's or a plain one's (backlog 0.320 (a)), rebuilds the set itself, its freeze holding the rows (15.10.6), while every other key change
+(a switch, a compromise's switches included, a repair, a self-heal) keeps it in its commit, which
+writes no manifest and no listed row, the stored manifest staying the anchor of the window (below,
+"The window after a self-heal"; decided by the owner on 2026-12-17, backlog 0.219 (d), after an
+industry benchmark of that day, in docs/research/reviews/, not in this mirror), unless it closes a
+window already open (below), and owes a staged rebuild at m, which follows it, its committer
+making it at once when it is a bridge, as a committer that holds the anchor's key and the
+current one and accepts the anchor is (below, backlog 0.173 (d), 0.229 (b)), as v1 moves `claimTagSecret` at every key
+change (backlog 25.60 (d)); inside
+that window every key change owes the window's one rebuild at the current epoch, which a key
+change by a bridge, a member's device that holds the anchor's key and the current one and accepts
+the anchor, makes in its own commit (below, "The window after a
+self-heal", backlog 0.213, 0.229 (b)). The rule names no kind, since
+a reader cannot tell a compromise's switch from a plain one by its rotation entry, and a key change
+that ends no instance needs no kind of its own to move it, a staged rewrite that ends none being
+signed as a removal entry naming no live instance (15.8.3, backlog 0.188); since every key change
+owes one, a rebuild tells nobody why a key changed. The signal of an owed rebuild, in every
+project, one whose roster binds no `c_P` included, is the stored manifest's e below the project's
+epoch, which every key change but a staged rewrite leaves (below, "The window after a self-heal", backlog
+0.219 (d)), on both sides of the F2b floor, a device below it taking the entry the server serves
+just above the anchor by its clear `kind` byte, as check 4 takes the keyring's listing (backlog
+0.253 (b)), and refusing an anchor below its keyring head's `live` (backlog 0.296 (c), "Switch, then
+rebuild" below); s below e, on both
+sides of the F2b floor, in a manifest a device accepts, under its
+`mac`, which no honest commit leaves since 0.219 (d), is read as one too: at rest s = e, and there
+is no marker to withhold (backlog 0.199 (a)). The server keeps s as
+stored in every request but two: a project's first manifest, whose s must be the stored
+`key_epoch`, and a rebuild, whose s must be the `key_epoch` the request leaves stored and above the
+stored s (the server's checks below), a provisional set included, while a rebuild that confirms a
+provisional set at the set's own epoch keeps it (below, backlog 0.210 (ii'), 0.222 (c)); so a
+plain write cannot move the secret, and at most one rebuild follows a key change, with no number to
+cap. A device reads s from a manifest it accepts, refuses one whose s is above its `e`, opens K_s
+from its keyring (15.10.2), checked against V_s from the F2b floor, and derives S; every entry it
+compares verifies under `k_entry`, and a manifest whose s it cannot open leaves the project as a key
+it lacks does (15.10.3). From the F2b floor every rotation entry binds the s in force once its
+commit applies by the form of its last field, the 4-byte form its value and the empty or 32-byte
+form the entry's own m, whatever the project's state when a device reads it (15.8.3, decided by
+the owner on 2026-12-17, backlog 0.198 (a), after an industry benchmark of that day, in
+docs/research/reviews/, not in this mirror), and a device refuses, as a refused manifest, a manifest
+at an epoch e that has a counted rotation entry whose s is neither the one that entry binds nor e
+itself, a rebuild after that entry. The server cannot change a signed entry's form, so an entry of
+the wrong form needs a hostile signer and a server that skips its check (15.8.3); it binds the
+highest s at its m, and a device that holds K_m and refuses a manifest only for this mismatch, its
+`mac` and its pin holding, rebuilds at m ("Switch, then rebuild", below) rather than staying in the
+server-fault state: the wrong form only forces the rebuild every key change owes, and never keeps
+an old secret. The value is checked too (decided by the owner on 2026-12-17, backlog 0.227 (c) +
+(a), after an industry benchmark of that day, in docs/research/reviews/, not in this mirror): the
+server refuses a 4-byte s other than the s its commit leaves stored, and every reader refuses as
+malformed an entry whose s is above its m and a removal whose s is not its m (15.8.3), so a wrong
+value, too, needs a hostile signer and a server that skips its check, and then, below m, forces
+that rebuild and, inside a window, moves which entry closes the ended instances' rows (15.8.3,
+"The closer is a commit that writes them"). The entry at the epoch of the project's first
+manifest, written before it in the v1 form, binds that epoch, which is the s the server requires of
+a first manifest (below). No
+committer can name a secret no device derives, the server's check binds a move to a rebuild, and an
+ordinary write cannot touch it. The key that seals rows still never MACs: `mac` stays under
+`k_manifest`, from K_e. MLS moves every value of an epoch only by a commit (RFC 9420 §8); TUF replaces
+a delegated key without touching the hashes it covers (specification §6.1), and CloudKit re-wraps one
+layer at a key change.
 `e` is the key epoch whose key `K_e` derives `k_manifest`, so the key that seals rows never MACs.
 `mepoch` starts at 1 and moves by the counter rule of 15.4 (stored < new <= stored + 2^16, honest
 writers stored + 1), the server checking it as it checks `rev`, with one counter per project for
-its compare-and-swap whatever the epoch. Every key change of 15.10, whatever its kind, writes the
-manifest again in its own commit at the new epoch m, MACed under the key derived from K_m, `mepoch`
-one above. A device accepts a manifest only if `mac` verifies under the key derived from the key of
-the epoch the device holds as current, `e` is that epoch, the project id is its own, it parses, and
+its compare-and-swap whatever the epoch. A removal (15.10.6), and a key change by a bridge that
+closes the window (below, "The window after a self-heal"), writes the manifest again in its own
+commit at the new epoch m, MACed under the key derived from K_m, `mepoch` one above; every other key
+change writes none in its commit, and the rebuild it owes writes it at m (below, backlog 0.219
+(d)). A device accepts a manifest only if `mac` verifies under the key derived from the key of
+the epoch the device holds as current, `e` is that epoch (while the window after a self-heal is
+open, the anchor's epoch below it, whose key the device then holds too and under which `mac` then
+verifies, below), the project id is its own, it parses, and
 the pair (`e`, `mepoch`) is not below the pair it pinned for the project, pairs compared
 lexicographically, `e` first: within one epoch `mepoch` never goes down, and a manifest at a higher
 verified epoch beats any `mepoch` pinned under an older one. Every client, the web included, pins
-for each project the (`e`, `mepoch`, `mac`) of the highest manifest it accepted; at an equal pair a
-manifest with another `mac` is a fork and is refused. The pair stops a poisoned pin (review
+for each project the (`e`, `mepoch`, `mac`) of the highest manifest it accepted, and that manifest's
+`ext`, which tells whether it carried a provisional set's copy (15.8.2, backlog 0.237); at an equal pair a
+manifest with another `mac` is a fork and is refused. The pin is written in the same local write as
+the manifest and the rows it checked (15.10.7, "When a pin is written", backlog 0.530 (b')). The pair stops a poisoned pin (review
 2026-12-11): a removed member who holds K_e could MAC a manifest at e with `mepoch` 2^63 - 1 while
 the server withholds the rotation, and a pin on `mepoch` alone would then refuse the honest
 manifest at m for good; under the pair, the first manifest at m that verifies replaces it. A
 manifest whose `e` is above the epoch the device holds as current is neither accepted nor refused:
-it waits until the device follows the key change (15.10.4), and is checked then. Any other
-manifest is refused.
+it waits until the device follows the key change (15.10.4), and is checked then. A manifest at an
+epoch below the device's current one, while the window after a self-heal is open (the counted
+rotation entry just above that epoch not a removal, a self-heal until backlog 0.219 (d), and every
+counted rotation entry above it binding the s the manifest carries, 15.8.3; below the F2b floor the
+entries the server serves, by their clear `kind`, backlog 0.253 (b), and the manifest's epoch not
+below the `live` of the device's keyring head, backlog 0.296 (c), "Switch, then rebuild" below), that the device cannot check for want of that
+epoch's key is neither accepted nor refused either: the device shows the project as waiting for a
+member to check the list again, not as a server fault, until a manifest that closes the window
+arrives (below, "The window after a self-heal", backlog 0.200 (b), 0.212). Neither the acceptance
+nor the waiting goes below what the device pinned: an anchor whose pair is below the higher of its
+pin and its floor, or at it with another `mac`, is refused as a rollback or a fork whether or not
+the device holds K_{e_M}, since a rebuild writes no rotation entry and only the pin shows one landed.
+Any other manifest is
+refused.
 
 **A refused manifest** (review 2026-12-11). A device that holds no pin for the project and refuses
 the manifest served, or is served none, treats the rows as 15.7 says for a project without a
@@ -2869,16 +4678,85 @@ chosen row from a device that pinned a later `mepoch` by serving it a refused li
 manifest's `ext` is an extension map of 15.5.2. A device checks its form with the rest of the
 manifest, but reads its flags only once every check above holds: it parses, the project is its
 own, `e` is its current epoch, `mac` verifies, and the pair is neither below its pin nor a fork. Only
-then does an unknown entry with flags 2 count: the manifest is not accepted, nothing is pinned, and
+then does an unknown entry with flags 2 count: the manifest is not accepted, no pin moves, and
 the device shows "update the app", in place of the server fault when it holds a pin. Its rows stay as
 a refused manifest leaves them: as 15.7 says with no pin; with one, the state above (pins kept,
-nothing written, rows unchecked flagged). Any other refusal stays a server fault on a pinned device.
+nothing written, rows unchecked flagged). Any other refusal stays a server fault on a pinned device
+that keeps no floor (below).
+**The state sticks** (decided by the owner on 2026-12-14, backlog 37.62 (a), after an industry
+benchmark of that day, in docs/research/reviews/, not in this mirror): the device keeps for the
+project a floor, that manifest's (`e`, `mepoch`, `mac`) and its `ext`, which tells a later build
+  whether that manifest carried a provisional set's copy (15.8.2, backlog 0.237), beside its pin, and the update state. From
+then on it checks a served manifest against the higher of its pin and its floor: a manifest below
+the floor is a server fault and another `mac` at the floor's pair a fork, so a server serving the
+older manifest again cannot end the state, which ends only at an accepted manifest at or above the
+floor with no unknown flags-2 entry. TUF persists each file once its own checks pass, before the
+next is read, and keytrans keeps the last tree head it saw; a key holder who poisons the floor gets
+nothing a raised pin does not already give it (15.7).
+**Another refusal in the update state** (decided by the owner on 2026-12-16, backlog 37.64 (ii)
+(c), after an industry benchmark of that day, in docs/research/reviews/, not in this mirror). While
+the device keeps a floor, "update the app" stays the state shown and its one action, and every
+refusal other than a newer writer's (a manifest below the floor, a fork at it, a `mac` that does not
+verify, a list or delta refused, or none served) adds the server fault of 15.10.7 beside it, with
+the fault's evidence kept: the floor counts as a pin for which refusals are faults, with no pin
+held too. The rows stay as the update state left them, with a pin the state above, with a floor
+alone as 15.7 says with no pin, and no refusal changes them. "Ask for link" is not offered while
+the floor stands, since a replacement from a new link drops the floor; once the app reads the
+manifest, a fault still there is the plain server fault. Signal and WhatsApp keep "update required"
+whatever the server sends next, and TUF, Certificate Transparency, Sigstore and Go's checksum
+database report a rollback or a fork; only both together keep the server from choosing the banner.
 The order makes "update the app" a key holder's word, since the server cannot forge `mac`, as JOSE
 requires `crit` to be integrity protected (RFC 7515 §4.1.11); a removed member holding an older K_e
 is refused at the epoch check first. X.509, JOSE `crit` and TUF refuse what they do not understand,
 and Signal and TUF name that cause apart from tampering. An unknown entry with flags 1 makes the
 project read-only once the manifest is accepted, as 15.5.2 says for "anywhere else"; flags 0 is
-skipped. `check_manifest` and `on_refusal` in [`v2_manifest.rs`](packages/ui/src/v2_manifest.rs).
+skipped. `check_manifest` and `on_refusal` in [`v2_manifest.rs`](packages/ui/src/v2_manifest.rs),
+`on_refusal` giving `UpdateApp` for a newer writer, `UpdateAppAndServerFault` for any other refusal
+while a floor is kept, `ServerFault` with a pin alone and `AsWithoutManifest` with neither.
+
+**The manifest's extension types** (decided by the owner on 2026-12-17, backlog 0.222 (c), after an
+industry benchmark of that day, in docs/research/reviews/, not in this mirror). Three types, fixed
+before step 1b, carry a provisional re-anchor and its confirmation ("The window after a self-heal",
+below):
+
+```
+1 provisional, flags 2: pending || pending || ...          // one per unconfirmed anchor
+    pending = u32_be(e_A) || digest || u32_be(e_P) || u64_be(mepoch_P) || eid_H       // 64 bytes
+2 claims-at,   flags 2: u32_be(s_claim)                                               // 4 bytes
+3 confirmed,   flags 0: u64_be(n) || chain_n                                          // 40 bytes
+digest    = SHA-256(field("counted/v2/anchor-copy") || field(project id)
+                    || field(anchor manifest) || field(anchor mac))
+k_provisional = HKDF-SHA256(salt = none, ikm = K_{e_A}, info = "counted/v2/provisional-confirm", L = 32)
+tag       = HMAC-SHA256(k_provisional, field("counted/v2/provisional-confirm") || field(project id)
+                        || field(digest) || field(u32_be(e_P)) || field(u64_be(mepoch_P))
+                        || field(mac_P))
+record    = u32_be(e_A) || digest || u32_be(e_P) || u64_be(mepoch_P) || tag             // 80 bytes
+chain_0   = 32 zero bytes
+chain_i   = SHA-256(field("counted/v2/confirmed-chain") || field(chain_(i-1)) || field(record_i))
+```
+
+e_A is the epoch of the anchor an element names (e_M below), `anchor manifest` its MACed bytes
+above and `anchor mac` its `mac`; P is the provisional manifest the element was written in, e_P and
+mepoch_P its `e` and `mepoch`, mac_P its `mac`, and eid_H the 16-byte entity id of the history entry
+P's request creates, whose `ext` names the same anchor (15.2.1), which the server cannot check and a
+reader checks before it names a writer ("Every reader" below). s_claim is the epoch whose key
+derives `k_claim` and `k_addr` while the type stands, the anchor's s (backlog 0.228 (d)); n is the
+number of records, at least 1, and chain_n the hash over all of them in order. Type 1 is a non-empty
+multiple of 64 bytes, its elements strictly ascending by e_A, each e_P above its e_A and at most the
+manifest's `e`; type 2 is 4 bytes, s_claim at most the manifest's s; type 3 is 40 bytes; any other
+form is malformed. The **anchor's copy**, below and in 15.7, is the anchor manifest and its `mac`,
+which the server keeps under the digest and serves; only the digest rides in `ext`, so a provisional
+set over a flagged anchor adds 64 bytes, never a copy within a copy. The tag binds mac_P, so the set
+the confirmer checked; `k_provisional`'s info repeats its message label, as `k_manifest`'s does, and no
+label equals one SPEC uses elsewhere. Type 3 changes how nothing reads, so it has flags 0. MLS
+proves a member's part in a prior epoch by a key of that epoch (RFC 9420 §8.4) and signs the state
+a joiner takes (§12.4.3.1); Signal's group server sets each change's source from a checked
+credential; here the history entry's sealed `sig` pair names the writer, the token proves the old
+key to the server and the tag proves it to readers. `Provisional`, `Pending`, `anchor_digest`,
+`k_provisional`, `chain`, `check_record`, `check_kept`, `check_copy`, `check_mirror`,
+`check_not_below`, `Served`, `names_writer` and `names_confirmer` in
+[`v2_manifest.rs`](packages/ui/src/v2_manifest.rs) are the reader's and the bridge's side, which
+no build calls yet (§16 "A provisional set").
 
 **Entries** (decided by the owner on 2026-12-09, backlog 0.28). The manifest travels in clear and is
 written with every v2 write of a listed slot (below), in its request. There is one entry for every
@@ -2886,11 +4764,21 @@ live row of a listed slot, `history` rows included, and every tombstone:
 
 ```
 entry = field(slot) || field(id_1) || ... || field(id_n) || field(u64_be(rev))
-        || field(HMAC-SHA256(k_manifest, version_hash)) || field(u16_be(fmt))
+        || field(HMAC-SHA256(k_entry, version_hash)) || field(u16_be(fmt))
 ```
 
 `slot` is in ASCII and its ids are as many as the slot has (15.2): the server keeps checking counts,
-ids and `rev`, and learns no version hash it could test against a guessed payload.
+ids and `rev`, and learns no version hash it could test against a guessed payload. `k_entry` is the
+manifest secret's (above), not `k_manifest`, so an entry outlives every key change that keeps the
+secret (backlog 0.163 (c)). For `claim-label`, `payment-copy` and `badge-copy` the one id is
+`addr`, 32 bytes, in the place the AAD gives the participant's entity id (backlog 0.152 (b) widened,
+0.182 (b)), so their entry is
+`field(slot) || field(addr) || field(u64_be(rev)) || field(MAC) || field(u16_be(fmt))` and its `key`
+the hash of `field(slot) || field(addr)`: no entry names the participant or the account, whose id
+sits only in a live row's server address (15.2; decided by the owner on 2026-12-15, backlog 0.177
+(a), these bytes fixed before step 1b, 15.5 step 1; the one id `addr` decided by the owner on
+2026-12-16, backlog 0.182 (b)). An all-zero `addr` is malformed, as a nil entity id is (decided by
+the owner on 2026-12-18, backlog 0.152).
 `version_hash` is that of 15.4.1 for the version the row holds: of its signed M for a v2 version,
 of its M_u for a v1 version (`fmt` 1) not yet converted, so every listed row has one from the
 project's first manifest on (decided by the owner on 2026-12-13, backlog 0.144 (a)). A v1 row's
@@ -2900,6 +4788,8 @@ M of 15.4.1: an entry of a slot without `rev`, such as `history`, has no such fi
 given a `rev` of 1, its MACed version hash pinning its one version (decided by the owner on
 2026-12-11, backlog 0.142 (a)). An entry never leaves the set: a delete writes the row's tombstone
 in its own slot under its ids (15.2.1), so the row's entry changes in place and `count` only grows.
+The one exception is a rebuild, which moves the manifest secret and rebuilds the set under a rule
+the server checks ("A write", below).
 
 **A v1 row with no entity id** (decided by the owner on 2026-12-13, backlog 0.147 (a), after an
 industry benchmark of that day, in docs/research/reviews/, not in this mirror). A `participant`,
@@ -2926,7 +4816,7 @@ change deletes, its row deleted, if ever, only by a tombstone in its own slot:
 | `participant` | yes | never deleted |
 | `expense`, `rule` | yes | deleted only by their tombstone (15.2.1) |
 | `history` | yes, with no `rev` field (backlog 0.142) | never edited or deleted |
-| `claim-label`, `payment-copy`, `badge-copy` | yes, under their two ids; how an entry names the participant without telling the server which account claims it is open (backlog 0.152), and until it is decided `v2_manifest::LISTED` leaves them out, holding the other five | rows the project keeps, off the membership row (15.2, backlog 0.145 (b)); each ended only by its tombstone, written by its account at a leave, an unclaim or an unsharing, or in a key change's commit for a member removed or gone |
+| `claim-label`, `payment-copy`, `badge-copy` | yes, under `addr` alone (backlog 0.152 (b) widened, 0.177 (a), 0.182 (b)), read from the F2a build on (15.5 step 1, backlog 0.158 (a)); `v2_manifest::LISTED` holds all eight, these three's `Entry` naming `addr` (`Id::Addr`) | rows the project keeps, off the membership row (15.2, backlog 0.145 (b)); each ended only by its tombstone, written by its account at a leave, an unclaim, an unsharing or with its deletion request (backlog 0.166 (a)), or in a key change's commit for a member removed or gone |
 | `member-key` | no | on the membership row (`account_projects`), written again at each epoch; from the F2b floor the signed box-key records of 15.10.4 carry what a device trusts |
 | `sig` | no | travels with its blob, bound to it through the version hash (15.4.1) |
 | `roster-sealed` | no | the roster chain orders and binds it (15.8.3) |
@@ -2934,12 +4824,15 @@ change deletes, its row deleted, if ever, only by a tombstone in its own slot:
 
 Slots under any key but a project key are in no manifest. A write of unlisted slots alone carries no
 entry and no manifest and leaves the stored manifest as it is; a key change's commit writes the
-manifest again whatever else it writes (above). A write of a claim label, a payment-method copy or a
+manifest again only when it is a removal's or closes the window (above, below, backlog 0.219 (d)). A write of a claim label, a payment-method copy or a
 badge copy is a write of a listed slot and carries its entry and the manifest; `PUT
-/api/v1/auth/payment-methods`, which writes the account's copy in every project it holds, carries
-the entries and a manifest with its `expected_mepoch` for each project it writes into, applied in
-all of them or in none, a stale one answered as below (backlog 0.145 (b)). Since no listed row
-leaves otherwise, `count` only grows and no delta ever has to carry a removal.
+/api/v1/auth/payment-methods` and `PUT /api/v1/distinctions`, which write the account's copy in
+every project it holds, write each project's copy apart, with its entry and that project's manifest
+and `expected_mepoch`, never all or none, a stale one answered as below and that project's copy
+left pending (15.2, backlog 0.145 (b), 0.161 (a)). Since no listed row leaves otherwise, `count`
+only grows and no delta ever has to carry a removal; a delta never crosses a rebuild, whose new keys
+replace the three membership slots' old ones: one asked from below it is a whole list ("A read",
+below, backlog 0.173 (d)).
 A whole list, as served, is the entries strictly ascending by `key` (below), the 32 bytes compared
 as one unsigned big-endian integer, each entry once, which is the
 order in which an in-order walk of the tree meets its leaves: a reader builds the tree from it in
@@ -2980,7 +4873,7 @@ a SHA-256 collision; a list that holds them is refused as malformed, as is any d
 beside its root (§4.10), so a reader and the server compare it before hashing. SHA-256 and
 HMAC-SHA256 keep their 128-bit margin against a quantum attacker.
 
-**A path.** For one key, the server can serve the way down to it:
+**A path.** For one key, the way down to it, which no route serves (backlog 0.588 (b)):
 
 ```
 path   = field(x) || field(s_0 || s_1 || ... || s_(d-1))        // entry x, its leaf at depth d
@@ -3004,56 +4897,799 @@ writes, new or changed, and no other; the new manifest with `count`, `root` and 
 The writer computes `root`
 over the entries of the manifest at `expected_mepoch` with its own applied. A device that keeps the
 entry list (mobile, the F2a plan, 2g) computes it from that list. A device that keeps none (the web)
-first takes from the server, for exactly the keys of the write it is about to send, a `path` for
-each key the tree holds and an `absent` for each new one, and checks each against the `root` of a
-manifest it accepts at `expected_mepoch`, refusing to send on a way that does not hold; it builds
-the part of the tree those ways cover, every other subtree held as its hash, applies its entries
-and hashes it again. A key change of 15.10 changes `k_manifest`, so every entry's MAC and every
-leaf: its commit carries every entry, and the server hashes the tree again from them alone, as it
-does for a project's first manifest, which names no `expected_mepoch` and carries `mepoch` 1, as a
-creation names no `expected_rev` and carries `rev` 1 (15.4). A device that holds a pin for the
-project never writes a first manifest.
+computes it from the whole list its last sync served, held in memory, a 409's delta applied to it
+(decided by the owner on 2026-12-22, backlog 0.588 (b), 15.8.2 "The web writer's root"), and asks
+for no `path` or `absent`. A key change of 15.10 changes `k_manifest`, so the manifest's `mac`, and no
+entry by itself: a commit that keeps the manifest secret, every key change's but a staged
+rewrite's and a bridge's that closes the window, carries no entry and no manifest and reads no row
+(15.10.5, backlog 0.219 (d)), the stored manifest staying the anchor (below, "The window after a
+self-heal"). **A staged rewrite** is a removal or a plain staged rewrite, 8.5's "Change the project
+key", a key change that removes nobody and reseals every row as a removal does (decided by the
+owner on 2026-12-18, backlog 0.320 (a) with 0.188, after an industry benchmark of that day, in
+docs/research/reviews/, not in this mirror): in a manifested project the plain one writes the
+manifest at its m in its commit as a removal does, rebuilding the set and restaging the claims
+there, and is never refused as a listed write without a manifest; its head raises `live` to m
+(15.10.2) and its rotation entry is of kind removal, ending no instance (15.8.3). So its anchor is
+at `live`, which 0.296 (c)'s rule and the acceptance rule's removal case both take, where a commit
+that left the manifest at n would be refused on both sides of the floor and freeze the window; TUF
+never moves its trusted mark without the metadata it names. A request that moves
+the secret, a staged rewrite's commit, a staged rebuild after a key change, or a key change that closes
+the window after a self-heal in its commit (below), **rebuilds the set**:
+it sets s to the project's current epoch m and so every entry's MAC changes
+and every live row of the three membership slots takes its new `addr`, re-addressed (15.2), the
+rebuilder mapping each account's one live row per slot by that account's claim: E the claim's
+participant, the new `k` computed from E and the A of the row's live address (backlog 0.182 (b)),
+the new `addr` from the claim's restaged tag, A and that `k`, and the `k` carried for the server's
+check (backlog 0.185 (c)), so a junk row a member wrote with a wrong `k` moves onto that member's
+own new `addr` and no two rows meet, and every member's live row has a claim to map by, since no
+member account keeps one without a claim tag (15.2, backlog 0.189 (a)), a row marked as an
+earlier membership's at its account's join excepted (below); while a
+tombstone of these slots keeps its `addr`, its entry carried with only its MAC renewed under the new
+`k_entry`, so the rebuilder never needs the account id of an ended row (decided by the owner on
+2026-12-15, backlog 0.177 (a), as TUF replaces a key without touching what it covers and an MLS
+blank leaf has nothing to re-key), and so does the live row of an account that holds no membership
+of the project once the request is applied, or that its account's join marked as an earlier
+membership's (15.2, backlog 0.224 (b)), carried with no `k` (15.2, decided by the owner on
+2026-12-17, backlog 0.211 (v), amending 0.189 (a)'s "every live row a rebuild meets maps by its
+claim"), so the request
+carries every entry and the server hashes the tree again from them alone, as it does for a
+project's first manifest, which names no `expected_mepoch` and carries `mepoch` 1, as a creation
+names no `expected_rev` and carries `rev` 1 (15.4). A rebuild reads every listed row's plaintext,
+`history` included (below, "History in pages"), since each entry MACs a version hash over it.
+**A row it cannot open is carried** (decided by the owner on 2026-12-17, backlog 0.210 (xi), after
+an industry benchmark of that day, in docs/research/reviews/, not in this mirror): for a listed row
+whose ciphertext the rebuilder cannot open, junk a key holder wrote or a row under a key it lacks,
+which every rebuilder may, a provisional set's writer, a bridge and a staged rebuilder alike,
+whatever gaps its keyring has (15.10.2; decided by the owner on 2026-12-17, backlog 0.223 (b) with
+0.229 (b), after industry benchmarks of that day, in docs/research/reviews/, not in this mirror),
+and, as amended by backlog 0.396 (i), for a row on the set-aside list whose bring-back has not yet
+held, opened or not (15.10.6), the new entry keeps the stored entry's `rev` and `fmt`, under
+its slot and ids after any re-addressing, and its MAC field is
+`HMAC-SHA256(k_entry, field("counted/v2/carried-entry") || field(stored entry))` under the new
+`k_entry`, binding the stored entry, whose own MAC a holder of the earlier S checks against the row.
+An entry carried again binds the stored entry as served, itself a carried one, so each carry binds
+the one before it and the chain ends at the entry the row was last written under, 0.210 (xi)'s form,
+which 0.223 (b) keeps; the server keeps each entry a carried one binds, entries it stored, for the
+rows whose chain it keeps (below, "Which chains the server keeps"), and serves that chain with the
+row. **A sealed entry** (decided by the owner on 2026-12-18, backlog 0.331 (d), after an industry
+benchmark of that day, in docs/research/reviews/, not in this mirror): a first manifest has no
+stored entry to carry, so for a listed row its writer cannot open, 8.5's junk or a row a removal
+set aside (15.10.6), it writes an entry with the row's slot, ids, `rev` and `fmt` whose MAC field
+is `HMAC-SHA256(k_entry, field("counted/v2/sealed-entry") || field(slot) || field(id_1) || ... ||
+field(id_n) || field(u64_be(rev)) || field(SHA-256(stored)))`, `stored` being `field(ct_bytes) ||
+field(nonce)` of the row's pair as the server stores and serves it, as the keyring hash takes a page
+(15.10.2): for a v2 pair the decoded `ct` and `iv` after their marker (15.1), for a v1 pair its `ct`
+and `iv` decoded as 5.1 reads them; for a v2 row, by its marker and not by what is served, followed
+by `field(sig_ct_bytes) || field(sig_nonce)` of its `sig` pair (15.4.1), decoded as a v2 pair
+(15.1), and for a v1 row by nothing (decided by the owner on 2026-12-19, backlog 0.356 (b), after
+an industry benchmark of that day, in docs/research/reviews/, not in this mirror): a v2 row of a
+listed slot always has one, one served without it being unreadable (15.4.1), and a v1 row none, so the entry binds the stored unit a removal stages (15.10.6, backlog 0.316 (a)) and with it
+`sig_plain`, its author, kind, `parent`, `roster_head` and `ext`; a server that strips the `sig`
+pair at sealing time only denies a row it could deny anyway, and one that swaps in a re-signed
+`sig` pair after the seal, with any holder of K_e, the removed member included, is a server fault.
+MLS seals the signature inside the AEAD unit, Signal's sealed sender MACs certificate and message as
+one, and WhatsApp signs the ciphertext. `field(u64_be(rev))` is present exactly when the slot has
+`rev`. A sealed entry is no manifest anchor (15.4.1): its writer never opened the row, so it lists
+no version hash, and a version that counts only through the anchor still needs a manifest whose
+entry MACs that hash. A reader that cannot open the row shows it as unreadable; one that opens it checks the
+entry's MAC as of the row's version hash and, when that does not hold, as a sealed entry over the
+bytes it was served, and reads the row when either holds; a later rebuild that opens the row MACs
+its version hash as for any row (as amended by backlog 0.396 (i): a set-aside row only once its
+reseal holds against the kept copy, 15.10.6, and carried before that, opened or not), one that cannot carries the entry as any entry, the chain then
+ending at the sealed entry, checked the same way, and the row's conversion (15.5, backlog 0.324
+(e)) or next write replaces it. The server learns nothing new, the MAC being under a key it lacks
+over bytes it stores, and cannot swap the stored version for a late holder; a hostile writer can
+seal junk in place of a row it could open, as any key holder can overwrite a row. TUF binds stored
+bytes by hash and Matrix keeps what it cannot decrypt for a later key. **The served chain**
+(backlog 0.305): its links in order, the entry the
+listed one binds first and the entry the row was last written under last, each a pair of an s and
+an entry's bytes as stored, the s being the epoch whose `k_entry` MACed that entry. Every stored
+entry is under the stored manifest's s, so when a rebuild replaces the entry of a row whose chain
+it keeps, the server keeps beside the new one the stored entry it replaced, with the stored
+manifest's s, followed by the links the stored entry kept if it was itself carried. Each s is one the server saw in clear in the manifest
+that stored its entry, and needs no MAC of its own: a link served with another s fails its MAC
+under that s's `k_entry`, and the reader shows the row as unreadable, which a server can make it do
+anyway. **Which chains the server keeps** (decided by the owner on 2026-12-18, backlog 0.311 (d),
+after an industry benchmark of that day, in docs/research/reviews/, not in this mirror): a carried
+entry and one MACed again keep the same slot, ids, `rev` and `fmt`, and no request marks either,
+so at every rebuild the honest server keeps, with its s and its own chain, the replaced entry of
+each row on its set-aside list (15.10.6) and of each row at an epoch inside a gap run it recorded
+(15.10.4), and of no other row, following a row across its re-addressing by the live and new
+`addr` the request names (15.2), and drops a kept chain when the row is written again or leaves
+the set-aside list. Those are the only rows an honest rebuilder may be unable to open but junk,
+which opens for no reader and needs no chain: a rebuilder at c holds every key the head at c lists
+(15.10.2), a listed write waits from a key change's commit to the rebuild that closes its window
+(15.10.5), and a removal reseals every row it opens and sets aside every other (15.10.6). So the
+server learns nothing new, both sets being its own records, and stores almost nothing. A
+rebuilder that carries any other row leaves it no chain, and that row reads as unreadable to every
+reader until its writer writes it again, as a garbage MAC already makes it, rather than read and
+reported; a dishonest remover's carries are on the set-aside list and keep their chain. KBFS's
+server keeps the key list its own bookkeeping names, learning no structure, where Matrix's
+unencrypted withheld notices were flagged for telling the server what it did not need. **The reader's check** (backlog 0.223 (b)), the same on every reader, the
+mobile one that keeps the list included: a reader that cannot open the row shows it as unreadable,
+as before the rebuild; one that opens it checks the chain from the entry the manifest lists down,
+each carried link's MAC under the `k_entry` of the secret it was carried under binding the next link
+as served, and the last link's MAC under the `k_entry` of its own secret being that of the row's
+version hash, with the row's `rev` and `fmt`, as "Rows against entries" (below) compares any row;
+each link keeps the slot, ids, `rev` and `fmt` of the one above it, but in the three membership
+slots, whose live rows every rebuild re-addresses (15.2), two adjacent links may name different
+`addr`s, the row having moved between them, and the reader, which opened the row and so holds its
+(E, A), then takes each of the two as holding when it is the address of (E, A) under the S of any
+epoch the reader holds at or below that link's s, the listed entry's s being the stored manifest's
+and a carried link's the s it is served with (decided by the owner on 2026-12-18, backlog 0.330
+(b), after an industry benchmark of that day, in docs/research/reviews/, not in this mirror,
+amending 0.307 (a')'s "the address its own s gives"): a row a provisional set carried at an `addr`
+under type 2's S, below the set's s, or one written under the flag and then carried by a
+re-addressing rebuild, has a link whose `addr` is under an older S than its s, and the reader cannot
+tell which, type 2 sitting in a manifest it never sees again. So a chain of another account's or
+another participant's row still fails, `addr` binding (E, A) under each S, while a tombstone's and
+a non-member's row's links keep their `addr` (above) (decided by the owner on 2026-12-18, backlog
+0.307 (a'), after an industry benchmark of that day, in docs/research/reviews/, not in this
+mirror); a reader that holds no key at or below a link's s under which its `addr` holds shows the
+row as unreadable, as for a link's secret it lacks. Each link is so checked against a key the
+reader holds, as MLS, Megolm and TUF confirm a key a message only hints at, and as Proton Drive
+re-hashes a moved node's name under its new parent's key and Git a renamed blob's tree entry, the
+content's own authenticator untouched;
+when every link holds it reads the row, and when one does not, or it lacks a link's secret, it shows
+the row as unreadable. **The report** (decided by the owner on 2026-12-18, backlog 0.312 (b'),
+after an industry benchmark of that day, in docs/research/reviews/, not in this mirror, settling
+0.306): each carry is judged at the epoch the row had when it was carried. A reader that opens a
+carried row reports a carry at epoch c only when the epoch it judges that carry at is one the head
+at c lists as a key, c itself counted, the carrier having opened that head with K_c, not a gap marker, every holder of
+that key opening the same head (15.10.2). **Each carry's own bound** (decided by the owner on
+2026-12-18, backlog 0.315 (c), after an industry benchmark of that day, in docs/research/reviews/,
+not in this mirror): a carry is reported only when the epoch it is judged at is at or above the
+`live` its own carrier moved from, that of the head before the carrying request's head, read from
+that head or from the counted rotation entry that binds it (15.10.4); a carry judged below it, or
+one whose carrier's previous `live` the reader cannot place, as a head written before the F2b floor
+that was not kept, is not reported. So an honest removal that re-carries, unopened, a row an
+earlier removal set aside below its previous `live` is not reported once a gap fill lists the row's
+epoch at its head (settling backlog 0.341), as TUF fetches every intermediate root and Matrix
+judges an event by the state it names. A row whose epoch is at or below the s of its chain's
+last link was never resealed, since a listed write lands only after the rebuild at its epoch and
+only a set-aside row's reseal moves a carried row's epoch (15.10.6), so each carry is judged at
+the row's epoch. A row whose epoch is above that s was resealed: each carry at or below its epoch
+is judged at the epoch of its kept set-aside copy, which the honest server serves with the resealed
+row while the entry is carried (15.10.6) and the reader opens and checks against the same chain,
+and is reported only at a listed key under that carry's own bound (above); a copy at an epoch for
+which the reader holds no key nor fill is judged at the epoch stored with it (15.10.1), reported
+unless that is a gap marker of the head at c or below that bound,
+while one that does not open under a key the reader holds, or does not hold against the chain, is
+reported; the reader opens the copy only to judge this report, never showing it nor reading the
+row through it once its reseal holds against the chain (15.10.2, 15.10.6); a resealed carried row
+served with no copy is reported; and a carry above the row's
+epoch is judged at it. So an honest remover whose set-aside row was resealed at its own epoch, or
+one that set aside or re-carried a row below the previous `live`, is not reported,
+and a dishonest remover that set aside a row at a listed key stays reported after the first
+reseal; a hostile server can provoke a report by withholding the copy, as by serving bad bytes,
+and with a hostile remover can hide that remover's report, in a project with a gap run, from
+readers without a fill of it, by serving a fabricated copy at a gap epoch; MLS checks a message
+against its own epoch and KBFS reads a block under the key version it was written under. A
+reported carry is worded "the server or the
+rebuilder", since a staged rebuild names no writer and a server can make an honest rebuilder carry
+by serving it bad bytes, the version hash being over the plaintext; it names the committer only for
+a rebuild in a key change's commit, whose signed entry names it, and a provisional set's writer by
+its history entry (below). At an epoch that head marks as a gap the carry is honest, and nothing is
+reported. Matrix answers a missing key with `m.unavailable` and Signal asks for a resend, neither
+blaming. So no row's content stalls
+a rebuild, a removal's commit included, as 8.5 sets junk aside rather than let a removed member
+block a rotation with a few random bytes; `count` only grows. A
+first manifest, a removal and a staged rebuild stage their
+entries in pages, the first manifest with its ids (backlog 0.147 (a)), its moves (15.2.1, backlog
+0.159 (a)) and its restaging of every claim's tag under `k_claim`, swapped row by row as a
+removal's compare-and-swap swaps them (participant-tag.md §2.2, backlog 25.51 (a)), with every
+pending invitation's clear tag cleared (backlog 0.186 (g)) and every retired membership's tag cleared, the project row
+written without `claimTagSecret` and `projects.claim_secret_hash` cleared in the commit (15.2.1, backlog 0.184 (d)), as a removal's rotation staging stages rows, each page within one request's byte budget,
+and the request that commits applies them at once (decided by the owner on 2026-12-14, backlog
+0.163 (c), after an industry benchmark of that day, in docs/research/reviews/, not in this mirror),
+so a large project can write its first manifest and be rotated, as PEP 458 splits a large set into
+bins. A device that holds a pin for the project never writes a first manifest.
+
+**Switch, then rebuild** (decided by the owner on 2026-12-16, backlog 0.173 (d), after an industry
+benchmark of that day, in docs/research/reviews/, not in this mirror). A key change other than a
+staged rewrite stays as 15.10.5 writes it, its commit reading no row, keeping the secret and, but a
+bridge's that closes a window, writing no manifest, so that the stored manifest stays the anchor
+and the rebuild is the window's (below, "The window after a self-heal", backlog 0.219 (d)), and the
+rebuild it owes, which moves the secret (above, backlog 0.199 (a)), follows it in requests of its own: each
+switched project is rebuilt at its new epoch m, every entry re-MACed and every live membership row
+re-addressed as above, with its claims' tags restaged, staged in pages as a first manifest's and a
+removal's are, and applied at once by the request that commits it, a compare-and-swap on `mepoch`
+setting s to m. A rebuild that loses its race takes the delta, reads again and MACs again only the
+rows it names, stages them again and commits again, as any write rebases (409 `STALE_MANIFEST`,
+below). **The claims' restaging rides the commit** (decided by the owner on 2026-12-18, backlog
+0.322 (c), after an industry benchmark of that day, in docs/research/reviews/, not in this
+mirror): the committer, which holds K_m and maps the claims, sends with its commit v1's
+`claimTags` (`accountId`, `read`, `staged`), one pair for every stored tag of a member account,
+mapped or marked unmapped (15.2.1, backlog 0.319 (d)), each mapped pair with that account's new
+`addr` under m's secret and no `k` (decided by the owner on 2026-12-19, backlog 0.355 (a), after an
+industry benchmark of that day, in docs/research/reviews/, not in this mirror: every `k` is sent
+once, by the request that writes the address it opens, and checked there, as Signal's group server
+checks each request's own proof and MLS validates a proposal list at the Commit that applies it);
+the honest server checks the list's form at the commit and keeps it, the request that applies it
+sending the `k` of each address it writes (15.6), until a request at the list's own
+epoch applies it, the window's rebuild, a provisional set or a removal, or the confirmation at that
+epoch, a provisional set closing the window not dropping a list it did not apply (decided by the
+owner on 2026-12-18, backlog 0.355 with 0.351 (a), after an industry benchmark of that day, in
+docs/research/reviews/, not in this mirror), and drops it at the next key change, which replaces it
+with its own list or, staging none, leaves none (backlog 0.322 (c)): so the server applies a list
+at its own epoch only, the list its committer staged there; it takes such a request, whoever writes
+it, only if it applies exactly those pairs and re-addresses each account's live rows to that
+`addr`, comparing bytes and recomputing `addr` from the `k` sent (400 `INVALID_PAYLOAD` otherwise,
+as v1's restaging check); an account gone since is dropped; a pair
+whose `read` no longer holds when the commit lands is cleared, that account's live rows marked as
+0.224 (b)'s join marks them, its device tagging again (15.2), and so is a tag stored since the
+committer's read, which has no pair, the check counting it staged as unmapped, so the commit is not
+refused for it (15.2.1). Claim writes wait in the window as
+listed writes do (409 `PROJECT_ROTATING`, below). A commit that stages none, a self-heal whose
+healer lacks the claims' key or a committer that cannot map, leaves its rebuild moving `k_entry`
+only and carrying type 2, the stored s written as type 2 where none stands ("Claims under the
+flag" below), a list an earlier commit staged then dropped as above. Such a commit needs a device
+that lacks a key, which only a gap gives, from the F2b floor: there a self-heal that stages none
+after a compromise's switch staged a list leaves the claims under type 2's secret, with the mapping
+the switch cut, where v1's switch moved them at its commit, until the owed key change below
+("Claims under the flag", backlog 0.361 (d)) moves them, one sync of an able holder later. **Applying a kept list without the claims' key** (decided by the owner on
+2026-12-18, backlog 0.351 (a), after an industry benchmark of that day, in docs/research/reviews/,
+not in this mirror): a writer that lacks the key of type 2's s but holds the key of the list's
+epoch, a provisional set's, a confirmation's or a removal's ("An admin's removal goes through"
+below, backlog 0.350 (c)), inverts each staged tag under that epoch's S over the participant ids
+the entry list names, as the library's `restage` maps, computes each account's `k` and `addr`, and
+checks each `addr` the list names and that no two accounts land on one participant, a failure
+being the server fault of 15.10.7, "the server or the committer", and nothing written; it then
+re-addresses each live membership row and drops type 2 on the commit's token, which the server
+matched at the commit, at the list's own epoch, the one request that maps a kept list into a later
+epoch's S being an admin's removal, as its admin's own staging (below).
+It checks that each staged tag is a real participant's, which the server cannot, never the pairing
+of an account to its participant, the committer's alone (0.322 (c)'s residual). MLS commits another
+member's validated proposal by reference and TUF's snapshot pins bytes another role made. So below the F2b floor every tag a rebuild stores is one an admin staged, v1's
+set, while 0.199 (a)'s rebuild by any member still closes the window and moves all three keys:
+the server can check who chose the tags, never their values, and MLS, Signal, Matrix, Apple and
+Proton all gate acting on another member's entry by a role. From the floor the committer is any
+account member that may switch, who takes a claimed participant only through its own key change,
+seen as its own signed claim; a claim written between the committer's read and its commit is
+cleared as above, open to a race of seconds. The committing device holds K_n and K_m and, accepting the anchor, is a bridge (below,
+decided by the owner on 2026-12-17, backlog 0.229 (b), after an industry benchmark of that day, in
+docs/research/reviews/, not in this mirror), which carries any listed row it cannot open under the
+carry and report rule above (backlog 0.223 (b)). Since 0.219 (d) every switch's rebuild is the
+window's, so the bridge's definition bears on every key change but a staged rewrite, not on self-heals
+alone. The committer rebuilds right after its commit; any member's device that holds K_m and accepts the anchor below its epoch (below)
+or a manifest whose s is below its `e`, or refuses one only because its s is not the one a counted
+rotation entry at its epoch binds (above, backlog 0.198 (a)), finishes the rebuild the committing
+device left owed, in every project, a compromise's whether or not its commit writes a `revoke`
+entry: the anchor's MACed e below the device's epoch, or a MACed s < e, is the one signal, and no
+flag or server word stands beside it (decided by the owner on 2026-12-17, backlog 0.199 (a), 0.219
+(d)). That holds on both sides of the F2b floor, for s < e and for the anchor (decided by the
+owner on 2026-12-17, backlog 0.253 (b), after an industry benchmark of that day, in
+docs/research/reviews/, not in this mirror): from the floor the anchor's acceptance reads the
+counted rotation entries above it, and below it, where no entry is counted, a device takes the
+server's word for them as check 4 takes the keyring's listing (15.10.4): it accepts the anchor when
+the uncounted rotation entry the server serves at e_M + 1 is not a removal by its clear `kind` byte
+(15.8.3), the rest of the rule read the same way on the entries the server serves above e_M, and
+reads the rows against it as below. One commit form serves both sides of the floor, 0.163 (c)'s
+being kept for none. Below the floor the device also refuses an anchor whose e_M is below the
+`live` of its keyring head, in a project without a keyring below its current epoch (15.10.2), as a
+withheld removal manifest, the server fault of 15.10.7 (decided by the owner on 2026-12-18,
+backlog 0.296 (c), after an industry benchmark of that day, in docs/research/reviews/, not in this
+mirror): the clear `kind` alone let a hostile server withhold a removal's manifest and serve the
+manifest it replaced, genuine bytes and `mac`, under an entry served as a switch, and a bridge
+rebuilding over it would carry the rollback into every later manifest. Only a staged rewrite, a
+removal or a plain one ("A staged rewrite" above, backlog 0.320 (a)), raises `live`, to its own epoch, sealed under that epoch's key, and its commit writes the manifest there,
+so that manifest is never below a head at or above the removal and no honest anchor is below
+`live` (15.7, "The anchor below the F2b floor"); a device that opened no such head holds no key of
+the removal and is only delayed. **The grace period**
+(decided by the owner on 2026-12-17, backlog 0.215 (vii), after an industry benchmark of that day,
+in docs/research/reviews/, not in this mirror): such a device first waits G, one hour, the life of
+a staged commit (15.10.5), counted on its own clock from the sync at which it first sees the
+rebuild owed, which is never before the commit, since no entry carries a time, so the committer's
+own rebuild is not raced; after a self-heal, whose committer cannot rebuild, it waits a random
+delay under G instead (below). Each device stages its own pages. **A staged rebuild takes no start
+and is not a staged commit** (decided by the owner on 2026-12-17, backlog 0.238 (r), after an
+industry benchmark of that day, in docs/research/reviews/, not in this mirror): its pages are kept
+per staging and project, the server keying them by the project, the epoch and a stage id the
+device draws, stored by its hash, a session's stage bound to that session (as amended by backlog 0.597 (c'), decided by the owner on
+2026-12-22, which replaced "the session that sends them, or, for a link-only device, which has no
+session, ... the device id of its roster entry", "The pages and commit" below); they stand beside any staged commit (15.10.5), none blocking another, and no
+start discards them; they end at its commit, when another rebuild wins on `mepoch`, at the hour,
+as a staged commit's parts do, or at their session's deletion. The first commit
+wins on `mepoch`, and every other stage is then stale and dropped, the server taking no second
+rebuild at one epoch but the confirmation of a provisional set (below). A committer that stops
+after its commit so leaves the secret to whoever the key change cut only until another member's
+device finishes the rebuild, G later at most beside the rebuild itself. Since the server takes s above the
+stored one only at the current epoch, a second rebuild at one epoch is refused, but the one that
+confirms a provisional set, and a rebuild staged before a newer key change is stale. Inside the
+commit a rebuild would let any holder of K_n,
+the thief included, keep a project's switch from landing by writing one row in it, and so would a
+manifest written again in the commit, staged up to an hour before it against an `expected_mepoch`
+any listed write moves (backlog 0.219): so no commit but a staged rewrite's writes the manifest outside an
+open window, and after the commit nothing but an epoch move refuses the switch, listed writes
+waiting from the commit to the rebuild (409 `PROJECT_ROTATING`, below), seconds when the committer
+stays and G when it goes (backlog 0.219 (d)).
+Inside a window already open no listed row can be written, so that reason does not hold
+there, and a key change by a bridge rebuilds in its commit (below, amending 0.173 (d) by backlog
+0.210 (ix)), kept against 0.219 (d)'s wording (decided by the owner on 2026-12-17, backlog 0.252
+(b) with 0.278, after an industry benchmark of that day, in docs/research/reviews/, not in this
+mirror). A hostile bridge's key change with bad boxes so puts the anchor under a key only it holds,
+and so does, outside a window, a hostile switcher's own rebuild, made at once after its commit
+while every other bridge waits G, so that dropping (ix) would not prevent it: what bounds both is
+the self-heal that answers such a key change, which writes the provisional set in its own commit
+with no wait of T (below, "A provisional re-anchor after T").
+Apple's Advanced Data Protection deletes the old service keys at once and rotates asynchronously
+until it succeeds, Keybase's lazy rotation hands the work to a member's client off the critical
+path, one admin at a time until it completes, Signal's storage force push is a job of its own, and
+keytrans builds a new log beside the frozen one.
+
+**The window after a self-heal** (decided by the owner on 2026-12-17, backlog 0.200 (b) with 0.199
+(a), then amended the same day by the combination (viii), (ix), (v), (iv'), (xi), (ii'), (iii) and
+(vii) of backlog 0.210 to 0.213 and 0.215, T = 7 days on the device's own clock and G = one hour,
+without a signed manifest, after industry benchmarks of that day, in docs/research/reviews/, not in
+this mirror; it does not reopen 0.200 toward a refusal of the self-heal or a copied manifest). A
+self-healer moves to m + 1 from an h below m and holds no verified K_m (15.10.4), so it can neither
+check the manifest at m nor, when s is above h, derive S. Its commit therefore writes no manifest
+and no row of a listed slot, its history entry included, and, as no self-heal does (15.8.3), no
+tombstone, and opens the
+**window**: the stored manifest stays as stored, the **anchor**, at an epoch e_M below the project's
+`key_epoch` c, which is the signal of the rebuild owed. Every other key change but a staged rewrite opens
+it the same way (decided by the owner on 2026-12-17, backlog 0.219 (d), after an industry benchmark
+of that day, in docs/research/reviews/, not in this mirror, amending the commit form of 0.163 (c)
+kept by 0.173 (d), not its switch then rebuild, and reopening no part of 0.200): a switch, a
+repair or a compromise's switch writes no manifest and no listed row in its commit, its history
+entry and the tombstones it owes waiting as below, and its committer, which holds the anchor's key
+and the current one, rebuilds at once, a bridge when it accepts the anchor ("Switch, then rebuild"
+above). A
+**bridge** is a member's device that holds K_{e_M} and the current key K_c and accepts the anchor
+(decided by the owner on 2026-12-17, backlog 0.229 (b), after an industry benchmark of that day, in
+docs/research/reviews/, not in this mirror), which needs the key of the anchor's s as well, since a
+manifest whose s a device cannot open leaves the project as a key it lacks does (above): only it can
+check the anchor and MAC under the current key. It need not hold every listed row's key: a row it
+cannot open it carries, under the carry and report rule of 0.223 (b) ("A row it cannot open is
+carried", above), so a row only an absent member can open stays carried, unreadable to readers
+without its key, and keeps no window open and no flag standing while an honest bridge syncs.
+
+- **The anchor holds across the window** (backlog 0.212, 0.213). Every key change made while the
+  window is open, whatever its kind, a second self-heal's included, writes no manifest and no listed
+  row unless it closes the window (below): its history entry waits, as the healer's does, and so do
+  the tombstones of a key change that is not a self-heal, for the closer of 15.8.3, and the window
+  owes one rebuild, at the current epoch c, whichever key change moved it last. No key change is
+  refused because of the window. A device that holds K_{e_M} accepts the
+  anchor although its current epoch is above e_M, while the counted rotation entry at e_M + 1 is
+  not a removal (a self-heal until backlog 0.219 (d), which keeps true that no reader tells a
+  compromise's switch from a plain one) and every counted rotation entry above e_M binds the
+  anchor's s (15.8.3), counted entries being signed ones from the F2b floor, and below that floor
+  the entries the server serves, uncounted, the one at e_M + 1 taken by its clear `kind` byte as
+  check 4 takes the keyring's listing (backlog 0.253 (b), "Switch, then rebuild" above), an anchor
+  below the `live` of the device's keyring head refused (backlog 0.296 (c)), and reads the
+  rows against it; an entry above e_M that binds another s shows a rebuild came between, so the
+  anchor served again is refused as any other manifest.
+- **The rebuild** at c is made by a bridge: it accepts the anchor as any device does (its `mac`
+  under the key derived from K_{e_M}, its pair not below its pin, its list holding), and only then
+  reads every listed row it can open, carrying the rest, and rebuilds the set as above, setting s to
+  c and writing the manifest at c, with the stored types 1 and 3 carried byte for byte but for the
+  pending elements it confirms (below). After a switch, a repair or a compromise's switch its committer, a bridge as above, makes it at
+  once and every other bridge waits G; the healer cannot make it, so after a self-heal each bridge waits a random
+  delay under G before it stages ("Switch, then rebuild" above, backlog 0.215, 0.219 (d)).
+- **A key change by a bridge closes the window in its commit** (backlog 0.210 (ix)). A key change
+  made in the window by a bridge, a self-heal by one included, stages the rebuild against the
+  anchor, checked first, and applies it in its own commit, which then writes the manifest at its new
+  epoch, s at that epoch, with its own listed rows and its history entry; no interleaving can leave
+  the closure stale. When it is not a self-heal its commit also writes the tombstones that waited
+  and lists their instances as their closer; a bridge's self-heal writes no tombstone and takes no
+  closing listing, which wait for "the next key change that is not a self-heal" (backlog 0.210
+  (iv'), benchmark of 2026-12-17: it "lists each of those instances once more, as their closer, its
+  commit writing their tombstones"; 15.8.3).
+- **A provisional re-anchor after T** (backlog 0.210 (ii'); its bytes, the server's state and the
+  confirmation decided by the owner on 2026-12-17, backlog 0.222 (c), after an industry benchmark of
+  that day, in docs/research/reviews/, not in this mirror). A device that holds K_c and is no
+  bridge, once it has seen the window open for T, seven days on its own clock counted from the sync
+  at which it first saw it open, with no rebuild landed, writes at c a manifest flagged provisional,
+  P: its `ext` keeps the stored types and appends to type 1 a pending element naming the anchor by
+  its digest, P's own epoch and `mepoch`, and the history entry P's request creates, whose `ext`
+  names the anchor too and whose signer, from the F2b floor, is P's writer to every reader that
+  checks it ("Every reader" below) and names nobody to the server ("The manifest's extension types" above, 15.2.1); before that floor readers show
+  the writer as unverified, as every row then. It accepted no manifest at e_M, so it cannot verify
+  the anchor; when it lacks the key of the anchor's s it cannot derive its S either, and so it maps
+  no member's row by its claim: its set
+  holds "placeholders for rows it cannot open (...) confirmed or refuted by the next member holding
+  the anchor's key" (backlog 0.210, option (ii')). It mirrors the served list key for key and `rev`
+  for `rev`, re-addressing no row and restaging no claim tag while it lacks that key and no list is
+  kept: each row it can open is checked, its
+  signature (15.4.1) and its `rev` not below the device's own pinned list, and MACed again at its
+  stored `addr`; each row it cannot open, a member's live membership row included, is carried at its
+  `addr` (above, "A row it cannot open is carried"); its s is c; and type 2 names the anchor's s, or
+  the s a stored type 2 names, under which the claims stay (below). A writer that holds that s's key,
+  a healer whose h is not below it for one, maps the claims and writes no type 2, its restaging
+  staged in its own commit when P rides a self-heal's (backlog 0.228 (d), 0.322 (c)); a P written
+  in a write of its own applies the kept list, through it when its writer lacks the key of type 2's
+  s ("Applying a kept list without the claims' key" above, backlog 0.351 (a)), and carries type 2
+  only when no list is kept, a P carrying type 2 beside a kept list refused 400 `PROVISIONAL_FORM`;
+  a P in a self-heal's commit meets no kept list, the self-heal's key change having dropped it
+  (above, backlog 0.322 (c), 0.361). **Before it MACs P** (decided by the owner on 2026-12-18, backlog 0.313 (b),
+  after an industry benchmark of that day, in docs/research/reviews/, not in this mirror), its
+  writer, a healer's included, checks the anchor against what its keys and pins reach, as a reader
+  checks a later manifest: each inherited type 1 element and type 3 record at an epoch it holds
+  (`check_copy`'s rule and the record's tag), the type 1 and type 3 rules of "Every reader" (below)
+  against its own pin and floor, type 2's s not below the claims' s of its pinned manifest, and
+  every entry P mirrors, carried ones included, not below its pinned list; any failure is the server
+  fault of 15.10.7 with the anchor as its evidence, and P is not written. No byte changes and the
+  server learns nothing. What it cannot check, elements, records and entries at epochs in its gap
+  and a type 2 between its pinned claims s and the anchor's s, stays as served until the first
+  holder of K_{e_M} checks it, in 0.252 (b)'s case the hostile signer, who could author it under
+  K_{e_M} anyway; a writer that could verify an anchor below m, told of a manifest at m, writes P
+  over m's list, bounded by that list check. MLS and TUF check what their keys reach. The server keeps, in a table of anchors, the anchor's copy
+  and list and P's bytes, `mac` and list as written, and serves them with the manifest while the
+  element is pending. While the flag stands, no live membership row is re-addressed by a writer
+  lacking the claims' key, but one applying a kept list (backlog 0.351 (a)), and a member's live row may stand carried (the server's checks below). A
+  self-heal by a device whose T has run writes the same provisional set in its own commit. **So
+  does, at once, a self-heal that answers the anchor's own key change** (decided by the owner on
+  2026-12-17, backlog 0.252 (b) with 0.278, after an industry benchmark of that day, in
+  docs/research/reviews/, not in this mirror, taking 0.221's option (c), widened, and amending 0.210
+  (ii')'s T for this one case): a self-heal by a device that is no bridge whose failure notice
+  (15.10.4) names, for a box that did not open or a key that fails V_m (reasons 3 and 4, 15.8.3),
+  the member that signed the key change at the anchor's epoch e_M (its account, whichever of its
+  devices signed either entry, as the server reads "an entry that member signed", 15.10.4; backlog
+  0.293) writes the provisional set in its own commit without waiting T. That key change is the one whose commit (by 0.210 (ix)) or whose
+  committer's rebuild wrote the anchor, which describes the case and is no condition: neither the
+  server nor a reader can tell who wrote a rebuild. When
+  that signer is hostile it may be the only holder of K_{e_M}, so no other bridge may ever come,
+  and T would hold every listed write for seven days after each such key change. Invariant: after
+  any key change with bad boxes, the first honest self-heal that answers it closes the window in its
+  commit, as a bridge by (ix) while the anchor is still below that key change's epoch, or by this
+  provisional set once its commit or its committer's rebuild moved the anchor there (with one
+  hostile member: two colluding ones, the second moving the anchor in the window, break it, the
+  window model of 15.10.10, backlog 0.480; as amended by backlog 0.480 (a+K) and 0.490 (i), below,
+  it holds with two); T stays seven
+  days for every device that only waits. The server learns nothing new; its gate reads
+  `key_epoch` at the value the commit leaves stored (below), so it takes P in the commit of a
+  self-heal at rest, which opens the window, as well as in one inside an open window: that is new
+  server behaviour (backlog 0.293). It never checks T, which runs on the device's own clock, nor
+  the naming, which is the device's rule alone, so every self-heal's commit may carry P; a hostile
+  self-healer that writes one without the trigger gains nothing it could not have by not waiting T
+  (15.7, "A provisional re-anchor"). Each hostile key change still costs one honest self-heal, bounded by the one switch a day
+  (15.10.5), and the set stays flagged while the hostile signer alone holds K_{e_M} (15.7). Any key
+  change after P but a removal leaves P the anchor of a new window, still flagged (backlog 0.219
+  (d)), and a provisional set there appends its own element after P's. **The trigger is the
+  healer's own box at e_M** (decided by the owner on 2026-12-22, backlog 0.480 (a+K) with 0.490 (i),
+  after an industry benchmark of 2026-12-19, in docs/research/reviews/, not in this mirror, as
+  Matrix and Signal attribute a failure per needed key and keep undelivered key material for its
+  recipient), amending the trigger above and its mentions in 15.10.4 and 15.10.5: a
+  self-heal by a device that is no bridge writes the provisional set in its own commit at once when
+  its own box at the stored manifest's epoch e_M did not open, or its key failed V_{e_M} (reasons 3
+  and 4, that box's hash bound by e_M's signed entry), whoever its notice names; and from the F2b
+  floor the honest server keeps each recipient's box at e_M, deleting boxes below the stored
+  manifest's epoch and every box to a key at its burn, and serves it with e_M's entry (amending, by
+  backlog 0.490, the deletion of older rotation boxes in 8.5 and 15.10.4). A server can only
+  withhold a box or a head, reasons 1 and 2, which fire nothing, and a box that does not open or a
+  key that fails V_{e_M} is the signer of e_M's, its box hash bound in its signed entry, so the
+  trigger stays the anchor's own signer cheating this healer, now judged where it matters: the
+  invariant above then holds with two colluding members and under the deletion of older boxes
+  (window model of 15.10.10, `f2-two-hostile-anchor-box`, `r1`, `r2`, `m10`). The server learns
+  nothing new: it keeps a box it already stores.
+- **The check of the anchor's copy** (backlog 0.237, 0.222 (c)). Every device that holds K_{e_M}, a
+  bridge or not, checks, at the first sync at which it both holds K_{e_M} and sees the element, and
+  before it pins the manifest that carries it if it has not yet, that the copy served hashes to the
+  element's digest, the copy's `mac` under K_{e_M}, and its pair against its pin and against its
+  floor, each compared with the copy's pair only when at e_M, the bound the rebuild's acceptance of
+  the anchor uses (above): a pin or floor below e_M bounds nothing; one above e_M means a rebuild
+  replaced the anchor, so the copy is a rollback, unless the manifest it came from carried this
+  copy, told by its digest in that manifest's type 1 or in a record its type 3 chains (by the `ext`
+  a device keeps beside its pin and its floor, above), and then it is not compared; and a device
+  that pinned a manifest carrying this copy does not compare it again; one that pinned it before it
+  held K_{e_M} had, without that key, no pin or floor at e_M, so its check passes. So no device
+  reports a fault for a manifest it accepted or kept as its floor, while the manifests it is served
+  keep types 1 and 3 as the server checks them (below). A bridge also checks the kept lists against
+  the copy's and P's `count` and `root`, that P mirrors the anchor's list key for key and `rev` for
+  `rev`, but the history row its element names, the rows its request itself writes and, when its
+  writer restaged every claim, the rows it re-addressed, and, for each entry P MACed again, the version hash it was served, from the row when
+  unchanged or from the next version's `parent`, under both secrets; a row it cannot open stays
+  carried, checked by its carried MAC alone (backlog 0.229 (b)).
+- **The confirmation** (backlog 0.222 (c)). When those checks pass, or passed before the device
+  became a bridge or got K_{e_M}, a bridge confirms: its rebuild at the current `key_epoch` is the
+  confirmation, at c keeping s while no key change came since P, the one rebuild the server takes
+  at an unchanged s, or the rebuild owed at a later epoch, which moves s too, so a key change after P
+  never strands the flag. Its request carries, for each element it confirms, e_A and K_{e_A}'s token,
+  which the server matches against the previous verifier V_{e_A} as it matches a self-heal's
+  (15.10.4); its manifest drops those elements from type 1 and extends type 3's chain by their
+  records, each with its tag under `k_provisional`, which the request also sends; and it creates a
+  history row whose `ext` type 2 names their e_A and digests (15.2.1), the server requiring the row
+  and readers its content, so readers see who confirmed: the signer of a `history` entry the
+  confirming manifest lists new whose type 2 names exactly those e_A and digests and whose `sig`
+  verifies, from the F2b floor, and "unverified" when no such entry verifies. When it holds the key of type 2's s,
+  the anchor's s, which accepting the anchor needs, unless the anchor itself carried a type 2, it
+  re-addresses every live membership row by its claim and drops type 2 when it applies the
+  claims' restaging the window's key change staged ("Switch, then rebuild" above, backlog 0.322
+  (c)); without that key it applies a kept list through it and drops type 2 the same (above,
+  backlog 0.351 (a)), when one is still kept at its epoch, no key change having come since it was
+  staged (backlog 0.355); otherwise type 2 rides on (below). The server then drops each
+  confirmed element's two kept lists and keeps the anchor's copy and P's bytes and `mac`, about 250
+  bytes each, with the records, which it serves, for as long as a record names them: no time expires
+  them, since a late holder of K_{e_A} needs them. When a check fails, at a pin or floor above e_M
+  from a manifest without this copy (by its digest), below one at e_M, or equal to one with another
+  `mac`, which is a fork (above), or at a kept list or an entry that does not hold, the device shows
+  the server fault of 15.10.7 with the copy and P as its evidence. No bridge defers to another,
+  since a rule that let only a bridge pinned at e_M confirm would leave the flag standing
+  for good once every such bridge is hostile or gone (backlog 0.210: the combination "leaves no
+  project stuck while one account member is present"). So a server that served the writer an older
+  genuine anchor at e_M can have it confirmed by a bridge whose pin is below that anchor, a rollback
+  within e_M down to the confirmer's pin, as for any rebuild (15.7); a device holding K_{e_M} that
+  syncs later with a higher pin or floor at e_M, or one above e_M from a manifest without this copy,
+  checks the copy a record names and reports it. A reader holding K_{e_A} verifies each record's tag
+  at its first sight and reports one that fails as "the server or the confirmer".
+- **Every reader** shows the project as flagged while type 1 is not empty, with the writer of each
+  element from its history entry, named only when eid_H is a `history` entry in P's list whose `ext`
+  type 1 equals the element's e_A and digest and whose `sig` verifies, and otherwise as "the server
+  or an unverified writer", since the server checks only that the row is the request's own; and a
+  device that pinned a manifest with an element refuses, as a server fault, a later one whose type 1
+  lacks it unless the records served hold its record and hash to type 3's chain. A device that pinned
+  a manifest carrying type 3 at n refuses, as a server fault, a later one whose type 3 is absent, has
+  a lower n, or whose chain_n is not reached from its pinned chain by the records served after its
+  n-th, so a confirmed record is never dropped either. A device that keeps an entry list takes no provisional set below the list it
+  pinned (a row below its pinned `rev`, or an entry left out), which it shows as a server fault.
+  **Types 1 and 3 never change across the writes of P's line** but by a confirmation: P and every
+  manifest written over it carry them byte for byte, as the server checks (below), or the copy check
+  above would give a false fault; a reader that meets, in a manifest whose `mac` verifies under K_c,
+  an element changed or dropped without its record treats it as the act of the holder of K_c that
+  wrote it, which only a server skipping its check lets through, not as the server's alone (backlog
+  0.222, 0.237).
+- **Claims under the flag** (decided by the owner on 2026-12-17, backlog 0.228 (d) + (e), after an
+  industry benchmark of that day, in docs/research/reviews/, not in this mirror). While type 2
+  stands, every device derives `k_claim` and `k_addr` from the S of type 2's s, and `k_entry` from
+  the manifest's s: a device that holds that s's key writes and claims as usual, one that lacks it
+  holds its membership-slot writes and claims back, as a device lacking a key does, nothing refused
+  by the server. The first key change whose committer holds that key stages in its commit the
+  restaging of every tag under that S to its own, with that key's token (15.2.1, backlog 0.319 (d),
+  0.322 (c)), a self-heal's carrying P included, and the rebuild that applies it, a confirmation
+  included, drops type 2, as does a removal whose admin's device holds that key; a rebuild after a
+  commit that staged none moves `k_entry` only and carries type 2 on, whoever writes it, a list an
+  earlier commit staged being dropped by it (backlog 0.322 (c)). **An owed key change** (decided by
+  the owner on 2026-12-19, backlog 0.361 (d), after an industry benchmark of that day, in
+  docs/research/reviews/, not in this mirror): a device that holds that s's key and may change the
+  key, finding type 2 standing below the epoch of a compromise's switch it verified, by the
+  `revoke` entry that commit writes (15.8.3, 15.8.4), and no list kept at the current epoch, which
+  that switch's own rebuild still applies, makes a key change at its next sync, staging
+  in its commit the restaging from that S as above: an admin's device a plain staged rewrite
+  (15.10.6), any other member's a forward switch once the daily cap allows (15.10.5). It adds no
+  server form and keeps no list across a key change, so a list is still applied at its own epoch
+  only; Keybase's cascading lazy key rotation also hands the rotation to the next member able to
+  make it. A hostile holder can skip it, which every honest holder still makes. **Worded on the
+  state** (decided by the owner on 2026-12-22, backlog 0.390 (b), after an industry benchmark of
+  2026-12-19, in docs/research/reviews/, not in this mirror, as WhatsApp, Matrix and MLS trigger
+  the next key change on state or time, none on a declared reason), amending the trigger above:
+  a device that holds the key of type 2's s and may change the key, finding the
+  manifest it accepted at the current epoch, its window closed and no list kept, carrying type 2,
+  makes the owed key change at its next sync, whatever key change left it, a compromise's switch
+  with a verified `revoke` or without one, a plain switch or a self-heal. The trigger is a MACed
+  state every reader reads, as an owed rebuild's is (backlog 0.199 (a)), so it covers a project
+  whose roster binds no `c_P`, a user with no recovery key and every cut that is no account
+  compromise; it costs a key change only after a commit that staged none or a provisional set,
+  never after an ordinary switch, which stages, and it ends the state in which a device lacking
+  that key holds its claims back. A hostile member that carries type 2 on in its own rebuild makes
+  each honest holder owe one key change, churn the daily cap bounds, and a hostile server cannot
+  forge type 2, MACed in the manifest, only delay the key change. The server learns nothing new: a
+  key change it sees anyway. **A malformed
+  staged pair prompts it too** (backlog 0.355 (a) with 0.361 (d)): a device whose own recompute of
+  a kept list's pair fails ("Applying a kept list without the claims' key" above) or whose request
+  applying the list is refused 400 `INVALID_PAYLOAD` reports "the server or the committer" and,
+  when it may change the key, makes the same key change at that sync, which drops the list (backlog
+  0.322 (c)): an admin's device a plain staged rewrite, any other member's a forward switch once
+  the daily cap allows, staging its own restaging; below the F2b floor only admins change the key,
+  so there a non-admin's device only reports (backlog 0.392). A gap fill
+  of that epoch, which any holder of its key and of K_c posts at its sync (15.10.4), makes every
+  holder of K_c able to stage it at its next key change. Until then the claims' tags and
+  the membership rows' addresses stay under that secret, with the mapping every holder the window's
+  key changes cut keeps (15.7). A removal whose admin's device cannot map them clears them instead
+  (next point).
+- **An admin's removal goes through** (backlog 0.213 (iii)). A removal by an admin whose device is a
+  bridge is the window's rebuild, its commit checking the anchor first and rebuilding the set as
+  every removal does (15.10.6); by an admin whose device is not, it is a provisional re-anchor at
+  once, with no T, its element appended as above, the rows it cannot open carried in the set and set
+  aside at their stored epoch (15.10.6, backlog 0.232 (b)), each resealed at the current epoch by the
+  first device that opens it, a v1 one converted instead (15.10.6, backlog 0.231 (b), 0.314 (d)), and the remaining members' live rows left
+  at their `addr`, as in any provisional set. **List first** (decided by the owner on 2026-12-18, backlog 0.350 (c), after
+  an industry benchmark of that day, in docs/research/reviews/, not in this mirror): while a list is
+  kept, an admin's removal whose device cannot map the claims under type 2's s maps them through
+  the list (above, "Applying a kept list without the claims' key"), staging each staying member's
+  tag as mapped under the removal's S as its admin's own staging, stored `restaged`, and drops type
+  2 on the list's commit token; a device that can apply neither, lacking the key of the list's epoch
+  and type 2's, sends the clearing form below, which the server takes and which drops the list,
+  though a list kept at the current epoch makes that case one no device holding K_c meets, and
+  clearing is what v1's admin does (8.5); and every removal drops the kept list, its own staging
+  replacing it, as the removed member holds the list's S. With none kept, the commit clears every claim tag but its admin's own, which it writes again under the
+  removal's S, marks the live rows of those members in the three membership slots as 0.224 (b)'s
+  join marks an earlier membership's, so the server carries them and counts them in no check until
+  each account's own write, and writes no type 2; each member's device then tags its claim again
+  under the removal's secret and writes its rows back as a re-joined account does (15.2, backlog
+  0.181 (d), 0.228 (e)), as 8.5 clears every tag it cannot map under v1. The server takes that
+  clearing with no token on its form alone: an admin's request whose staging marks every stored tag
+  but the session account's own unmapped (backlog 0.350 (c)); with no list a removal proves no older
+  key, as MLS removes from the current epoch and Signal and Matrix gate a removal by a role.
+
+Until the window closes, by a bridge's rebuild, a bridge's key change, a removal or a provisional
+re-anchor, the server takes no write of a listed slot in the project but these, answering 409
+`PROJECT_ROTATING` (8.5), which the queue already keeps and sends again later
+(`refused_for_good` in [`queue_replay.rs`](packages/ui/src/common/queue_replay.rs)), so listed
+writes wait; the healer's device, and that of every key change whose commit wrote no listed row,
+the one that opened the window included, sends its history entry once the window has closed, and the tombstones that waited are
+written by their closer, the key change that is not a self-heal and closes the window or, after
+it, the next one that is not a self-heal, in the first request of its own that writes listed rows
+and lands (15.8.3, backlog 0.211 (iv'), worded by 0.250 (a)). A device that holds no
+K_{e_M}, the healer's among them, checks and writes no listed row until the window closes, but in a
+provisional set after T, or at once in a self-heal that answers the anchor's own key change
+(above, backlog 0.252 (b), as amended by backlog 0.480 (a+K)), and shows
+the project as waiting for a member to check the list again, never as a server fault (the
+acceptance rule above), after which every holder of the current key derives S. So no device MACs
+under the current key, in an unflagged manifest, a root or an entry it has not verified under
+K_{e_M}; a manifest flagged provisional, which every reader shows as such and only a bridge
+confirms, is the one exception; every
+rotation entry above the anchor binds its s, so a rebuild that came between is never undone by
+serving the anchor again; no key change and no removal is refused because of the window; and no
+row's content keeps it open, every live membership row being mapped by its claim or carried and
+every listed row recomputed or carried (above). A server that withholds a head to provoke a
+self-heal cannot have an older list of the same secret period MACed again at a higher epoch.
+Against a server that delivers what it stores (C1 of 15.10.4), a window closes at its committer's
+rebuild after a switch whose committer stays, within G and one
+rebuild while a bridge is present, within T and one rebuild otherwise, and at once by an admin's
+removal or by the first honest self-heal whose notice names, for a box or a key, the member (its
+account) that signed the key change at the anchor's epoch (above, backlog 0.252 (b), 0.278, 0.293;
+as amended by backlog 0.480 (a+K), whose own box at the anchor's epoch failed, whoever it names): the
+healer holds K_c, and a member that cannot follow c self-heals. A provisional set's
+flag then stands until the first bridge that syncs confirms the set or reports it (above), which no
+other bridge can block. MLS's external commit
+checks a member-signed GroupInfo before it commits on it (RFC 9420 §12.4.3.1), TUF trusts a new
+root only when its predecessor's keys sign it (specification §6.1), and WhatsApp's app state waits
+for a device that holds the key; when those holders are gone none recovers in band without fresh
+trust, MLS reinitializing the group (§11.2), Matrix upgrading the room and TUF going out of band,
+which the provisional re-anchor gives in band, flagged, and checked by the first holder of the old
+key that comes back.
 
 The server applies the manifest only if, beside its checks of the rows: the project has no stored
 manifest when the request names no `expected_mepoch`, and otherwise `expected_mepoch` equals the
 stored `mepoch`; a first manifest's request sets an entity id on every stored row of a listed slot
 that has none and on no other row, each id not nil and not taken where 15.9.1 keeps ids unique (409
 `ID_TAKEN` for a taken one), while a later request sets none (backlog 0.147 (a)); `mepoch` follows
-the counter rule of 15.4; there is exactly one entry for each row of a listed slot the request
-writes and none for any other row, a row of an unlisted slot included, a key change's commit carrying one for every row the project lists; each entry's slot
+the counter rule of 15.4; s is the stored one, but in a first manifest, where it is the stored
+`key_epoch`, and in a rebuild, where it is the `key_epoch` the request leaves stored and above the
+stored s (backlog 0.172 (e)), but in a rebuild that confirms a provisional set at the set's own
+epoch, which keeps it (above, backlog 0.210 (ii'), 0.222 (c)); there is exactly one entry for each row of a listed slot the request
+writes and none for any other row, a row of an unlisted slot included, a rebuild carrying one for
+every row the project lists once the request is applied, under its slot and ids after the
+re-addressing, each live row of the three membership slots re-addressed once, under its own account
+id and slot, as the server checks the first manifest's moves (15.2.1), or, when its account holds
+no membership of the project once the request is applied, or when the row is marked as an
+earlier membership's, carried at its `addr` with no `k`, its
+entry's key unchanged, and no member's unmarked live row carried (15.2, backlog 0.211 (v), 0.224
+(b)), but in a
+provisional set, which re-addresses no row when its writer lacks the claims' key, carries at its
+`addr`, its entry's key unchanged, each member's live row its writer cannot open, and is exempt
+from both rules while its flag stands (above, backlog 0.210 (ii')), the rows left in place being
+re-addressed by the first rebuild by a holder of the key of type 2's s (backlog 0.228 (d)), and the
+rows a removal that cannot map the claims marks counting as marked rows (above, backlog 0.228
+(e)); **a provisional set** (decided by the owner on 2026-12-17, backlog 0.222 (c), after an
+industry benchmark of that day, in docs/research/reviews/, not in this mirror) is taken only in the
+window, the stored manifest's e below `key_epoch` and the counted rotation entry at e_M + 1, the
+commit's own included, not a removal (backlog 0.219 (d); below the F2b floor the entry it stores
+there, by its clear `kind`, backlog 0.253 (b)), so a removal's commit at rest carrying a
+provisional set is refused, in a write of its own, a
+self-heal's commit or a removal's commit there, `key_epoch` read in a commit as the one it leaves
+stored, so a self-heal whose commit opens the window may write one (backlog 0.252 (b)), and only when the element it appends to type 1
+names the stored manifest's e, a digest the server computes again from the bytes and `mac` it
+stores for that manifest, `key_epoch` and the request's `mepoch`, and a history row the same
+request creates; its other elements and its type 3 are the stored ones byte for byte; its type 2 is
+the stored one or, with none stored, the stored s, and is absent exactly when the request restages
+every stored claim tag ("Type 2 dropped" below); its s is `key_epoch`; and its entries mirror the stored ones key for key
+and `rev` for `rev`, but those of the rows the request itself writes, or at a re-addressing by a
+request that restages every stored claim tag (backlog 0.228 (d)), each re-addressed row's key
+replacing its old one as at any rebuild; the server then keeps the
+anchor's copy and list and the set's bytes, `mac` and list in its table of anchors. **Every other
+manifest** it takes, a key change's commit's and every rebuild's included, carries the stored types
+1 and 3 byte for byte, and type 2 unless the request restages every stored claim tag (**Type 2 dropped**, decided by the owner on 2026-12-18, backlog 0.319 (d) with 0.322
+(c), after industry benchmarks of that day, in docs/research/reviews/, not in this mirror: a
+request that drops type 2 applies a restaging that names every stored tag of a member account,
+mapped or marked unmapped, staged by its own commit or by the key change whose list the server
+kept, and that request or that commit carries the token of the key of type 2's s, matched against
+that epoch's previous verifier or K_c's alone where none is stored (15.2.1), else 400
+`PROVISIONAL_FORM`, a provisional set, a confirmation or a removal applying a kept list taken on
+that commit's token whatever keys its writer holds (backlog 0.350 (c), 0.351 (a)), and a manifest
+keeping type 2 beside a list kept at its epoch refused with the same 400 `PROVISIONAL_FORM`; an admin's
+removal whose staging marks every stored tag but the session account's own unmapped needs no
+token, the server checking that form alone (backlog 0.228 (e), 0.350 (c)); and every restaging, type 2 or not, that leaves a stored tag of a member account unstaged
+is refused with 400 `INVALID_PAYLOAD`), but a confirmation: a rebuild at `key_epoch` whose request carries, for each element it drops from type
+1, e_A and the token of K_{e_A}, matched against the previous verifier of e_A, and whose type 3
+extends the stored one by exactly the records of the elements it drops, in their type-1 order, each
+record's first 48 bytes those of its element and the chain the server computes again from the
+records the request sends, and which creates a history row, as a provisional set's request does,
+whose sealed `ext` type 2 readers check against the records (15.2.1); the server then
+stores those records, drops the two kept lists
+of each element confirmed and keeps both manifests' bytes and `mac`. So type 1 is state the server
+keeps from the provisional write, cleared only by the confirming rebuild, and a later write whose
+manifest drops it is refused. Any other form of these three types gets 400 `PROVISIONAL_FORM`
+(backlog 0.222 (c)); a staged rebuild whose mapping no longer holds at its commit because a membership or a
+claim changed since its staging, a reset landing between staging and commit included, is answered
+409 `STALE_MANIFEST`, not 400, though a reset writes no listed row and moves no `mepoch`, so the
+rebuilder, before it stages again, reads the memberships and the claims' tags again beside the
+delta, and carries the gone account's live row at its `addr` (15.2, backlog 0.211 (v)), never
+sending the same request again; each creation in those slots,
+each row the first manifest moves into them, each re-addressed row and, from the F2b floor, each
+write that leaves a live row over a tombstone there (15.2, backlog 0.190 (a)) carrying the `k` that opens
+its `addr` for its account and the claim tag that account holds once the request is applied, and
+at most one unmarked live row per project, slot and account once it is applied, and no unmarked
+live row there of a member account that holds no claim tag, a row marked as an earlier
+membership's counting for neither, an unmapped pair's account's rows marked so by the request that
+clears its tag (15.2, 15.2.1, backlog 0.185 (c), 0.189 (a), 0.224 (b), 0.319 (d)), and, from the F2b
+floor and outside a key change's commit, each tombstone written over a tombstone there carrying the
+`k` and the claim tag that open its `addr` for the session's account, any tag (15.2, backlog 0.201
+(a)), the `k` check run
+before the key is looked up; while the stored manifest's e is below `key_epoch`, the window after a
+self-heal, the request closes it, by a rebuild at `key_epoch`, a key change's commit that
+rebuilds, a removal or a provisional set, a key change that does not close it writing no manifest
+(above, backlog 0.200 (b), 0.210, 0.213), while at rest, the stored e equal to `key_epoch`, a key
+change's commit but a staged rewrite's (a removal's or a plain one's, backlog 0.320 (a)) writes no
+manifest and no listed row, and so opens the window
+(above, backlog 0.219 (d));
+and each tombstone of them
+kept at its `addr`, its entry's key unchanged, the server telling tombstones apart as it already does
+(15.6; backlog 0.177 (a)); each entry's slot
 and ids are its row's, its `rev`, present exactly when the slot has one, the row's `rev` once the
 request is applied, and its `fmt` the row's; a key the
-stored entries lack names a row the request creates, and a row the request creates, a `history` row
-included, has a key the stored entries lack; `count` is the stored count plus those new keys; and
-`root` equals the root it computes over its stored entries with the request's applied. Otherwise
-the request changes nothing. A stale manifest (a first manifest while one is stored, or an
-`expected_mepoch` other than the stored one) gets 409 `STALE_MANIFEST` ("The list changed
+stored entries lack names a row the request creates, or at a rebuild one it re-addresses, and a row
+the request creates, a `history` row included, has a key the stored entries lack; `count` is the
+stored count plus the keys of the rows it creates; and `root` equals the root it computes over its
+stored entries with the request's applied, at a rebuild over the request's entries alone. Otherwise
+the request changes nothing. A write of a listed slot that does not close the window while the
+stored manifest's e is below `key_epoch` gets 409 `PROJECT_ROTATING` (above, "The window after a
+self-heal", backlog 0.200 (b), 0.210), checked after the `k` check's 400 and before
+`STALE_MANIFEST` and `STALE_REV`; a key change is never refused for it. A stale manifest (a first manifest while one is stored, an
+`expected_mepoch` other than the stored one, or a staged rebuild whose mapping a membership or a
+claim change since its staging broke, above) gets 409 `STALE_MANIFEST` ("The list changed
 elsewhere"), whether or not a row is also stale: its own code beside 409 `STALE_REV`, the stale
 row of 15.4 and 15.9.3, so a writer tells which of the two it must read again. The writer then
-takes the delta since the `mepoch` it built on, or the whole list after a first manifest, drops
+takes the delta since the `mepoch` it built on, or the whole list after a first manifest, a
+rebuilder reading the memberships and the claims' tags again too (above), drops
 from its retry every `history` row whose key the delta or list shows stored, an earlier attempt
 of the same write having landed, computes again and retries. A creation, `history` included,
 whose key the stored entries hold gets 409 `ID_TAKEN` (15.9.1), with a current `expected_mepoch`;
+in the three membership slots, where no other account can create at a device's own `addr`, nor
+from the F2b floor write a live version over its tombstone there, a
+device that meets it there and finds no row of its own account shows the server fault of 15.10.7
+(15.2, backlog 0.185 (c), 0.190 (a));
 any other of these failures with a current `expected_mepoch` gets 400 `INVALID_PAYLOAD`. Where
 15.9.1 leaves a repeated history id out under v1 and applies the write without it, a v2 write is
 refused instead, since an entry left out would no longer match the `count` and `root` its writer
 computed. The server holds no key to check `mac`; a device does. It stores the manifest, every entry, and for
-each entry the `mepoch` of the manifest that last changed it. The compare-and-swap on `mepoch`
+each entry the `mepoch` of the manifest that last changed it. **The marks** (decided by the owner on
+2026-12-22, backlog 0.581 (f), after an industry benchmark of 2026-12-19, in docs/research/reviews/,
+not in this mirror): those `mepoch`s, exact, are kept in an `UNLOGGED` table with, per project, a row
+naming the `mepoch` F its marks start at, so no WAL segment and no base backup holds one, nor the
+nightly dump, taken with `--no-unlogged-table-data` and its own ordered copy of each table (backlog
+0.596 (b)) leaving that table out; every write records the marks of the entries it changes; a crash, a WAL recovery or a restore
+empties the table, and the server answers the whole list where a project has no such row or p is
+below F, and writes F as the stored `mepoch` only where no F row exists (15.6). The compare-and-swap on `mepoch`
 stays: it serialises a project's writers and collides on offline drains (review 2026-12-09); a lost
 race now costs the delta and O(k log count) hashes for k entries, not the whole list, and how often
 drains collide is measured apart (backlog 0.141).
 
 **A read.** A device takes the entries in one of two ways only: the whole list; or, when it keeps
-the entry list of a manifest it accepted at `mepoch` p, the delta since p, which is every stored
-entry whose last change is at a `mepoch` above p, all of them, in the order of a whole list. It never asks for a single entry or
+the entry list of a manifest it accepted at `mepoch` p, the delta since p, which holds every stored
+entry whose last change is at a `mepoch` above p, all of them, and may also hold stored entries
+whose last change is at or below p, in the order of a whole list (backlog 0.585). The server may
+answer any request with the whole list, marked so (below), the one that named p included, and
+must when a rebuild above p came between. It never asks for a single entry or
 a path to read, and never chooses what to ask by the rows it keeps, so a read tells the server p at
 most, never which rows a device holds. It takes the whole list or applies the delta to its own,
+each entry of the delta taking the place of the kept entry under its key, so one unchanged since p
+changes nothing and one that differs from the entry the manifest commits to gives another `root`;
 compares `count` and then the `root` it computes over the full set with those of the manifest it
 accepted, and only then compares the rows served with the entries. A list or delta that is
 malformed, holds a key twice, or gives another `count` or `root` is refused; the device then takes
 the whole list once, and if that is refused too, the list is refused as above (a refused manifest):
 the device pinned the manifest when it accepted it, so the project is in the server-fault state,
-its pins unchanged. The web, which keeps no list (the F2a plan, 2g), takes the whole
+its pins unchanged. **A delta across a rebuild** (decided by the owner on 2026-12-16, backlog 0.173
+(d)): a delta asked from a p below the project's last rebuild is answered with the whole list,
+marked so, and the device replaces its list with it, never merging it into the one it keeps, then
+checks `count` and `root` as for any whole list; the mark needs no signature, since a whole list
+that does not give the MACed `count` and `root` is refused either way. A device that sees s change
+in a manifest it accepts asks for the whole list itself. A writer whose write was in flight across
+the rebuild gets `STALE_MANIFEST`, takes that whole list and computes its entries again under the
+new `k_entry` and its membership rows at their new `addr`; a paged `history` read across it gets
+`HISTORY_MOVED` (below). TUF drops its incremental state across a key change (specification §5.3.11).
+The web, which keeps no list (the F2a plan, 2g), takes the whole
 list. A fresh reader downloads every entry, O(count), as it would in any form; a write sends O(k)
 entries where the whole list in every write would grow with every row, about 4.25 MB at 50,000
 rows, computed from the layout. The manifest also anchors versions whose signer was revoked later
@@ -3065,13 +5701,593 @@ delta, from one snapshot of the project at one `mepoch`, so an honest server nev
 from one state and the entries from another. The device then compares each row of a listed slot it
 holds, once the rows served are applied, with the entry under the row's `key`: the entry's `rev` is
 the row's, its `fmt` the row's format, and its MAC that of the row's version hash (15.4.1) under
-`k_manifest`. A row whose `rev` is above or below its entry's, a row at its entry's `rev` with
+`k_entry`. A row whose `rev` is above or below its entry's, a row at its entry's `rev` with
 another version hash or `fmt`, a row with no entry and an entry with no row are each a server fault
 on a device that holds a manifest pin, the one it pinned on accepting this manifest included: the
 state of a refused list above, the device keeping its pins and writing nothing for the project, and
 every such row shown flagged as unchecked. An honest server reading one snapshot never produces one,
-so the rule has no grace window, as TUF (specification §5.6) and RFC 9162 (§11.3) have none. How it
-meets a `history` read that returns only the newest 500 entries is open (backlog 0.148).
+so the rule has no grace window, as TUF (specification §5.6) and RFC 9162 (§11.3) have none. **A row
+with no chain** (decided by the owner on 2026-12-22, backlog 0.589 (a), after an industry benchmark
+of 2026-12-19, in docs/research/reviews/, not in this mirror, in place of the fault above for this
+case alone): a row at its entry's `rev` and `fmt` whose version hash the entry's MAC does not give,
+served with no chain ("The chain served with a carried row" below), but a row under a sealed entry
+(below), is unreadable, that row alone,
+as a garbage MAC makes it, and not a server fault: only a key holder writes an entry, so such a MAC
+is a rebuilder's act, and a server withholding a chain only makes a row unreadable, as bad bytes
+do; a `rev` or `fmt` mismatch stays the fault. TUF and Uptane refuse the one artifact and keep their
+trusted state. A row
+whose entry a rebuild carried ("A write" above, backlog 0.210 (xi)) is one its rebuilder could not
+open: a device that cannot open it either shows it as unreadable; one that opens it checks the
+chain the carried entry binds down to the entry the row was last written under, reads it when every
+link holds, and reports a carry only where "The report" above finds the row, at the epoch it had
+when carried, at a key the carrying request's head lists, as "the server or the rebuilder" ("A row
+it cannot open is carried" above, backlog 0.223 (b), 0.312 (b')). A row under a sealed entry
+("A sealed entry" above, backlog 0.331 (d)) is compared on the bytes served, its `rev` and `fmt`
+as any row's: a device that opens it and finds neither its version hash nor its stored bytes
+under the entry's MAC has a server fault as above, and one that cannot open it shows it as
+unreadable; a reseal of such a row (15.10.6) is checked instead against the kept copy served
+beside it, and one that does not hold is reported as "the server or the resealer", never a server
+fault, a reader lacking the copy's key showing it unchecked (as amended by backlog 0.370 (a),
+15.10.6).
+
+**History in pages** (decided by the owner on 2026-12-14, backlog 0.148 (b), after an industry
+benchmark of 2026-12-13, in docs/research/reviews/, not in this mirror). The `history` read is
+outside the sync's snapshot and returns at most 500 entries, newest first, so in a project with a
+manifest a device reads `history` in bounded pages, at the
+`mepoch` p of the manifest it accepted with the rows: every page names p; the server serves only rows
+whose entry it last changed at a `mepoch` at or below p, never ordered by `created_at`
+(backlog 25.28); and it answers 409, never a page that mixes two states, when it can no longer serve
+the project at p, the device then reading again from the first page. The device takes every page,
+however old, and compares the full set with the entries once the last is in, so every listed row is
+fetched and a missing one is a server fault as above; the writer of a first manifest reads and
+decrypts every `history` row it lists, and so does a rebuild. RFC 9162 bounds `get-entries` at one tree size and has a
+monitor fetch every entry; the cost was measured (backlog 0.150).
+**The pages' order, bound and code** (decided by the owner on 2026-12-16, backlog 0.174 (d), after
+an industry benchmark of that day, in docs/research/reviews/, not in this mirror). Pages run newest
+first by the history row's server id, with a keyset cursor: a page names p and `before`, the
+smallest server id of the page before it, none on the first page, and holds the rows whose id is
+below `before`. The server serves at most 500 rows a page and may serve fewer. The device knows from
+its list at p every `history` key there is, so it is done once it holds a row for each, and keeps
+asking until then: an empty page before then, a row with no entry at p, or a row twice is a
+server fault as above, and a short page is no end. History rows are never edited or deleted, so an
+entry of one changes only when a rebuild renews its MAC, and the server can serve the project at p
+unless a rebuild above p came between; it answers then, and only then, 409 `HISTORY_MOVED`, a code
+of its own beside a write's `STALE_MANIFEST`, whose 409 carries a delta a read never gets (a page at
+a p below the F of the marks, "The marks" above, gets 400, backlog 0.601 (a'), below). The
+device reads the project again, then `history` from the first page. Order changes nothing the server
+learns or can hide, the full set being compared at the end; newest first keeps the feed's first
+screen first. RFC 9162 lets a log serve fewer entries than asked and has the reader loop, tiled
+logs fix a page's width, and Matrix pages newest first by a token, though it cannot tell an empty
+page from the end, which the device here can.
+
+**The read on the wire** (backlog 0.568). The read is v1's sync of a project, `GET
+/api/v1/projects/{project_id}/sync/{known_version}` and its batch `POST /api/v1/projects/sync`
+([`payments_controller.rs`](packages/api/src/payments/payments_controller.rs)), and v1's `GET
+/api/v1/projects/{project_id}/history`
+([`history_controller.rs`](packages/api/src/history/history_controller.rs)), each extended by fields
+that a server or client predating them ignores, so a project with no manifest reads as in v1. The
+request names one more value per project:
+
+```
+GET  /api/v1/projects/{project_id}/sync/{known_version}?listSince=<p>
+POST /api/v1/projects/sync  {"projects":[{"id":<uuid>,"knownVersion":<integer>,"token":...,"listSince":<p>?},...]}
+```
+
+`listSince` is the `mepoch` of the manifest whose entry list the device keeps, a manifest it
+accepted (`kept` of `delta_since`, [`v2_manifest.rs`](packages/ui/src/v2_manifest.rs)), and it is
+absent when the device keeps no list, a fresh one or the web (above, "A read"), which so asks for
+the whole list. A batch that names a project twice is read with the first entry's `knownVersion` and
+`listSince`, as v1 keeps a repeated id's first version (`sync_many`). Each answer that carries
+`project` (`ProjectSync`, [`shared/src/lib.rs`](packages/shared/src/lib.rs)) gains:
+
+```
+"manifest":{"e":<integer>,"s":<integer>,"mepoch":<integer>,"count":<integer>,
+            "root":"<b64 of 32 bytes>","ext":"<b64 of the extension map>"?,"mac":"<b64 of 32 bytes>"}?,
+"list":["<b64 of an entry>",...]?,
+"delta":["<b64 of an entry>",...]?
+```
+
+`e`, `s`, `mepoch` and `count` are JSON integers in plain decimal in the ranges the notation gives
+their binary fields; every `b64` is canonical, as `claimTag`'s (15.2.1); `ext` is the binary map of
+15.5.2, absent when the map is empty, as in its JSON form, and refused as malformed when present
+with `""`; each element of `list` and `delta` is the bytes of one `entry` above, which
+`Entry::parse` reads. The manifest travels as its values, with no project id: the reader builds the
+manifest's bytes from them and the id of the project it asked for (`Manifest::bytes`) and checks
+`mac` over what it built, as it builds an AAD (notation above), so no served byte string is parsed
+for the MAC and a server cannot point one project's manifest at another. `manifest` is present
+exactly when the server stores a manifest for the project, in every answer that carries `project`,
+whether or not `knownVersion` matched, since the `project`, `users` and `recurring` rows ride every
+answer; it is absent in a project with no manifest, from a server before the manifest's table
+(backlog 0.153), and in a `rotated` answer, which carries nothing of the project (8.1). With
+`manifest` comes exactly one of `list` and `delta`, and neither without it: `delta` holds every stored
+entry whose last change is at a `mepoch` above `listSince`, and may hold stored entries whose last
+change is at or below it ("A read"), in the order of a whole list, `[]` when it holds none, sent
+only to a request that named `listSince`; `list` is the whole list, sent to a request with no
+`listSince`, and to one whose `listSince` is below the project's last rebuild ("A delta across a
+rebuild") or above the stored `mepoch`, which only a restore produces (15.10.7), or below the F of
+the project's marks, or when it keeps none for the project ("The marks" above, backlog 0.581 (f)),
+and the server may send it to any other request that named `listSince`. Which of the two keys is present is the
+whole-list mark. The manifest, the entries and the rows come from one
+snapshot ("Rows against entries"), the one `REPEATABLE READ` transaction in which v1 already reads
+every project of the request (`sync_project_data` and `sync_projects` in `payments_controller.rs`).
+The sync gains no error code: which of `list` and `delta` the server sends is its answer, never a
+refusal, and a `listSince` outside 1 to 2^63 - 1 is refused with 400 before any read.
+
+A reader takes each answer that carries `project` as follows. With no `manifest`, a device holding
+neither pin nor floor for the project reads the rows as 15.7 says, and one holding either has been
+served no manifest ("A refused manifest"): `on_refusal` with any refusal but `Newer` and `Secret`
+(the device passes `Malformed`) gives the server fault, beside "update the app" when it keeps a
+floor. A `list` or `delta` without `manifest` is malformed and read the same way. A `rotated` answer
+is read as 8.1 reads it, the device following the key change (15.10.4) with its pins kept: it stands
+for no served manifest, and the next answer that carries `project` carries the manifest or is that
+fault; so is a `rotated` answer with no key change behind it, once the device has followed it and
+found no box, escrow or rotation entry above its own epoch. A served `manifest` is checked first, by
+`check_manifest`, or by `check_anchor` in the window after a self-heal, then by `check_secret` with
+the s that the counted rotation entry of its `e` binds (`Rotation::binds`,
+[`v2_roster.rs`](packages/ui/src/v2_roster.rs); "When the secret moves"), before any entry is read.
+The F2a reader ([`manifest_read.rs`](packages/ui/src/manifest_read.rs), backlog 0.430), which has no
+roster or keyring reader yet, passes `check_secret` no bound s (`bound` `None`) and `check_anchor` no
+`live` and `open` false, so it opens no window and refuses no s, until the F2b reader wires them.
+On a refusal `on_refusal` decides. On `Wait` and `Window` no entry is read, the kept list and the
+pins stay as they are, and a device holding a pin takes none of the rows served against its kept
+list: it keeps showing the rows it last checked, applies no served row of a listed slot that differs
+from them, and writes nothing for the project, as in the server-fault state, the project shown as
+following its key change (`Wait`) or waiting for a member to check the list again (`Window`, above);
+a device with neither pin nor floor reads the rows as 15.7 says meanwhile, as it would with no
+manifest. `check_manifest` gives `Wait` before any MAC, so a `Wait` still standing once the device
+has followed every key change its roster and boxes give is a manifest it refuses (A5), a server's
+made-up manifest above the current epoch included. On `Pin` or `Same` the device persists a pin that
+moved (backlog 0.430), then reads the entries. Both keys, neither, or a `delta` to a request that
+named no `listSince` is a refused list; `list` is `Answer::Whole` whatever the request named, `delta` is `Answer::Delta`,
+applied to the kept list by `apply_delta` or `Tree::apply_delta` against the accepted manifest, a
+marked whole list replacing the kept one; but a `delta` that answers a device for which
+`delta_since(kept, accepted)` gives `None`, s having moved, is not applied: the device asks for the
+whole list itself, the same request with no `listSince`. A list or delta refused is followed by that
+request once, and a second refusal is the refused list of "A read" (A5), the pins unchanged. The
+rows served are then compared with the entries ("Rows against entries") for every listed slot but
+`history`, whose rows the sync does not carry: they come in pages, compared with the `history`
+entries once the last page is in. No field of these is new to the library: the readers above take
+them as they are.
+
+The page request names p and `before` as query parameters:
+
+```
+GET /api/v1/projects/{project_id}/history?mepoch=<p>&before=<id>        // no before on the first page
+```
+
+p is the `mepoch` of the manifest the device accepted with the rows, `before` the smallest
+`HistoryEntry.id` of the page before, each a plain decimal integer from 1 to 2^63 - 1. The answer is
+v1's array of `HistoryEntry`, at most 500, its `id`s strictly descending and each below `before`; a
+page that breaks that order is a server fault, as a row twice is. A device names p in every
+`history` read of a project for which it holds a manifest pin, and none in any other, which gets
+v1's read. The server answers 409 `HISTORY_MOVED` when, and only when, a rebuild above p came
+between (above). Every rebuild moves s (15.6), so a `HISTORY_MOVED` after which the manifest the
+device next accepts has the s of the manifest at p, with no rollback, is a server fault (A5), and a
+server cannot keep the device re-reading forever without one. A p above the stored `mepoch`, or in a
+project that stores no manifest, is a state only a restore produces (15.10.7): the server answers it
+400 (decided by the owner on 2026-12-22, backlog 0.583 (c), after the review of 2026-12-19,
+keeping 0.174 (d)'s "only then" for `HISTORY_MOVED`), and the device's next sync meets the restore
+(A5). A p below the F of the marks, which a crash, a WAL recovery or a restore empties, F then
+written as the stored `mepoch`, which only grows, so that the stored `mepoch` has moved past p, is
+answered 400 too (decided by the owner on 2026-12-22, backlog 0.601 (a'), after an industry
+benchmark of that day, in docs/research/reviews/, not in this mirror): the device's next sync takes
+the whole list ("The marks" above) and its pages start again at the p of the manifest it then
+accepts. A 400 to a page followed by an accepted manifest at the same p is the server fault of
+15.10.7 (A5), as a `HISTORY_MOVED` with s unmoved is, so a server answering 400 at will makes the
+device restart its pages at most once per real write before the fault (TLA+ `pages.tla`,
+`pg-a2-honest` and `pg-a2-hostile`; under the 400 alone `pg-a-hostile` restarts it for ever).
+Kubernetes answers a lost position 410 and etcd `ErrCompacted`, each read again from a list. The
+server answers 400 to a `before` without `mepoch` and to a value out of range. The server that
+serves a manifest serves the pages: the manifest's table (backlog 0.153) and the paged read (backlog
+0.563) ship together, since a read that ignores `mepoch` and `before` serves the same newest rows to
+every page, which the device takes as a row twice. Once any device holds a pin, the server is never
+rolled back below the build that serves manifests: such a server serves none, which every pinned
+device takes as the fault of A5, by design. A pinned device that a batch answer leaves the project
+out of, or that gets 403 `PROJECT_KEY_ROTATED` (it follows the key change, 8.1), 403
+`PROJECT_KEY_REQUIRED` or 404 `PROJECT_NOT_FOUND` (the projects list's "remove from my list",
+`is_project_gone_error` in [`error_utils.rs`](packages/ui/src/common/error_utils.rs)), keeps its
+pins and accepts nothing from that answer; its pins go only when the user removes the project from
+the device. No build older than F2a, none of which names `listSince` or reads these fields, meets a
+manifest: the first manifest is an F2b build's, and step 2 of 15.5 starts only once the minimum
+version is an F2a build, so the server needs no per-build rule for them. What the server learns from
+these fields is in 15.6. The rest of the manifest's wire is below ("The write on the wire").
+
+**The write on the wire** (backlog 0.582). The rest of the manifest's wire extends v1's routes as
+the read does: each field is ignored by a server or client predating it (but the object body of an
+array route below, which an older server refuses), every `b64` is canonical, every integer plain
+decimal in the range the notation gives its binary field, and each `<manifest>` below is the object
+`ProjectSync.manifest` carries (above), which the reader, or the server, turns into a manifest's
+bytes with the id of the project the request names (`Manifest::bytes`), so no served byte string is
+parsed for a MAC. `expectedMepoch` on the wire is the `expected_mepoch` of the text above.
+
+- **A write.** A request that writes a row of a listed slot, its `history` row included, carries
+  three more keys:
+
+  ```
+  "manifest":<manifest>,"expectedMepoch":<integer>?,"entries":["<b64 of an entry>",...]
+  ```
+
+  `manifest` is the new manifest; `expectedMepoch` the stored `mepoch` it built on, from 1 to
+  2^63 - 1, absent exactly in a project's first manifest; `entries` the entry of each listed row the
+  request writes, new or changed, and no other, but in a first manifest and a rebuild, which carry
+  one entry for every row the project lists once the request is applied, across their pages and
+  commit ("A write" above); strictly ascending by `key`. Each entry names its row by its slot and id
+  fields, which `key` hashes, and the server matches it by `key` to the row whose slot and ids it
+  sees in clear, the stored row for an entry a rebuild carries for a row it does not write. A route
+  whose body is a JSON object (`CreatableProject`, `EditableProject`, `CreatableExpense`,
+  `EditableExpense`, `DeleteExpenseRequest`, `EditableUser`, a rule's, a leave's, `CommitRotation`)
+  takes them at its top level; one whose body is a JSON array (`POST /api/v1/expenses/batch`, `PUT
+  /api/v1/users/batch`, `POST /api/v1/users` in its array form) takes, beside v1's array, the object
+  `{"rows":[...],"manifest":...,"expectedMepoch":...,"entries":[...]}`, as `CreatableUserBatch`
+  already takes one row or an array; and `PUT /api/v1/auth/payment-methods` and `PUT
+  /api/v1/distinctions`, which write each project apart ("Which slots are listed" above), take them
+  in each project's element of `shared` and `copies`. A request that stages in pages, a first
+  manifest's, a removal's or a staged rebuild's (above), carries in each page the entries of that
+  page's rows, and in its commit `manifest`, `expectedMepoch` and the entries of the rows the commit
+  itself writes, `"entries":[]` when it writes none, the three keys always travelling together; the
+  server applies them at once, refusing a key staged twice, on the routes of "The pages and commit"
+  below. A confirmation also carries `"confirms":[{"tag":"<b64 of 32 bytes>","token":<K_{e_A}'s
+  token>},...]`, one object per element its manifest drops from type 1, in type 1's order, the token
+  in the form of v1's `token`: the server builds each record from the first 48 bytes of the element
+  it stores and the tag, and matches the token against V_{e_A} ("The confirmation" above). A request
+  that writes no listed row carries none of these keys, a key change's commit that keeps the secret
+  included. A key present without the others it needs, an entry twice or out of order, a value out
+  of range or a `b64` that is not canonical is refused 400 `INVALID_PAYLOAD` before any read; every
+  other check is the server's above ("The server applies the manifest only if"), in its order. A
+  write that stores a manifest, every listed write of a manifested project and a first manifest's
+  commit, is a pinned write (15.10.7 A1, backlog 0.594 (b)): its transaction checks first that a
+  receiver is named and no freeze is set, and otherwise refuses with 503 `NOT_DURABLE` or 409
+  `PINNED_WRITES_FROZEN`, which the device shows as queued and sends again (A5); a project with no
+  manifest keeps v1's rule. A write that lands answers as in v1.
+- **A stale manifest** (decided by the owner on 2026-12-14, backlog 0.170 (b) amended: the 409
+  carries the delta and the fault rule reads signed values). A 409 `STALE_MANIFEST` carries, in the
+  `details` of the `ServerError` the error payload serializes as `data`
+  (`{"message":...,"code":409,"data":{"ServerError":{"message":...,"code":409,"details":{...}}}}`,
+  which dioxus-fullstack 0.7.10 writes for every `ServerFnError`, `magic.rs`:674-678, and the client
+  reads back as `ServerError.details`, `magic.rs`:362-364; every v1 error leaves `details` absent),
+  the stored manifest and its entries as a read serves them, from one snapshot:
+
+  ```
+  {"manifest":<manifest>,"delta":["<b64 of an entry>",...]}     // or "list" in place of "delta"
+  ```
+
+  `delta` holds the stored entries whose last change is at a `mepoch` above `expectedMepoch`, and
+  may hold others, as "A read" allows, in the order of a whole list; `list`, the whole list, answers
+  a request with no `expectedMepoch`, one whose `expectedMepoch` is below the project's last rebuild,
+  above the stored `mepoch` or below the F of its marks, one in a project for which it keeps no
+  marks ("The marks" above), and any other at the server's choice. With no stored manifest the
+  409 carries no `details`. The outer `message` is the error's `Display`, which for `ServerFnError`
+  repeats `details` as pretty-printed Debug (`dioxus-fullstack-core` `error.rs`:33), so a `list`
+  would travel twice, the second copy as Rust Debug text, larger than its JSON; the server therefore
+  sends this 409 with `message` and the inner `message` the bare code, whatever type its route
+  returns it through, so the entries travel once. The writer reads `details` as it reads a sync's
+  answer: no `manifest` is a manifest not served ("A refused manifest"); a served one is checked by
+  `check_manifest`, or `check_anchor`, then `check_secret`, and on `Wait` or `Window` the write
+  waits as any listed write does; on `Pin` the device persists the moved pin. A checked manifest
+  whose (`e`, `mepoch`) is not above the pair the write built on is the server fault of 15.10.7
+  (A5), compared with that pair alone: a pin another sync moved above it since is no fault when the
+  409 serves it, and `Same` is one only when the pin is that pair, since an honest server answers
+  this 409 only to an `expectedMepoch` a write elsewhere moved past, so no server keeps a writer
+  retrying with no write landing; but a staged rebuild's commit refused because a membership or a
+  claim changed since its staging (above) meets an unmoved `mepoch`, and there **the progress
+  rule** holds (decided by the owner on 2026-12-22, backlog 0.590 (d), after an industry benchmark
+  of 2026-12-19, in docs/research/reviews/, not in this mirror; its order as amended by backlog
+  0.620 (e), decided by the owner on 2026-12-22 after an industry benchmark of that day): each
+  account stands at a level, by what the rebuilder reads of it against the read it staged on,
+  unchanged (0), claim tags retired (1: other tags than the staged read's, as after a reset),
+  claim tags restored (2: the staged read's tags back once a retirement was shown, as after the
+  reset's undo) and membership gone (3); each such 409 must show, in the memberships and claim
+  tags its rebuilder reads again, against its previous read, at least one account changed, and
+  every account changed at a level above the one any earlier answer of this rebuild showed it at;
+  no change, an account changed at or below its level (a repeat), or one moving down (a gone
+  account back, a second retirement) is the server fault, so a server inventing a change at each
+  retry reaches the fault within three invented changes per account, 3n in all, with no number
+  set, and no honest race faults: a reset then a leave, and a reset then its undo (backlog 0.661),
+  each move one account up, and a re-pick waits in the window and a second applied reset needs a
+  new 72-hour request (7.5), so neither races a rebuild (TLA+ `progress.tla`: `pr-e-honest`
+  holds where `pr-d-honest`, `pr-a-honest` and `pr-c-honest` fault on a reset and its undo, and
+  `pr-e-hostile` bounds the 409s at 3n + 1); a C2SP witness's 409 must
+  show a tree that grew. A device that keeps the list, and
+  the web the whole list its last sync served (backlog 0.588 (b)), applies `delta` or `list` by
+  `apply_delta` or `Tree::apply_delta` against the manifest it accepted; when `delta_since` gives
+  `None`, s having moved, or the entries are refused, it asks for the whole list by a sync that
+  names no `listSince`, once, a second refusal being the refused list of "A read". The writer then drops from its retry every `history` row whose key the entries
+  show stored, computes again and retries at once, outside `STALE_REV`'s attempts (backlog 0.170
+  (b)). A 409 the writer cannot read as a move, one with no `details` to a first manifest included,
+  which no pin makes a fault, goes under `STALE_REV`'s attempts and backoff, never retried at once;
+  a first manifest's writer that loses its race to another drops its staged pages and goes on as an
+  ordinary write on the manifest served. The 409 carries no row: the rows that changed come with the
+  device's next sync, from that sync's snapshot, against the manifest it serves, so no row is taken
+  against a manifest the device has not checked.
+- **The chain served with a carried row** (backlog 0.272, 0.353). Each served row of a listed slot,
+  `ProjectDto`, `User`, `Expense`, `RecurringExpense` and `HistoryEntry`, and each `claim-label`,
+  `payment-copy` and `badge-copy` row once backlog 0.153 serves them apart, gains:
+
+  ```
+  "chain":[{"s":<integer>,"entry":"<b64 of an entry>"},...]?
+  ```
+
+  the links in the order of "The served chain" above, the entry the listed one binds first, each
+  `entry` the stored bytes `Entry::parse` reads and each `s` the epoch whose `k_entry` MACed it, in
+  the range of a manifest's s. It is present exactly when the server keeps a chain for the row
+  ("Which chains the server keeps" above), from the snapshot the row and the entries come from (for
+  a `history` page, at p, which only a rebuild above p changes, and that answers `HISTORY_MOVED`),
+  and never `[]`, which is malformed. The reader takes the listed entry from the list it accepted,
+  with that manifest's s, and the links as served (`Link`): it compares the row's `rev` and `fmt`
+  with the listed entry's first, a mismatch being the server fault of "Rows against entries"
+  whatever chain is served, since a carry and a reseal keep both ("A row it cannot open is carried"
+  above, 15.10.6); then the row against the entry (`check_row`, `check_opened`), and only when that
+  fails through the chain, by `check_carried`, or `open_set_aside` with its `Through` for a
+  set-aside row, then `reported_carries`; a malformed `chain` is a chain that does not hold. A row
+  it opens whose entry fails with no `chain` served, but a row under a sealed entry ("Rows against
+  entries"), is unreadable at its entry's `rev` and `fmt`, as
+  "Which chains the server keeps" reads a carry left with no chain, and at another the server fault
+  of the check above ("A row with no chain", decided by the owner on 2026-12-22, backlog 0.589
+  (a)). The kept copy served with a resealed set-aside row (15.10.6) is its `setAside` (below).
+- **A pending set's anchor copy and records** (backlog 0.222 (c), 0.237). An answer that carries
+  `manifest` gains, while its `ext` holds type 1 or type 3:
+
+  ```
+  "pending":[{"copy":<manifest>,"set":<manifest>,"copyList":[...]?,"setList":[...]?},...]?,
+  "records":[{"copy":<manifest>,"set":<manifest>,"tag":"<b64 of 32 bytes>"},...]?
+  ```
+
+  `pending` is present exactly when type 1 is, one object per element in its order, and `records`
+  exactly when type 3 is, n objects, one per record from the first; `copy` is the anchor's copy the
+  server keeps (the anchor manifest and its `mac`), `set` P's bytes and `mac`, `copyList` and
+  `setList` the two kept lists, each a whole list as `list` holds one, and `tag` the record's. The
+  reader rebuilds rather than parses: each element's digest from `copy` and the project id
+  (`anchor_digest`), which must be the element's, with `copy`'s `e` its e_A and `set`'s `e` and
+  `mepoch` its e_P and mepoch_P, and each record as `u32_be(e_A) || digest || u32_be(e_P) ||
+  u64_be(mepoch_P) || tag` from its object, the records then given to `check_kept` and
+  `check_copy` as every record served from the first, and `set`'s `mac` to `check_record` as mac_P.
+  It reads them only once `manifest` is accepted and its `ext` read, after its MAC: a device that
+  holds K_{e_A} checks the copy by `check_copy` and a bridge the lists by `check_mirror` ("The check
+  of the anchor's copy" above), and one that lacks K_{e_A} keeps them unread. A count of objects
+  other than the type's, an object whose `copy` or `set` does not match its element, or a key
+  present without its type is a refused list, asked again once with no `listSince`, then the
+  refused list of "A read". **The two lists** (decided by the owner on 2026-12-22, backlog 0.587
+  (c), after an industry benchmark of 2026-12-19, in docs/research/reviews/, not in this mirror)
+  ride an element's object exactly when the request named no `listSince` or one below the `mepoch` at
+  which the element entered type 1, and a device that accepted a manifest with an element whose
+  lists it does not hold, having taken that manifest from a 409's `details` or dropped them, asks
+  once with no `listSince`, every device alike whatever keys it holds, an answer to that request
+  without them being a refused list; a device keeps the lists with the pending element until its
+  confirmation, so no request tells which device holds K_{e_A}, and each device takes the lists of
+  an element once, the web with every whole list; a record keeps `copy`, `set` and `tag`, never a
+  list ("The confirmation" above).
+- **The web writer's root** (decided by the owner on 2026-12-22, backlog 0.588 (b), after an
+  industry benchmark of 2026-12-19, in docs/research/reviews/, not in this mirror). The web, which
+  keeps no list, builds each write on the whole list its last sync served ("The web's list" below),
+  held in memory, never stored, and names that list's `mepoch` as `expectedMepoch`; on a 409
+  `STALE_MANIFEST` it applies the `delta` or `list` served to it ("A stale manifest" above). No
+  route serves a `path` or an `absent`, so no request tells the server the keys of a write before
+  it is sent, the leak RFC 9162 §8.1.4 names for proofs fetched from the log.
+- **The epoch of a v1 pair, and the kept copy** (backlog 0.591). From a project's first forward
+  switch the server stores the epoch of 15.10.1 beside each `*_ct` pair of a v1 row under the
+  project key, one per pair, since a membership row's claim label, payment-method copy and badge
+  copy are written apart. Each pair under a project key that an answer serves in v1's form,
+  `{"ct":...,"iv":...}` (`ProjectDto.payload`, `User.payload`, `.claimLabel`, `.paymentMethods` and
+  `.distinctions`, `Expense.payload`, `RecurringExpense.payload`, `HistoryEntry.payload`,
+  `RotationMember.memberKey`, and each row of the membership slots once backlog 0.153 serves them
+  apart), gains:
+
+  ```
+  "epoch":<integer>?
+  ```
+
+  from 0 to 2^31 - 1, present exactly when the server stores an epoch for that pair, so absent on
+  a pair written before the project's first forward switch and never on a v2 pair, whose epoch is
+  in clear in its `ct`, or a pair under another key. It is the stored epoch of 15.10.1 and 15.10.3:
+  the reader opens a v1 pair served with `epoch` with the key `Keyring::pick` gives at that epoch,
+  one served without it with the key of epoch f, or the held key in a project with no keyring, and
+  "served with a stored epoch" in the `kep` check (`check_kep`, `stored`) means served with
+  `epoch`; a set-aside v1 row opens through `open_set_aside` at that epoch, or f. `epoch` is the
+  server's word, outside every MAC, and no honest server serves it on a v2 pair, out of range, or
+  above the `key_epoch` served with it, since it stores the epoch a current token matched: each of
+  the three, once the manifest served with the row is accepted, is the server fault of 15.10.7
+  (A5) for a device holding a manifest pin, as `stage` takes junk above the pin, and the pair
+  unreadable (5.5) for any other device, as a mislabelled one is (15.10.1). A request's pair carries none, and the server ignores one there,
+  storing the epoch the request's token matched. **The `sig` pair on the wire** (decided by the
+  owner on 2026-12-22, backlog 0.680 (a) with (s1), after an industry benchmark of that day, in
+  docs/research/reviews/, not in this mirror): a v2 pair of the nine signed slots of 15.4.1 carries
+  its `sig` pair inside it, served and written alike, one name for every slot:
+
+  ```
+  {"ct":...,"iv":...,"epoch":<integer>?,"sig":{"ct":...,"iv":...}?}
+  ```
+
+  with `epoch` absent, as on every v2 pair: the signature sits in the object it signs, as MLS puts
+  it in the struct it signs
+  (`FramedContentAuthData`, a KeyPackage), JWS in its flattened object, Matrix in the signed
+  object's `signatures` and Signal in `ECSignedPreKey`. The server, which cannot read a `sig` pair,
+  checks what is clear (s1): on a write it refuses with 400 `INVALID_PAYLOAD` a `sig` on any pair
+  that is not a v2 pair of a signed slot, a v2 pair of a signed slot without one, and a `sig` whose
+  halves are not both marked `v2:` or whose clear epoch is not the blob's, as it refuses a pair
+  marked on one half only (15.1), and stores it as `sig_ct`, `sig_iv`; it serves it exactly where it
+  stores one. An honest client's omission is so refused at the write rather than stored unreadable
+  for every reader; a hostile server can still strip or swap it, which the reader refuses (15.4.1).
+  Builds before F2b never meet it: v2 pairs of signed slots are served only from the floor, and serde skips an
+  unknown key. A v2 row on the set-aside list that a reseal
+  brought back (15.10.6) is served, while its entry is carried, with its kept copy beside its
+  `chain`:
+
+  ```
+  "setAside":{"blob":{"ct":...,"iv":...},"sig":{"ct":...,"iv":...}}?
+  ```
+
+  the blob pair and the `sig` pair the server kept when it took the reseal, as they stood set
+  aside, each a v2 pair with its marker, so the copy's epoch is the one in clear in front of the
+  blob's commitment and no field names it; a set-aside v1 row is never resealed (15.10.6) and has
+  no copy. It is present exactly when the server keeps such a copy for the row and serves `chain`
+  with it ("while the row's entry is carried", 15.10.6), or, as amended by backlog 0.370 (a), for a
+  row whose listed entry is sealed, while the row is on the set-aside list, from the snapshot the
+  row comes from. The
+  reader takes the copy's pairs as its `Stored` and its clear epoch as the copy's: it opens it only
+  to judge the report ("The report" above), at that epoch, against the same chain (`check_carried`),
+  and shows it only when the reseal does not hold (15.10.6). A resealed row, whose epoch is above
+  the s of its chain's last link, served with no `setAside` is reported, as "The report" reports a
+  resealed carried row served with no copy; a `setAside` beside no `chain`, on a row whose epoch is
+  not above that s, or whose pairs are not two v2 pairs at one epoch, is malformed and read as no
+  copy served; a well-formed copy that does not open under a key the reader holds, or does not
+  hold against the chain, is reported as "The report" says, a resealed row's reseal being
+  reported as "the server or the resealer" (15.10.6). Under backlog 0.370 (a) (decided by the owner
+  on 2026-12-22) the copy also rides a row under a sealed entry, served while the row is on the
+  set-aside list, and a `setAside` beside no `chain` is read there, on a row whose listed entry is
+  sealed, checked against that entry as 15.10.6 says; the field stays the same. Both
+  fields are read, as every row, only once the manifest served with them is accepted.
+- **The pages and commit** of a first manifest and of a staged rebuild (backlog 0.591; 0.163 (c),
+  0.173 (d), 0.238 (r)). Neither takes a start (15.10.5 step 2), so neither has a rotation id; both
+  use two routes of their own, under the authorisation of v1's project token:
+
+  ```
+  PUT  /api/v1/projects/manifest/pages   {"projectId":<uuid>,"token":<token>,
+       "stage":<uuid>,"page":<integer>,"entries":["<b64 of an entry>",...],"ids":[...]?,"moves":[...]?,
+       "readdressed":[...]?}
+  POST /api/v1/projects/manifest/commit  {"projectId":<uuid>,"token":<token>,
+       "stage":<uuid>,"pages":<integer>,"manifest":<manifest>,"expectedMepoch":<integer>?,"entries":[...],
+       "claimTags":[...]?,"project":{"payload":{"ct":...,"iv":...},"expectedRev":<integer>}?,
+       "history":<HistoryContext>?,"confirms":[...]?,"type2Token":<token>?}
+  ```
+
+  A request that names a session v1 does not hold gets v1's 401 first, before any other check.
+  `token` is the current key's, in v1's form, matched against the stored verifier and answered 403
+  `PROJECT_KEY_ROTATED` for an earlier key's. **The stage's key** (decided by the owner on
+  2026-12-22, backlog 0.597 (c'), after an industry benchmark of that day, in
+  docs/research/reviews/, not in this mirror, amending 0.238 (r)'s "the session that sends them, or
+  ... the device id of its roster entry"): each page and the commit carry `"stage":<uuid>`, a UUID
+  v4 the device draws for each staging, never nil, and a stage is kept per project, epoch and
+  `stage`, the server keying it by `SHA-256(stage)` and never storing `stage` itself, so a dump
+  names no live stage; the epoch is the one its page 0's token matched, and a page or a commit whose
+  token matches another epoch names no live stage, so a stage left from before a newer key change
+  never commits. A stage whose page 0 came with a session records that session: a page or commit
+  naming it from another session or from none gets 410 `STAGED_COMMIT_EXPIRED`, and the session's
+  deletion ends it; a stage whose page 0 came with none names no device, no request carrying a
+  device id. So no holder of K_m, a share link's included, can name another device's stage (122
+  random bits), two tabs of one browser stage apart under one cookie, and the server learns less
+  than a device id would tell. Several stages of one sender may stand within the hour, each bounded
+  by 413 and ended by any landing. S3 multipart uploads, GCS resumable sessions, tus, CloudKit's
+  long-lived operations and v1's own drawn `rotation_id` each name a staging by an id its creator
+  alone receives. No build stages before the F2b floor, with a session or without one: an F2b build
+  writes no v2 before it (15.5 step 2, backlog 0.567 (b)), so no first manifest nor staged rebuild
+  exists while a build below F2b is admitted (backlog 0.599). `page`, from 0 to 2^31 - 1, numbers
+  the page in its stage; page 0 under a new `stage` starts a stage beside any other, none ending
+  another, page 0 under a live stage's `stage` is a page like any other, and a page sent again under
+  its number replaces the one stored, so a page whose answer was lost, page 0 included, is sent
+  again as it was; a page or commit naming no live stage gets 410 `STAGED_COMMIT_EXPIRED`, so a
+  delayed copy of a page of an ended stage changes nothing (one of its page 0 starts a stage that
+  no device commits, ended at the hour). A page carries the
+  entries of its rows, strictly ascending by `key`, within the byte budget of a part (15.10.5 step
+  3, 768 KiB), and:
+  - `ids`, a first manifest's only: `[{"slot":"participant"|"expense"|"history","id":<integer>,
+    "eid":<uuid>},...]`, one per listed row with no entity id, its server id and the entity id its
+    writer draws, in the canonical form of `eid`, set by the commit ("A v1 row with no entity id");
+  - `moves`, a first manifest's only: `[{"slot":"claim-label"|"payment-copy"|"badge-copy",
+    "accountId":<uuid>,"addr":"<b64 of 32 bytes>","k":"<b64 of 32 bytes>"},...]`, one per v1
+    membership blob the commit moves off its membership row to its slot at `rev` 1 (15.2.1, backlog
+    0.159 (a)), its `addr` under the tag the commit's `claimTags` stages for that account and the
+    `k` that opens it (15.2, "Each address is its account's own");
+  - `readdressed`, a rebuild's only: `[{"slot":...,"addr":"<b64 of 32 bytes>","to":"<b64 of 32
+    bytes>","k":"<b64 of 32 bytes>"},...]`, one per live row of the three membership slots it
+    re-addresses, the live `addr`, the new one and the `k` that opens the new one (15.2, backlog
+    0.185 (c), 0.355 (a)); a row it carries at its `addr`, a tombstone, a non-member's or an
+    earlier membership's, has its entry alone.
+
+  The commit names `pages`, its stage's count, from 1 to 2^31 - 1, and carries `manifest`,
+  `expectedMepoch`, absent exactly in a first manifest, and the entries of the rows it writes
+  itself, `"entries":[]` when it writes none ("A write" above). A first manifest's commit carries
+  its restaging in v1's `claimTags` (`accountId`, `read`, `staged`), one pair for every stored tag
+  of a member account, and its project row written again without `claimTagSecret` (15.2.1, backlog
+  0.184 (d)) as `project`, with `payload` and `expectedRev` as on `PUT /api/v1/projects`; its
+  server-side clears (pending invitations' tags, retired memberships' tags, `claim_secret_hash`)
+  need no field. A confirmation's commit carries `confirms` (above) and its history row as
+  `history`, v1's `HistoryContext`. A rebuild that drops type 2 carries `type2Token`, the token of
+  the key of type 2's s, present exactly then ("Type 2 dropped" above). Each row the commit writes
+  has its entry in the commit's `entries`. The server applies the stage and the commit at once, as
+  one request of "The server applies the manifest only if", in its order, the pages' entries and
+  the commit's one list: a key in two pages or in a page and the commit, a page below `pages`
+  missing from a live stage or one at or above it held, is refused with 400 `INVALID_PAYLOAD`; a commit naming no
+  live stage gets 410 `STAGED_COMMIT_EXPIRED`, checked after the compare-and-swap on `mepoch`, so one
+  whose stage another stage's landing ended gets that landing's 409 `STALE_MANIFEST`, and a page that takes its stage's entries past the
+  rows of listed slots the project stores, the blobs a first manifest moves counted, 413
+  `STAGED_TOTAL_TOO_LARGE`, the codes of 15.10.5's staged commit. A stage ends at its commit
+  landing, at its session's deletion, one hour
+  after its page 0, as a staged commit's parts do, at the project's next key change, and when
+  another stage's first manifest or rebuild of the project lands, never at another page 0, as "Switch, then rebuild" says.
+  A commit refused but by 410 leaves its stage live, so a rebase sends pages into it again. A commit that lands answers with nothing, as v1's rotation commit. A 409
+  `STALE_MANIFEST` is read as "A stale manifest" says: a manifest it serves at the rebuild's own e
+  with s moved to it shows another member's rebuild landed, and the rebuilder drops its stage, its
+  rebuild done, as a first manifest's writer that loses its race goes on as an ordinary write; a
+  rebuild that loses to a listed write sends again under their numbers the pages whose rows the
+  delta names, MACed again, the new rows in pages after the last, then commits with the new count.
+  A page or commit refused 400 or 413, or a commit refused 409 `STALE_MANIFEST` with no `details`
+  (in a first manifest's stage, a v1 write that landed between its pages, or a delayed page), is an
+  honest race: the stager reads the project again and stages again from page 0 under a new
+  `stage`, under `STALE_REV`'s attempts and backoff, never sending the same stage again. A 410 is
+  met by staging again once from page 0 under a new `stage`; a second 410 is the server fault of
+  15.10.7, with both stages as its evidence, only when each ran, page 0 to commit, under one
+  session, or none, with no 401 between, within half an hour by a wall clock that counts the
+  device's sleep, so that a session deleted by a password change, a recovery or a reset, a
+  suspended phone and a restore that loses a stage stay honest. Since each staging has a key of its
+  own (backlog 0.597 (c')), no page ends another stage: two tabs of one browser stage apart under
+  one cookie, the first landing winning and the other's commit getting that landing's 409
+  `STALE_MANIFEST`, so the rule holds for every sender, a sessionless one included, and a server
+  answering 410 to every stage reaches the fault. A removal
+  stages the same `entries` and `readdressed` beside each page's `rows` on `PUT
+  /api/v1/projects/rotation/rows`, its commit's keys riding `CommitRotation` (above), its stage
+  being its rotation's. The server that stores manifests serves both routes, as it serves the pages
+  of `history`; a device holding a pin that meets a 404 with no v1 code on either, the route
+  absent, reads it as a manifest not served ("A refused manifest"), while 404 `PROJECT_NOT_FOUND`
+  is read as the sync reads it (`is_project_gone_error`, "The read on the wire" above): its pins
+  kept, nothing accepted, the stage dropped.
+- **A save's answer per project** (backlog 0.591; 0.161 (a), 0.562). `PUT
+  /api/v1/auth/payment-methods` and `PUT /api/v1/distinctions` answer v1's `null`, all or none,
+  and a client before F2a decodes nothing else there: dioxus-fullstack 0.7.10 reads a success body
+  into the route's own type, `()` from `null` alone (`magic.rs`:268-276, read from the source, not
+  run). A request from an F2a build on carries `"perProject":<integer>` at its top level, 1 from a
+  build below F2b, 2 from an F2b build on, and the server then, and only then, answers, no build
+  before F2a meeting a manifested project (15.5 step 2):
+
+  ```
+  {"projects":[{"projectId":<uuid>,"code":<integer>,"message":"<code>","details":{...}?},...]}
+  ```
+
+  The account's blob, on the first route, is written first and once: its refusal
+  (`PAYMENT_METHODS_STALE`, an `amk_epoch` refused, a 400 before any read) refuses the request
+  whole, as in v1, nothing written; a blob byte for byte the stored one, `ct` and `iv`, is no
+  write, moving no `rev` and checking no `expected_iv`, so a copy that "is sent again for that
+  project alone" ("A payment-method save", 15.2) rides a save whose blob is the stored one, and a
+  save whose answer was lost is sent again as it was. Each
+  project's copy is then a write of its own, and `projects` holds one object for each project whose
+  copy the save writes or clears and that did not land, each project once, `[]` when every one
+  landed: `code` and `message` those its write would have answered alone, the HTTP status and the
+  bare code as in "A stale manifest" above, and `details` exactly when that error carries them, a
+  `STALE_MANIFEST`'s. Under `"perProject":1` a project without a manifest keeps v1's rule, its copy
+  replaced, or cleared when the request names none, and the server writes nothing in a manifested
+  project, a clear there being a listed write, a tombstone with its entry, which such a build
+  cannot send: it answers 409 `FORMAT_NEWER` for each manifested project the account holds a
+  membership of (15.5: "answers 'update the app' for each manifested one, never leaving an
+  unsharing undone in silence"). Under `"perProject":2` the request names every project it writes
+  or clears, a clear in a manifested project as its tombstone with the manifest keys, and the
+  server touches no project it does not name, so a copy is sent again for that project alone;
+  an element of a manifested project without `manifest` there is 400 `INVALID_PAYLOAD`, before any
+  read, as a key missing that it needs. A copy whose token fails is answered 403
+  `PROJECT_KEY_ROTATED` or `PROJECT_KEY_REQUIRED` there, where v1 drops it unseen. The device reads
+  an object only for a project it wrote or cleared, by the request it sent, `FORMAT_NEWER` as 15.5's
+  read-only "update the app" in that project by the queue's rule (15.9.5 Q4, backlog 0.566 (a')), a
+  `STALE_MANIFEST` as "A stale manifest" says, its `details` as that 409's, for that project alone,
+  and every other code as on a write of that project alone; an answer that
+  names a project twice, or one the save neither names nor could clear, is malformed, every copy of
+  the save then pending and the save sent again under `STALE_REV`'s attempts and backoff. The server
+  that stores manifests answers `perProject`, so `null` to a request carrying it comes from a
+  server that serves none, which a device holding a pin in a project of the save reads as a
+  manifest not served there ("A refused manifest"), and every other project as landed, all or
+  none.
+
+**The web's list** (decided by the owner on 2026-12-22, backlog 0.580 (a)). The web keeps no list,
+so it names no `listSince` and takes the whole list at every sync, about 85 bytes per listed row,
+116 in `b64`, for every project of a batch, an unchanged one included, kept in memory only, on which
+it also builds its writes ("The web writer's root" above).
 
 #### 15.8.3 Roster entries
 
@@ -3095,22 +6311,73 @@ covers the trailer, so no tag, signature or join tag can be swapped under one po
 
 | Kind | Fields after `prev`, in order | Signed by |
 | --- | --- | --- |
-| `genesis` (at s = 0 only) | `field(memberships)`, each `member_ref \|\| u8(role)`, 18 bytes, strictly ascending by `member_ref` (notation); `field(omitted)`, the memberships the server stores that it leaves out, each `member_ref`, 17 bytes, strictly ascending (15.10.4); `field(cert)`; `field(cert_sig)` | the device key the certificate names |
-| `member` | `field(member_ref)`; `field(signing key)`, 1,984 bytes: the account's project identity key (15.8.1), or the link-only device's key; `field(u8(role))`; `field(u32_be(i))`, the box-key index; `field(X25519 public key)`, 32 bytes; `field(ML-KEM-768 encapsulation key)`, 1,184 bytes; `field(fetch)`, 32 bytes for a link-only device, empty otherwise; `field(c_P)`, 32 bytes or empty (15.8.4); `field(sealed)`, 32 bytes or empty; `field(vouch)`, empty for a link join and for an entry that continues an instance (below) | the account's project identity key; a link-only device's own key |
+| `genesis` (at s = 0 only) | `field(memberships)`, each `member_ref \|\| u8(role)`, 18 bytes, in the order the memberships joined the project (`join_seq`, ascending), no `member_ref` twice (backlog 37.67 (c2)); `field(omitted)`, the memberships the server stores that it leaves out, each `member_ref`, 17 bytes, strictly ascending (15.10.4); both lists name account memberships only, never an anonymous membership (backlog 37.68 (d), 0.470 (i)); a `u8(2)` `member_ref` in either list makes the genesis malformed ("Readers" below, backlog 0.642 (a)); `field(cert)`; `field(cert_sig)` | the device key the certificate names |
+| `member` | `field(member_ref)`; `field(signing key)`, 1,984 bytes: the account's project identity key (15.8.1), or the link-only device's key; `field(u8(role))`; `field(u32_be(i))`, the box-key index; `field(X25519 public key)`, 32 bytes; `field(ML-KEM-768 encapsulation key)`, 1,184 bytes; `field(fetch)`, 32 bytes for a link-only device, empty otherwise; `field(c_P)`, 32 bytes or empty (15.8.4); `field(sealed)`, 32 bytes or empty; `field(vouch)`, empty for a link join and for an entry that continues an instance (below); `field(join epoch)`, `u32_be(e)`, 4 bytes, for an entry with a join tag, the epoch whose key its tag is under, empty for any other (backlog 37.99 (d), below) | the account's project identity key; a link-only device's own key |
 | `role` | `field(signer)`; `field(member_ref)`; `field(u8(role))`, the role it sets | an admin's device key (8.4) |
 | `device` | `field(cert)`; `field(cert_sig)` (15.8.1) | the device key the certificate names, which so proves it holds it |
-| `revoke` | `field(identity key replaced)`; `field(new identity key)`, 1,984 bytes each, project identity keys; `field(cert_hash list)`, the certificates it revokes; `field(box_key_hash list)`, the box keys the compromise commit burns in the project; `field(u32_be(g))`, the generation of the recovery signing key whose signature is its trailer; `field(c_P next)`, 32 bytes, the commitment to generation g + 1 (15.8.4) | the new project identity key, and its trailer by the recovery signing key (15.8.4) |
-| `rotation` | `field(signer)`; `field(u8(kind))`; `field(u32_be(n))`; `field(head hash at n)`, 32 bytes, zero when n had no keyring; `field(u32_be(m))`; `field(head hash at m)`; `field(u32_be(a))`; `field(page prev)`, 32 bytes or empty; `field(u32_be(live))`; `field(V_m)`, 32 bytes; `field(boxes)`, each `box_key_hash \|\| box_hash`, 64 bytes, strictly ascending by `box_key_hash` (notation); `field(instance list)`, the membership instances it deletes, each 32 bytes, strictly ascending; `field(gap)`, empty or `u32_be(from) \|\| u32_be(to)`; `field(notice)`, empty or `u32_be(epoch) \|\| head hash \|\| u8(reason)`; `field(claim_secret_hash)`, 32 bytes for a removal, empty for the other kinds (15.2.1) | the device key of the member who makes the change; its trailer is the confirmation tag (15.10.4) |
-| `format` | `field(signer)`; `field(u16_be(min))` (15.5.1) | an admin's device key, or any member's in a roster with no admin there |
+| `revoke` | `field(identity key replaced)`; `field(new identity key)`, 1,984 bytes each, project identity keys; `field(cert_hash list)`, the certificates it revokes; `field(box_key_hash list)`, the box keys the compromise commit burns in the project; `field(u32_be(g))`, the generation of the recovery signing key whose signature is its trailer; `field(c_P next)`, 32 bytes, the commitment to generation 0 of the new recovery key the compromise rotation makes (15.8.4, backlog 0.553 (v)) | the new project identity key, and its trailer by the recovery signing key (15.8.4) |
+| `rotation` | `field(signer)`; `field(u8(kind))`; `field(u32_be(n))`; `field(head hash at n)`, 32 bytes, zero when n had no keyring; `field(u32_be(m))`; `field(head hash at m)`; `field(u32_be(a))`; `field(page prev)`, 32 bytes or empty; `field(u32_be(live))`; `field(V_m)`, 32 bytes; `field(boxes)`, each `box_key_hash \|\| box_hash`, 64 bytes, strictly ascending by `box_key_hash` (notation); `field(instance list)`, the membership instances it ends, for a removal, or suspends, for any other kind, and any a verified `leave` already ended whose rows it closes (below), each 32 bytes, strictly ascending; `field(gap)`, empty or `u32_be(from) \|\| u32_be(to)`; `field(notice)`, empty or `u32_be(epoch) \|\| head hash \|\| u8(reason)`; `field(claim_secret_hash)`, 32 bytes for a removal, empty for the other kinds (15.2.1); a plain v1 key change's staged rewrite, which writes a new `claimTagSecret` from backlog 25.60 (d), and a removal that ends no instance are each signed as a removal entry with an empty instance list (backlog 0.188 with 0.320 (a)); where the server stores a manifest for the project when the entry is written, every kind carries there `u32_be(s)` in its place, 4 bytes, the s in force once its commit applies (15.8.2, backlog 0.172 (e)); every form binds an s, the 4-byte form its value and the 32-byte or empty form the entry's own m (below, backlog 0.198 (a)) | the device key of the member who makes the change; its trailer is the confirmation tag (15.10.4) |
+| `format` | `field(signer)`; `field(u16_be(min))` (15.5.1) | an admin's device key, or any member's in a roster with no admin there; for `min` 2 also any unsuspended member's, a link-only device's included (backlog 37.105 (c), 0.323 (c)) |
+| `leave` | `field(member_ref)`, the leaver's; `field(instance)`, 32 bytes, the membership instance it ends, the one live for `member_ref` at the entry's position (backlog 37.63 (a)) | the key of the instance it ends: the leaver's project identity key, after a compromise revocation the new one; a link-only device's own key |
 
 - **Values.** A role is 1 (member) or 2 (admin), the two of `account_projects.role`
   ([`20261103000000_project_roles.up.sql`](migrations/20261103000000_project_roles.up.sql)). A
   rotation's kind is 1 switch, 2 repair, 4 self-heal or 5 removal; 3, the redo of an earlier draft,
-  is refused. Its instance list and its `claim_secret_hash` are not empty exactly for a removal, and
-  its notice and its gap exactly for a self-heal, with from <= to. A removal's `claim_secret_hash` is
+  is refused. In its v1 form, written where the server stores no manifest for the project, its
+  `claim_secret_hash` is not empty exactly for a removal. Since backlog 25.60 (d) every v1 staged rewrite writes a new `claimTagSecret` (8.5), a
+  plain key change's included, and a removal of a participant no account claims ends no instance;
+  each is signed as a removal entry that ends no instance, its instance list naming no live
+  instance, only the waiting ones a closing entry must list (below, "No waiting instance left out"), its
+  `claim_secret_hash` that of the secret its commit writes, and its `live` its own m (decided by the
+  owner on 2026-12-18, backlog 0.188 with 0.320 (a), after an industry benchmark of that day, in
+  docs/research/reviews/, not in this mirror), so every staged rewrite, the one kind that raises
+  `live` (15.10.2), is a removal entry, signed by an admin. Its notice and its gap
+  exactly for a self-heal, with from <= to. Its instance list names a live instance for a removal but one
+  that ends none, above, whose
+  list ends what it names and names only the instances its admin chose to remove, its target and
+  any instance shown "Reset, waiting" the admin picked, never one only because the server reports
+  its account gone (below, "A listing suspends", backlog 37.78 (f), 37.95 (b)); any other kind lists
+  there the instances it treats as gone, those of accounts the server reports gone by a reset or an
+  account deletion (decided by the owner on 2026-12-14, backlog 37.59 (a), after an industry
+  benchmark of that day, in docs/research/reviews/, not in this mirror), which only suspends them
+  (below, backlog 37.78 (f)). A removal's `claim_secret_hash` is
   that of the `claimTagSecret` its commit writes; the server refuses one that differs from the hash
   the commit stores (409 `ENTRY_MISMATCH`), and a device checks the project payload against it
-  (15.2.1; decided by the owner on 2026-12-11, backlog 25.47 (b)). A notice's reason is 1 no box was served, 2 the head was not
+  (15.2.1; decided by the owner on 2026-12-11, backlog 25.47 (b)). Where the server stores a
+  manifest for the project when the entry is written, the claim tag following the manifest secret
+  and `claimTagSecret` retired (15.2.1, backlog
+  25.51 (a)), every kind carries in that field `u32_be(s)`, the s in force once its commit applies (decided by
+  the owner on 2026-12-16, backlog 0.172 (e), with 0.191): m for a removal, which rebuilds the set in
+  its commit, and for a key change whose commit closes the window after a self-heal by a rebuild or
+  a provisional set (15.8.2, backlog 0.210 (ix), (ii')), and the stored s, kept, for every
+  other kind, whose move the staged rebuild it owes makes after it (backlog 0.199 (a)), inside that
+  window the anchor's s (backlog 0.212); no kind needs a hash there. **The field's form** (decided by
+  the owner on 2026-12-17, backlog 0.198 (a), after an industry benchmark of that day, in
+  docs/research/reviews/, not in this mirror): every form binds an s, with no new byte, so an entry
+  reads alone, whatever the project's state when a device reads it: the 4-byte form binds its
+  value, and the empty or 32-byte form, the v1 form, binds the entry's own m. The server refuses the
+  v1 form where it stores a manifest for the project, and the 4-byte form where it stores none, with
+  409 `ENTRY_MISMATCH`, as any clear field. It checks `STALE_MANIFEST` first (15.8.2), so a
+  committer that signed its entry before another member's first manifest landed meets that, reads
+  the manifest and signs its entry again in the 4-byte form. A device checks a manifest's s against
+  the s the entry binds (15.8.2, "When the secret moves"), never against whether the project has a
+  manifest. The server cannot change a signed entry's form, so a wrong form needs a hostile signer
+  and a server that skips its check, and then only forces a rebuild, which a device that holds K_m
+  and refuses the manifest for that s alone makes at m (15.8.2); the entry at the epoch of the
+  project's first manifest binds that epoch, as the server requires of a first manifest's s
+  (15.8.2), and the entries a project wrote before its first manifest stay valid in the v1 form.
+  **The field's value** (decided by the owner on 2026-12-17, backlog 0.227 (c) + (a), after an
+  industry benchmark of that day, in docs/research/reviews/, not in this mirror): the server
+  refuses a 4-byte s other than the s its commit leaves stored, the stored s or, for a commit that
+  rebuilds or writes a provisional set, m, with 409 `ENTRY_MISMATCH`, beside the form check (backlog
+  0.226); and a device refuses as malformed an entry whose s is above its m, and a removal whose s
+  is not its m, from the entry alone, as it checks a gap or a notice, so an entry still reads alone.
+  A wrong s below m then needs a hostile signer and a server that skips its check, as a wrong form
+  does, and forces the rebuild above; inside a window it also moves which entry holds authority over
+  ended instances' rows ("The closer is a commit that writes them", below).
+  CT tags each structure with its type and version (RFC 9162 §4.5), WhatsApp names the key at each
+  mutation, and MLS and Matrix fix how a group reads in an authenticated record, never in outside
+  state. A notice's reason is 1 no box was served, 2 the head was not
   served (both naming the server), 3 a box did not open, 4 the key fails V_m, 5 a listed key fails its
   V_e (these three naming the entry's signer), or 6 a head or page fails another check of 15.10.2
   (naming the server), as 15.10.4 assigns them. `page prev`, `a` and `live` are those the head of m
@@ -3118,11 +6385,360 @@ covers the trailer, so no tag, signature or join tag can be swapped under one po
 - **Membership instances** (decided by the owner on 2026-12-09, backlog 37.26). A membership instance
   is named by 32 bytes: the `roster_hash` of the member entry that starts it, or, for a membership
   the genesis names, `SHA-256(field("counted/v2/genesis-instance") || field(genesis roster_hash) ||
-  field(member_ref))`. A member entry starts an instance when no instance of its `member_ref` is live
-  at its position, and continues the live one otherwise (a new box key, or a recovery-key change
-  under 15.8.4); the first member entry of a member the genesis names continues its genesis instance,
-  shown as "member before the signed roster" (review 2026-12-09). A removal, a burn and coverage name
-  instances, and a re-join after a removal is a new instance, boxed again.
+  field(member_ref))`. A member entry that carries neither a vouch nor a join tag continues the
+  instance live for its `member_ref` at its position (a new box key, a recovery-key change under
+  15.8.4, or the lift of a suspension, below), and is an entry chain that does not complete where
+  none is live; one that carries either starts an instance. An account member's entry that starts
+  one where an instance of its account is still live at its position, suspended or not, ends that
+  instance at its own position, so the account holds one live instance at every position and the
+  project is never left without it (decided by the owner on 2026-12-17, backlog 37.78 (g), below);
+  a link-only device's starts one only where no instance of its `member_ref` is live. **A
+  key-changed re-entry ends a running instance by vouch only** (decided by the owner on 2026-12-17,
+  backlog 37.96 (i), with the same-key exception (D4) of a second industry benchmark of that day,
+  both in docs/research/reviews/, not in this mirror): an account member's entry with a join tag that
+  ends its account's running instance, suspended or not, under a project identity key other than
+  that instance's is an entry chain that does not complete for every reader, and the honest server
+  refuses it with 409 `ENTRY_MISMATCH`, unless no other account holds a live instance at its
+  position (R4's sole case, 15.8.4) or its key is the one its account's last instance to hold admin
+  last held, so an admin a forged re-entry ended returns by link under her own key, regaining the
+  role where no live account instance is admin ("Succession" below); the honest server refuses
+  that same-key return, as it refuses a lift, where it recorded the account as reset or deleted
+  since the instance that held that key started. Both are clear checks on the stored roster. A join tag names no
+  voucher and proves only that its writer held the key, so it never ends another key's instance in
+  a shared project: a member's signed vouch stands in for the identity check Signal's server and
+  MLS's Authentication Service make and Counted's server cannot before key transparency (backlog
+  25.8). A reset member's way back while her old instance runs is "Ask to rejoin" answered by
+  "Invite back" (15.8.4); where every other account's instance is suspended, no one can vouch and
+  no acting admin can remove them, so she is locked out: **accepted as an orphan, with a door**
+  (decided by the owner on 2026-12-18, backlog 37.114 (e), after an industry benchmark of that day,
+  in docs/research/reviews/, not in this mirror), as 37.100 (e) accepts a project left with no
+  admin. Where her re-entry is refused for this reason, which her device finds in its own walk, it
+  says in one line that this project cannot take her back until a suspended member returns, and
+  offers the export, which the link's key reads, and a new project, until that
+  member returns or key transparency (backlog 25.8) can prove the resets. Counting only unsuspended
+  instances in R4's sole case would let a false report and a forged re-entry under a key a hostile
+  member holds end her instance and act as her, widening R4's residual to any project whose other
+  accounts a hostile server reports, as Keybase too orphans a reset last admin's team. The first
+  member entry of a member the genesis names continues its genesis instance, shown as "member
+  before the signed roster" (review 2026-12-09). A removal, a burn and coverage name instances, and
+  a re-join after a removal is a new instance, boxed again.
+- **Every end of an instance is a verified entry** (decided by the owner on 2026-12-14, backlog 37.59
+  (a), with 37.58 (a) and 0.164 (a), after an industry benchmark of that day, in
+  docs/research/reviews/, not in this mirror; who may end one decided by the owner on 2026-12-17,
+  backlog 37.78 (f) + (g), after an industry benchmark of that day, in docs/research/reviews/, not
+  in this mirror, which reopened the reset half of 37.59 (a)). An instance ends only by its own
+  `leave` entry, signed by the key of the instance it ends and sent with the leave, which needs no
+  project token (8.1); by an admin's removal, the removal's instance list; or by its account's new
+  instance, the member entry that starts it (above). An instance ends at that entry: from it no device
+  boxes it a key (15.10.4), it vouches for no one (below), and its account may re-enter only by a
+  new instance. So the members shown and the members boxed are one set, as MLS extensions' signed
+  SelfRemove, Matrix's own leave event and Signal's self-authored delete record a leave in the group
+  state; a server that drops a `leave` entry leaves the leaver shown as a member too. **A deletion
+  signs its own leaves** (37.78 (g)): an account deletion is sent from a signed-in device that holds
+  the master key, and so every project identity key (15.8.1), and that device signs a `leave` entry
+  for each project before the account goes, sent best effort project by project as it carries the
+  account's tombstones (15.2, backlog 0.166 (a)); only a reset, which leaves no key to sign one, and
+  a deletion whose `leave` did not land are ever reported by the server.
+  **A listing suspends** (decided by the owner on 2026-12-17, backlog 37.78 (f), after an industry
+  benchmark of that day, in docs/research/reviews/, not in this mirror). A rotation entry of any kind
+  but a removal that lists a live instance, one of an account the server reports gone by a reset or
+  an account deletion, does not end it: from that entry the instance is **suspended**, its box keys
+  burned at that entry (15.10.4), so no device boxes it a key, while it stays live, keeps its role,
+  counts for the succession (below) as any live instance, so that no report steers the heir, and
+  is shown "Reset, waiting". It is ended only as any instance is (above): by its own `leave`, an
+  admin's removal or its account's new instance, which after a real reset comes under the
+  account's new project identity key (15.8.4). Its own next member entry continuing it, signed by
+  its project identity key under a new box-key index (15.10.4), lifts the suspension, and devices
+  then box it the current key by the rescue of 15.10.4, so a member the server falsely reported
+  repairs in place (15.7, 15.8.4, backlog 0.180 (a) reopened). **A suspended instance signs only its
+  own way out** (decided by the owner on 2026-12-17, backlog 37.94 (b), after an industry benchmark
+  of that day, in docs/research/reviews/, not in this mirror): from its suspension to its lift, the
+  keys of the instance (its project identity key, the device certificates that count in it, a
+  link-only device's own key) count only for its own `leave` and its lift; any other entry signed
+  under them, a member entry starting a new instance under the same project identity key, a `role`, `format`, `device` or rotation entry, a removal included, and any vouch
+  (below), is an entry chain that does not complete for every reader, and the honest server refuses
+  it with 409 `ENTRY_MISMATCH`. The honest server also refuses, with 409 `ENTRY_MISMATCH`, a lift of
+  an instance whose account it recorded as reset or deleted since the instance started, its reset
+  lineage no longer the account's (below, "The reset lineage", backlog 37.123 (d)), since a real
+  reset leaves no honest device with the old keys (7.5, 15.8.4) and only a thief's or a stale
+  device could sign it, while a reset's undo puts the old keys and the old lineage back. After
+  its lift the instance signs as before. So a suspension holds no authority but to end or repair
+  itself, as Matrix's account suspension (MSC3823) lets an account only leave and undo; a falsely
+  reported admin acts again one entry after her repair. **A revoke leaves the suspension** (decided
+  by the owner on 2026-12-18, backlog 37.127 (b), after an industry benchmark of that day, in
+  docs/research/reviews/, not in this mirror): a `revoke` (15.8.4) is signed by `revoke.new` and
+  the recovery signing key, not under the instance's keys, so it lands on a suspended instance as on
+  a live one and leaves it suspended; its new key then counts, as the old one did, only for the
+  instance's `leave` and its lift, the honest server refusing that lift for an account recorded
+  as reset whatever the key, so a revoke opens no second way back through an honest server. Refusing
+  it would let a false report block the revocation of a member whose password leaked while the
+  password's thief, holding the old project identity key, lifts her with a hostile server. With a
+  hostile server, the residual of 15.7 gains the holder of a really reset member's recovery key,
+  who could already revoke her live instance before the listing (R2's leaked-key residual, 15.8.4).
+  KERI's pre-rotated keys and Matrix's suspended account (MSC3823) keep key upkeep open whatever
+  the state of the current keys. **The lift is the only way back** (decided
+  by the owner on 2026-12-18, backlog 37.104 (b) with 37.122 (a), after industry benchmarks of that
+  day, in docs/research/reviews/, not in this mirror): a member entry that starts a new instance,
+  by vouch or join tag, under the project identity key of its account's running suspended instance
+  is so refused, by every reader and by the honest server, since a lifted instance keeps its role
+  and its rows and the re-entry would give nothing the lift does not; the app turns that member's
+  tap on a link, or an "Invite back" she accepts, into her lift. After a real reset the account's
+  new instance comes under a new key and ends the suspended one as before (15.8.4). The lift needs
+  no project token, as a leave (8.1): the listing burned its box keys, so its device holds no key
+  from the suspending epoch on and a token check would answer it 403 `PROJECT_KEY_ROTATED` on the
+  honest server. The honest server takes it on the account's session
+  from the clear roster and its own records alone, a member entry with neither vouch nor join tag
+  continuing the instance suspended at its position, signed under that instance's project identity
+  key, naming a new box-key index, for an account it has not recorded as reset or deleted since
+  the instance started (below, "The reset lineage"), which it
+  refuses as above. Readers never see the token, and whoever can sign the lift, under a key the
+  master key derives (15.8.1), can open the old keys from the escrow that master key opens, so the
+  token would be no second factor;
+  Matrix and Wire readmit a member on the server's record too. While every admin is suspended,
+  `format {2}` is still signed by any member whose instance runs unsuspended, a link-only device's
+  included, a higher `min` waiting for an admin (15.5.1, backlog 37.105 (c), 0.323 (c)). The suspension is one neutral history line, as R3's lines are (15.8.4), and the
+  "Reset, waiting" member's sheet offers admins Remove, the app's bottom sheet with its long press,
+  every removal listing the suspended members unticked under "Also remove", with no timer and no
+  automatic end (decided by the owner on 2026-12-17, backlog 37.95 (b), after an industry
+  benchmark of that day, in docs/research/reviews/, not in this mirror, as Keybase notifies admins
+  of a reset and leaves them the choice). A listing of an instance already
+  suspended changes nothing. The third-party tombstones of a suspended account's rows wait for its
+  end (below, "The closer"). No member's listing, and no server's report, ends another member's
+  instance or moves a role: no reference lets a member without the role end another's membership
+  (Matrix's kick needs the target below the sender, MIMI checks a removal against the target's
+  role, Signal, WhatsApp, Keybase and Apple leave it to admins or the owner), and Keybase names this
+  attack, a server claiming a reset to kick a member. So a hostile member that lists the admin,
+  through an honest server or not, ends nothing and gains no role (backlog 37.81). **The honest
+  server refuses a listing it did not report** (decided by the owner on 2026-12-17, backlog 37.97
+  (a), after an industry benchmark of that day, in docs/research/reviews/, not in this mirror): a
+  rotation entry of any kind but a removal whose instance list names a live instance whose account
+  the server has not reported gone since that instance started, by a completed reset (its reset
+  lineage no longer the account's, next) or an account deletion, nor whose membership it deleted by
+  a leave whose entry never landed (below, "A leave lands at once"), is refused with 409
+  `ENTRY_MISMATCH`, from the clear list and its own records, which tell it nothing new; a
+  leave-ended instance a closing entry names is not live and is judged as above. So one non-admin
+  cannot, through an honest server, suspend a member and burn her keys at each of its key changes,
+  and a listing that lands for an account neither reset nor deleted is a server fault, which the
+  suspended member's device rightly shows (15.10.7). Readers cannot check it before key
+  transparency (backlog 25.8), which alone tells a real reset from a false report; every reference
+  has the honest server enforce what it knows. **The reset lineage** (decided by the owner on
+  2026-12-18, backlog 37.123 (d) with 37.124, after an industry benchmark of that day, in
+  docs/research/reviews/, not in this mirror): what the honest server records of a reset, for the
+  lift, the same-key return and the listing above, is the account's reset lineage, not a flag: an
+  id it draws at each completed reset (7.5), put back with the generation a reset's undo or a
+  recovery restores (`restore_generation`), and kept by a compromise rotation, whose revocations
+  carry each instance onto its new key (15.8.4). It stores with each instance it accepts the
+  lineage current at that instance's start, kept as long as the instance's roster rows, never swept
+  with `retired_generations` after 30 days, and distinct from `accounts.membership_epoch`, which
+  an undo moves on too. An account is recorded as reset since an instance
+  started exactly when its current lineage is not that instance's, and as deleted once the account
+  is gone. So a lift and a same-key return land only while the account's lineage is the
+  instance's, and a listing above only of an instance whose lineage is no longer current or whose
+  account is deleted. A reset's undo puts the old lineage back: the suspended instance's lift and
+  its same-key return land as if the reset never had, a new listing of that account's instances
+  started before the reset is refused again, and an instance the account started under the reset's
+  keys, by a vouch or in R4's sole case, which the undo leaves with no honest device, its keys and
+  sessions retired, becomes listable, its lineage no longer current, so the next key change
+  suspends it and burns its box keys (backlog 37.124); an undone reset restores no instance that
+  ended (15.8.4). What stays: whoever holds the replaced password within the undo's 30 days regains
+  the old keys, and with them each suspended instance's way back, as the undo already gives the
+  whole account; with a hostile server, the thief of an old device as 15.7 says, until key
+  transparency (backlog 25.8), which alone lets a reader tell an undone reset from a false report.
+  The server learns nothing new in substance, performing every reset and undo and accepting every
+  entry on the account's session; each instance's lineage is a stored value, with its row in
+  docs/e2ee.md "What the server sees" (not in this mirror) and in 15.6. Matrix lifts a suspension on
+  the server's record, and neither Synapse's deactivation nor Keybase's reset restores what a
+  completed end removed.
+  **A leave lands at once, and every end burns** (decided by the owner on 2026-12-16, backlog 37.63
+  (a), 37.65 (c) with 37.71, and 37.66 (a) as amended by the ProVerif model `l3` of
+  docs/research/proverif/, after industry benchmarks of that day, in docs/research/reviews/, not in
+  this mirror). A `leave` entry names the instance it ends, and the server and every reader refuse
+  it unless that instance is the one live for its `member_ref` at the entry's position. A member
+  that has written no member entry, as one the genesis names may not have, has no key in the clear
+  roster to sign it: it writes its member entry before it can leave, or the next rotation entry's
+  listing suspends its instance (above) until an admin removes it. It is never
+  held behind a staged key change (15.10.4): the server applies it at once, in the request that
+  deletes the membership, the delete and the entry all or nothing outside a removal's freeze.
+  Inside the freeze the entry is refused (409 `PROJECT_ROTATING`, 8.5), the membership still going,
+  and that removal's commit lists the instance with those it removes, the server reporting the
+  leaver gone (15.10.6), so she reads as removed. The device keeps a signed `leave` refused with
+  `PROJECT_ROTATING` and sends it again after the freeze; it drops it on `ENTRY_MISMATCH` once no
+  instance of its `member_ref` is live, as after that removal's commit. A false
+  `PROJECT_ROTATING` from a hostile server only delays the entry, which it could drop anyway.
+  Every verified end, a
+  removal's, a `leave` or an account's new instance, and every suspension, a rotation entry's
+  listing for a reset or an account deletion, burns every box key that instance registered, at that
+  entry (15.10.4; the suspension decided by the owner on 2026-12-17, backlog 37.78 (f)). A leave
+  never sent, refused or dropped leaves the instance live: the next rotation entry lists it as for a
+  reported deletion and so suspends it (above), and the device, which keeps its signed `leave` until
+  no instance of its `member_ref` is live, ends it when that entry lands; the walk tells a
+  suspending listing from the closing listing of an already ended instance below by whether the
+  instance is live at the entry. As Matrix's leave names the membership it ends,
+  Keybase's `team.leave` is signed by the leaver, MLS judges a SelfRemove at the current epoch and
+  Signal applies a leave at once.
+- **A leave's rows, closed by the next key change** (decided by the owner on 2026-12-15, backlog
+  0.178 (a), after an industry benchmark of that day, in docs/research/reviews/, not in this mirror).
+  A rotation entry's instance list also names, as their closer, the instances a verified `leave`
+  entry already ended and no entry has closed yet (below, backlog 0.233 (a)), so that the
+  tombstones its commit writes for their rows of `claim-label`, `payment-copy` and `badge-copy`
+  count against it (15.2, "Whose tombstone counts"). That
+  listing ends nothing again: the instance ended at its `leave` entry, and nothing about it changes
+  but which signed entry its tombstones count against. It is taken once: a device refuses, as an
+  entry chain that does not complete, a rotation entry that lists a leave-ended instance a removal
+  or an earlier rotation entry already listed, so two signers never hold that authority, and one
+  that lists it after its account started a later instance (decided by the owner on 2026-12-16 with
+  backlog 0.193 (b), after an industry benchmark of that day: else that entry would hold authority
+  over rows the account wrote in its new instance). This is MLS extensions' split, the leaver's
+  signed SelfRemove committed by reference in another member's Commit (draft-ietf-mls-extensions
+  §6.3).
+  **The closer is a commit that writes them** (decided by the owner on 2026-12-17, backlog 0.211
+  (iv'), after an industry benchmark of that day, in docs/research/reviews/, not in this mirror,
+  amending 0.178 (a)'s "taken once" by one case). A self-heal's commit writes no tombstone, a
+  bridge's that rebuilds in it included, and that of a key change inside the window after one that
+  does not close it writes no listed row (15.8.2): neither entry takes such a listing, a device
+  refusing one that does as above, and a self-heal's instance list still suspends the instances of
+  accounts the server reports gone, burning their box keys at that entry (37.78 (f), 15.10.4),
+  without closing their rows. "The next key change that is not a self-heal" (the benchmark's (iv')),
+  the next one outside the window after a self-heal, or the one that closes that window (15.8.2),
+  lists once, as their closer, the instances waiting for one, and its committer writes their
+  tombstones, which count against it (15.2, "Whose tombstone counts"), in the first request of its
+  own that writes listed rows and lands (decided by the owner on 2026-12-17, backlog 0.250 (a),
+  after an industry benchmark of that day, in docs/research/reviews/, not in this mirror, amending
+  the wording of 0.211 (iv') and deciding the first half of 0.264): its commit, where that commit
+  writes listed rows (a removal, a key change that rebuilds in its commit, 15.8.2); otherwise the
+  staged rebuild that key change owes, which its committer stages at once after its commit (15.8.2,
+  "Switch, then rebuild"); and, when another member's rebuild wins on `mepoch` first and so stales
+  that stage, any later write of a listed row its committer's device sends, until the server lists
+  none of those rows live. Since a closing tombstone reads no row and is signed at the closing
+  entry's `prev` by its signer (below, backlog 0.234 (c)), the request that carries it changes
+  nothing it says, and the server takes it in that rebuild or that later write only from a session
+  of the account whose device signed the closing entry, for rows of the instances that entry
+  closes, as it checks those of a commit. **A later write reseals them** (review of
+  spec.decisions11b, 2026-12-17, so that 0.250 (a) holds across a key change): the server takes a
+  v2 write only at the current epoch (409 `KEY_EPOCH_NOT_CURRENT`, 15.10.1), so when a key change
+  came after the closing commit, the closer's device seals each owed tombstone again under the key
+  of the write that carries it, as a queued pair is resealed after a switch (15.10.4). M leaves the
+  key epoch out (15.4.1), so its signature, its version hash, its `parent` zero and its
+  `roster_head` at the closing entry's `prev` stay as signed, and no rule a reader or the server
+  applies to it ("Whose tombstone counts", 15.2.1's compare at stored `rev` + 1, the listing taken
+  once) reads its epoch; sealed at the newest epoch, it is never below a `live` raised since. It
+  reseals only while its own instance runs, its certificate counting only in that instance
+  (15.10.4). **The owed set** is kept per project in the device's store and survives a restart, a
+  reinstall's restore and a new session after 7.5's password change; a tombstone leaves it when it
+  lands, when the server drops it (its row written again by a re-joined account, below), when the
+  row's stored `rev` is no longer the one below the tombstone's, and when the closer's own
+  instance ends, which also ends its resealing; a dropped tombstone never fails the request that
+  carries it. Invariant: an ended instance's rows end at its closer's
+  next listed write after its commit; a closer that never writes a listed row again, or whose
+  instance ends first, leaves them carried, ended to readers (15.7). An MLS Commit applies its Removes atomically (RFC 9420 §12.4),
+  so its act is never split from its write; this completes the act at the actor's next write,
+  with no second authority. That listing ends nothing again either,
+  and is taken once as above. **No waiting
+  instance left out** (decided by the owner on 2026-12-17, backlog 0.233 (a), after an industry
+  benchmark of that day, in docs/research/reviews/, not in this mirror, 0.178 (a)'s "may" becoming a
+  duty): an instance waits for its closer at a position when a verified `leave` entry below it ended
+  the instance, no closing listing below it named it, and its account holds no later instance
+  there; a closing entry lists every instance waiting at its signing head, a device refusing one
+  that leaves any out, as an entry chain that does not complete, and the honest server refusing it
+  with 409 `ENTRY_MISMATCH` from the clear lists it already stores (15.10.4). So each ended instance
+  has one closer, the first closing entry after its end, and the closer is always a committer that
+  writes its tombstones, in its commit, in its own rebuild just after it or, if another member's
+  rebuild lands first (15.8.2), in its next listed write, that rebuild carrying the rows as a
+  non-member's (15.2, backlog 0.211 (v)) until the closer's tombstones land (backlog 0.250 (a)). RFC 9750 §5.3 lets clients reject a Commit against policy and §7 has a
+  deployment define when pending proposals are committed; Signal's server applies a change only at
+  version + 1. An instance its account's new instance ended never waits: that account's rows, marked
+  at the join as an earlier membership's (15.2, backlog 0.224 (b)), are ended by its own first-sync
+  write (15.8.4), and a listing of that instance is refused (above, backlog 0.193 (b)); nor does a
+  suspended one, whose rows wait for its end, nor one a removal ended, its commit closing it.
+  **A closer's tombstones are written unread** (decided by the owner on 2026-12-17, backlog 0.234
+  (c), after an industry benchmark of that day, in docs/research/reviews/, not in this mirror):
+  every third-party tombstone, a closer's or a removal's, names its row by slot, `addr`, account and
+  stored `rev`, with `parent` zero and the fixed tombstone payload, sealed under K_m (resealed under
+  the key of a later write that carries it, above) and signed at
+  the closing entry's `prev` (15.2, 15.4.1), and the commit writes one for every live row the server
+  lists for each account whose instance it closes or ends, whether its device can open the row or
+  not, so a commit reads no row, but for one check: a listed row whose `addr` the closer can
+  compute (it holds the secret that formed it and the participant it maps) and that does not map to
+  that account it skips, and shows the server fault of 15.10.7. A reader counts a third-party
+  tombstone only at an `addr` that maps to (E, A) under the secret that formed it, E being a
+  participant and A the account the tombstone names: after `Writer` and `Rejoined`, a reader holding
+  that secret shows any other as the server fault, and one lacking it reads it `Unmapped` (15.2,
+  backlog 0.280 (a)), so a server that lists another member's row as a gone account's has no closer end it. The server takes
+  a closing tombstone only over a row whose account holds no membership of the project or that is
+  still marked as an earlier membership's (15.2, backlog 0.224 (b)), and a rebuild or a later
+  write that carries one over any other row drops it, so an account that re-joined between the
+  closing commit and the closer's rebuild or later write keeps its fresh row (backlog 0.264, 0.250 (a)). This replaces 0.233 (a)'s carry and later
+  tombstone of a row the closer cannot open, which had no server path, and, under backlog 0.232 (b),
+  decided 2026-12-17, ends a removed member's own row at a gap epoch instead of setting it aside. MLS removes a member
+  by leaf index (`removed`, RFC 9420 §12.1.3) and Signal by its member id, never by content.
+- **Succession** (decided by the owner on 2026-12-16, backlog 37.67 (c) with (c2), after an industry
+  benchmark of that day, in docs/research/reviews/, not in this mirror). At any entry after which no
+  live account instance is admin while one was before (a `leave`, a removal, an account's new
+  instance ending its earlier one, a `role` entry by which the last admin steps down; never a
+  suspension, which keeps the role, backlog 37.78 (f)), the live account instance that started first,
+  other than the one whose role just went, becomes admin at that entry's position; at an end by an
+  account's new instance, neither that new instance nor its voucher is ever heir (decided by the
+  owner on 2026-12-17, backlog 37.78 (g)), so a forged identity key and a hostile member's vouch
+  that end the admin make neither of them admin. A join tag, which names no voucher, ends a running
+  instance under a new key only where no other account holds one (above, "A key-changed re-entry",
+  backlog 37.96 (i)), so it makes no heir; a holder of K_e with a hostile server can no longer end
+  the admin by a forged join-tag re-entry in a shared project. What stays (15.7, "Who becomes
+  admin"): two colluding members with a hostile server, one vouching for forged keys (shown, never
+  heir), the other heir. Each forged re-entry shows "X rejoined" with a changed key to every member
+  who pinned the old one, and a server fault to its victim. **No heir on an honest invitation
+  back** (decided by the owner on 2026-12-17, backlog 37.100 (e), after an industry benchmark of
+  that day, in docs/research/reviews/, not in this mirror): the exclusion holds on an honest chain
+  too, so where a really reset admin's only fellow account member invites her back, her new
+  instance under her new key ends the admin one, neither it nor its voucher is heir, no later entry
+  runs the succession and the regain (below) needs her old key, which the reset destroyed: the
+  project has no admin until key transparency (backlog 25.8). Nobody then removes a member or sets a
+  role; switches and `format` entries still work. The "Invite back" sheet says so in one line before
+  the tap (15.8.4), the way out being an export and a new project; any heir there would be a
+  hostile voucher's prize, and Keybase too orphans a reset last admin. **A suspended heir** (decided
+  by the owner on 2026-12-17, backlog 37.98 (s), after an industry benchmark of that day, in
+  docs/research/reviews/, not in this mirror): a suspended instance is live and may be heir, even
+  one whose account never returns, so that no report steers the heir, and as it signs nothing but
+  its own way out (above, backlog 37.94 (b)) the project then has no acting admin. So the leave
+  sheet of a last admin, and the account deletion's leaves (above), whose heir would be "Reset,
+  waiting" first ask her to name a successor, the first-started unsuspended account member
+  pre-selected, by a `role` entry she signs before her `leave`: the heir is then a live admin's
+  choice, and a report moves only the default the sheet pre-selects. What stays: a last admin who really resets herself, or leaves by a path
+  without that sheet, leaves no acting admin until key transparency (15.7), as Keybase leaves a
+  reset owner's team. Instances are
+  ordered by the position of the entry that starts them, the genesis's before any member entry and
+  among them in the genesis's order, which is v1's join order (`join_seq`, table above); a link-only
+  instance is never chosen, and with no live account instance left the project has no admin. Every
+  reader computes it from the verified roster, so it needs no signature and no byte; the heir's next
+  member entry continuing its instance carries role 2. The server applies the same rule to
+  `account_projects.role`, its trigger following the signed order, and checks roles against it
+  (15.10.4). This is v1's succession (8.4) made a rule every reader computes, as WhatsApp and
+  Telegram hand a group to a member; the genesis order it reads is the server's word (15.7,
+  "Who becomes admin"). A last admin may
+  still name her own successor by a `role` entry before she leaves, and the leave sheet names the
+  member who becomes admin (8.4).
+  **The last admin's account regains it** (decided by the owner on 2026-12-17, backlog 37.79 (c'),
+  after an industry benchmark of that day, in docs/research/reviews/, not in this mirror). At a
+  member entry that starts an instance of an account whose instance was the last to hold admin,
+  either an admin instance that entry ends (above; never a suspended one under the same key, whose
+  way back is its lift, backlog 37.104 (b)) or, in a roster where no live account instance is
+  admin, the account's ended one, provided that one ended by its own `leave`, a deletion's
+  included, or by its account's new instance, never by a removal (decided by the owner on
+  2026-12-17, backlog 37.102 (b), after an industry benchmark of that day, in
+  docs/research/reviews/, not in this mirror), the new instance becomes admin at that entry's position when its
+  project identity key is the one that instance last held (after a compromise revocation, the new
+  one, 15.8.4), a clear check every reader and the server make alike, and the succession then has
+  nothing to do at that entry; as for an heir, its next member entry continuing it carries role 2.
+  It covers a leave and return and a false report, so a project left with link-only instances only
+  regains its admin when that account comes back, and no other account, a link holder's included,
+  ever takes the role so. A really reset sole account member, whose new master key gives a new
+  project identity key (15.8.1), stays without admin, as v1 and Keybase leave a reset owner, until
+  key transparency (backlog 25.8) can prove a reset and widen this to any key of the account.
+  Matrix keeps a leaver's power level and Telegram a returning owner's group; the same-key bound is
+  ours, so no forged key takes the role. A removal is an admin's deliberate act: a removed admin's
+  role comes back only by another admin's vouch naming it or by the succession (15.8.4), as MLS,
+  Signal, WhatsApp and Keybase re-add a removed member with the role the adder picks, so a last
+  admin who ends herself by a removal listing every account instance, instead of a leave, regains
+  nothing at her return; the app offers her a leave.
 - **Who vouches for a member** (decided by the owner on 2026-12-09, backlog 0.30 and 37.27, with the
   review of that day). Every member entry that starts an instance is signed by the member itself (its
   project identity key, or a link-only device's own key) and carries one of two proofs, or it is
@@ -3142,10 +6758,31 @@ covers the trailer, so no tag, signature or join tag can be swapped under one po
     friend (9.2), and the head the inviter's verified roster head. A device counts the entry only if
     the vouch verifies under the device key of a member who may invite (8.4) at that head, that
     device key still counts and its account still holds a live instance in the reader's verified
-    roster at the entry's position, the role is not above the vouch's, an admin role only from a
-    voucher who is admin at that head (whether also at the entry's, backlog 37.55, open), and, once
-    it can open the sealed part, the entry's project identity certificate (15.8.1) chains
-    to the vouch's invitee identity key. Who may invite is any
+    roster at the entry's position, the voucher's instance suspended neither at that head nor at
+    the entry's position (backlog 37.94 (b), above), the role is not above the vouch's, a vouch stating admin only
+    from a voucher who is admin both at that head and at the entry's position in the reader's verified
+    roster, no verified entry between the vouch's head and the member entry has ended an instance of
+    the vouch's `member_ref` or of the voucher's account (below), and, once it can open the sealed part, the entry's project identity
+    certificate (15.8.1) chains to the vouch's invitee identity key. **The voucher's role at both
+    positions** (decided by the owner on 2026-12-14, backlog 37.55 (b), after an industry benchmark
+    of that day, in docs/research/reviews/, not in this mirror): the head is the writer's pick, so a
+    voucher demoted after it could otherwise sign today, naming an older head, a vouch granting
+    admin; Matrix checks an event against the state it cites and the current one, MLS, Signal and
+    TUF judge a grant in the state it is applied in, and an admin invitation accepted after its
+    inviter lost the role is sent again by an admin. The cap judges the role the vouch states, not
+    the role the entry takes: a vouch stating admin from a voucher not admin at both positions
+    counts for no entry, a member entry included, the over-grant refused whole, never narrowed
+    (decided by the owner on 2026-12-16, backlog 37.64 (i) (a), after an industry benchmark of that
+    day, in docs/research/reviews/, not in this mirror, as MLS, Matrix, Signal and Keybase refuse a
+    grant beyond its signer's role whole; `Roster::vouched` already reads `vouch.role`), so the
+    joiner's device checks the cap against the roster before it writes and asks for a new
+    invitation instead of an entry no reader takes. **A vouch starts at most one instance**
+    (decided by the owner on 2026-12-14, backlog 37.58 (a), with 37.59 (a), after an industry
+    benchmark of that day): a vouch whose head precedes the end of an instance of its `member_ref`
+    starts nothing, so a removed or departed member cannot replay her old vouch, nor one signed
+    before her removal and never used, with a new box key, as Matrix's membership states, Signal's
+    spent pending invitation and MLS's single-use KeyPackage need a fresh act by a current member
+    after a removal; no nonce is needed, since it reads the ends of instances, not the vouches. Who may invite is any
     account member, a link-only device vouching for no one (decided by the owner on 2026-12-13,
     backlog 37.50 (a)), as MLS lets any participant add (RFC 9420 §16.11) and Matrix, Signal and
     WhatsApp let any member invite by default; admins only would change little while any member
@@ -3158,10 +6795,60 @@ covers the trailer, so no tag, signature or join tag can be swapped under one po
   - a **join tag**, for a join by link, as the entry's trailer:
     `HMAC-SHA256(HKDF-SHA256(salt = none, ikm = K_e, info = "counted/v2/link-join", L = 32),
     field(E) || field(sig))`, K_e being the key of the epoch current at the entry's position, which
-    proves that the joiner held it. The server cannot check it; every device that holds K_e does.
+    proves that the joiner held it, and e that epoch, which the entry names in its clear `join
+    epoch` field (table above). **The tag names its epoch** (decided by the owner on 2026-12-17,
+    backlog 37.99 (c) + (d) + (v), after an industry benchmark of that day, in
+    docs/research/reviews/, not in this mirror; (c) is 37.96 (i) above): a reader refuses, as an
+    entry chain that does not complete, a join-tag entry whose e differs from the epoch the walk
+    numbers at its position: the m of the last rotation entry below it, and below the first rotation
+    entry that entry's n, or, in a chain with none, the project's current epoch c (decided by the
+    owner on 2026-12-18, backlog 37.128 (e) with 37.113 (d), after an industry benchmark of that
+    day, in docs/research/reviews/, not in this mirror); and it checks the tag under its keyring's
+    K_e wherever it holds that key. `live` has no part in the rule: a join is judged by the epoch it
+    was made in, never by a later state. **No join tag before the F2b floor** (backlog 37.113 (d)):
+    a link joiner before the floor writes no member entry, and the honest server refuses a join-tag
+    entry below its floor (409 `ENTRY_MISMATCH`, 15.10.4); its device writes its first member
+    entry, with its join tag, at its first sync from the floor, at the then-current epoch if it
+    still holds that key, else its link has expired (37.101 (a)), and until then it shows from its
+    v1 membership, as today, absent from the signed roster. From the floor every key change is a
+    rotation entry (15.10.4), so every honest join below the first one was made at that entry's n,
+    as the honest server's check of `join epoch` against `key_epoch` makes it, and the walk
+    numbers the epoch exactly on both sides of it. So every holder of the current key with no gap
+    at e and a key of e checks every join tag, and one with none, in a project without a keyring or
+    one whose keyring starts above e, finds it attested by the first counted rotation entry above it,
+    whose n is e and whose signer held K_e (15.10.4, backlog 37.133 (a)); a server alone can name no epoch whose key only removed members
+    hold, since a member removed before the first rotation entry, at r, holds no key from r on and
+    that entry's n is at least r, and one removed at or after it held that n when any entry below
+    it was appended (every entry binds the one before, so nothing is inserted below a counted
+    entry); and in a project that rotated under v1 and has no rotation entry yet, whose keyring
+    holds K_c alone, e must be c. The bound written before, from the keyring head's `live` up to
+    that n, refused every honest join below the first rotation entry once a removal raised `live`
+    above its n, and kept out nothing that entry's signer and every earlier reader had not already
+    refused (backlog 37.128). MLS checks a message against its own epoch and its GroupInfo is per
+    epoch (RFC 9420 §12.4.2, §12.4.3.2), and Matrix authorises an event by the state before it,
+    only soft-failing it against a later one. A device boxes only
+    an instance whose tag it checked or the first counted rotation entry above it attests, from n = e
+    with e outside its `gap` run (15.10.4, backlog 37.133 (a), 37.109). What stays: a reader
+    with a gap at e checks nothing there and takes a fresh link-only instance, or R4's sole
+    re-entry, for display only, boxing it nothing, while every holder of K_e refuses the chain, a
+    denial a hostile server has anyway; an unchecked tag never ends another key's instance in a
+    shared project (above). The server cannot check the tag; it refuses, with 409 `ENTRY_MISMATCH`, an e
+    other than its `key_epoch` when it appends the entry, as any clear field (below). **A link
+    expires at every key change** (decided by the owner on 2026-12-17, backlog 37.101 (a), after an
+    industry benchmark of that day, in docs/research/reviews/, not in this mirror): the server takes
+    a join-tag entry only with the current epoch's token, checked in the transaction that appends
+    it, so a join held during a key change and dropped at its commit (15.10.4) is refused on resend
+    with 403 `PROJECT_KEY_ROTATED` (8.1), and an honest server never stores a tag every K_m holder
+    refuses. The joiner's device then shows "This link has expired" with "Ask for link"; no knock is
+    offered. Every key change, a switch at rest and a self-heal included, so expires every link
+    shared before it and not yet used, since a stale key that still admitted would undo a
+    compromise switch (7.5), as MLS's GroupInfo is per epoch and v1's rotation did (14.3). What
+    stays: a hostile server can land a stale entry and break the chain for every holder, a denial
+    it has anyway.
 
   A link join is shown as "Via link", and an invitation as "Invited by <name>", in the member sheet
-  and the join line only. ProVerif models link joins before the freeze (37.10).
+  and the join line only. ProVerif models link joins before the freeze (37.10; checked on 2026-12-16
+  and, with the attestation, on 2026-12-19, 15.10.10).
 - **The box-key record**, not an entry of the chain, is signed under `roster` as its member entry
   is, by the member's project identity key, in a compromise commit the new one (15.10.4):
 
@@ -3182,11 +6869,33 @@ covers the trailer, so no tag, signature or join tag can be swapped under one po
   recovery signing key is taken from it. The keys after `salt` are those of 15.2.1.
 - **Readers.** A device parses `E` by the layout of its kind and refuses as malformed anything the
   notation forbids, a kind it does not know, a `genesis` at s above 0 or any other kind at s = 0, a
-  key that does not parse (15.11), a trailer on a kind that has none, and a value outside those
-  above. A malformed entry, or one whose signature, trailer, signer's certificate or role does not
+  key that does not parse (15.11), a trailer on a kind that has none, a member entry whose `join
+  epoch` is not 4 bytes exactly when it carries a join tag (backlog 37.99 (d)): a member entry
+  carries a join tag exactly when its `vouch` is empty and it starts an instance, its trailer then
+  32 bytes and its `join epoch` 4, and any other combination, a 32-byte trailer on a vouched or
+  continuing entry or a missing one on a link join, is malformed, which the server refuses either
+  way with 409 `ENTRY_MISMATCH`; the trailer of a continuing entry that moves `c_P` (15.8.4) is
+  never read as a join tag, being on an entry that starts nothing, a `genesis` whose named or
+  omitted list holds a `member_ref` that is not `u8(1)` and an account id, since a genesis names
+  account memberships only (decided by the owner on 2026-12-22, backlog 0.642 (a), as RFC 9413 asks
+  of a new protocol's readers and an MLS joiner refuses a group it does not fully support; `role`,
+  `leave` and member entries keep taking `u8(2)`), and a value outside
+  those above. A malformed entry, or one whose signature, trailer, signer's certificate or role does not
   verify at its position, is an entry chain that does not complete (15.10.4). The server answers
   bytes that do not parse with 400 `INVALID_PAYLOAD`, a signature that does not verify with 400
   `SIGNATURE_INVALID`, and every other difference it can check with 409 `ENTRY_MISMATCH` (15.10.4).
+  A `leave` it checks in this order (backlog 37.63 (a)): bytes that do not parse, 400
+  `INVALID_PAYLOAD`; `s` and `prev` not extending the stored head, 409 `ENTRY_MISMATCH` with that
+  head; a `member_ref` that is not the requester's (an account member: `u8(1)` and the session's
+  account; a link-only device: the device id its first record registered, proved by the signature),
+  or that holds no live instance in the clear roster, or an instance that is not that live one, 409
+  `ENTRY_MISMATCH`; a signature that does not verify under the instance's key as the clear roster
+  stores it, 400 `SIGNATURE_INVALID`; inside a removal's freeze, 409 `PROJECT_ROTATING`. On
+  `ENTRY_MISMATCH` with a head the leaving device signs again at that head and resends, as any roster
+  writer does, and keeps it until it lands while its instance is live, a rotation entry's listing
+  only suspending that instance (above); on `PROJECT_ROTATING`
+  it keeps the entry and sends it again after the freeze, and it drops it once no instance of its
+  `member_ref` is live.
 
 How a `revoke` is authorised, and what replaces it for an account with no recovery signing key bound
 in a roster, is 15.8.4.
@@ -3199,7 +6908,11 @@ nor a password thief holds (R2, as KERI pre-rotates the next key); an account wi
 in a roster does not revoke there and re-joins instead (R4, as Keybase resets work); every identity
 change is shown (R3, as Signal shows a changed safety number).
 
-**The key.** For generation g, counted from 0 for each recovery key:
+**The key.** For generation g, counted from 0 for each recovery key, and always 0 (decided by the
+owner on 2026-12-22, backlog 0.553 (v), after an industry benchmark of that day, in
+docs/research/reviews/, not in this mirror): a revocation and every replacement end the key they
+replace, the next commitment being generation 0 of the new key (7.5), so no key reaches generation
+1, and g and its `info` stay for the frozen bytes:
 
 ```
 rsk_seed_g = HKDF-SHA256(salt = account_id, ikm = recovery_key,
@@ -3245,37 +6958,131 @@ account other than the one it computes alerts its user (backlog 25.17).
 **The revocation (R2).** A compromise rotation (7.5) with the recovery key typed writes, in every
 project whose roster binds that key's `c_P` for the account, a `revoke` (15.8.3) naming the replaced
 and the new project identity keys, the certificates and box-key hashes it burns, the generation g,
-and `c_P next` for generation g + 1 of the same recovery key, so nothing new is saved. It is signed
+and `c_P next` for generation 0 of the new recovery key the rotation makes (7.5), saved with it, the
+old key's `rpk` going to `replacedRpks` (15.2.1; decided by the owner on 2026-12-22, backlog 0.553
+(v), which replaced "generation g + 1 of the same recovery key, so nothing new is saved": with a new
+key at every compromise rotation, 0.553 (a), that commitment bound a key the user no longer holds,
+ProVerif `g30`, and let a leaked old key revoke for the thief, `g27`, where (v) holds, `g28`, `g29`,
+as KERI pre-rotates a fresh next key at every rotation). It is signed
 by the new project identity key (possession), and its trailer is `field(rpk_g) || field(rsig)`,
 `rsig` being the composite signature over `E` by `rsk_g`, context `roster` (authority). The server
 checks `rpk_g` against the stored `c_P` and both signatures, and refuses a revocation that fails
 (400 `SIGNATURE_INVALID`, 409 `ENTRY_MISMATCH`), so a junk revocation never lands; every device checks
 `rpk_g` against the sealed `rpk` it verified. The member entry the same commit writes continues the
-instance with `c_P next` and the sealed `rpk` of generation g + 1. A device of the account that sees
+instance with `c_P next` and the sealed `rpk_0` of the new key, generation 0. A device of the account that sees
 a revocation of its key that it did not make alerts its user that the recovery key leaked, with one
 action: make a new one (7.5).
+
+**What a revocation cannot reach** (decided by the owner on 2026-12-22, backlog 0.663 (ii+) with
+(r), after an industry benchmark of that day, in docs/research/reviews/, not in this mirror).
+Positions are ordered inside one roster, not across two, so a device holding the move from k1 in
+roster p cannot tell by position whether an instance under k1 in roster q started before the
+rotation or after it. The continuing member entry of each revocation therefore lists, in its sealed
+part (`ext` type 1, 15.2.1), the 32-byte names (15.8.3) of every running or suspended instance of
+the account under the replaced account identity key that this commit does not revoke: those the
+revoking device reads in every roster it is a member of, and those the recovery record's `starts`
+names (15.2.1) that it cannot yet see ended in a roster. A walker holding that revocation counts a
+listed start, and 15.8.1 says what it does with an unlisted one. **Each start is recorded first**:
+an account member's device appends the name of an instance it starts, under the account's current
+identity key, to the recovery record's `starts`, written over the record's `expected_rev`, before
+the start entry is sent, where the account has a record; a start refused and made again is
+appended again. A compromise commit writes the record over the `rev` it read and starts `starts`
+empty under the new key, so it lists every start whose append landed first, and a racing append
+fails and is made again under the new key (inf.). An ended instance is not listed: 15.8.1 holds an
+unlisted ended start, which covers an instance in a roster the account left, which the revoking
+device can no longer read, and one that ended before the record kept starts; a thief's late
+running start stays refused on every device that holds the revocation (TLA+
+`ch-iip-thief-known-live`). The list tells the members of each revoked roster how many other
+unrevoked instances the account held under the replaced key, a bound on its other projects that
+the server knows already and that its co-members learn here (inf.).
 
 **The re-join (R4).** In a project whose roster binds no `c_P` for the account, and whenever the user
 has no recovery key ("I don't have it", or a reset without it, where the old identity seed is gone
 with the old master key, 7.5), nothing revokes. Instead:
 
-- the old instance ends, by an admin's removal or the member's own leave (8.4); a reset already burns
-  the account's box keys;
+- the old instance ends by an admin's removal, by the member's own leave and its `leave` entry
+  (8.4, 15.8.3; an account deletion signs one per project, backlog 37.78 (g)), or by the account's
+  new instance, whose member entry ends it (15.8.3). After a reset without the recovery key, which
+  leaves no key to sign a `leave`, the next rotation entry's listing only suspends it until then
+  (15.8.3, decided by the owner on 2026-12-17, backlog 37.78 (f), reopening the reset half of 37.59
+  (a)); a reset already burns the account's box keys;
 - **where the account is the project's only account member**, its device, holding the key, brings
-  the project back in one commit: a new instance (a member entry with a join tag, 15.8.3) and a key
-  switch, so the project is never memberless;
+  the project back, from the F2b floor (7.5), in one commit, in this order: a new instance (a member entry with a join tag,
+  15.8.3), which ends the earlier instance at its own position where that one still runs, as after
+  a reset, so one instance of the account is live at every position and the project is never
+  memberless; its own `device` entry in that instance (below); then a key switch signed under that
+  certificate. Its join tag so starts at the floor, where 15.8.3 lets join tags start (backlog 37.113
+  (d)); below it the project comes back by the v1 path, a device that still holds its key or a share
+  link (7.5, 8.1). After a leave or a removal the order is the same, the earlier instance having
+  ended already. The switch lists no closing of the earlier instance: an instance its account's new
+  instance ended waits for no closer, its rows marked at the join and ended by the account's own
+  first-sync write (15.2, 15.8.3, backlog 0.224 (b), 0.193 (b)); like any closing entry it lists
+  every other instance waiting for one (15.8.3, backlog 0.233 (a)). So the walk takes a member entry
+  with a vouch for an account whose earlier instance runs, suspended or not (never under the
+  suspended instance's own key, its way back being the lift, backlog 37.104 (b)), ending that instance
+  there, and one with a join tag under another key only in this sole case or under the key the
+  account's last instance to hold admin last held (15.8.3, "A key-changed re-entry", backlog 37.96
+  (i)); this replaces, under 37.78 (g), the order written for backlog 0.245, a switch
+  signed under the earlier instance's certificate first, which no longer needs that certificate;
 - **in a shared project**, the user's one action "Ask to rejoin" asks every such project at once, and
   any member's one tap "Invite back" sends an invitation with an invite-time vouch (15.8.3); the
-  project shows "Waiting" on the user's devices until then. The re-join is a new instance whose
-  project identity key is first sight for that roster;
-- an admin role comes back only by another admin's vouch naming it, or by the succession of 8.4;
-- an undone reset restores no roster instance that ended.
+  project shows "Waiting" on the user's devices until then. A link does not bring her back there
+  while her old instance runs under another key (15.8.3, backlog 37.96 (i)). Where the invitee is
+  the "Reset, waiting" last admin and her re-entry would leave no admin, the "Invite back" sheet
+  says in one line, before the tap, that the project will have no admin (15.8.3, "No heir on an
+  honest invitation back", backlog 37.100 (e)). The re-join is a new instance. Its
+  project identity key is derived from the master key (15.8.1), so after a reset it is new and first
+  sight for that roster, and after a leave or a removal it is the key the account held before
+  (backlog 0.216);
+- **each device certifies itself again** (decided by the owner on 2026-12-17, backlog 0.209 (b),
+  after an industry benchmark of that day, in docs/research/reviews/, not in this mirror): a device
+  certificate counts only in the instance it was written in (15.10.4), so no certificate of an
+  earlier instance counts in the new one, whatever its identity key, and each device of the account
+  writes a `device` entry under the new instance's project identity key at its first sync of it, as
+  at a first join, with no tap, and signs nothing in the new instance until it has (the sole
+  member's commit above carries it before its switch). A device that the reset
+  dropped holds neither the new master key nor that key, so it signs nothing in the new instance,
+  and nothing needs to compare the devices that sign there with the own-device list a reset
+  rewrites (backlog 0.218). MLS adds every client of a re-added member again by a fresh KeyPackage
+  (RFC 9420 §12.2), and Keybase's reset user is "no longer the person who was added";
+- an admin role comes back only by another admin's vouch naming it, by the succession of 15.8.3
+  (backlog 37.67 (c)), or, for the account whose instance last held it, at its new instance under
+  the same project identity key (15.8.3, backlog 37.79 (c')): after a leave and return or a false
+  report (a falsely reported member still suspended lifts instead, backlog 37.104 (b)), never after a removal (backlog 37.102 (b)) nor after a real reset, whose sole account
+  member stays without admin until key transparency (backlog 25.8) can prove a reset;
+- an undone reset restores no roster instance that ended; a suspended instance never ended, so its
+  lift lands again after the undo, and an instance the reset's keys started becomes listable
+  (15.8.3, "The reset lineage", backlog 37.123 (d), 37.124);
+- at its new instance's first sync the account's device writes back, or ends with its own
+  tombstone, each of its membership-slot rows a third-party tombstone ended, and each own
+  non-tombstone row of an earlier instance, whose version no longer counts, the rows the join
+  marked as an earlier membership's included, each write clearing that row's mark (15.2, backlog
+  0.181 (d), 0.217, 0.224 (b)); at a carried `addr` it ends the old row with its own tombstone and
+  writes the row back as a creation at its current `addr` (15.2);
+- a member whose instance a rotation entry listed on the server's false report of a reset or an
+  account deletion is only suspended (15.8.3): its device, its session and master key still valid,
+  shows the server fault meanwhile and repairs in place, by its own next member entry continuing the
+  instance under a new box-key index (15.10.4), which lifts the suspension, with no project token
+  (8.1, backlog 37.122 (a)), its only way back (15.8.3, backlog 37.104 (b)), after which any holder
+  of the key rescues it; its rows were never tombstoned, so it writes nothing back (15.7; decided by
+  the owner on 2026-12-17, backlog 37.78 (f), reopening 0.180 (a), which had it re-enter by a new
+  instance). Until the lift its device signs nothing else in that roster, a `device` entry for a
+  new device included (15.8.3, backlog 37.94 (b)).
 
-**What members see (R3).** A revocation or a re-join is one neutral history line per person and
-event ("X's key changed", "X rejoined"), with no push; the member's safety code, the code of 9.2
+**What members see (R3).** A revocation, a re-join or a suspension is one neutral history line per
+person and event ("X's key changed", "X rejoined", the suspension's line beside "Reset, waiting",
+backlog 37.95 (b)), with no push; the member's safety code, the code of 9.2
 over its account identity key, is in the member sheet for whoever compares. Under a revocation the
 change counts at once and the line is information; for a re-join the inviter's vouch is the human
 check. A member marked Verified (9.2) shows "compare again" until the code matches.
+
+The chain of 15.8.1 adds two lines and one mark (decided by the owner on 2026-12-22, backlog 0.603
+(a+), 0.660 (h), 0.666 (a+)): a counted vouch under a key the device's chain never held is "X
+rejoined, key changed", a counted segment, the vouch being the check; a held instance is "X's key
+changed" on the holding device alone, and each act on others the held instance signs (a vouch, a
+removal, a `role`, a key change), which counts as any member's, is shown on that line as "by X, key
+not checked" until the hold lifts. A Verified pair compares again after either, and boxes no new
+invitation until the code matches.
 
 ### 15.9 What 3.4.x already writes (frozen ahead of the rest of this section)
 
@@ -3420,6 +7227,10 @@ neither: there is one project row per key, and the conversion binds its id (15.8
   moved to another project, a copy, an occurrence built from a rule's template. A rule built from
   another rule also draws its own `seed` (section 10). A kept `eid` would also let the server link
   a moved expense across two projects.
+  A copy within its project (3.8.0) is a creation built from its form alone: none of the source's
+  `extra` keys, nor of its shares', nor a field the form does not show (`description`,
+  `recurringId`, `estimate`). A row holding a key the build does not write, or its split still in
+  `payments` rows, offers no copy, so 5.2's keys are never dropped.
 - W4. 3.4.x gives no id to a row that has none. That is the conversion's work.
 - W5. From 3.4.0 the participant payload and the history payload keep the keys they do not know, as
   the other payloads do (5.2), and a participant edit starts from the decrypted payload, not from
@@ -3707,7 +7518,20 @@ Every build from 3.4.0 follows these rules:
   both name a row id and the ids differ, or one of them creates a row and the other names one. A
   build may stop more than this rule says, never less.
   Refused for good means any refusal but a 404, a failure to reach the server, a status of 500 or
-  more, 426, 429, and 409 `PROJECT_ROTATING`.
+  more, 426, 429, 409 `PROJECT_ROTATING`, and, from the build that writes manifests, 409
+  `PINNED_WRITES_FROZEN`, which a manifested
+  project's listed write meets in a freeze and sends again by itself (15.10.7 A1, A5, backlog 0.594
+  (b)), and, from the same build, 409 `CLAIM_NOT_OWN` and 409 `IDENTITY_RESTAGED` to a creation in
+  the three membership slots of 15.2, sent again at a later sync, the project's entries about other
+  rows passing it (decided by the owner on 2026-12-22, backlog 0.187 (a')). **A write refused with 409 `FORMAT_NEWER`** (15.5) is refused for good, so held, kept and
+  sent again each session, never dropped by the device (decided by the owner on 2026-12-22, backlog
+  0.566 (a') with (c), after an industry benchmark of 2026-12-19, in docs/research/reviews/, not in
+  this mirror): the device shows the update state of 15.5 for it only when its own read of the
+  project shows a manifest whose MAC holds, or a v2 marker, and otherwise lists it as any entry
+  refused for good (Q9), so a server buys no "update the app" with one code; a build that writes v2
+  replays a v1 entry so held as the v2 write it stands for, a queued hide as a write of the set
+  (backlog 0.197) one case, Q5's v1 pairs staying what is stored. Under 15.5 step 2 (backlog 0.567
+  (b)) no admitted F2a build meets it from an honest server.
 - Q5. Every ciphertext in an entry is an object with exactly the two keys `ct` and `iv`, a v1 pair
   (5.1) whatever the format of the project's rows, at any depth. Nothing else in an entry depends on
   a key. A switch of project key writes nothing to the queue. Before an entry is sent, each of its
@@ -4023,7 +7847,11 @@ day that build ships. A device pins each floor once the server reports it, and t
 cut after a floor assumes that floor unconditionally. A server that withholds a floor's report
 therefore delays the rules that start at it by one release and no more, as for `format {2}` in the
 F2a plan (§3.7). Nothing a project's members write pins a floor: a signed entry seen in one project
-says nothing of the floor.
+says nothing of the floor. The first build that carries a forward switch is the F2b build (7.5,
+backlog 0.565 (c)), which writes no v2 before the F2b floor (15.5 step 2, backlog 0.567 (b)), so the
+rules here that hold from the F2a floor until the F2b floor (an admin-only switch, the directory
+entries a switch reseals under K_m, the keyring pages of 15.5 step 1) are reached by no honest build
+on an honest server; they stay as written.
 
 #### 15.10.1 A row names its key epoch
 
@@ -4046,11 +7874,14 @@ names that epoch. A staged rewrite (15.10.6) reseals every row at its new epoch.
   whose epoch is not the project's current `key_epoch` with 409 `KEY_EPOCH_NOT_CURRENT`, and a
   device never writes under an epoch below the highest it holds for the project. A v2 payload
   carries no `kep` (below): its epoch is in clear and bound. Keyring pages are the only v2 pairs an
-  F2a client writes, and only from the F2a floor, when every client the server admits reads v2.
+  F2a client writes, and only from the F2a floor, when every client the server admits reads v2
+  (reached by no honest build, 15.10 Floors), but
+  for the `identity-key` pair of 15.8.1 and the gap record of 15.2.1, account blobs that only F2a builds
+  and later read, which it writes from its release (backlog 0.564 (d), 0.605 (c), 15.5 step 1).
 - **v1 pairs.** A v1 pair has no room for the epoch in clear and binds nothing (5.1). From the
   project's first forward switch the server stores on every v1 row written under its key, in a
-  clear column served with the row, the epoch of the verifier the request's token matched (8.1). A
-  token of an earlier key is refused with `PROJECT_KEY_ROTATED`, so that is the project's current
+  clear column served with the row (its pair's `epoch`, 15.8.2 "The write on the wire"), the epoch
+  of the verifier the request's token matched (8.1). A token of an earlier key is refused with `PROJECT_KEY_ROTATED`, so that is the project's current
   epoch. A row with no stored epoch was written before the first forward switch, when every row was
   under one key, and is read with the key of epoch f (15.10.2), or the held key when the project
   has no keyring. The staged rewrite that a removal keeps (15.10.6) stores the new epoch on every
@@ -4177,8 +8008,13 @@ disagree with a page the device holds by hash, for an epoch both list, is refuse
 the disagreement is the repair case of 15.10.4, which that paragraph settles.
 
 **`live`.** The head's `live` is the lowest epoch a served row may name: the epoch of the last
-staged rewrite, which resealed every row then live (15.10.6), or f when there has been none. A
-forward switch copies it into the new head unchanged; only a removal sets it, to its own epoch m. A
+staged rewrite, which resealed every row then live (15.10.6), or f when there has been none, its
+one definition (decided by the owner on 2026-12-18, backlog 0.320 (a) with 0.188, after an industry
+benchmark of that day, in docs/research/reviews/, not in this mirror): a staged rewrite is a
+removal or a plain staged rewrite of 8.5 that removes nobody, both signed as a rotation entry of
+kind removal, the plain one ending no instance (15.8.3), and in a manifested project both write
+the manifest at m in their commit (15.8.2). A forward switch copies it into the new head
+unchanged; only a staged rewrite sets it, to its own epoch m. A
 reader refuses a head whose `live` is lower than that of a head it has opened for the project, and,
 from the F2b floor, one whose `live` differs from the previous head's unless the signed rotation
 entry for it is of kind removal (15.10.4), which an admin signs and which binds `live`, and a
@@ -4187,7 +8023,31 @@ change keys (15.10.5), and a head may raise `live` only to its own epoch. A read
 served row whose epoch, stored or by default, is below the head's `live`: the keys of epochs below
 it open only what the device itself cached or queued, never a row the server serves. Without this, a
 removed member colluding with the server could add rows at any epoch up to the one it held, or serve
-the copy of a row from before the removal, and every device would open them.
+the copy of a row from before the removal, and every device would open them. **The one exception**
+(decided by the owner on 2026-12-17, backlog 0.231 (b), after an industry benchmark of that day, in
+docs/research/reviews/, not in this mirror): a row a removal set aside (15.10.6) opens, marked as set
+aside, only through its entry, when the verified manifest's entry for its key is carried and its
+chain holds against the row (15.8.2, "A row it cannot open is carried"), or is the sealed entry a
+first manifest wrote for it, or the last link of its chain is, and holds against the stored bytes
+(15.8.2, "A sealed entry", backlog 0.331 (d)), and the device holds that epoch's key or a fill of
+it; the carried chain and the key alone bound it (decided by the owner on 2026-12-18, backlog 0.315
+(c), after an industry benchmark of that day, in docs/research/reviews/, not in this mirror: the
+clause that also asked the row's epoch to be at or above the `live` the removal that first set it
+aside moved from never refused an honest row with every head, `live` rising only at a staged
+rewrite to its own epoch, and refused only a device lacking a head, so it is dropped, the report's
+bound moving to each carry, 15.8.2). A row a removal set aside in a project with no manifest has
+no entry until the first manifest seals one; before the F2b floor no honest history gives such a
+row any device opens (8.5), and from it the first manifest's sealed entry opens it (backlog
+0.345). A removed member with the server cannot add such a row, the
+carried entry being under a secret it never held, nor serve another version of it, which the stored
+entry pins; it reads only what it could read before. The first device that opens it brings it
+back, which ends the exception for that row: a v2 row by its reseal (15.10.6), a v1 row, which is
+never resealed, from the F2b floor by its conversion (15.5 step 3; decided by the owner on
+2026-12-18, backlog 0.314 (d) with 0.324 (e), after an industry benchmark of that day, in
+docs/research/reviews/, not in this mirror), until which the row is read through the exception; after a reseal that holds against the carried
+chain, a reader opens the kept set-aside copy only to judge the report of 15.8.2 on the row's
+carries, at that copy's epoch, never showing it nor reading the row through it (backlog 0.312
+(b')); after one that does not hold, the copy is read as 15.10.6 says.
 
 **Held and listed keys.** A key the device held as the project key, which opened the project payload
 or a head at its epoch, is *held*; a key it took only from a page is *listed*. A page may not
@@ -4248,7 +8108,10 @@ for v2; stored by the server, or by default, for v1) with:
   `PROJECT_KEY_ROTATED` (8.1, 15.10.4);
 - e an epoch the keyring marks as a gap (15.10.2): the device's own key of e if it holds one, else
   the key of a gap fill it accepted (15.10.4), else nothing, and the row is unreadable until a fill;
-- e < `live`, or an epoch the keyring does not list: the row is unreadable (5.5).
+- e < `live`, or an epoch the keyring does not list: the row is unreadable (5.5), but a row a
+  removal set aside, opened by the key of its epoch or a fill as the exception of 15.10.2 says
+  (backlog 0.231 (b)), and so the kept copy of a set-aside row, which 15.10.6 opens the same way
+  when its reseal does not hold.
 
 A v1 row that opens must then pass the `kep` check of 15.10.1. When two copies of one row are served
 or cached at one `rev`, one at the head's `live` and the other below it, the copy below is the one a
@@ -4256,9 +8119,11 @@ staged rewrite replaced and is refused anyway; no other pair of copies is ordere
 
 The device keeps the keyring's keys in its local store next to the project key, as the list of
 previous keys of 8.5, so cached rows open offline, and opens the served head again only when its
-held epoch changes. Keys below `live` serve its own cache and queue only. It pins the highest epoch
+held epoch changes. Keys below `live` serve its own cache and queue only, and the set-aside rows of
+15.10.2's exception. It pins the highest epoch
 it has opened for the project and never lowers it (the held `key_epoch` pin of the F2a build); the
-pin goes only with the project, when the user removes it from the device. The pin rests on sealed
+pin goes only with the project, when the user removes it from the device. A raised pin is written in
+the same local write as the keys it pins (15.10.7, "When a pin is written", backlog 0.530 (b')). The pin rests on sealed
 epochs only: the `epoch` of a head that opened, the `key_epoch` of a box it adopted, the epoch an
 escrow wrap binds (7.1), and the `kep` of a project payload that opened. The clear `key_epoch`
 column never sets it; it tells the device only that it may have a key to follow, or, below the pin,
@@ -4316,15 +8181,17 @@ m (15.10.2), which binds the whole chain; the head's first epoch a, its `prev` a
 verifier V_m = `SHA-256(claim_token(K_m))`; for every box key the commit covers (below), its
 `box_key_hash` and the `box_hash` of the one box sealed to it; the epoch n the commit moved the
 project from; the `keyring_hash` of the head of epoch n, 32 zero bytes for an epoch without one; and
-its kind: a switch, a repair, a self-heal (below), or a removal (a commit that deletes at least one
-membership instance); for a removal, the instances it deletes (15.8.3); for a self-heal, the gap run
+its kind: a switch, a repair, a self-heal (below), or a removal, the kind of a staged rewrite: a
+removal, a commit that deletes at least one membership instance, or a plain one that deletes none
+(backlog 0.320 (a)); for a removal, the instances it deletes, none for a plain one (15.8.3); for a self-heal, the gap run
 it marks and its failure notice (below); and, as its trailer, its confirmation tag (below).
 Like every roster entry it also binds its roster position (below), the roster head it was signed at.
 Its byte layout, as that of every roster entry and every signed message of step 1b, is the
 length-prefixed `field()` concatenation of 15.2, its domain label first (decided by the owner on
 2026-12-08); its fields, in order, are those of 15.8.3, and its vector is owed in 16. A switch, a repair or a
 self-heal may be signed by any account member who may switch; a removal, and only a removal, may
-change `live`, and only an admin of the signed roster as it stood at that entry may sign one (8.4),
+change `live`, a plain staged rewrite being signed as a removal that ends no instance (15.8.3,
+backlog 0.188, 0.320 (a)), and only an admin of the signed roster as it stood at that entry may sign one (8.4),
 which makes the role of 15.10.6 a device check and not the server's alone.
 
 **The entry in clear.** The roster is ciphertext to the server, so the bound fields also travel in
@@ -4332,10 +8199,14 @@ clear next to the signature, which covers the same bytes. At commit the server c
 what it stores and computes, and refuses any difference with 409 `ENTRY_MISMATCH`: the project; n
 against its `key_epoch`; m; the `keyring_hash` of the head it stores at n and of the head the commit
 writes, computed from their bytes (15.10.2); the head's clear a, `prev` and `live`, which its AAD
-binds, against the `live` rule (only a removal changes it, to its own epoch); V_m against the
+binds, against the `live` rule (only a staged rewrite changes it, to its own epoch); V_m against the
 verifier the commit sets; every `box_hash` against the box it stores and every `box_key_hash`
 against the registered ones (coverage, below); the kind against what the commit does (a removal
-deletes the instances it names, a self-heal's gap run ends at the epoch it moves from); m against
+deletes the instances it names, a self-heal's gap run ends at the epoch it moves from); the
+instance list, a closing entry's against every instance waiting for its closer at the entry's
+signing head, the leave-ended instances no closing listing has named and whose account holds no
+later instance, from the clear lists it stores, one left out refused (decided by the owner on
+2026-12-17, backlog 0.233 (a), 15.8.3); m against
 n + 1 (15.10.7, A6); and the failure notice. The confirmation tag needs K_m, which the server does
 not hold: devices alone check it.
 It checks the pages the same way: `prev` names a closed page it holds whose clear epoch is a, or
@@ -4346,7 +8217,7 @@ refuse at once what every device would refuse.
 
 **Roster entries in clear.** From the F2b floor the signed fields of every roster entry travel in
 clear next to its composite signature, as a rotation entry's do: of a member entry, the member id,
-its public signing keys, its role, its `c_P` and the inviter's vouch (15.8.3, 15.8.4); of a role entry, the member
+its public signing keys, its role, its `c_P`, the inviter's vouch and, for a link join, its join epoch (15.8.3, 15.8.4); of a role entry, the member
 and the role it grants or takes away; of a device certificate, the account, the device's public
 signing key and the project identity key that certifies it; of a compromise revocation, the identity key it
 replaces, the new one, the device certificates it revokes and the box-key hashes the compromise
@@ -4359,12 +8230,41 @@ as the memberships in clear already do, and its project identity key, which diff
 so it verifies without the project key. What else an entry holds (a name) stays sealed under
 the project key. The honest server verifies, for every roster and rotation entry it accepts, the
 composite signature, the signer's certificate and the role the entry's kind needs, against the clear
-roster it stores, and refuses a signature that does not verify with 400 `SIGNATURE_INVALID` and a
+roster it stores, the succession of 15.8.3 included (backlog 37.67 (c)), and refuses a signature that does not verify with 400 `SIGNATURE_INVALID` and a
 signer whose certificate does not count or who lacks the role with 409 `ENTRY_MISMATCH`; beyond that
-and the position (below) it stores the fields with the entry and serves them. A device certificate
+and the position (below) it stores the fields with the entry and serves them. **The instance checks
+of 2026-12-17** (decided by the owner that day, backlog 37.94 (b), 37.96 (i), 37.97 (a), 37.99 (d),
+37.101 (a), after industry benchmarks of that day, in docs/research/reviews/, not in this mirror,
+15.8.3), each from the clear roster and its own records, none telling it anything new: it refuses
+with 409 `ENTRY_MISMATCH` an entry signed under the keys of a suspended instance other than its own
+`leave` and its lift, a member entry starting a new instance under them included (backlog 37.104
+(b)), a member entry whose vouch is by a device of an instance suspended at the
+vouch's head or at the entry's position, a lift of an instance whose account it recorded as reset
+or deleted since the instance started, a member entry with a join tag that ends its account's running instance under another
+project identity key where another account holds a live instance and the key is not the one the
+account's last instance to hold admin last held, a same-key return under that last key where it
+recorded the account as reset or deleted since the instance that held it started, as it refuses a
+lift, a member entry whose join tag, vouch and `join epoch` do not agree (15.8.3, "Readers"), a
+join-tag entry whose `join epoch` is not its `key_epoch`, a join-tag entry below the F2b floor
+(backlog 37.113 (d)), and a rotation entry of any kind but a
+removal whose instance list names a live instance whose account it has not reported gone since
+that instance started, by a completed reset or an account deletion, nor whose membership it deleted
+by a leave (15.8.3); a reset read in each check as the instance's reset lineage no longer the
+account's, which a reset's undo puts back (15.8.3, "The reset lineage", backlog 37.123 (d)); and it takes a member entry with a join
+tag only with the token of the current epoch, checked in the transaction that appends it, a held
+one included, answering any other 403 `PROJECT_KEY_ROTATED` (8.1), and a lift with no token, as a
+leave (8.1). The three of 2026-12-18 (decided by the owner that day, backlog 37.104 (b), 37.113 (d),
+37.122 (a), after industry benchmarks of that day, in docs/research/reviews/, not in this mirror,
+15.8.3) read the clear roster and the server's own floor and records too. A device certificate
 counts at a position only if it sits below it, no revocation below it revoked it, and no revocation
-below it replaced the identity key that certified it: a device the old identity key certifies after
-its replacement counts for nothing, devices and server alike. A device reads the roster as it stood
+below it replaced the identity key that certified it, and the instance live for its account at that
+position is the one that was live at the entry that carries it (decided by the owner on 2026-12-16,
+backlog 0.194 (b'), as a link-only key counts only while its instance is live; bound to its own
+instance by the owner on 2026-12-17, backlog 0.209 (b); both after an industry benchmark of their
+day, in docs/research/reviews/, not in this mirror): a device the old identity key certifies after
+its replacement, or one of an account whose instance ended, counts for nothing, devices and server
+alike, a later instance of that account included, in which each device writes its `device` entry
+again (15.8.4). A device reads the roster as it stood
 at any point from them, so the chain walk and a self-heal cross epochs whose keys it never held, a
 member invited, a role granted or taken and a device certified or revoked inside a gap included
 (owner, 2026-12-08; device certificates and revocations are public signing keys under the same
@@ -4432,11 +8332,16 @@ with its role every account membership whose directory entry opens under the key
 epoch with the keys the server serves for it, listing in clear every other membership the server
 stores as omitted, and carrying the signer's own device certificate and no public key of any other
 member: each other member's signing keys, certificates and box key come from that member's own
-entries above it (decided by the owner on 2026-12-09, backlog 37.27). Every device of the F2a build
+entries above it (decided by the owner on 2026-12-09, backlog 37.27). The genesis names and omits
+account memberships only: an `anonymous_project_members` row is no membership of the genesis, so no
+`member_id` reaches the clear roster, and an anonymous device enters by its own link join above it
+(decided by the owner on 2026-12-22, backlog 37.68 (d) and 0.470 (i)). Every device of the F2a build
 writes its own directory entry at every sync, so that honest members are named. The server accepts
-the genesis only if the memberships it names and omits are together exactly those it stores at that
-moment, each named one with the role it stores and the signer's own named, and refuses any other
-genesis with 409 `ENTRY_MISMATCH`, as it refuses a second one. A device of an account member checks
+the genesis only if the memberships it names and omits are together exactly the account memberships (as amended by backlog 37.68 (d)) it stores at that
+moment, each named one with the role it stores and in the order of its stored `join_seq` (15.8.3,
+backlog 37.67 (c2)), and the signer's own named, and refuses any other
+genesis with 409 `ENTRY_MISMATCH`, as it refuses a second one, but for one naming or omitting a `u8(2)`
+`member_ref`, malformed and refused with 400 `INVALID_PAYLOAD` (backlog 0.642 (a)). A device of an account member checks
 it against what it knows and takes the fork path (below) when it names a membership the device saw
 deleted since its last sync before the genesis (15.10.3), leaves out the device's own account, omits
 a membership whose directory entry the device can open under the key of that epoch, or omits every
@@ -4454,15 +8359,38 @@ is then dropped, and its device, finding an entry 0, writes no other.
 **Roster writes during a key change.** From the F2b floor every key change starts apart from its
 commit, a one-project one included, and its rotation entry, with the other entries a compromise
 commit writes, is signed at commit against the roster head the device reads then (15.10.5). From its
-start to its commit, its discard by a new start or its expiry, the server holds every other roster
+start to its commit, its discard (by its session's next start or that session's deletion, 15.10.5
+step 2) or its expiry, the server holds every other roster
 write of that project as the hold below holds an entry: answered as written and queued, at most one
 per writer device, a later one replacing it. When the key change ends, a queued write whose previous
-hash is still the head is applied in order; one whose previous hash the key change's own entries
-moved is dropped, and its device, which keeps a roster write until it sees it in the roster, signs
-it again against the new head at its next sync. The freeze of 8.5 refuses roster writes other than
-the removal's own with 409 `PROJECT_ROTATING`, as it refuses any other write. So no member, by
-writing its roster entries again and again, makes a key change lose a race; key changes still race
-one another on the epoch (`PROJECTS_MOVED`).
+hash is still the head is applied in order; one whose previous hash is no longer the head when its
+turn comes, moved by the key change's own entries or by a queued write applied before it (two
+writes held at one head, at an expiry or a discard too), is dropped, and its device, which keeps a
+roster write until it sees it in the roster, signs it again against the new head at its next sync
+(backlog 37.72); a held member entry with a join tag is applied only if its token is still the
+current epoch's, so one dropped at the commit is refused on resend with 403 `PROJECT_KEY_ROTATED`
+and its device shows "This link has expired" (15.8.3, backlog 37.101 (a)). The freeze of 8.5 refuses roster writes other than the removal's own with 409
+`PROJECT_ROTATING`, as it refuses any other write. So no member, by writing its roster entries again
+and again, makes a key change lose a race; key changes still race one another on the epoch
+(`PROJECTS_MOVED`). **A `leave` is never held** (decided by the owner on
+2026-12-16, backlog 37.66 (a) as amended by the ProVerif model `l3` of docs/research/proverif/, with
+37.63 (a) and 37.65 (c), after an industry benchmark of that day, in docs/research/reviews/, not in
+this mirror): outside a removal's freeze the server applies it at once and burns the leaver's box
+keys (below). A commit staged before it whose rotation entry no longer extends the head is refused
+(409 `ENTRY_MISMATCH` with the new head), and its device reads the roster again and signs again at
+the new head, without her; a box to her burned key is refused (409 `BOX_KEY_UNKNOWN`) and dropped. A
+committer whose signing head, or whose own instance list, ends or suspends an instance it staged a box for
+draws a fresh K_m at commit and stages that project's boxes again under it, with every staged write
+of that project sealed under or bound to the old K_m: the escrow of K_m, the head of epoch m and the
+page it closes, the verifier V_m, the history entry, the manifest, the third-party tombstones the
+commit writes, before the F2b floor the directory entries resealed under K_m, and in a removal
+every row it reseals and its rebuilt set, with the claims' tags and addresses derived from K_m. The
+list case is a removal whose freeze refused a `leave` (15.10.6): it lists her instance, which it
+may have boxed when it staged. So the box to the leaver, staged under the old K_m, holds no key
+anyone uses: that staged parts are served to nobody is the server's word, and with
+a hostile server serving the staged box the leaver opened the K_m of the commit signed again (`l2`);
+the fresh key closes it (`l3`). The hold's reason does not reach a leave: each instance ends once,
+and a new instance is itself a held roster write.
 
 **Several key changes on one project.** Several accounts may each stage a key change naming one
 project at its epoch n. A key change's own entries are never held by another one's hold: they race
@@ -4493,7 +8421,13 @@ keyring: it keeps K_n and its pin, shows the project's key as not verified, and 
 next sync. A device whose pin is below the project's first signed entry follows the chain down to
 that entry, and below it check 4 falls back to the rule before the floor: the keyring lists the
 device's held key at its pin, byte-equal. Before the F2b floor no entry is signed, check 4 is the
-listing of K_n, and the collusion gap above stays open.
+listing of K_n, and the collusion gap above stays open; the anchor of 15.8.2 is then accepted the
+same way, on the clear `kind` of the uncounted entry the server serves just above it (decided by
+the owner on 2026-12-17, backlog 0.253 (b), after an industry benchmark of that day, in
+docs/research/reviews/, not in this mirror), and refused below the `live` of the device's keyring
+head, which closes the server's rollback of a removal's list that the `kind` alone left open
+(decided by the owner on 2026-12-18, backlog 0.296 (c), after an industry benchmark of that day,
+in docs/research/reviews/, not in this mirror; 15.7, "The anchor below the F2b floor").
 
 **Forks.** A device never takes two keys for one epoch, and never lowers its pin. A keyring that
 names, at the epoch the device has pinned, another key than the one it holds is refused, and so is a
@@ -4555,8 +8489,10 @@ older keys come with the keyring. The recipients are:
   K_n and names exactly the keys the server serves for it (8.6). A switching device boxes only to
   entries sealed at the current epoch;
 - from the F2b floor, every member of the signed roster, each to its box key (below), the member's
-  own signed statement, its entry carrying a vouch or a join tag that verifies (15.8.3): no directory
-  entry is read or checked for it, and no member whose entry is valid is left out. A link-only member's device publishes its box key, an X25519 key
+  own signed statement, its entry carrying a vouch or a join tag that verifies, as the box rule
+  below words it (15.8.3, backlog 37.99 (v)): no directory
+  entry is read or checked for it, and no member whose entry the device can check is left out; an
+  honest link joiner it cannot check is left to a holder's rescue (below, backlog 37.106 (a)). A link-only member's device publishes its box key, an X25519 key
   and an ML-KEM-768 encapsulation key, in its roster member entry next to its signing key (step 1b).
   The member entry of a link-only device also carries `fetch = SHA-256("counted/v2/box-fetch" || fetch_secret)`,
   `fetch_secret` being 32 random bytes the device draws once and keeps. The server stores a device's
@@ -4592,16 +8528,18 @@ write of an entry it clears is never held: it applies at once and moves its vers
 refused with `PROJECTS_MOVED`, and the device reads the entry and boxes that member. A held write is
 not refused: it is answered as written and queued, at most one per membership, a later one replacing
 it, and the server keeps serving the entry as it was. When the staged commit ends the queue is
-settled: at its expiry, or when a new start discards it, every queued write is applied as sent, each
+settled: at its expiry, or when its session's next start or that session's deletion discards it,
+every queued write is applied as sent, each
 moving its version; at its commit, a queued write sent with the key the commit replaced is dropped,
 and its member's device writes the entry again under K_m from its next project open, as after any
 switch, the commit having resealed it already. A compromise commit's own entries are not held, and
-they move their version. So no staged commit holds a write past its own end, a new start ends the
-previous one, and an account that starts again and again delays a member's write by at most an hour
-and refuses none. The other ways out were weaker: holding only the named entries without the queue
+they move their version. So no staged commit holds a write past its own end, a session's new start
+ends its previous one, and a session that starts again and again delays a member's write by at
+most an hour and refuses none (per session; several sessions or accounts alternating starts are
+backlog 0.251). The other ways out were weaker: holding only the named entries without the queue
 still refuses every member a switch boxes, a release required at restart still refuses for an hour
 per start, and a start carrying every box moves bytes without ending the hold. The freeze of 8.5,
-which only a removal's admin sets (15.10.6), keeps answering 409 `PROJECT_ROTATING`; after its
+which only a staged rewrite's admin sets (15.10.6), keeps answering 409 `PROJECT_ROTATING`; after its
 commit the membership it deleted no longer exists, and a request from it, made with K_n's token,
 gets 403 `PROJECT_KEY_ROTATED` (8.1).
 
@@ -4642,11 +8580,42 @@ key for another or a hash its own record does not carry. A device boxes a key, i
 self-heal or a rescue, only if its record verifies against the signer's current, unrevoked key in
 the device's own verified roster (the account's project identity key that no compromise revocation
 replaced, the new one a revocation names from that revocation on, or the device key named in that
-device's roster member entry), for a membership instance no verified removal entry deleted, whose
-member entry carries a vouch or a join tag that verifies, and its hash is not
-burned. A record signed by a project identity key a compromise revocation replaced gets no box, even if the
+device's roster member entry; an instance 15.8.1 holds is in it as any other, the hold withholding
+invitation boxes only, backlog 0.666 (a+), 0.667), for a membership instance no verified entry ended or suspended (a
+removal, the member's own `leave` entry or its account's new instance, or a rotation entry's
+listing, which suspends, 15.8.3, backlog 37.59 (a), 37.78 (f)), whose
+member entry carries a vouch that verifies or a join tag that the device itself checked under the
+key of the epoch the entry names or, where its keyring holds no key there, that the first counted
+rotation entry above that member entry attests, its signer having walked the chain through it, and
+its hash is not burned. A rotation entry attests a join tag only at an e its signer's keyring held:
+as the first counted rotation entry above the join, n = e, e outside its `gap` run. Its signer
+moved from e, so it held K_e; a later entry's signer may have healed over e and never held it, and
+its walk checked nothing there. So neither a self-healer at that epoch, nor that healer's next key
+change, nor an e only removed members' keys reach counts as a check (narrowed to the first entry on
+2026-12-19 by the review of backlog 37.109's code, a server's random tag at e under a self-heal over
+e being otherwise attested by the healer's next switch; its cost is backlog 0.500; the narrowing
+confirmed by the owner on 2026-12-22, backlog 0.500 (i)) (decided by the owner on 2026-12-17, backlog 37.99 (v), after an industry benchmark of
+that day, in docs/research/reviews/, not in this mirror, settling 37.103; `live` taken out of the
+bound, decided by the owner on 2026-12-18, backlog 37.133 (a), after an industry benchmark of that
+day, in docs/research/reviews/, not in this mirror): under 37.128 (e) the first counted rotation
+entry above an honest join has n = e and a signer that held K_e and walked the chain through it,
+nothing being inserted below a counted entry, so a removal from n attests a join at n, which it
+already boxed, where the bound by its own `live`, m, attested none and let a fresh device without
+K_n box the joiner nothing and meet 409 `BOXES_MISSING` at its next key change; MLS trusts the
+committer that validated an add at its own epoch and never re-judges it by a later state; boxes, rescues and
+coverage go to no other instance, which the device leaves to a rescue by a holder of that key. So
+no key is boxed to a box key whose membership proof no honest holder checked, and a server alone
+that appends a link-only entry with a random tag before a project's first key change gets nothing,
+as MLS sends no secret to a member not validly added. A self-heal that so leaves out an honest
+joiner whose `join epoch` lies in the self-heal's gap run lands, the honest server exempting that
+joiner's key from coverage (below, backlog 37.106 (a)); a joiner outside that run is checked or
+found attested by every honest device (backlog 37.133 (a)). A record signed by a project identity key a compromise revocation replaced gets no box, even if the
 server serves it. A record the server serves that fails this gets no box; if the server counts it
-for coverage the commit is refused (`BOXES_MISSING`), a delay a hostile server can cause anyway. The
+for coverage the commit is refused (`BOXES_MISSING`), a delay a hostile server can cause anyway;
+the honest server exempts, in a self-heal, the unattested joiners whose `join epoch` lies in its gap
+run (below, backlog 37.106 (a)), and in every commit those whose first counted rotation entry above
+is such a self-heal (below, as amended by backlog 0.500 (c'')), and refuses any other commit that leaves out a box, an honest device
+checking or finding attested every joiner outside that run (backlog 37.133 (a)). The
 server's own check of a record keeps out garbage, never a record it forged itself. The key is bound
 to the project, so it opens nothing in another project and nothing under the account's own keys. The
 master key changes with a compromise rotation and with a completed reset (7.5). A compromise commit
@@ -4657,21 +8626,89 @@ burns the account's registered box keys on the server, and the owner publishes n
 brings each project back. So no box goes to a key derived from a master key the thief held. A box
 key changes only when it is burned (below): the member then publishes the next index.
 
+**A box key is registered once** (decided by the owner on 2026-12-17, backlog 37.80 (c), after an
+industry benchmark of that day, in docs/research/reviews/, not in this mirror, closing 37.84 too).
+A `box_key_hash` is registered by one member entry of one instance only, over the whole roster: a
+member entry that names a hash an earlier entry registered, a burned one, one of an instance that
+ended or one another live instance holds, is an entry chain that does not complete for every reader,
+and the honest server refuses it with 409 `ENTRY_MISMATCH`; only a continuing entry that restates
+its own instance's current key, as a recovery-key change does (15.8.4), names it again, while that
+key is unburned: a suspended instance's own entry lifting it names a new key. An account
+member's device takes for a new key an index above the highest its `member_ref` shows in the clear
+roster, across its earlier instances and master keys, so an honest device returning after a leave
+or a suspension never reuses a burned index. MLS requires `signature_key` and `encryption_key`
+unique among members (RFC 9420 §7.3) and a KeyPackage used once (§10, §16.8), and Signal deletes a
+used one-time prekey; the reach across the roster's history is ours, one set of at most a few
+hundred hashes. So no member copying another's key, public in the clear roster, makes one box serve
+two recipients and denies the victim K_m.
+
 **A link-only device's index** (decided by the owner on 2026-12-09, backlog 37.29): its `u32_be(i)`
 is a counter from 0 that moves by one at each replacement, as an account member's, its pair still
 drawn; so a server that replays a replaced key's record meets the index check as well as the burn.
 
 **Coverage.** A commit carries exactly one box for each box key registered in the project when it
-started (a one-project key change starts first too, above): a key superseded since by its next index
-still counts, a burned key (below) never, and a key registered after the start gets a rescue box. A
-removal leaves out the instances it deletes. The server refuses a commit that lacks a box for a
-registered key with 409 `BOXES_MISSING` and the hashes, and one that boxes a hash not registered,
+started (a one-project key change starts first too, above), and one for each box key its own
+entries register, a compromise commit's new keys among them (decided by the owner on 2026-12-18,
+backlog 37.120 (c), after an industry benchmark of that day, in docs/research/reviews/, not in this
+mirror): a key superseded since by its next index still counts, a burned key (below) never, and a
+key registered after the start by any other entry gets a rescue box. So an honest commit leaves no
+key it can box without one, and the committer's other devices take K_m in the commit, as
+WhatsApp's sender fans a message out to its own device list and MLS leaves no member, the
+committer's own clients included, to a later step; the server learns nothing new, one more box
+per project. A
+commit leaves out the instances its own instance list ends or suspends, a removal's as before (decided by the
+owner on 2026-12-16, backlog 37.65 (c); the suspension by the owner on 2026-12-17, backlog 37.78
+(f)), their keys burning at its entry, and the device boxes no instance the box rule above leaves
+to a rescue (backlog 37.99 (v)). **A self-heal's unchecked joiners** (decided by the owner on
+2026-12-18, backlog 37.106 (a), after an industry benchmark of that day, in docs/research/reviews/,
+not in this mirror): in a self-heal, and in no other commit, the server exempts from this check
+exactly the box keys of the instances started by a member entry with a join tag and no vouch whose
+`join epoch` lies in the self-heal's gap run and that no counted rotation entry above that member
+entry attests by the box rule above (the first one above it, n = e, e outside its `gap` run),
+all of which it computes from the clear roster; a holder of that epoch's key and of
+K_m checks each later and boxes it K_m by a rescue (below), and one whose epoch no holder ever
+returns with joins again by a current link, as 37.101 (a) makes every key change do. So the honest
+server never refuses a self-heal for a box its device may not send, and no key goes to a join tag
+no honest holder checked, as Matrix senders withhold room keys from devices they cannot verify;
+the server learns nothing new, every field it reads being clear already. **A join under a
+self-heal over its epoch** (decided by the owner on 2026-12-22, backlog 0.500 (c''), after an
+industry benchmark of 2026-12-19, in docs/research/reviews/, not in this mirror, the narrowing of
+the box rule to the first counted rotation entry above a join confirmed the same day, option (i)),
+amending the words "in a self-heal, and in no other commit" above: the
+honest server exempts from coverage, in every commit and with no end, the box key of a join-tag
+instance with no vouch whose first counted rotation entry above its member entry is a self-heal
+with its `join epoch` in that self-heal's gap run, computed from the clear roster as above; a
+device still boxes it only once it checked the tag under K_e, which a rescuer's gap fill or the
+joiner's own self-heal brings, and a joiner no holder ever returns re-joins by a current link. So
+no honest commit after such a self-heal is refused with 409 `BOXES_MISSING` for a box no device
+without K_e may send, a hostile member's link-only puppet stalling no honest key change, and no
+device rule changes, so a forged join still gets nothing (TLA+ `join.tla`, `j14`, `j15`); the
+server learns nothing new. The joiner still waits for a holder of K_e, and an admin without K_e
+who removes the last other holder before its fill leaves it to a new link (`j16`). The server
+refuses a
+commit that lacks any other box for a registered key with 409 `BOXES_MISSING` and the hashes, and one that boxes a hash not registered,
 burned or named twice with 409 `BOX_KEY_UNKNOWN` and those hashes. `box_hash =
 SHA-256("counted/v2/box-hash" || field(ephemeral) || field(kem_ct) || field(nonce) || field(ct))`
 over the four columns a box is stored as (`rotation_boxes`,
 [`20261103000001_project_rotation.up.sql`](migrations/20261103000001_project_rotation.up.sql)); the
 signed rotation entry binds both hashes of every box, so a device knows which box the signer sealed
 to it and the server cannot swap one.
+
+**A reader checks the boxes it can judge** (decided by the owner on 2026-12-17, backlog 37.76 (c),
+after an industry benchmark of that day, in docs/research/reviews/, not in this mirror). In the
+chain walk a device checks each rotation entry's `boxes` for soundness at the entry's signing
+head, `prev`: a `box_key_hash` not registered there, burned there, named twice, or of an
+instance the entry's own list ends or suspends makes the entry a chain that does not complete,
+the server fault of 15.10.7, since the honest server refuses each (`BOX_KEY_UNKNOWN`, above).
+Completeness it does not check: coverage is judged at the commit's start, which the entry does
+not bind, with the keys the commit's own entries register, so an honest compromise commit boxes
+its own new keys and is not shown for them (above, backlog 37.120 (c)). A key the device may box that is registered and unburned at the signing head and has no
+box gets the rescue devices already post (below), and the device shows the entry's signer to the
+project's admins, as the failure notice's line is shown (below), information with no sanction.
+MLS readers check the recipients' shape against the agreed tree (RFC 9420 §7.6, §12.4.2) and
+cannot check encryptions to others (§16.12); Keybase's box auditor compares boxes with members and
+rotates on a mismatch. The signer holds K_m anyway, so the check buys detection with a signed proof
+and defence in depth, not confidentiality against her.
 
 **Membership instances** (decided by the owner on 2026-12-09, backlog 37.26): coverage, the box rule,
 removals and burns name membership instances (15.8.3), so a member removed after the gate who joins
@@ -4697,11 +8734,20 @@ server refuses a rescue box at any other epoch (403 `PROJECT_KEY_ROTATED` for an
 `KEY_EPOCH_NOT_CURRENT` otherwise) and to a hash not registered or burned (409 `BOX_KEY_UNKNOWN`),
 and keeps at most one per sender and recipient key and epoch, a later one replacing it.
 
-**Burned keys.** A box key is burned by a completed reset or a compromise commit (above), by a
-removal, which burns every box key of the memberships it deletes, or by its member when it replaces
-it. The server refuses every box to a burned hash from then on (409 `BOX_KEY_UNKNOWN`). Burns are
+**Burned keys.** A box key is burned by a completed reset or a compromise commit (above), by every
+verified end of its instance, and by its suspension, at that entry: a removal, a `leave`, its
+account's new instance, a rotation entry's listing that suspends it (15.8.3, backlog 37.78 (f)),
+the end of an account deletion included (decided by the owner on 2026-12-16, backlog 37.65 (c) with
+37.71, after an industry benchmark of that day, in docs/research/reviews/, not in this mirror, as MLS
+blanks a removed leaf and WhatsApp clears a leaver's keys), the server burning at the verified
+`leave` entry it applies, at the commit whose list ends or suspends an instance and at the member
+entry that starts its account's new instance; or by its member when it replaces it. A leave burns at its entry (37.65 (c)), never at the bare leave route, which needs no
+project token (8.1, backlog 37.68) and so proves nothing: a leave whose entry never lands burns
+nothing until a rotation entry's listing suspends her instance (15.8.3), and until then she is a
+member by the signed roster, boxed as one. The server refuses every box to a burned hash from then on (409
+`BOX_KEY_UNKNOWN`). Burns are
 pinned facts (15.10.7), and a device pins every burned hash it sees,
-the box keys of every membership a verified removal entry deleted and those a verified compromise
+the box keys of every instance a verified entry ended or suspended and those a verified compromise
 revocation names included: it never boxes a burned hash, nor an index of a member lower than the
 highest it has seen in that member's records. A removal entry names the memberships it deletes, and
 a compromise revocation the box-key hashes the compromise commit burns, in their clear signed
@@ -4725,9 +8771,19 @@ the signed entries from its pin up to m (the chain walk above), and takes from t
 m the `live` and the head hash it moves from, so a server that serves another `live` or an older
 head is caught. The server accepts a self-heal on the member's session together with K_h's token,
 matched against the previous verifier of epoch h (8.1), h being at or above the current `live`, only
-if the member did not sign the entry of m and the gap run is exactly h + 1 to m, and
+if the member did not sign the entry of m and the gap run is exactly h + 1 to m, and, for a member
+that is not an admin, only if the counted entry of m is not a self-heal whose failure notice (below)
+names, for a box that did not open or a key that failed (reasons 3 to 5, 15.8.3), an entry that
+member signed, and
 refuses it otherwise with 409 `SELF_HEAL_REFUSED`; one that does not move from the current epoch
-gets 409 `KEY_EPOCH_NOT_CURRENT`. A member thus commits at most one self-heal per epoch. A reset member, which
+gets 409 `KEY_EPOCH_NOT_CURRENT`. A member thus commits at most one self-heal per epoch, and a
+non-admin at most one per honest key change that does not name it: a member a self-heal names
+follows by a rescue or a fill (below), and an admin a hostile member stranded with bad boxes
+self-heals and removes as before (decided by the owner on 2026-12-17, backlog 0.221 (a) with 0.219
+(d), after an industry benchmark of that day, in docs/research/reviews/, not in this mirror; the
+server reads whose entry a notice names from the clear signed entries it already checks). A device
+refused `SELF_HEAL_REFUSED` while the verified entry of m names none of its entries, for a box or a
+key, shows the server fault of 15.10.7. A reset member, which
 holds no key, and a stolen session without a key cannot self-heal. A self-heal is never refused by a
 cap and sets the project's last change time. The V_h token and the rule against self-healing from
 one's own epoch keep it from being a way around the daily cap (15.10.5): it starts from a key the
@@ -4746,7 +8802,22 @@ and the failure notice. Its boxes follow the coverage of any key change (above),
 at the start of its commit: it verifies their records against the roster it reads from the clear
 fields of roster entries (above), across the gap, and the server checks coverage as for any
 commit. A self-heal publishes no key: its head is sealed under its own fresh key and lists only keys
-its author holds, and its boxes go only to keys it verified.
+its author holds, and its boxes go only to keys it verified. Nor does it vouch for what it cannot
+check: in a project with a manifest its commit writes no tombstone, its instance list suspending the
+instances of gone accounts without closing their rows (15.8.3, backlog 37.78 (f)), and, unless its device is a bridge,
+no manifest and no row of a listed slot, its history entry included, the rebuild owed at the
+current epoch being made by a bridge, a member's device that holds the key of the stored manifest
+and the current key and accepts that manifest, which it checks first, carrying the rows it cannot
+open (backlog 0.229 (b)); a self-heal by a bridge
+rebuilds in its own commit, its history entry included and still no tombstone, and one by a device
+that has waited T in the window writes a provisional set in it (15.8.2, "The window after a
+self-heal", decided by the owner on 2026-12-17, backlog 0.200 (b) with 0.199 (a), amended the same
+day by 0.210 to 0.213), as does at once one by a device that is no bridge whose failure notice
+(below) names, for a box or a key (reasons 3 and 4), the signer of the key change at the stored
+manifest's epoch (15.8.2, decided by the owner on 2026-12-17, backlog 0.252 (b) with 0.278, after an
+industry benchmark of that day, in docs/research/reviews/, not in this mirror; as amended by backlog
+0.480 (a+K): one whose own box at that epoch did not open or whose key failed its verifier,
+whoever its notice names, 15.8.2).
 
 **When the entry of m does not verify.** A self-heal answers a key change whose entries verify and
 whose content does not: a box, the key, the head or a page. It never answers an entry chain that does
@@ -4780,7 +8851,8 @@ against V_e. The server refuses a fill for an epoch no recorded gap run contains
 a later one replacing it; a device tries each. A fill never touches a page, so closed pages never
 change and a gap in a closed page is filled the same way; the next switch by a member who knows the
 key lists it in place of the marker. Rows a link-only member alone wrote at a gapped epoch come back
-when it fills that epoch.
+when it fills that epoch, and, once a removal has set them aside below its `live`, through the
+exception of 15.10.2 and the first reseal (15.10.6, backlog 0.231 (b)).
 
 **Old heads.** From the F2b floor the server keeps every head by its `keyring_hash`, not only the
 current one. The old-head fetch is a fallback for a member that no longer has the bytes of its
@@ -4796,7 +8868,22 @@ the gap run and that the hash is the head hash it stores there. When no box was 
 was not served, the notice names the server; only a box that did not open, or a key that fails V_m
 or a V_e, names that entry's signer. It is the self-healer's word, not a proof: no device acts on it
 but to show admins, in the signer's cases, "<member>'s key change did not reach <member>", so they
-can remove a member who keeps doing it (15.10.6). There is no automatic sanction.
+can remove a member who keeps doing it (15.10.6). Its one effect on others is the server's: a
+signer it names that is not an admin cannot self-heal from it (above, backlog 0.221 (a)); there is
+no other sanction. On its own self-heal it has one more: when the member it names, for a box or a
+key, by its account whichever of its devices signed, signed the key change at the stored
+manifest's epoch, the self-healer's device writes the provisional set in that commit at once
+(above, 15.8.2, backlog 0.252 (b), 0.293), as amended by backlog 0.480 (a+K): the trigger is its own
+box at the stored manifest's epoch failing, for a box or a key, whoever the notice names (15.8.2).
+Two residuals remain under it (the 0.480 benchmark, backlog 0.480 (a+K)): the honest server keeps
+a recipient's box at e_M only, so when the first entry above h the healer could not use lies below
+e_M, its box deleted, the notice reads no box served and names the server, admins are shown "the
+server" for that key change, and 0.221 (a)'s bar misses its signer; and a device whose box key
+was registered after e_M has no box there, so nothing fires and it waits T or a bridge, as before
+0.480. That trigger is the
+device's rule alone: the server takes a provisional set in every self-heal's commit, the trigger
+unchecked, and a hostile self-healer that writes one without it gains nothing, as a member that
+re-anchors before T gains no power over rows (15.7, "A provisional re-anchor").
 
 **Invariants**, from the F2b floor. C1 convergence, against a server that delivers what it stores:
 every honest account member who may switch can always reach a head whose key it holds and that every
@@ -4806,12 +8893,13 @@ not open, a link-only member or one below `live` included, gets a rescue from an
 cannot-open notice; and the chain walk needs no key of the epochs it crosses, since roster entries
 are signed in clear. C2 no removed party gets any key after its removal: a device boxes only keys
 whose record verifies against the signer's current, unrevoked key in its own verified roster, read
-in sequence with no gap, for memberships no verified removal deleted, and a removal burns the box
-keys of the memberships it deletes. C3 nothing a self-heal or a gap fill publishes exposes a key: a
+in sequence with no gap, for memberships no verified entry ended or suspended, and every verified
+end of an instance, a removal's and a leave's included, and every suspension burns its box keys at
+that entry (backlog 37.65 (c), 37.78 (f)). C3 nothing a self-heal or a gap fill publishes exposes a key: a
 fill is sealed under the current key and carries only a key of an earlier epoch. C4 coverage: every
 committed key change carries exactly one box per box key it must cover, and the signed entry binds
-every box's hash. C5 a burned box key, every box key of a removed membership included, is never
-boxed to again, across restores. C6 from the commit on, K_n's token opens nothing but the old-head
+every box's hash. C5 a burned box key, every box key of an ended or suspended instance included, is never
+boxed to again, across restores, and no box key is registered twice (backlog 37.80 (c)). C6 from the commit on, K_n's token opens nothing but the old-head
 fetch and, for a self-heal, the match against V_h.
 
 No key exchange in a switch is classical-only: the boxes are hybrid, and the keyring is symmetric
@@ -4823,11 +8911,20 @@ box, and their devices replace the row with K_m when they adopt the box. Their d
 sealed at n are, before the F2b floor, replaced by the entries the switching device sealed under K_m
 (above); an entry that did not check at n, and so got no box, is cleared as in 8.5 and written again
 under K_m from its member's next project open. Claim labels, payment-method copies and badge copies
-(`account_projects.distinctions_ct`, which 8.5 clears) are neither rewritten nor cleared: they stay
+(`account_projects.distinctions_ct`, which 8.5 restages) are neither rewritten nor cleared: they stay
 readable through the keyring, and their owners' next save writes them at m (badge copies decided by
-the owner on 2026-12-08); once the project has a manifest, the commit also writes the tombstones of
-those of an account the server reports gone by a reset or an account deletion (15.2, backlog 0.145
-(b)). Pending invitations, which box K_n, and older rotation boxes are deleted as in 8.5.
+the owner on 2026-12-08); once the project has a manifest, the commit, when it writes listed rows
+(a removal's, or a bridge's that closes a window and is not a self-heal; never a self-heal's, a
+bridge's that rebuilds in its commit included, nor since backlog 0.219 (d) any other key change's,
+15.8.2), or else the rebuild its committer makes right after it or, when another member's rebuild
+lands first, its committer's next listed write (15.8.3, backlog 0.250 (a)), also writes, as their closer, the
+tombstones of every instance waiting for one, a leaver's whose leave could not carry them (15.2,
+backlog 0.145 (b), 0.162 (a)), counting against the commit's rotation entry, which lists every
+such leave-ended instance once (15.8.3, backlog 0.178 (a), 0.211 (iv'), 0.233 (a)), each in the
+address form of 15.2, written for every live row of the account whether the committer can open it
+or not (backlog 0.234 (c)); a suspended account's rows wait for its end (15.8.3, backlog 37.78
+(f)); and of an account whose instance its list closes, every row of it whose latest version is
+a tombstone counting against an entry other than the one that closed its latest ended instance (15.2, "Whose tombstone counts", backlog 0.193 (b)). Pending invitations, which box K_n, and older rotation boxes are deleted as in 8.5, but, from the F2b floor, each recipient's box at the stored manifest's epoch (15.8.2, as amended by backlog 0.490 (i)).
 
 #### 15.10.5 The forward switch: one staged commit
 
@@ -4837,12 +8934,36 @@ as a closed page when it was full (15.10.2); the switching account's escrow of K
 floor, the directory versions of the entries it reseals or clears, compared, the switching account's
 directory entry under K_m and the directory entry of every member boxed to, resealed under K_m, with
 one box per recipient (15.10.4); from it, one box per registered box key and nothing in the
-directory (15.10.4); one history entry under K_m with its actor inside the payload, as in 8.5; once
-the project has a manifest, that manifest written again under the key derived from K_m (15.8), as
-every key change of 15.10 writes it in its commit, a self-heal included; once the project has a manifest, the tombstones 15.10.4 writes for an account the server reports gone, each a write of its slot compared as 15.2.1 compares one (the `rev` of a payment-method copy's open, backlog 0.160); from the F2b floor, the signed rotation entry
-with its confirmation tag (15.10.4). No row is read, rewritten or frozen: members
+directory (15.10.4); one history entry under K_m with its actor inside the payload, as in 8.5, in a
+project with a manifest only in a commit that writes listed rows (below); in a project with a
+manifest, no manifest and no listed row, neither its history entry nor the tombstones below: no
+key change of 15.10 but a staged rewrite, a removal or a plain one (15.10.6, backlog 0.320 (a)),
+writes the manifest in its commit, a compromise
+commit's included (decided by the owner on 2026-12-17, backlog 0.219 (d), after an industry
+benchmark of that day, in docs/research/reviews/, not in this mirror, amending the commit form of
+0.163 (c), the manifest written again with its entries unchanged, kept by 0.173 (d)), so the
+stored manifest stays the anchor and the commit opens the window of 15.8.2, the manifest secret
+kept; the staged rebuild at m that every such key change owes, which its committer, a bridge,
+makes at once, moves it after the commit, rebuilds the set, restages every claim's tag under the
+new `k_claim` and closes the window (15.8.2, "Switch, then rebuild", backlog 0.173 (d), 25.51 (a),
+0.199 (a)), the history entry sent after it; the commit itself carries that restaging, v1's
+`claimTags` with each account's new `addr`, one pair for every stored tag, which the server keeps
+until a request at its epoch applies it exactly or the next key change drops it, a commit that
+stages none leaving its rebuild
+carrying type 2 (15.8.2, backlog 0.319 (d), 0.322 (c), 0.351 (a), 0.355); a key change made inside a window already open by a
+bridge rebuilds the set in its own commit, its history entry included and, when it is not a
+self-heal, the tombstones below, or, a self-heal by a device whose T has run, writes a provisional
+set in it, with no tombstone (15.8.2, "The window after a self-heal",
+backlog 0.200 (b), 0.210, 0.213); a self-heal by a device that is no bridge whose notice names, for
+a box or a key, the signer of the key change at the stored manifest's epoch writes one in its
+commit too, whether or not a window was open before it (backlog 0.252 (b) with 0.278; as amended by
+backlog 0.480 (a+K), one whose own box at that epoch failed, whoever its notice names, 15.8.2); in a commit that writes listed rows, the tombstones 15.10.4 writes as their closer for a leaver whose leave could not carry them (backlog 0.162 (a)), the rotation entry listing the leaver's leave-ended instance once so they count against it (backlog 0.178 (a)), and those of every instance an earlier entry ended without writing them, which it lists once as their closer (backlog 0.211 (iv')), each in the address form of 15.2 ("A third-party tombstone names its row by address"): the row's `addr` and the account, `rev` one above the stored `rev` the server lists for the row (backlog 0.160 (a)), `parent` zero, written unread for every live row the server lists for the account and signed at the closing entry's `prev` (15.8.3, "A closer's tombstones are written unread", backlog 0.164 (a), 0.234 (c)), with those of every row of an account whose instance its list ends or closes whose latest version is a tombstone counting against an entry other than the one that closed its latest ended instance (backlog 0.193 (b)); an account the server reports gone by a reset or an account deletion gets none, the listing only suspending its instance, whose rows wait for its end (15.8.3, "A listing suspends", backlog 37.78 (f)); from the F2b floor, the signed rotation entry
+with its confirmation tag (15.10.4), its instance list naming the instances of those accounts (15.8.3, backlog 37.59 (a)). No row is read, rewritten or frozen, but by a key change that rebuilds in its commit inside an open window: members
 keep writing at epoch n while the switch is staged, and those rows stay readable through the
-keyring. A request with K_n's token gets `PROJECT_KEY_ROTATED` from the commit on.
+keyring; no part depends on a `mepoch` but a rebuild staged inside an open window, so no listed
+write, a thief's with K_n's token included, refuses a commit or a follow-up (backlog 0.219 (d)).
+From the commit to the rebuild that closes the window, listed writes wait (409 `PROJECT_ROTATING`,
+15.8.2). A request with K_n's token gets `PROJECT_KEY_ROTATED` from the commit on.
 
 **Who may switch.** An account member, with a session and the current key's token, in a project
 that is neither read-only nor demo:
@@ -4898,7 +9019,11 @@ the project as not switched. The exceptions:
   member per epoch it moves from, never from its own, 15.10.4)
   are tied to their events and come on top. **Invariant**: from an exempt commit and its follow-ups
   on (step 3), no project the account may switch is still at a key its old keypair could reach, but
-  those whose exempt change another account used in the previous 24 hours, which the device lists.
+  those whose exempt change another account used in the previous 24 hours, and those set aside
+  (step 4) whose follow-ups the hour ended for a reason bounded by the key-change rules, never by a
+  write rate (backlog 0.219 (a), (d)), which the device lists. The follow-ups keep the exemption
+  until the hour ends or their own session is deleted, since no other session's start discards
+  them (step 2, backlog 0.238 (a)).
 - **A repair** (15.10.4) is allowed once per wrong listing it corrects, with no daily number.
 - **A self-heal** (15.10.4) is never refused by a cap, and sets the project's last change time; its
   V_h token and the rule against self-healing from one's own epoch keep it from being a way around
@@ -4911,14 +9036,36 @@ the project as not switched. The exceptions:
 
 
 **A compromise rotation and its switches in one commit.** The compromise rotation of 7.5 and the
-switch of every project the account may switch are staged, then committed in one transaction:
+switch of every project the account may switch are staged, then committed in one transaction. The
+flow opens, after the cancel of any pending reset under the age rule (7.5), with 7.5's routine
+password change, which deletes every other session of the account, and its staged commit, if any,
+with it; the device runs every step below from the one session left (decided by the owner on
+2026-12-17, backlog 0.236 (c), after an industry benchmark of that day, in docs/research/reviews/,
+not in this mirror, generalizing 0.48's order during a freeze), so no session a thief held can
+start, stage, switch or self-heal meanwhile, and a new one needs the new password; the server
+deletes the sessions, and the rest is the device's behaviour (7.5):
 
 1. **Drain.** While it still holds the old keypair, the device opens and adopts every rotation box
    addressed to the account. The server refuses the commit with 409 `BOXES_PENDING` while one
    remains.
-2. **Start.** The device asks for a staged commit; the server draws its id and records the account
-   and the time. An account has at most one staged commit, and a new start discards the previous
-   one.
+2. **Start.** The device asks for a staged commit; the server draws its id and records the account,
+   the session that asked and the time. **One staged commit per session** (decided by the owner on
+   2026-12-17, backlog 0.238 (a), after an industry benchmark of that day, in docs/research/reviews/,
+   not in this mirror, replacing one per account): a session has at most one, its new start
+   discards only its own previous one, and the deletion of a session (a logout, 7.5's password
+   change, a recovery, a reset) discards its own. The staged commits of an account's sessions stand
+   side by side as several accounts' do (15.10.4, "Several key changes on one project"): their key
+   changes race on the epoch (`PROJECTS_MOVED`), a project keeps one queue, and the byte bound
+   holds per staged commit. A device starts no key change while its own staged commit is live or
+   owes follow-ups (step 3): a key change it owes meanwhile, a self-heal included, waits for that
+   commit's end; the one exception is the compromise flow's start, which discards its own
+   session's live staged commit, its projects staged again in the compromise commit. So a staged commit ends only by its own commit, its session's next start, its
+   session's deletion or its hour, and no device of an account discards another's; a compromise's
+   follow-ups lose their staged commit, and with it the exemption, only at the hour or their
+   session's deletion. A staged rebuild (15.8.2)
+   takes no start and is not a staged commit (backlog 0.238 (r)). MLS keeps a pending Commit on its
+   client, Signal devices retry a 409 on a storage revision and Apple's rotating device retries until
+   it lands; none lets a device cancel a sibling's pending change.
 3. **Stage, in parts.** Each part is one request whose body stays within the byte budget the
    conversion already uses (768 KiB, under nginx's 1 MiB request limit). For each project it lists
    the id, the expected epoch n, the writes above and the escrow wrapped under the new master key;
@@ -4931,10 +9078,14 @@ switch of every project the account may switch are staged, then committed in one
    A part that would take the total past it is refused with 413 `STAGED_TOTAL_TOO_LARGE`. The device
    commits what it staged, then switches the rest in follow-up commits, each with no account part,
    all within the hour after the start; they share the commit's exemption from the cap.
-4. **Commit.** One request names the staged commit, carries the account part (the compromise
-   rotation request of 7.5: the master key wrapped under the new password key, both new public keys
-   and their wrapped private halves, and the escrow rows of the memberships it does not switch
-   wrapped again under the new master key) and lists the staged projects. Before the F2b floor it
+4. **Commit.** One request names the staged commit, carries the account part (the key rotation of
+   7.5's compromise form, proved with the password the flow set first: the fresh master key wrapped
+   under that password's key, both new public keys and their wrapped private halves, and the escrow
+   rows of the memberships it does not switch wrapped again under the new master key; it changes no
+   password and deletes no session, the flow's password change having done both, backlog 0.236 (c);
+   it moves `amk_epoch`, so while a reset is pending it is refused under A3 with 403
+   `RESET_BLOCKS_KEY_CHANGE`, which the flow's first request, the reset's cancel, avoids, 7.5)
+   and lists the staged projects. Before the F2b floor it
    also carries, for every membership the account does not switch in this commit, follow-ups
    included, a directory entry naming the new keypair under that project's current key, with that
    project's expected epoch and the version of the account's own entry it replaces, so that a later
@@ -4950,29 +9101,58 @@ switch of every project the account may switch are staged, then committed in one
    roster binds no `c_P` for the account, or when the user has no recovery key, no revocation is
    written there: the account's instance ends and re-joins as 15.8.4 says (R4). The revocation revokes the device's old
    certificate, so a rotation entry with no new certificate between would fail every signer check.
-   It sends them in commit parts within the byte budget, before the request that commits. A staged
+   When the head it reads, or its own instance list, ends an instance it staged a box for, it draws
+   a fresh K_m for that project and stages its boxes and every write bound to K_m again (15.10.4,
+   backlog 37.66 (a)). It
+   sends them in commit parts within the byte budget, before the request that commits. A staged
    project whose roster head moved before the transaction is set aside to a follow-up, as one
    refused for coverage is; for a membership it does not switch, a revocation and record whose head
    moved are signed again and written after the commit, the server's burn at commit not waiting for
    them. In one transaction the server checks that every project named, switched or not, is still at
    its expected epoch and every directory version named still current, that the account may switch
-   every staged one, and that the staged list and the follow-ups the device announces cover every
-   membership the account may switch but the capped ones (409 `MEMBERSHIPS_MISSING` with the project
-   ids otherwise). From the F2b floor a staged project refused for coverage (`BOXES_MISSING`,
-   `BOX_KEY_UNKNOWN`) is left out of the transaction and listed with the projects the account could
-   not switch, instead of refusing the whole commit. Then it applies the account part as 7.5 does,
-   every switch and every directory entry. All or nothing: if a project moved in between, nothing
-   applies, the answer is 409 `PROJECTS_MOVED` with the ids of the projects that moved, and the
-   device follows them (by the box sent to the keypair it still holds), stages their parts again and
-   commits again.
+   every staged one, and that the staged list and the follow-ups the device announces, the projects
+   set aside below counting as announced, cover every membership the account may switch but the
+   capped ones (409 `MEMBERSHIPS_MISSING` with the project ids otherwise). **A refusal that
+   concerns one project alone sets that project aside** (decided by the owner on 2026-12-17, backlog
+   0.219 (a), after an industry benchmark of that day, in docs/research/reviews/, not in this
+   mirror): a staged project whose epoch, directory version or roster head moved
+   (`PROJECTS_MOVED`, `ENTRY_MISMATCH`), refused for coverage from the F2b floor (`BOXES_MISSING`,
+   `BOX_KEY_UNKNOWN`), or whose part is refused for any other reason of its own (`STALE_MANIFEST`,
+   `STALE_REV`, `ID_TAKEN`) is left out of the transaction, listed with its code, and staged again in
+   a follow-up, instead of refusing the whole commit; a membership it does not switch whose epoch or
+   directory version moved has its directory entry written again after the commit, as a revocation
+   and record whose head moved are. A project in the window after a self-heal
+   (15.8.2) is staged as any other: its switch writes no manifest and no listed row there, or, the
+   device a bridge, holding the anchor's key and the current one and accepting the anchor (15.8.2,
+   backlog 0.229 (b)), stages the rebuild with its part
+   and rebuilds in the commit, so the window refuses no part of the commit (decided by the owner on
+   2026-12-17, backlog 0.213, after an industry benchmark of that day, in docs/research/reviews/, not
+   in this mirror), a rebuild a membership or claim change made stale being set aside as above. Then
+   it applies the account part as 7.5 does, every switch that holds and every directory entry, and
+   answers with the projects set aside and their codes; the device follows those that moved (by the
+   box sent to the old keypair, which it keeps until its follow-ups end), stages their parts again
+   and switches them in follow-ups within the hour. So the account part lands at the first commit
+   whose own checks pass (`BOXES_PENDING`, `MEMBERSHIPS_MISSING`, the hour), no listed write, the
+   thief's with K_n's token included, refuses a part or a follow-up (backlog 0.219 (d), above), and
+   every project the account may switch is switched within the hour or listed for a reason the
+   key-change rules bound, never a write rate. MLS heals each group apart (RFC 9750 §6.2) and Apple's
+   Advanced Data Protection retries each service's rotation until it lands, so no group holds back
+   the others.
 5. **Expiry.** A staged commit and its parts expire one hour after the start, as the freeze of 8.5
-   does, and are deleted. A part, a commit or a follow-up after that, or naming a staged commit a
-   new start discarded, is refused with 410 `STAGED_COMMIT_EXPIRED`, and the device starts over.
+   does, and are deleted. A part, a commit or a follow-up after that, or naming a staged commit its
+   session's next start or that session's deletion discarded, is refused with 410
+   `STAGED_COMMIT_EXPIRED`, and the device starts over.
 
 From an exempt commit and its follow-ups on there is no moment where the account has its new keys
 and one of the projects it switched still the old one. The projects it could not switch (no admin
 role before the F2b floor, a project without an admin or without an account member, capped because
-its exempt change of the day was used, read-only or demo) keep their key; the device lists them. A
+its exempt change of the day was used, read-only or demo) keep their key, and so do those set
+aside whose follow-ups the hour ended (step 4); the device lists them. A set-aside project stays at
+K_n, which the thief holds, so after the hour the device switches each one it lists as an ordinary
+switch, one project and no account part, at every sync until it lands, the daily cap permitting,
+showing it as not secured until then. Each attempt is refused only by what the key-change rules
+bound, an epoch moved by another member's key change, after which the cap may hold it up to a day,
+never by a write rate (backlog 0.219 (d)). A
 switch outside a compromise, an admin changing one project's key or from the F2b floor any account
 member, is the same commit with one project and no account part.
 
@@ -4981,19 +9161,23 @@ member, is the same commit with one project and no account part.
 
 | Answer | When |
 | --- | --- |
-| 409 `KEY_EPOCH_NOT_CURRENT` | a v2 write under a project key names an epoch that is not the project's `key_epoch` (15.10.1), a rescue box or a cannot-open notice at another epoch, or a self-heal that does not move from the current epoch (15.10.4) |
-| 409 `PROJECTS_MOVED`, with the project ids | a commit names a project no longer at its expected epoch, or a directory version that moved |
+| 409 `PROJECT_ROTATING` | beside its use in 8.5, from any key change but a staged rewrite, a removal or a plain one (a self-heal until backlog 0.219 (d); backlog 0.320 (a)), until the window it opens closes, a write of a listed slot that does not close it (a bridge's rebuild, a key change that rebuilds in its commit, a staged rewrite or a provisional set closes it) and every claim write, a claim tag's included (backlog 0.322 (c)), checked after the `k` check's 400 and before `STALE_MANIFEST` and `STALE_REV`; the queue sends it again later; never a key change (15.8.2, backlog 0.200 (b), 0.210, 0.213) |
+| 409 `KEY_EPOCH_NOT_CURRENT` | a v2 write under a project key names an epoch that is not the project's `key_epoch` (15.10.1), a rescue box or a cannot-open notice at another epoch, or a self-heal that does not move from the current epoch (15.10.4); a conversion staging's commit after a key change of the project ended it (15.5 step 3, backlog 0.214 (a)) |
+| 409 `CLAIM_NOT_OWN` | in a manifested project, after the `FORMAT_NEWER` fence, a creation in the three membership slots whose account's row holds no own claim tag once its riding tag write is applied (15.2, backlog 0.187 (a')); not refused for good (15.9.5 Q4) |
+| 409 `PROJECTS_MOVED`, with the project ids | a commit names a project no longer at its expected epoch, or a directory version that moved; in a compromise commit or a follow-up such a project is set aside and listed with this code in the answer, the rest applying (step 4, backlog 0.219 (a)) |
 | 409 `KEY_CHANGE_TOO_SOON` | a key change the daily cap or an exemption's limit refuses, or a second repair of one listing |
-| 410 `STAGED_COMMIT_EXPIRED` | a part, a commit or a follow-up after the hour, or for a discarded staged commit |
+| 410 `STAGED_COMMIT_EXPIRED` | a part, a commit or a follow-up after the hour, or for a staged commit its session's next start or that session's deletion discarded (backlog 0.238 (a)); a conversion staging's part or commit after another conversion's commit of the project or its session's deletion ended it (15.5 step 3, backlog 0.214 (a)); a page or commit of a first manifest, a staged rebuild or a conversion naming no live stage, or a session's stage from another session or none (15.8.2 "The pages and commit", backlog 0.597 (c')) |
 | 413 `KEYRING_PAGE_TOO_LARGE` | a keyring page whose decoded `ct` passes `MAX_PAYLOAD_LENGTH` (15.10.2), told from nginx's own 413 by its code |
-| 413 `STAGED_TOTAL_TOO_LARGE` | a part that would take a staged commit past its byte bound |
-| 409 `BOXES_MISSING`, with the hashes | from the F2b floor, a commit without a box for a box key registered at its start (15.10.4) |
-| 409 `BOX_KEY_UNKNOWN` | a box to a hash not registered, burned or named twice, with those hashes; a cannot-open notice for a hash that is not the sender's (15.10.4) |
-| 409 `SELF_HEAL_REFUSED` | a self-heal from an epoch its member signed, without a token matching a previous verifier V_h with h at or above `live`, or whose gap run is not h + 1 to m (15.10.4) |
+| 413 `STAGED_TOTAL_TOO_LARGE` | a part that would take a staged commit, or a conversion staging (15.5 step 3, backlog 0.214 (a)), past its byte bound; a page of a first manifest's or staged rebuild's stage that would take its entries past the rows of listed slots the project stores (15.8.2 "The pages and commit", backlog 0.591) |
+| 409 `BOXES_MISSING`, with the hashes | from the F2b floor, a commit without a box for a box key registered at its start or by its own entries (backlog 37.120 (c)), but in a self-heal the key of an unattested join-tag instance in its gap run (15.10.4, backlog 37.106 (a)), and, in every commit, the key of a join-tag instance with no vouch whose first counted rotation entry above is a self-heal with its `join epoch` in its gap run (15.10.4, backlog 0.500 (c'')) |
+| 409 `BOX_KEY_UNKNOWN` | a box to a hash not registered at the commit's start nor by its own entries, burned or named twice, with those hashes; a cannot-open notice for a hash that is not the sender's (15.10.4) |
+| 409 `SELF_HEAL_REFUSED` | a self-heal from an epoch its member signed, without a token matching a previous verifier V_h with h at or above `live`, or whose gap run is not h + 1 to m, or by a member that is not an admin from a self-heal whose notice names, for a box or a key, an entry it signed (15.10.4, backlog 0.221 (a)) |
+| 400 `PROVISIONAL_FORM` | a manifest whose types 1 to 3 of 15.8.2 do not hold the server's checks: a provisional set outside the window or naming another anchor, `mepoch`, epoch or history row, a stored element or type 3 not carried byte for byte, type 2 dropped without a restaging or clearing of every claim tag or kept beside a restaging list kept at its epoch, or a confirmation without the anchor key's token or whose records and chain do not extend the stored ones (15.8.2, backlog 0.222 (c)) |
+| 409 `NOT_SET_ASIDE` | a reseal of a row the set-aside list does not hold at that `rev`, at another epoch than the current one, a second time, or without the token of the row's stored epoch e, or f for a row with none, matching the verifier the server holds for e, or, at an e with none, without K_c's token (15.10.6, backlog 0.231 (b), 0.277 (a), 0.292 (b)) |
 | 400 `SIGNATURE_INVALID` | from the F2b floor, a roster or rotation entry, a box-key record or a cannot-open notice whose signature does not verify, or a revocation whose recovery signature does not (15.10.4, 15.8.4) |
 | 409 `NOT_A_GAP` | a gap fill for an epoch no recorded gap run contains (15.10.4) |
 | 404 `KEYRING_HEAD_NOT_FOUND` | an old-head fetch for an epoch with no head, or with a token that matches no previous verifier of it (15.10.4) |
-| 409 `ENTRY_MISMATCH` | from the F2b floor, a signed entry whose clear fields differ from what the server stores or computes (a rotation entry whose m is not n + 1 included), a head whose `prev` names no page it holds or a page whose epoch is not the head's first epoch a, a roster write that does not extend the roster head, with that head, a second genesis or one whose named and omitted memberships are not exactly those the server stores, a format entry whose `min` is not one above the counting one before (15.5.1), a revocation whose revealed recovery signing key does not match the stored `c_P`, a member entry that moves `c_P` without the previous key's signature (15.8.4), or an entry whose signer's certificate does not count or who lacks the role (15.10.4) |
+| 409 `ENTRY_MISMATCH` | from the F2b floor, a signed entry whose clear fields differ from what the server stores or computes (a rotation entry whose m is not n + 1 included, and one whose last field's form does not match whether the server stores a manifest for the project, 15.8.3, backlog 0.198 (a), or whose 4-byte s is not the s its commit leaves stored, backlog 0.227 (c)), a head whose `prev` names no page it holds or a page whose epoch is not the head's first epoch a, a roster write that does not extend the roster head, with that head, a second genesis or one whose named and omitted memberships are not exactly the account memberships the server stores (as amended by backlog 37.68 (d)), a `u8(2)` `member_ref` in either list being 400 `INVALID_PAYLOAD` instead (backlog 0.642 (a)), a format entry whose `min` is not one above the counting one before (15.5.1), a revocation whose revealed recovery signing key does not match the stored `c_P`, a member entry that moves `c_P` without the previous key's signature (15.8.4), or an entry whose signer's certificate does not count or who lacks the role (15.10.4); and below the F2b floor a member entry with a join tag (15.8.3, backlog 37.113 (d)); at a conversion, a `min` 2 format entry or a conversion commit that would leave a v1 row of the checked slots, a participant row for the commit, set-aside rows not counting, with those rows' ids in `details` (15.5 step 3, 15.5.1, backlog 0.640 (b'), 0.641 (a)), read on its own route, never as a queued entry to drop |
 | 503 `NOT_DURABLE`, with `Retry-After` | a pinned fact while the database cannot make it durable on a synchronous receiver (15.10.7, A1) |
 | 409 `PINNED_WRITES_FROZEN` | a pinned fact while the operator freeze after a recovery holds (15.10.7, A4) |
 | 409 `FORWARD_SWITCH_OFF` | a forward switch below the F2a floor or with the server switch off |
@@ -5005,11 +9189,114 @@ The one-hour expiry is frozen with them; only the byte bound on the staged total
 
 **A removal** keeps the staged rewrite of 8.5, freeze included, so that the live database holds no
 row under a key the removed member held and that member's reach ends with the backups' retention.
-f does not change. From the F2a floor the rewrite differs from 8.5 in these points:
+f does not change. A plain staged rewrite of 8.5, "Change the project key" with nobody removed,
+follows every point below that does not name the removed member, its rotation entry of kind
+removal ending no instance, raising `live` to m and, in a manifested project, writing the
+manifest at m in its commit (15.8.2, 15.8.3; decided by the owner on 2026-12-18, backlog 0.320 (a)
+with 0.188, after an industry benchmark of that day, in docs/research/reviews/, not in this
+mirror), so it keeps v1's property that the old key opens no live row after the commit. From the
+F2a floor the rewrite differs from 8.5 in these points:
 
-- every row is resealed under K_m at m = n + 1, and in a project that has switched forward the
+- every row it opens is resealed under K_m at m = n + 1, and in a project that has switched forward the
   commit stores m on every v1 row it swaps and leaves a set-aside row's stored epoch as it was
-  (15.10.1);
+  (15.10.1); a v2 blob and its `sig` pair are resealed together, or set aside together as junk
+  when either fails its AEAD tag, on those tags alone: the removal checks no signature, every
+  reader keeping 15.4.1's checks of the resealed blob, and a remover with a manifest pin compares
+  every row with its entry before it MACs (15.8.2, "Rows against entries"; decided by the owner on
+  2026-12-18, backlog 0.316 (a), after an industry benchmark of that day, in
+  docs/research/reviews/, not in this mirror), so a server withholding a roster entry cannot make
+  an honest remover set aside an honest row and be reported, as CT and TUF keep the lister apart
+  from the reader's validation;
+- **every row the removal cannot open is set aside** (decided by the owner on 2026-12-17, backlog
+  0.232 (b), after an industry benchmark of that day, in docs/research/reviews/, not in this
+  mirror), at its stored epoch with its entry carried (15.8.2), never resealed: junk, whose AEAD tag
+  fails (8.5); a row at an epoch the removal's own head at m marks as a gap, the rows at e_M a
+  removal in the window by an admin whose device is no bridge cannot open among them; and a row
+  below the previous `live`. None stops the commit, as 8.5 lets no row block a rotation. A reader
+  that holds the key of such a row's epoch, or a fill of it, and opens it at an epoch the removal's
+  head lists as a key, not a marker, reports "the server or the remover" (0.223 (b)'s rule, 15.8.2),
+  a resealed one judged at its kept copy's epoch (backlog 0.312 (b'));
+  a removed member's own row in the three membership slots is not set aside but ended by the
+  commit's closing tombstone, written unread (15.8.3, backlog 0.234 (c));
+- **a set-aside v1 row is never resealed** (decided by the owner on 2026-12-18, backlog 0.314 (d)
+  with 0.324 (e), after an industry benchmark of that day, in docs/research/reviews/, not in this
+  mirror): a reseal keeping its bytes keeps `kep` at e, which 15.10.1's check refuses at c, and one
+  writing `kep` as c moves M_u, so the carried chain no longer holds, and from a project's first v2
+  row the server refuses every v1 write with `FORMAT_NEWER` (15.5). Such a row stays on the list,
+  read through its stored copy where the exception of 15.10.2 applies, and from the F2b floor the
+  device that opens it converts it when its slot is one the conversion checks (`project`,
+  `participant`, `expense`, `rule`, `history`), a membership slot's row by its owner's device alone,
+  each of those having one writer (15.5 step 3, 15.5.1), which ends its exception and takes it off
+  the list; before that floor no honest history gives a set-aside row any device opens (8.5), so
+  nothing is lost against v1, which keeps such a row unreadable for good. MLS binds the epoch under
+  the signature and TUF re-signs what changes;
+- **a set-aside v2 row comes back by a reseal** (decided by the owner on 2026-12-17, backlog 0.231
+  (b), after an industry benchmark of that day, in docs/research/reviews/, not in this mirror):
+  the first device that opens it, through the exception of 15.10.2 or from its own cache, reseals it
+  in place at the current epoch c: the same plaintext bytes sealed under K_c with a fresh nonce,
+  the same slot, ids and `rev`, M and its signature unchanged, since the version hash leaves out the
+  epoch (15.4.1), sent with K_c's token and the token of 8.1 for K_e, e the row's stored epoch, or
+  f for a row with none (15.10.1), carrying no entry and no manifest, its carried entry left as it
+  is. The server takes a reseal once, only for a row its set-aside list holds at that `rev`, only
+  at the current epoch and only with K_e's token matching the previous verifier of e, as it matches
+  the old-head fetch's (15.10.4), the server holding each epoch's verifier by its epoch number,
+  never by its position among the kept ones, and no check passing for want of a verifier but at an
+  epoch with none (next); 409 `NOT_SET_ASIDE` otherwise. **An epoch with no verifier** (8.1: a
+  project without an admin keeps none) takes the reseal with K_c's token alone, for that epoch
+  only, and only where the server stores no verifier for e (decided by the owner on 2026-12-18,
+  backlog 0.292 (b), after an industry benchmark of that day, in docs/research/reviews/, not in
+  this mirror). From the F2b floor every rotation entry binds V_m, which the server checks, an
+  admin's or not (15.10.4), and below the floor only admins change keys, each request carrying the
+  token (8.1), so such an epoch is one no admin's request reached, in a project with no admin then.
+  There a current member without K_e, at a gap of it, can send junk first, which leaves the row
+  read through its kept set-aside copy, never lost, the outcome a refusal would give every such
+  row, while an honest holder heals it; the server learns nothing new, knowing the resealer's
+  account and epoch already (15.6). Matrix takes re-shared key material and checks it end to end,
+  and every reader here checks a reseal against the carried chain, so the token decides only who
+  is first, never what is read. It keeps the set-aside copy, and
+  the row on its list past 8.5's 30 days, until a rebuild that opened the stored reseal itself, and
+  found it holding against the carried chain, names the row as read and MACs its entry again; a
+  rebuild that opened only the set-aside copy names nothing read, and the row stays on the list. It
+  serves the kept copy with the resealed row while the row's entry is carried (as amended by
+  backlog 0.370 (a), below: while the row is on its set-aside list), the copy giving
+  the epoch at which 15.8.2's report judges each carry of it (backlog 0.312 (b')). A
+  reader checks a resealed row against the same carried chain, and one that does not hold it reports
+  as "the server or the resealer" and still opens the kept set-aside copy as the exception.
+  **A set-aside row keeps its binding until it is back** (decided by the owner on 2026-12-22,
+  backlog 0.370 (a) with 0.396 (i) as one rule, after industry benchmarks of 2026-12-19, in
+  docs/research/reviews/, not in this mirror, as TUF, CT, MLS and Matrix keep and check the bytes
+  they bound and none binds old content again before checking it): a set-aside row keeps its
+  original binding, its carried chain or its sealed entry, until a bring-back checked against that
+  binding lands. For a row whose listed entry is sealed, or whose chain ends at a sealed entry, a
+  reader checks a reseal against the kept copy: the sealed entry's MAC over the copy's stored bytes
+  as 15.8.2 hashes them, its `sig` pair included, and the reseal's version hash equal to the
+  copy's; one that holds reads the reseal, one that does not reports "the server or the resealer"
+  and reads the copy through the exception, as for a carried chain, and a reader lacking the
+  copy's key shows the reseal unchecked, never a server fault. The honest server serves the kept
+  copy while the row is on its set-aside list. A rebuild MACs a set-aside row's version hash, and
+  names it read, only once its reseal holds, against the carried chain or by this check; every
+  rebuild before that carries it, opened or not, one that opened only the set-aside copy or a
+  reseal that does not hold included. So no rebuild gives a set-aside row below `live` an ordinary
+  entry the exception of 15.10.2 refuses, the next rebuild never launders a hostile reseal nor
+  loses the kept copy, and an honest reseal of a sealed row is never read as a server fault. The
+  cost: the chain of a row that never comes back grows by one link per rebuild, about 100 bytes,
+  never reported (15.8.2, a carry judged below the `live` its carrier moved from). The server learns
+  nothing new. **Only
+  a holder of the row's key is first** (decided by the owner on 2026-12-17, backlog 0.277 (a), after
+  an industry benchmark of that day, in docs/research/reviews/, not in this mirror): every device
+  that opens the row holds K_e or a fill of it, so the second token costs an honest resealer
+  nothing, and a member without it, who cannot open the row, can no longer send junk first, as MLS
+  (RFC 9420 §12.4.3.2) and Matrix take re-shared old material only from a party that proves it held
+  it. A hostile holder of K_e, or a member colluding with any holder of it, the removed member
+  included, still can; the once-only rule then keeps every honest reseal out and
+  that row's exception standing, readable through the kept copy, never lost (15.7). A reseal writes a row of a listed
+  slot, so it waits as every listed write does: a removal's freeze (8.5) and a window a later key
+  change opens (15.8.2) answer it 409 `PROJECT_ROTATING`, and the queue sends it again after; it
+  moves no entry and no `mepoch`, so a rebuild staged before it still carries the row as served. Writing the row back
+  as a fresh version would make its writer the author of another member's row, which the one-writer
+  rule of the membership slots refuses (15.2); the reseal is the form this removal already uses.
+  Keybase and Matrix keep old content readable to the members who stay, and no reference
+  re-encrypts it at a removal;
 - every payload that parses as a JSON object of a slot carrying `kep` is not resealed byte for byte:
   `kep` is written as m, in place or inserted before the closing brace as 15.10.1 says, every other
   byte kept, then padded again, as `reseal_removed` does for the removed participant's row (W2 of
@@ -5018,15 +9305,59 @@ f does not change. From the F2a floor the rewrite differs from 8.5 in these poin
   content is the same at a new epoch; the copy it replaces is below `live` and refused (15.10.2,
   15.10.3). Under v2 a reseal moves the epoch in the AAD and never `rev`, so every signature holds
   (15.4, 15.8);
-- badge copies (`account_projects.distinctions_ct`) are restaged with the rows, where 8.5 clears
-  them at its commit (`rotation_repository.rs`) and `ROTATION_TABLES`
-  (`packages/shared/src/lib.rs:3065-3066`) does not list them, so none is left below `live` and no
+- badge copies (`account_projects.distinctions_ct`) are restaged with the rows, as 8.5 does from
+  backlog 25.18 S5 (`distinctions` in `ROTATION_TABLES`), so none is left below `live` and no
   member has to show its badge again (decided by the owner on 2026-12-08); once the project has a
   manifest, the claim labels and payment-method copies of the members who stay are restaged too, and
-  the commit writes the tombstones of the removed member's three and of any account the server
-  reports gone by a reset or an account deletion (15.2, backlog 0.145 (b));
-- once the project has a manifest, the commit writes it again under the key derived from K_m
-  (15.8);
+  the commit writes the tombstones of the removed member's three, of every suspended instance its
+  admin chose to remove with it, shown "Reset, waiting", which it ends as it ends any instance it
+  lists, never one only because the server reports its account gone, a suspended instance the admin
+  did not pick staying suspended, the removal sheet listing every suspended member unticked under
+  "Also remove" (15.8.3, backlog 37.78 (f), 37.95 (b)), and of a leaver whose leave could
+  not carry them (15.2, backlog 0.145 (b), 0.162 (a)), each signed as 15.2 says for a third-party
+  tombstone, in its address form, written for every live row of the account whether the committer
+  can open it or not (backlog 0.234 (c)), the rotation entry's instance list naming those accounts'
+  instances with the removed one and, as their closer, every leave-ended instance waiting for one,
+  each once (backlog 0.164 (a), 37.59 (a), 0.178 (a), 0.211 (iv'), 0.233 (a)), with the tombstones of every row of an account whose instance its
+  list ends or closes whose latest version is a tombstone counting against an entry other than the
+  one that closed its latest ended instance (backlog 0.193 (b)). A member whose `leave` the freeze refused
+  is listed with the instances it removes, the server reporting her gone, so her instance ends at
+  the removal, its box keys burned and out of coverage, and readers show her as removed; a removal
+  that staged her a box draws a fresh K_m (15.8.3, 15.10.4, backlog 37.63 (a), 37.66 (a));
+- once the project has a manifest, the commit moves the manifest secret, s set to m so that S
+  derives from K_m (15.8.2, backlog 0.172 (e)), re-addresses every live
+  row of the three membership slots under its new `addr`, each account's one live row per slot
+  mapped by its claim and carrying the `k` the server checks (backlog 0.182 (b), 0.185 (c)), a
+  non-member's carried at its `addr` (backlog 0.211 (v)), restages the tag of
+  each claim of the members who stay, swapped row by row (participant-tag.md §2.2, backlog 25.51
+  (a)), keeps each tombstone of them at its `addr` (backlog 0.177 (a)) and rebuilds the set under the
+  new `k_entry`, the entry of each row it cannot open carried (backlog 0.210 (xi)), its rotation
+  entry carrying `u32_be(m)` as its s (15.8.3),
+  staged in pages with the rows and applied at once, and writes the manifest again under the key
+  derived from K_m (15.2, 15.8.2, backlog 0.152 (b), 0.157 (a), 0.163 (c)), but in a removal that
+  is a provisional re-anchor (next point), which sets s to m and rebuilds the set under the new
+  `k_entry` but, when its admin's device lacks the key of the claims' s, maps the claims through a
+  kept list or, with none, re-addresses no row and stages every tag but its admin's own unmapped
+  (15.8.2, backlog 0.350 (c)), its manifest carrying the stored types 1 and 3 and its own element (15.8.2);
+- inside the window after a self-heal (15.8.2), a removal by an admin whose device is a bridge,
+  holding the anchor's key and the current one and accepting the anchor, checks the anchor first and
+  is the window's rebuild, carrying the rows it cannot open (backlog 0.229 (b)); by an admin whose
+  device is not, it is a provisional re-anchor at once, with no wait, each row it cannot open set
+  aside at its stored epoch, its entry carried, and resealed by the first device that opens it, a
+  v1 one converted instead (above, backlog 0.231 (b), 0.232 (b), 0.314 (d)), the rows of the members who stay left at their `addr` and
+  their claims' tags unchanged when its admin's device holds the key of the claims' s, which it then
+  restages as any rebuild does, and otherwise mapped through a kept list (backlog 0.350 (c)) or,
+  with none, cleared but its admin's own, those members' rows
+  marked as 0.224 (b)'s join marks them and each member tagging its claim again under the removal's
+  secret and writing its rows back (15.8.2, "An admin's removal goes through", backlog 0.228 (d) +
+  (e)), and the rows set aside being the exception the invariant below names (decided by the owner
+  on 2026-12-17, backlog 0.213 (iii), after an industry benchmark of that day, in
+  docs/research/reviews/, not in this mirror). Either way the removal moves the claims' tags and
+  the membership rows' addresses off the anchor's secret, so the removed member keeps no mapping of
+  the claims made after it (15.7, "A provisional re-anchor", backlog 0.228);
+- once the project row is v2, the removed participant's row is not rewritten: the commit adds its
+  entity id to the project payload's removed set (15.2.1, backlog 0.165 (a), 0.175 (d)), where under v1 8.5
+  rewrites the participant row (`reseal_removed`);
 - in a project that has a keyring, the commit writes the head of epoch m (15.10.2), whose chain
   lists every key up to m - 1, with `live` m. It is sealed under K_m, which the removed member never
   gets. A project that has never switched forward gets no keyring, since
@@ -5039,10 +9370,20 @@ f does not change. From the F2a floor the rewrite differs from 8.5 in these poin
   signed by an admin, binding `live`;
 - no cap refuses it, and it sets the project's last change time (15.10.5).
 
-**Invariant.** After the commit every live row of the project, set-aside junk excepted, is under an
-epoch the removed member never held, and no device opens a served row under an older one (`live`).
-The older keys stay in the keyring for the stored epochs of the set-aside rows and for what devices
-cached and queued.
+**Invariant.** After the commit every live row of the project, set-aside rows excepted (8.5's junk,
+a row at an epoch the removal's own head marks as a gap, the rows at e_M a removal in the window by
+an admin whose device is no bridge cannot open among them, and a row below the previous `live`,
+backlog 0.232 (b)), is under an epoch the removed member never held, and no device opens a served
+row under an older one (`live`) but a set-aside row through its entry (15.10.2). Each
+set-aside row's exception ends at its reseal or, for a v1 row, from the F2b floor, its conversion
+(backlog 0.314 (d), 0.324 (e)), within one sync of a device that holds its key or a
+fill of it (backlog 0.231 (b)), the kept copy then opened only to judge 15.8.2's report and never
+shown (15.10.2, backlog 0.312 (b')), and lasts while none returns, or for good when a hostile holder of
+its key, or a member colluding with any holder of it, the removed member included, sent a junk
+reseal first (above, backlog 0.277 (a)), the row then read through its kept set-aside copy. The older keys stay in the keyring for
+the stored epochs of the set-aside rows and for what devices cached and queued. The claims' tags and
+the membership rows' addresses move to a secret the removed member never held, restaged by the
+commit or cleared for each member to tag again (above, backlog 0.228 (d) + (e)).
 
 #### 15.10.7 Pinned facts and a server restore
 
@@ -5054,9 +9395,16 @@ detect a log that went backwards and refuse it, and none repairs it.
 
 - **A1. Pinned facts are acknowledged only when durable.** A pinned fact is anything a device pins
   and refuses to see lowered: per project, a roster entry, a box-key record, a key change commit of
-  any kind (its `key_epoch`, verifier, head, closed page and burns) and a removal's deletions; per
+  any kind (its `key_epoch`, verifier, head, closed page and burns), a removal's deletions and the
+  manifest (its `e`, `mepoch` and `mac`), so every write that stores one, each listed write of a
+  manifested project and a first manifest's commit included, the manifest being durable before it is
+  acknowledged and no `mepoch` reused while the freeze holds (decided by the owner on 2026-12-22, backlog 0.594 (b), after
+  an industry benchmark of 2026-12-19, in docs/research/reviews/, not in this mirror, with the TLA+
+  freeze model of 15.10.10, as C2SP's tlog-witness, Tessera and RFC 9162 keep a log; a project with
+  no manifest keeps v1's rule); per
   account, `amk_epoch` whenever it moves (after a compromise rotation, and from 0 to 1 on a routine
-  password change, decided by the owner on 2026-12-09, backlog 0.48), an identity-key replacement,
+  password change, decided by the owner on 2026-12-09, backlog 0.48), the identity key's first write
+  (backlog 0.550 (a), whose own pin rests on it) and its replacement,
   and the recovery verifier (review 2026-12-09). The server writes them only in a transaction that
   first reads `synchronous_standby_names` as not empty and `synchronous_commit` as `on` (never
   `remote_apply`: the `pg_receivewal` receivers report no apply position, so every commit would
@@ -5065,7 +9413,7 @@ detect a log that went backwards and refuse it, and none repairs it.
   backlog 0.59), so the check holds only because neither is weakened but by a restart, which aborts
   the transaction: both are on the database's command line (`synchronous_commit` since backlog
   0.61), which `ALTER SYSTEM` and a reload cannot override, and the emergency lever of the
-  operations track is that restart, never a reload or `ALTER SYSTEM`; it pauses pinned writes and leaves row writes alone. A key change start, which
+  operations track is that restart, never a reload or `ALTER SYSTEM`; it pauses pinned writes, a manifested project's listed writes included, and leaves other row writes alone. A key change start, which
   holds the project for an hour, is refused like its commit (backlog 0.58). **Facts the server
   applies later** (decided by the owner on 2026-12-09, backlog 0.47): the request that queues a
   recovery key replacement is a pinned write; a reset request is queued with no check, since no
@@ -5113,8 +9461,11 @@ detect a log that went backwards and refuse it, and none repairs it.
   recovered database before the server starts (`scripts/wal-recover.sh`). Every pinned-write
   transaction reads it and refuses with 409 `PINNED_WRITES_FROZEN` while it is set, never holding a
   write, and an operator command clears it once the tail is recovered (the other receiver, the
-  off-site copy) or declared lost. Row writes go on. During a freeze a compromise password change
-  goes through at once and its key rotation waits on the device (7.5), but at `amk_epoch` 0, where
+  off-site copy) or declared lost. Row writes go on, but a manifested project's listed writes, which
+  move its manifest (A1), are refused as pinned writes, so no `mepoch` a lost tail used is taken
+  again. During a freeze the password change that opens a
+  compromise rotation goes through at once, as it always comes first (backlog 0.236 (c)), and its
+  key rotation waits on the device (7.5), but at `amk_epoch` 0, where
   the move to epoch 1 waits like any pinned fact (backlog 0.48). The end is the operator's act,
   and no device relaxes anything because of it.
 - **A5. Devices have no restore mode.** A roster head below the device's pinned head or not extending
@@ -5122,10 +9473,24 @@ detect a log that went backwards and refuse it, and none repairs it.
   so is, once the device holds a manifest pin for the project, a manifest it refuses or is not
   served, and an entry list or delta it refuses, its rows then shown flagged as unchecked (15.8.2);
   so, per account, is an `amk_epoch`, identity key or recovery verifier below what the device pinned,
-  an account-level fault that never lowers an account pin. The device keeps its keys, pins and cache,
+  an account-level fault that never lowers an account pin; an identity key is below the pin when it
+  comes at a lower epoch than the pinned pair's or differs from its key at the pinned epoch (15.8.1,
+  backlog 0.550 (a)); so, for another account's pin, are two different successors of one key and an
+  instance started under a key the chain moved from that 15.8.1 refuses (running or suspended,
+  neither carrying that move itself nor listed by the revocation, or started after the move in the
+  move's own roster, with the move verified by this device in a roster), a move repeated to the
+  same successor being no move (15.8.1, backlog 0.540 (a1), 0.663 (ii+) with (r)); a key nothing
+  traces, and a served key other than that of the account's running instance, are held, never a
+  fault (backlog 0.660 (h)). A third-party tombstone of the membership
+  slots that passes `Writer` and not `Rejoined` (15.2) and whose `addr` does not map to its row is
+  one only for a device that holds the secret S that formed it; a device that lacks that S reads it `Unmapped`, never a fault, and checks it again once
+  it holds that S (15.2, decided by the owner on 2026-12-17, backlog 0.280 (a), after an industry
+  benchmark of that day, in docs/research/reviews/, not in this mirror). The device keeps its keys, pins and cache,
   writes nothing for that project (its writes under its pin are refused anyway), and shows a banner
   in two states: "Waiting", retried at every sync and resuming by itself if the server's roster later
   extends its pin, then "Ask for link", the replacement from a new link of the fork rule (15.10.4).
+  A device in the update state of 15.8.2 keeps showing "update the app", the fault beside it and
+  no "Ask for link" while its floor stands (backlog 37.64 (ii) (c)).
   For the account the second state, after the same 24 hours, points to Erase this device, whose
   escrow check names what erasing would lose: the erased device holds no pin and signs in as any
   fresh one, which cannot tell (7.5); for a keypair fault (15.8.1), past which no device signs in,
@@ -5154,9 +9519,20 @@ resumes by itself if the server returns to the chain. That no device produces an
 or a write in reaction to a rewind holds for roster and key rewinds; rows at epochs the server still
 holds keep the exact re-upload of the F2a plan.
 
+**When a pin is written** (decided by the owner on 2026-12-22, backlog 0.530 (b'), after an industry
+benchmark of 2026-12-19, in docs/research/reviews/, not in this mirror), so that IA2 holds across a
+restart. A device writes a raised pin to its local store in the same write as what it pins (the
+version, the manifest with the rows it checked, the keys), and shows, writes or reads nothing more
+for that project or account before that write returns; a write that must shed data sheds the cached
+rows and keeps the pins; if the write fails, the read is not taken and the user is told, as Q2c
+(15.9.5). A browser crash or power loss before the platform has the write on disk can lower a pin to
+the last write it kept, a residual the server cannot time: native builds sync the store's directory
+after the rename from the build of backlog 0.560, and a durable web store is backlog 0.561.
+
 **When a restore really loses entries.** Devices at or below the restored state notice nothing.
 Devices that synced past it show the banner and the lost facts. With the freeze nothing is written
-meanwhile, and if the operator finds the tail every device resumes untouched. Without it, or with the
+meanwhile, a manifested project's listed writes included (A1, A4), and if the operator finds the
+tail every device resumes untouched. Without it, or with the
 tail gone, members behind write on top of the restored state and the split is permanent: the users
 ahead replace the project from a link and make the listed facts again. A lost removal lets the
 removed member's token work again at the restored epoch until an admin removes them again, which the
@@ -5176,6 +9552,12 @@ admin's device lists.
   which the commits already tell, whether that change and the account's last compromise rotation
   were given back or rest on a give-back, which the recoveries and resets it serves already tell,
   and how many times each member's directory entry was written, which the writes already tell.
+- **The chain's lists** (backlog 0.603 (a+), 0.606 (b'), 0.660 (h), 0.663 (ii+), 0.666 (a+)): a
+  recovery record write just before each instance start, which the start it sees anyway already
+  tells, and padded lengths of the record, of a revocation's sealed part and of the friend pins
+  that follow how many instances the account started and how many keys a friend's chain holds,
+  which its memberships and the key changes it served already tell (inf.). Every list is sealed;
+  segments and holds are decided on each device and sent nowhere.
 - **The combined commit**: N projects switching in one transaction together with one account's
   compromise rotation. The set is the account's admin memberships, all its memberships from the F2b
   floor, already in clear (12.2). What is new is that one event links them and names a compromise
@@ -5185,20 +9567,32 @@ admin's device lists.
   roles in clear (8.4) already tell. That the commit used an exemption from the cap tells nothing
   beyond its cause.
 - **The staging**: which projects one account is about to switch, for at most an hour, and the size
-  of each part, which follows the number of members boxed. **The held writes**: the directory
-  entries queued while it lasts, sealed as any entry, which the writes already tell.
+  of each part, which follows the number of members boxed; and which session started each staged
+  commit, stored for its hour (backlog 0.238 (a)), a link every request of that session already
+  gives. **The held writes**: the directory entries queued while it lasts, sealed as any entry,
+  which the writes already tell. **The compromise flow's order**: that a password change, which it
+  already sees, and a reset's cancel, when one was pending, came before the account's compromise
+  commit rather than in the same request, by a gap with no bound since a stopped device finishes
+  later (7.5, backlog 0.236 (c)), and which staged projects a commit set aside, with their codes, as
+  any refusal already tells (backlog 0.219 (a)).
 - **Directory entries written by the switching device**: which members it boxed to, which the boxes
   already tell.
 - **From the F2b floor, one box per link-only device** of a project, stored under its `fetch` value
   and its `box_key_hash`, in clear: how many link-only devices a project has, so far only
   inside the encrypted roster; and, since both stay the same, which boxes of successive switches go
   to one device, and the requests that fetch them.
+- **From the F2b floor, each recipient's box at the stored manifest's epoch** (15.8.2, backlog 0.490
+  (i) with 0.480 (a+K)): nothing new for the live server, which stored the box at that commit and
+  whose signed rotation entry binds its hash in clear; a dump holds it until a manifest above that
+  epoch is stored or its key burns.
 - **From the F2b floor, box keys, signed entries, self-heals and old heads** (15.10.4): each
   member's box-key record per project, in clear, whose hash changes only when it is burned, and the
   signing key a link-only device registers with it, drawn per project so that it links none of that
   device's projects; the clear fields of every signed rotation entry (project, both epochs, both
   head hashes, a, `prev`, `live`, V_m, the box-key and box hashes, the kind, a removal's deleted
-  instances, a self-heal's gap run), values or hashes of what it already stores, its confirmation
+  instances, the instances of accounts the server reports gone, which it suspends, and the
+  leave-ended instances whose rows it closes, every one waiting, a leave the server already saw
+  (15.8.3, backlog 0.178 (a), 0.233 (a), 37.78 (f)), a self-heal's gap run), values or hashes of what it already stores, its confirmation
   tag, a MAC the server cannot check, and a self-heal's
   failure notice, which tells which member says whose key change did not reach it and why; each
   rescue box and who sent it; each gap fill, who sent it and the epoch it fills; every head, kept by
@@ -5211,7 +9605,8 @@ admin's device lists.
   none of a device's projects, and so does an account's project identity key (15.8.1), while the
   account a certificate names links that account's memberships, as the memberships in clear already
   do; the inviter's vouch, which tells who invited whom and from which roster head, and for a link
-  join a tag that tells only that it was one; each member entry's commitment to its account's
+  join a tag that tells only that it was one, and the epoch its tag is under, which the token of the
+  request that appends it already tells (backlog 37.99 (d)); each member entry's commitment to its account's
   recovery signing key, different per project; each compromise revocation, a compromise rotation it
   already sees, with the box-key hashes it burns, the recovery signing key it reveals and the next
   commitment; the memberships a genesis omits, which it stores already;
@@ -5223,6 +9618,11 @@ admin's device lists.
   (12.2, 8.4). **A repair**: that a member's keyring was corrected, and by whom.
 - **Other members' escrow rows kept at an older epoch**: nothing beyond the escrow rows it already
   stores.
+- **A set-aside row's reseal and its K_e token** (15.10.6, backlog 0.231 (b), 0.277 (a)): which
+  account resealed which row a removal set aside, and, by the token of the row's stored epoch it
+  carries, that the account's device holds that key or a fill of it, which a reseal by a device that
+  opened the row already tells; the set-aside list and copies kept until a rebuild reads each
+  reseal, with no time bound (15.6).
 - **A compromise rotation after a keypair fault** (15.10.7 A5, backlog 0.123): that a device of the
   account found the served keypair broken a day or more before, which the rotation and its time
   already tell a server that served that keypair.
@@ -5253,6 +9653,10 @@ column that `preflight-invariants.sql` takes for ciphertext, so its row is writt
   removal raises `live`. Before the F2b floor any key holder can write any row anyway (14.1); from
   it, a v2 row must carry a roster member's signature, and a compromise rotation revokes the old
   device certificates (step 1b).
+- **From a switch's commit to its rebuild the anchor stays under K_n** (backlog 0.219 (d)): the
+  thief of a compromise colluding with the server can serve an anchor at n, MACed under K_n, holding
+  rows it could have written before the commit, until the committer's rebuild lands, and
+  listed writes wait meanwhile, seconds when the committer stays and up to G when it goes.
 - **Before the F2b floor an admin's key change can strand the others.** An admin who sends no box,
   or bad ones, leaves every other member at K_n, which the server refuses from the commit on: they
   keep their caches and ask that admin, or another member who holds K_m, for a new link. From the
@@ -5261,8 +9665,29 @@ column that `preflight-invariants.sql` takes for ciphertext, so its row is writt
   head, each answered by self-heals or rescues, until an admin removes that member, which the
   failure notices point to. Two members can also answer each other's self-heals, each from the epoch
   of the other's, which the rules allow since neither signed the entry it moves from; each honest
-  self-heal still commits. Nothing caps either by number, as in MLS (RFC 9420 §16.12), and only a
-  removal ends it.
+  self-heal still commits. Nothing caps either by number, as in MLS (RFC 9420 §16.12), but a
+  non-admin member that a self-heal's notice names, for a box or a key, cannot self-heal from that
+  self-heal and follows by a rescue or a fill (15.10.4, decided by the owner on 2026-12-17, backlog
+  0.221 (a) with 0.219 (d), after an industry benchmark of that day, in docs/research/reviews/, not
+  in this mirror), so one hostile account answers no honest self-heal that names it. Under 0.219
+  (d) no switch's commit at rest writes the anchor, but a switcher's own rebuild, made at once after its
+  commit while every other bridge waits G, and a bridge's key change in an open window, which
+  rebuilds in its commit (15.8.2, backlog 0.210 (ix)), both put the anchor under a key the key
+  changer alone may hold when its boxes are bad. So the self-heal that answers such a key change,
+  its notice naming that key change's signer for a box or a key, writes the provisional set in its
+  own commit at once rather than after seven days (15.8.2, decided by the owner on 2026-12-17,
+  backlog 0.252 (b) with 0.278, after an industry benchmark of that day, in docs/research/reviews/,
+  not in this mirror), and each hostile key change costs one honest self-heal, no hold of listed
+  writes. In a project with a
+  manifest each other such self-heal also opens the window of 15.8.2,
+  in which listed writes wait: the next commit by a bridge (15.8.2) closes it, or
+  a provisional re-anchor after seven days, or at once when the insider writes one itself, which
+  flags the project until the next bridge that syncs confirms or reports it (15.7), so listed writes
+  land between two windows; a provisional set written so, over a hostile key changer's anchor,
+  stays flagged while that key changer alone holds the anchor's key (15.7). What stays: two colluding accounts keep alternating, each named in turn
+  and the other free, each round closed at once by one honest self-heal, until an admin removes
+  them; and a false notice naming a lone honest non-admin member, with every box bad, strands that
+  member until a rescue or an admin, instead of a loop.
 - **Link-only members cannot self-heal**: they wait for an account member's switch or a rescue box,
   which a cannot-open notice asks for, and fill the gaps at epochs whose keys they hold. In a
   project whose only other account member is the attacker, the one honest account member self-heals
@@ -5298,7 +9723,10 @@ column that `preflight-invariants.sql` takes for ciphertext, so its row is writt
   a member that lost the bytes of such a head, its newest, cannot build a self-heal from it and
   waits for a rescue.
 - **Before the F2b floor an admin can raise `live`** with an ordinary switch and leave the rows below
-  it unreadable, as a bad rewrite of 8.5 can; from the floor only an admin-signed removal can.
+  it unreadable, as a bad rewrite of 8.5 can; from the floor only an admin-signed removal can. Such
+  a switch also makes every device refuse the window's honest anchor as below `live` (15.8.2,
+  backlog 0.296 (c)), so nobody rebuilds until a removal does: a hostile admin's denial no wider
+  than the unreadable rows it already causes.
 - **A device that has not followed** keeps writing at epoch n if a hostile server accepts it, and
   the holder of K_n reads those rows. An honest server refuses them (`PROJECT_KEY_ROTATED`, and the
   epoch check of 15.10.1).
@@ -5306,8 +9734,38 @@ column that `preflight-invariants.sql` takes for ciphertext, so its row is writt
   signed rotation entry and keep a device on K_n, as today; the pin stops a rollback, not a delay.
   From the F2b floor the head and verifier checks detect it and the member self-heals, which
   publishes no key; nothing prevents it.
+- **A marked wrap served for good** (7.5, backlog 0.552 (b2)): a hostile server can keep serving the
+  marked wrap of a compromise rotation's password change, and withhold its commit, to a device that
+  signs in with the new password; a device that did not hold the old master key waits
+  "Securing...", keeping no key, and lands on no master key the thief holds: a denial, shown, never a
+  landing. A device that held it (7.5, "The held key") signs in on it, as the rotating device stays
+  on it: a server that holds every finish for good keeps such a device writing under a master key
+  the thief holds, as before the gap, with "Securing..." shown. A user whose rotating device is lost
+  in that gap, and every other device that held the old master key with it, has the recovery key or
+  a reset as the way out. A device whose user types the old password can be served the thief's
+  unmarked wrap above its pin (the residual of "A password used again" below), which also ends its
+  "Securing..." mark. At epoch 0 there is no such denial:
+  the change that opens the flow wraps a fresh master key, unmarked (7.5, backlog 0.607).
+- **A password used again** (7.5, backlog 0.607): the mark covers only the wraps a compromise
+  rotation writes. A user who later goes back to a password that wrapped the old master key before
+  the compromise (an earlier password of the same account) has an unmarked wrap of that key, at its
+  earlier epoch, which a hostile server that kept it can serve with that epoch's keypair: a device holding the account's epoch pin refuses it as the lower epoch
+  (7.5), and a device with no pin lands on a master key the thief holds. No option of backlog 0.552
+  closes it (its benchmark §5, not modelled); the user's way out is a password never used before on
+  the account.
+- **An older gap record** (7.5, backlog 0.605 (c)): the record is under the master key the thief
+  holds, so a hostile server with the thief can serve, to a fresh device that recovers in a gap and
+  opened no marked wrap, a `none` record, or none at all, and the recovery lands on that key, as
+  without the record. A device that opened a marked wrap still rotates. Not modelled: in ProVerif
+  the network is the server, so only this row would show.
 - **A holder of K_n colluding with the server** can make a device that has not followed take a key
   of theirs (15.10.4), until the F2b floor, which a device pins within one release.
+- **Below the F2b floor a server can delay a removal's list** (15.7, "The anchor below the F2b
+  floor", backlog 0.253 (b), 0.296 (c)): it can withhold a removal's manifest and serve the one the
+  removal replaced as the anchor of a switch, its bytes and `mac` genuine, but every device that
+  opened a head at or above the removal refuses that anchor as below its head's `live`, and a
+  device that opened none holds no key of the removal, so it is delayed, never rolled back, and no
+  bridge carries the old list on. Nobody reads anything new.
 - **First sight** (15.7): a fresh device accepts the chain served with the key it was given, wrong
   older keys included, until a repair (15.10.4) gives it the right ones; if no device that held
   those keys can switch, nothing repairs them. Before the F2b floor a holder of the wrong key
@@ -5315,15 +9773,79 @@ column that `preflight-invariants.sql` takes for ciphertext, so its row is writt
 - **The projects the account cannot switch** keep a key whoever had the password still holds, until
   one of their admins, or from the F2b floor any account member, switches them. A project with no
   account member never switches (15.10.5). Nor does, for up to a day, a project whose exempt change
-  of the day another account used. The device lists them.
+  of the day another account used, nor a project set aside whose follow-ups the hour ended for a
+  reason the key-change rules bound (15.10.5 step 4, backlog 0.219 (a)), which the device then
+  switches as an ordinary switch at every sync until it lands, the cap permitting, shown as not
+  secured, each failed attempt costing at most a cap day, never a write rate. The device lists them.
 - **A link-only device stays a recipient** of every switch until a removal takes it out of the
   roster; a link that leaked and was used to join keeps reading until then.
+- **The claims after a self-heal that stages nothing** (backlog 0.361 (d)). From the F2b floor, a
+  self-heal or a switch by a committer lacking the claims' key drops a compromise switch's staged
+  list (15.8.2, backlog 0.322 (c)), and the claims stay under type 2's secret, with the mapping the
+  switch cut, the thief's included, until the owed key change of 15.8.2 lands: one sync of a device
+  that holds that key and may change the key, a day at most for a member waiting on the cap, where
+  v1's switch moves them at its commit. In a project whose roster binds no `c_P` a compromise writes
+  no `revoke` entry, so no device can verify the switch; the owed key change is prompted by the
+  state instead, type 2 carried by the manifest accepted at the current epoch, window closed and no
+  list kept, whatever key change left it (decided by the owner on 2026-12-22, backlog 0.390 (b),
+  15.8.2), so the same one sync bounds it there and after every cut, a compromise or not.
+- **A committer's malformed staged pair stalls the window** (backlog 0.355 (a)). The commit sends
+  no `k`, so the honest server checks a staged pair's `addr` only when the request that applies the
+  list sends it: a pair whose `addr` does not open to its tag, account and `k`, which the library
+  cannot build and a hostile committer can send, is refused 400 `INVALID_PAYLOAD` at the
+  committer's own rebuild, made at once (15.8.2), and at every later attempt, so the window stays
+  open, listed writes waiting with 409 `PROJECT_ROTATING`, no rebuild, provisional set or
+  confirmation able to cure it, since each must apply exactly those pairs; every device that meets
+  it reports "the server or the committer" and makes the owed key change of 15.8.2, which drops the
+  list (backlog 0.361 (d)): the stall lasts until an admin's plain staged rewrite at the next sync
+  of an admin's device or, with none, a member's forward switch once the daily cap allows, so from
+  the F2b floor a hostile member that switches each day with one bad `addr` can hold listed writes
+  up to a day per cycle, a denial a server has anyway. Below the F2b floor only an admin, the one
+  who can stage such a pair, changes the key, so a hostile admin stalls until another admin's key
+  change (backlog 0.392).
+- **A plain staged rewrite suspends nothing** (backlog 0.320 (a) with 0.188). Signed as a removal
+  entry, whose list names only the instances its admin chose (15.8.3), it cannot list, and so
+  suspend and burn, the instances of accounts the server reports gone by a reset or an account
+  deletion, as a switch's entry does (15.8.3, "A listing suspends"): their box keys stay registered
+  and the rewrite boxes them K_m, coverage taking it, until the next switch, repair or self-heal
+  lists them. A reported-gone account that kept a device, or a thief of its keys, reads one epoch
+  longer; v1 boxes to every key the server lists, so nothing is worse than v1 (inf.).
 
 - **A rewind or a withheld revocation.** A hostile server can serve any earlier state, which a device
   ahead refuses as a server fault, and can withhold a revocation from a device that has not seen a
   later entry; a version by the revoked certificate then stays unverified on that device until the
   manifest anchor reaches it (15.4.1). With no signed log head (later, with roster head codes, 14.6)
-  nothing proves the withholding.
+  nothing proves the withholding. A revocation's authority is the recovery signing key alone: if
+  `rsk_g` leaks after its use, a hostile server can serve a device that has not seen that position
+  another revocation there, which the device counts, as KERI's establishment dead attack; a device
+  that pinned the position refuses it (15.10.7). If the composite signature breaks from its public
+  key, a holder of the master key, which reads `rpk_g` in the account's key material, revokes first
+  through an honest server, one case of every roster signature falling (15.11; decided by the owner
+  on 2026-12-22, backlog 0.521 (a'), after an industry benchmark of 2026-12-19, in
+  docs/research/reviews/, not in this mirror). Under the one pin of 15.8.1 (backlog 0.540 (a1))
+  such a fork also moves the friend pin of 9.2 on that device, which the same comparison catches.
+- **A thief's instance under a moved-from key** (backlog 0.664; the rules decided by the owner on
+  2026-12-22, backlog 0.603 (a+), 0.660 (h), 0.663 (ii+) with (r), 0.666 (a+), after industry
+  benchmarks of that day, in docs/research/reviews/, not in this mirror). A thief holding an account
+  identity key that a counted revocation moved from (15.8.1) can, through a hostile server, write an
+  instance under that key in another roster of the account; an honest server, checking the session's
+  account, refuses it (inf.). A walker that reaches that roster without having verified the
+  revocation takes it: counted on first sight, even once the account re-joins there by a counted
+  vouch, whose segment ends the chain on the key the server serves (TLA+ `chain.tla`,
+  `ch-h-thief-first`, in docs/research/, not in this mirror), and held on a device that holds the
+  move from the synced record alone (9.2) until it verifies the revocation (not modelled). A device that holds the revocation
+  refuses a running one (`ch-iip-thief-known-live` holds) and holds an ended one
+  (`ch-iip-thief-known` fails); the held instance's acts on others count, as every held instance's do
+  (15.8.1, backlog 0.666 (a+)): its vouches start instances that device boxes, its `role` can make an
+  accomplice admin and its removals end members, in a roster a hostile server serves, each shown "by
+  X, key not checked". The same holds for a start a hostile server forges under a key nothing traces
+  with a holder of the project's key, which could link-join devices of its own anyway, so the hold
+  adds X's name, not a power (inf.): its vouch and its own revocations open only held keys (15.8.1),
+  so it never ends a friend's hold of 9.2 nor gets an invitation box. Holding back those acts at one device would not help, a device
+  that walks the roster first counting them anyway, and would stop every honest device at a reset
+  member's first act. Nothing is worse than v1, whose server decides membership and roles. Key
+  transparency (backlog 25.8, with 0.541's witness) would close it, ordering the thief's late start
+  after the revocation for every device.
 - **An account without a recovery signing key in a roster** (15.8.4) cannot revoke there: after a
   compromise or a reset it re-joins each shared project by a member's "Invite back", and is out of
   that roster until then; the inviter's vouch is the human check. Saving the recovery key, and typing
@@ -5431,7 +9953,7 @@ argument written the same day, argued and not proven, so frozen as built (15.8, 
 context label per signed structure, a frozen list (15.11); the `field()` layout
 of 15.2 for roster entries and signed messages (15.10.4); badge copies restaged by a removal and
 kept readable through the keyring by a switch (15.10.4, 15.10.6); the manifest written again under
-the key derived from K_m by every key change (15.8, 15.10.5, 15.10.6); one device signing key per device and
+the key derived from K_m by every key change, in the commit of a removal and of a bridge's key change that closes the window, and by the rebuild owed after every other, whose commit leaves the anchor (15.8, 15.8.2, 15.10.5, 15.10.6, backlog 0.200 (b), 0.210, 0.219 (d)); one device signing key per device and
 project (15.11); the readers R3 to R6 frozen as written (15.9.2).
 
 **Decided 2026-12-09.** The owner decided the points the reviews of that day left open, then the
@@ -5445,11 +9967,11 @@ the subsections above:
    second failure domain decided on 2026-12-11, both receivers on Volumes as a gate before F2a
    (15.10.7, 15.10.9, backlog 37.28, 0.33).
 2. **Revocations**: signed by a recovery signing key, one sealed account key and a clear commitment
-   per project, the next generation after a revocation; no late binding; re-join by vouch otherwise,
+   per project, the next one generation 0 of the new recovery key every compromise rotation makes (backlog 0.553 (v)); no late binding; re-join by vouch otherwise,
    a sole account member's project back on its own; identity changes shown (15.8.4, 7.5, backlog
    37.21).
-3. **A compromise rotation** re-wraps the master key under the recovery key typed, a new one shown
-   and confirmed before the commit only when it leaked or there is none; the 72-hour replacement is
+3. **A compromise rotation** re-wraps the master key under a new recovery key, shown and confirmed
+   before the commit, made at every compromise rotation (backlog 0.553 (a)); the 72-hour replacement is
    immediate when the old key is typed (7.5, backlog 33.44).
 4. **Membership instances** named by the entry that starts them (15.8.3, backlog 37.26).
 5. **The confirmation tag** with the fresh-device and joiner rule, the tag under `roster_hash`
@@ -5457,14 +9979,29 @@ the subsections above:
 6. **Member entries** signed by the member, with an invite-time vouch or a link join tag; the
    genesis listing what it omits (15.8.3, 15.10.4, backlog 0.30, 37.27); any account member may
    vouch, only an admin's vouch granting admin (8.4, 37.50), the voucher still counting at the
-   entry's position (37.52).
+   entry's position (37.52) and admin at both positions for an admin vouch (37.55); every end of an
+   instance a verified entry, a leave its own `leave` entry, a vouch starting at most one instance
+   (15.8.3, 37.58, 37.59); a non-removal listing only suspending, an instance ended only by its own
+   `leave`, an admin's removal or its account's new instance, whose voucher is never heir, a
+   deletion signing its own leaves, and the last admin's account regaining the role at its new
+   instance under the same project identity key (15.8.3, 15.8.4, 37.78, 37.79); a box key registered
+   once, and a reader checking the soundness of another member's boxes at the signing head (15.10.4,
+   37.76, 37.80); a suspended instance signing only its own `leave` and lift, a key-changed re-entry
+   ending a running instance by vouch only outside R4's sole case and the same-key return, the
+   honest server refusing a listing it did not report, a suspended heir stepped over by the leave
+   sheet, no heir on an honest invitation back of a reset admin, a join tag naming its epoch and
+   checked by every holder of it, boxes only to a checked or attested instance, a link expiring at
+   every key change, and a removal's end never regaining the role (8.4, 15.8.3, 15.8.4, 15.10.4,
+   37.94 to 37.103).
 7. **A signer revoked later**: the manifest anchor, unverified rows out of balances, the author's
-   "Yours?" (15.4.1, backlog 37.22); a kind 2 judged by the reader's roster (37.51).
+   "Yours?" (15.4.1, backlog 37.22); a kind 2 judged by the reader's roster (37.51), and refused
+   over a row the device knows as v2 (37.60).
 8. **Identity**: a project identity key per project, certified by the account identity key in the
    sealed part; the friend code over the account identity key alone, a new shape of 128 bits
    compared mainly by its QR form from the F2a build, a formula change flagging no one, an opt-in Verified mark
    (15.8.1, 9.2, backlog 25.12, 0.31); grouped 5-5-5-5-6, its QR both parties' full digests on the
-   friend's row, never offered for sharing (9.2, 37.49).
+   friend's row, never offered for sharing (9.2, 37.49); its text `COUNTED-FC1:` and base32 in QR
+   alphanumeric mode at level M (9.2, 37.56, 37.57).
 9. **The bytes**: one cap overhead (15.1, 0.24); the payload shapes in a subsection before the freeze
    (15.2, 0.29); `signer` a key hash (15.4.1, 0.25); `seq` counting accepted writes, unchecked (0.26);
    no epoch in the identity wrap, a v2 pair from F2a (15.8.1, 0.27, 37.23); the manifest's entries in
@@ -5475,15 +10012,259 @@ the subsections above:
    keeps, listed and ended by a tombstone, eight slots listed (15.2, 15.8.2, 0.145), every v1 row
    given an entity id by the first manifest's request if it has none (15.8.2, 15.9.1, 0.147), the
    pins of `roster-sealed` and the keyring slots bare on every device (15.4, 0.146), a version hash over the
-   unsigned M_u for every version with no `sig` pair, keyed by `k_manifest` in an entry and by
+   unsigned M_u for every version with no `sig` pair, keyed in an entry (by `k_entry` from 0.163) and by
    `k_pin` in an account's pins, and rows and manifest from one snapshot, every mismatch a server
-   fault (15.4, 15.4.1, 15.8.2, 0.144, 37.43); ids unique per project
+   fault (15.4, 15.4.1, 15.8.2, 0.144, 37.43), but a row at its entry's `rev` and `fmt` whose MAC
+   fails with no chain served, unreadable (15.8.2, 0.589); ids unique per project
    (15.6, 0.32); conversion per slot (15.5, 37.24); the `sig` pair's size listed, not padded (15.6,
    37.25); a link-only device's index a counter (15.10.4, 37.29); `min` one above the one before, a
    revoked signer's format entry not counting (15.5.1); category ids checked by form and
    `expenseType` closed to v1's `expense`, `transfer` and `gain` (15.2.1, 37.46, 37.47); a manifest's
    `ext` read only after its MAC and pin hold, a flags-2 entry giving "update the app" (15.8.2,
-   37.48).
+   37.48), kept as a floor (37.62), any other refusal then shown beside it as the server fault
+   (37.64); one manifest secret per project, derived from the key of the epoch s that last moved it,
+   moved by a staged rewrite's commit (a removal's, from 0.320 (a) a plain one's too) and, after every other key change, by the staged rebuild it owes,
+   signalled by s below e alone, from 0.219 (d) by the anchor below the epoch, every other rebuilder waiting a grace hour, a self-heal writing no
+   manifest, and from 0.219 (d) no key change but a staged rewrite or one closing the window writing one in its commit, the
+   committer rebuilding at once, the stored manifest then the anchor across every key change until a holder of its key
+   rebuilds or closes the window by a key change that rebuilds in its commit, or until a member
+   re-anchors provisionally, leaving members' rows at their `addr`, after seven days or at once by
+   an admin's removal or by a self-heal whose notice names the signer of the anchor's key change
+   (0.252), which the next such holder confirms when the anchor's copy is not below its
+   pin and floor at e_M and neither of them is above e_M from a manifest without this copy, or
+   reports; rows a
+   rebuild cannot map or open carried, and the leave-ended instances closed by the next key change
+   that is not a self-heal, which lists every one waiting and writes their
+   tombstones unread, by address, in the first request of its own that writes listed rows and lands
+   (15.8.2, 15.8.3, 0.233, 0.234, 0.172, 0.173, 0.191, 0.199, 0.200, 0.210 to
+   0.213, 0.215, 0.219, 0.250), the anchor below the F2b floor accepted on the clear `kind` of the
+   entry served above it (0.253) and never below the keyring head's `live` (0.296), each rotation entry binding an s by
+   its last field's form (15.8.3, 0.198), deriving the entry MAC key and the three membership slots' address `addr`, under which
+   the server stores their rows, a commitment it checks against the writer's account and claim tag
+   with one live row per slot and account and none without a claim, counting only rows not marked
+   as an earlier membership's at the account's join (0.185, 0.189, 0.224), a first manifest and a removal staged in pages (15.2, 15.8.2,
+   0.152, 0.157, 0.163); those rows' tombstones not terminal, shedding the account id, a
+   third-party one counting only against the entry that closed the account's latest ended instance
+   (15.2, 0.151, 0.164, 0.166, 0.193, 0.211), a device certificate counting only in its own instance, each
+   device certifying itself again at a re-join, and an own version only while that instance is live
+   (15.2, 15.8.4, 15.10.4, 0.194, 0.209, 0.217), a write
+   over a tombstone checked as a creation (0.190) and a tombstone over one, outside a key change's
+   commit, against the session's account (0.201); a payment copy at its own `rev`, saved per project,
+   naming the payment-methods `sourceRev` it copies (15.2, 15.2.1, 0.160, 0.161, 0.176); a leave
+   membership-only with no token (8.1, 0.162), its entry naming the instance it ends, never held and
+   burning its box keys, as every end does (15.8.3, 15.10.4, 37.63, 37.65, 37.66, 37.71), and a
+   deterministic succession at the entry that leaves no admin (15.8.3, 37.67); the v1 membership blobs at `rev` 1 moved and listed by
+   the first manifest (15.2.1, 0.159); F2a reading all eight slots and refused, but for a leave and
+   a stripped claim label, in a manifested project (15.5, 0.158, 0.168); the removed participants a
+   set in the project payload, converted with the participant rows staged in parts and applied at
+   once (15.2.1, 15.5, 0.165, 0.175, 0.202); `history` read in pages at the pinned `mepoch`,
+   newest first by keyset (15.8.2, 0.148, 0.174); an `ext` with flags 0 on the tombstone (15.2.1, 37.54).
+
+**Decided 2026-12-17, the reseal's token and the unmapped tombstone** (backlog 0.277 (a), 0.280
+(a), after industry benchmarks of that day, in docs/research/reviews/, not in this mirror): a
+set-aside row's reseal also carries the token of K_e, the row's stored epoch, matched against the
+previous verifier of e as the old-head fetch is, 409 `NOT_SET_ASIDE` otherwise, so only a holder
+of the row's key can be first, at an epoch with no verifier K_c's token alone since 2026-12-18
+(below, backlog 0.292 (b)) (15.10.6); and a third-party tombstone in the address form reads
+`Unmapped`, neither counted nor a server fault, for a reader that lacks the S that formed its
+`addr`, in the order `Writer`, `Rejoined`, then `Address` or `Unmapped` (15.2, 15.10.7).
+
+**Decided 2026-12-17, the compromise and the staged commit** (backlog 0.219 (a) + (d), 0.236 (c),
+0.238 (a) + (r), after industry benchmarks of that day, in docs/research/reviews/, not in this
+mirror): the compromise flow changes the password first, deleting every other session, and runs
+from the one session left (7.5, 15.10.5); one staged commit per session, a staged rebuild taking no
+start (15.8.2, 15.10.5); a refusal that concerns one project sets it aside, the account part
+landing, and no key change but a staged rewrite (from 0.320 (a)) writes the manifest in its commit outside a window already
+open, its committer rebuilding at once (15.8.2, 15.10.5). T, G and no (x) are unchanged.
+
+**Decided 2026-12-17, the self-heal window and its anchor** (backlog 0.221 (a), 0.222 (c), 0.223
+(b), 0.227 (c) + (a), 0.228 (d) + (e), 0.229 (b), 0.231 (b), 0.232 (b), after industry benchmarks
+of that day, in docs/research/reviews/, not in this mirror): a provisional set named in the
+manifest's `ext` by a pending element, the anchor's digest, its own epoch, `mepoch` and history
+entry, whose signer is its writer from the F2b floor, the server keeping both manifests and their
+lists, every later manifest carrying types 1 and 3 byte for byte, and any bridge's rebuild at the
+current epoch confirming with the anchor key's token and a tag under a key derived from it, chained
+in type 3 (15.2.1, 15.5.2, 15.8.2); the claims following type 2's s until a holder of its key
+rebuilds, and a removal that cannot map them clearing the tags (15.8.2, 15.10.6); a bridge a
+member's device that holds K_{e_M} and K_c and accepts the anchor, every rebuilder carrying what it
+cannot open, a reader checking the carried chain and reporting "the server or the rebuilder" only
+at an epoch the head lists as a key, judged since 2026-12-18 at the epoch the row had when carried
+(below, backlog 0.312 (b')) (15.8.2, 15.10.4, 15.10.6); a removal setting aside junk, gap
+rows and rows below the previous `live`, each opened only through its carried entry and resealed in
+place by the first holder (15.10.2, 15.10.3, 15.10.6); a rotation entry's s checked by the server
+and refused by readers above m, or other than m in a removal (15.8.3); and a non-admin a
+self-heal's notice names refused a self-heal from it (15.10.4). 0.237's pin and floor rule, T, G
+and no (x) are unchanged; whether a bridge's key change in an open window keeps rebuilding in its
+commit, and the anchor below the F2b floor, are decided below (backlog 0.252, 0.253).
+
+**Decided 2026-12-17, the window's anchor and its closer** (backlog 0.252 (b) with 0.278, 0.253
+(b), 0.250 (a) with the first half of 0.264, after industry benchmarks of that day, in
+docs/research/reviews/, not in this mirror): a bridge's key change in an open window keeps
+rebuilding in its commit (0.210 (ix)), and a self-heal by a device that is no bridge whose failure
+notice names, for a box or a key, the signer of the key change at the anchor's epoch writes the
+provisional set in its own commit at once, taking 0.221's option (c), widened, and amending 0.210 (ii')'s T for that
+case alone, so a hostile key changer's anchor holds no listed write for seven days (15.7, 15.8.2,
+15.10.4, 15.10.5, 15.10.9); below the F2b floor a device accepts the anchor when the uncounted
+rotation entry the server serves just above it is not a removal by its clear `kind` byte, as check
+4 takes the keyring's listing, the hostile server's rollback of a removal's list it left open being
+closed on 2026-12-18 (below, backlog 0.296 (c)) (15.7, 15.8.2, 15.10.4, 15.10.9); and a closer's
+tombstones ride the first request of its own that writes listed rows and lands, its commit, its
+rebuild or, when another member's rebuild lands first, its next listed write, resealed at that
+write's epoch while its instance runs, kept in the device's store until they land or drop, the
+server taking them only from a session of its account for the rows of the instances its entry
+closes (15.2, 15.7, 15.8.2, 15.8.3, 15.10.5). The server learns nothing new from any of them. T, G and no (x) are unchanged but for
+that one case.
+
+**Decided 2026-12-18, the anchor's `live`, a self-heal's unchecked joiners, the lift and the join
+epoch** (backlog 0.296 (c), 37.106 (a), 37.104 (b) with 37.122 (a), 37.128 (e) with 37.113 (d),
+after industry benchmarks of that day, in docs/research/reviews/, not in this mirror): below the
+F2b floor a device refuses an anchor below its keyring head's `live`, in a project without a
+keyring below its current epoch, a review having found no honest anchor there, which closes the
+server's rollback of a removal's list (15.7, 15.8.2, 15.10.4, 15.10.9); in a self-heal the server
+exempts from coverage exactly the join-tag instances of its gap run that no counted rotation entry
+attests, computed from the clear roster, a rescue boxing them later (15.10.4, 15.10.5; as amended by
+backlog 0.500 (c''), in every commit those whose first counted rotation entry above is that
+self-heal); a member
+entry starting a new instance under a suspended instance's own key is refused, the lift being the
+only way back, and the lift needs no project token, the honest server refusing it for an account
+it recorded as reset or deleted since the instance started (8.1, 15.8.3, 15.8.4, 15.10.4); and a join-tag entry names exactly
+the epoch the walk numbers at its position, below the first rotation entry that entry's n, or c
+with none, `live` out of the rule, no join-tag entry being written before the F2b floor (15.8.3,
+15.10.4). The server learns nothing new from any of them.
+
+**Decided 2026-12-18, the reseal's verifier, `format {2}`, the orphan, the commit's own keys, the
+reset lineage, the carried chain and the revoke** (backlog 0.292 (b), 37.105 (c) with 0.297,
+37.114 (e), 37.120 (c), 37.123 (d) with 37.124, 0.307 (a'), 0.311 (d), 0.312 (b'), 37.127 (b),
+after industry benchmarks of that day, in docs/research/reviews/, not in this mirror): a reseal at
+an epoch for which the server stores no verifier is taken with K_c's token alone (15.7, 15.10.6);
+`format {2}` may be signed by any unsuspended account member, taken by the honest server once the
+conversion leaves no v1 row of the slots it writes, every higher `min` keeping the admin rule
+(15.5, 15.5.1, 15.8.3), widened the same day to any unsuspended member and to set-aside rows
+(backlog 0.323 (c), 0.324 (e), below); a
+reset member whose every fellow account member is suspended stays locked out, her device saying so
+and offering the export (15.7, 15.8.3); a commit boxes the keys its own entries register, a
+compromise commit's new keys among them (15.10.4, 15.10.5); the honest server's record of a reset
+is the account's reset lineage, put back by an undo and compared with the instance's, so an undo
+re-admits the lift and the same-key return and makes the instance the reset's keys started
+listable (8.1, 15.6, 15.8.3, 15.8.4, 15.10.4); in the three membership slots a carried chain's
+`addr` may move between two links, each checked against the row's (E, A) (15.8.2, under any held
+S at or below its s since backlog 0.330 (b), below); the honest server keeps the replaced entry, with its chain, of each set-aside row and
+each row at a recorded gap-run epoch only (15.6, 15.8.2); each carry is judged at the epoch the
+row had when carried, a resealed row at its kept copy's epoch (15.8.2, 15.10.6), each carry's
+bound its own carrier's previous `live` since backlog 0.315 (c), below; and a revoke lands on a suspended instance and leaves it suspended (15.8.3).
+The server learns nothing new from any of them but the reset lineage, a stored value with its row
+in docs/e2ee.md.
+
+**Decided 2026-12-18, later: the restaging, the staged rewrite, the attestation, the pin's gate,
+set-aside v1 rows, sealed entries, the healer's check, the carry's bound and a removal's v2 blobs**
+(backlog 0.319 (d), 0.322 (c), 0.320 (a) with 0.188, 37.133 (a), 0.323 (c), 0.324 (e), 0.314 (d),
+0.331 (d), 0.313 (b), 0.330 (b), 0.315 (c), 0.316 (a), after industry benchmarks of that day, in
+docs/research/reviews/, not in this mirror; written on branch spec.decisions14): every restaging
+names each stored tag of a member account, mapped or marked unmapped, a request dropping type 2
+carrying the token of the key of type 2's s, and a key change's committer stages the claims'
+restaging in its commit, which the server keeps until a request at its epoch applies it exactly,
+claim writes waiting, a commit that stages none leaving its rebuild carrying type 2 (15.2.1,
+15.8.2, 15.10.5); a plain staged rewrite is signed as a removal entry ending no instance and, in a
+manifested project, writes the manifest at m in its commit, `live` being the epoch of the last
+staged rewrite (15.8.2, 15.8.3, 15.10.2, 15.10.6); a counted rotation entry attests a join at an e
+at or below its n and outside its `gap` run (15.8.3, 15.10.4; as amended by backlog 0.500 (i) and
+0.510, owner 2026-12-22: only the first counted rotation entry above the join, n = e, e outside
+its `gap` run); `format {2}` may be signed by any
+unsuspended member, a link-only device's included, the server's check the only gate (15.5,
+15.5.1, 15.8.3); the conversion sets aside every v1 row of the checked slots it cannot open, the
+check leaves those out, and any device opening a still-v1 row of those slots converts it, before or after the pin,
+which from the F2b floor is a set-aside v1 row's one way back, no v1 row being resealed (8.5, 15.5,
+15.5.1, 15.10.2, 15.10.6); a first manifest lists a row its writer cannot open under a sealed entry
+binding the stored bytes, which the exception takes as the row's entry (15.8.2, 15.10.2); a
+provisional set's writer checks the anchor against what its keys and pins reach before it MACs P
+(15.8.2); a re-addressed link's `addr` holds under the S of any epoch the reader holds at or below
+that link's s (15.8.2); the exception is bounded by the carried chain and the key alone, and each
+carry's report by the `live` its own carrier moved from (15.8.2, 15.10.2); and a removal reseals a
+v2 blob and its `sig` pair on their AEAD tags alone, readers keeping 15.4.1 (15.10.6). The server
+newly learns the conversion's set-aside rows, the full restaging with its unmapped marks, each
+account's new tag at the commit and the token of type 2's key (15.6, docs/e2ee.md).
+
+**Decided 2026-12-18, last: a kept list applied without the claims' key** (backlog 0.350 (c), 0.351
+(a), 0.355, after an industry benchmark of that day, in docs/research/reviews/, not in this mirror;
+written on branch spec.decisions15): the server keeps a key change's staged restaging, with no `k`,
+until a request at its epoch applies it, a provisional set closing the window dropping none it did
+not apply, and the next key change drops it, replacing it with its own or leaving none (0.322 (c));
+a provisional set, a confirmation or a removal whose writer lacks the key of type 2's s applies it
+at its epoch by inverting each staged tag under the list's S, checking it, and drops type 2 on the
+list's commit token (15.2.1, 15.6, 15.8.2); an admin's removal maps the claims through a kept list
+as its own staging, dropping it, and with none, or a device that can apply none, clears every tag
+but its own, taken with no token on that form alone (15.8.2, 15.10.6). A self-heal staging none
+after a compromise's switch staged a list leaves the claims under type 2's secret, worse than v1
+from the F2b floor, until the owed key change of 0.361 (d) (15.8.2, 15.10.9, decided 2026-12-19). The server
+learns nothing new: the address map at the provisional set rather than at a later rebuild.
+
+**Decided 2026-12-19: the sealed entry's `sig` pair, the commit's `k`, the owed key change**
+(backlog 0.356 (b), 0.355 (a), 0.361 (d), after an industry benchmark of that day, in
+docs/research/reviews/, not in this mirror; written on branch spec.decisions16): a sealed entry's
+`stored` is the blob's pair followed, for a v2 row by its marker, by its `sig` pair, and a sealed
+entry is no manifest anchor (15.8.2); a key change's commit stages each pair with its `addr`
+and no `k`, the request that applies the list sending each `k` once (15.6, 15.8.2); and a device
+holding type 2's key that may change the key, finding type 2 standing below a compromise switch it
+verified and no list kept at the current epoch, makes a key change at its next sync, staging the
+restaging, an admin's a plain staged rewrite and any other member's a forward switch once the cap
+allows, and a device that meets a malformed staged pair, by its own recompute or a 400 at its
+rebuild, reports "the server or the committer" and makes the same key change, which drops the list
+(15.8.2). The residuals: the claims stay under type 2's secret until that sync, and a committer's
+malformed pair stalls its window until that key change, from the F2b floor a day at most per
+cycle, below it until another admin's key change (15.10.9, backlog 0.392). The server learns nothing new: one `k` fewer per
+staged account at the commit, and a key change it sees anyway.
+
+**Decided 2026-12-22: distinct device ids, a creation's own tag, the conversion staging, the
+healer's own box, a join under a self-heal, a set-aside row's binding, the owed key change on the
+state, the retired claim secret, the invitation copies** (backlog 37.68 (d) with 0.470 (i), 0.187
+(a'), 0.214 (a), 0.480 (a+K) with 0.490 (i), 0.500 (i) and (c'') with 0.510, 0.370 (a) with 0.396
+(i), 0.390 (b), 0.380 (a) with (c), 25.68 (a), after industry benchmarks of 2026-12-19, in
+docs/research/reviews/, not in this mirror; written on branch spec.decisions22c, each marking the
+earlier text it amends "as amended"): a link-only device's device id is
+drawn apart from any anonymous `member_id` it holds, no route serves a `member_id`, and a genesis
+names and omits account memberships only (section 15 Notation, 15.8.3, 15.10.4); every creation
+in the three membership slots carries the account's own tag write when the device holds an
+identity, refused 409 `CLAIM_NOT_OWN` or `IDENTITY_RESTAGED` only after the `FORMAT_NEWER`
+fence, neither refused for good (15.2, 15.9.5 Q4); a conversion stages its participant and
+project rows as a staged rebuild stages its pages, committing each at its stored `rev`, never on
+`data_version`, and is refused with 409 and the ids if a participant row would stay v1 (15.5 step
+3); a self-heal by a device that is no bridge writes P at once when its own box at e_M fails,
+whoever its notice names, the honest server keeping each recipient's box at e_M from the F2b
+floor (8.5, 15.8.2, 15.10.4); the first counted rotation entry above a join alone attests it, and
+the honest server exempts from coverage, in every commit, a join whose first such entry is a
+self-heal over its `join epoch` (15.10.4, 15.10.5); a set-aside row keeps its binding until a
+bring-back checked against it lands, a reseal under a sealed entry checked against the kept copy
+and a rebuild MACing the row only then (15.8.2, 15.10.6); the owed key change is prompted by type
+2 standing in the manifest accepted at the current epoch, window closed, no list kept, whatever
+key change left it (15.8.2, 15.10.9); in a manifested project a reader ignores a kept
+`claimTagSecret` and a served `claim_secret_hash` (15.2.1); and the first move of the master key
+reseals the pending invitation copies (7.5, 15.2.1). The server newly learns a conversion's
+staging as it learns a rebuild's, and keeps a box at e_M it stored already (15.6, 15.10.8,
+docs/e2ee.md).
+
+**Decided 2026-12-22, a second batch: a stage's key, old builds, the identity key's server piece, a
+recovery in a gap, a page below the marks, the progress order, the new recovery key's generation,
+the conversion's refusal, a genesis's refs, the `sig` pair's wire** (backlog 0.597 (c'), 0.602
+(b+), 0.604, 0.605 (a) with (c), 0.601 (a'), 0.620 (e) with 0.661, 0.553 (v), 0.640 (b'), 0.641
+(a), 0.642 (a), 0.680 (a) with (s1), after industry benchmarks of that day, in
+docs/research/reviews/, not in this mirror; written on branch spec.decisions22e, each marking the
+earlier text it amends "as amended"): a staged rebuild's, first manifest's or conversion's stage is
+keyed by a stage id its device draws, stored by its hash, a session's bound to that session, with
+no `deviceId` and no page ending another stage, so the second 410 is the fault for every sender
+(15.5 step 3, 15.8.2); a key-changing request from a build below F2a is refused 400
+`CLIENT_OUTDATED` on an account with an identity key, and the first write of one waits for a
+pending reset without the three fields (15.8.1); the first write's refusal is 409
+`IDENTITY_KEY_STORED`, the server checks `keys_sig`, and `retired_generations` holds the three
+(15.8.1); a recovery out of a marked gap runs the compromise rotation again at once, told by the
+mark or by the gap record (7.5, 15.2, 15.2.1); a `history` page below the F of the marks gets 400,
+a 400 then an accepted manifest at the same p being the fault (15.8.2); the progress rule orders
+each account unchanged < retired < restored < gone (15.8.2); every compromise rotation makes a new
+recovery key, R2 committing its generation 0, the generation always 0 (7.5, 15.2.1, 15.8.4, §16);
+a conversion leaving a participant row v1 is refused 409 `ENTRY_MISMATCH` with the ids, set-aside
+rows not counting (15.5 step 3, 15.5.1); a genesis listing a `u8(2)` ref is malformed (15.8.3);
+and a v2 pair of a signed slot carries its `sig` pair inside it, the server checking its clear
+markers and epoch (15.4.1, 15.8.2). The server newly learns nothing: a sessionless stage names no
+device, the gap record has one length, and every other field is clear already (15.6, docs/e2ee.md).
 
 The signed log head stays for later, with roster head codes (14.6).
 
@@ -5504,7 +10285,8 @@ The signed log head stays for later, with roster head codes (14.6).
   change made on a give-back, a second recovery giving nothing back, a removal no cap refuses, a
   second repair of one listing refused, the directory versions
   of resealed and cleared entries, the hold (a held write answered and queued, applied at the staged
-  commit's expiry and at its discard by a new start, dropped at its commit, the hold gone in each
+  commit's expiry and at its discard by its session's next start or that session's deletion,
+  dropped at its commit, the hold gone in each
   case; a write of a cleared entry applied at once, refusing the commit), `KEYRING_PAGE_TOO_LARGE`
   for a canonical page above the bound and 400 `INVALID_PAYLOAD` for a non-canonical `ct`, both
   before the generic decode, and `STAGED_TOTAL_TOO_LARGE` with its follow-ups;
@@ -5520,9 +10302,52 @@ The signed log head stays for later, with roster head codes (14.6).
   honest member: no removed party learns a key of an epoch after its removal, no device boxes a key
   to a box key that is not in its verified roster or whose record a key revoked or replaced there
   signed, even when the server withholds roster entries, and a removal burns the box keys of the
-  memberships it deletes; extended with link joins (vouch and join tag), server rewinds (any earlier
+  memberships it deletes; extended with leaves (a `leave` entry ending the instance, backlog 37.59;
+  a leave before and during a staged key change, never held and burning its box keys, with a fresh
+  K_m when the signing head ends a staged recipient, checked by the model `l3` of
+  docs/research/proverif/ on 2026-12-16, its layout and signature still to model, backlog 37.63,
+  37.65, 37.66; and a case for a leave refused in a removal's freeze, its box staged before),
+  link joins (vouch and join tag), server rewinds (any earlier
   state served, a rewind giving only a fault) and the revocation under the recovery signing key, and
-  with a Tamarin lemma that a device's pins only grow;
+  with a Tamarin lemma that a device's pins only grow. **Checked on 2026-12-16 and 2026-12-19** by
+  the models of docs/research/proverif/ (`make proverif`, not in this mirror; backlog 37.10), each
+  rule failing under its mutation: link joins (`j`, vouch and join tag) and the attestation of a
+  join whose tag the device cannot check (`a`, 2026-12-19: no key is boxed to a join the server
+  appended with a tag no holder of K_e checked, a self-heal over its epoch and the healer's next
+  switch included, failing with the bound "any later entry, e <= n, outside its own gap" and with an
+  attesting entry not bound to the join's segment); server rewinds of the roster, `key_epoch` and
+  `live` (`w`), and of the pins of 15.4 and 15.8.2 (`p`, `m`, 2026-12-19: no version shown at a
+  `rev` below or another version at the `rev` last shown, across a reset and its undo, nor another
+  row's; no manifest taken below its pin by (e, `mepoch`), nor a list shown as checked at the
+  current epoch that a holder of its key did not MAC, failing with `rev`, the ids or `mepoch` in
+  clear only, the fork check removed, an older master key's pins dropped, a manifest taken at
+  another epoch and a fallback to 15.7 with a pin); the revocation (`v`) and its generations (`g`,
+  2026-12-19: at and above a second revocation under `c_P next` and a recovery key's replacement,
+  each revealed `rsk` and the replaced key given away, every identity key and `c_P` counted for the
+  account is its own, failing with one generation, a `c_P` moved by the identity key alone and a
+  replacement's `c_P` ignored). The Tamarin lemma is **checked on 2026-12-19** by
+  docs/research/tamarin/pins.spthy (`make tamarin`, not in this mirror; backlog 0.520): over
+  unbounded reads, restarts and persists against a server serving any value, the row pins of 15.4,
+  the manifest pin of 15.8.2 by (e, `mepoch`, `mac`) and the keyring pin of 15.10.3 never lower,
+  a raised pin written to the device's local store with its raise, failing when that write comes in
+  a later step, a fork replaces the pin, an older master key's pins are dropped at a reset or the
+  clear `key_epoch` sets the pin; when a raised pin is written is stated beside IA2 (15.10.7,
+  backlog 0.530 (b')), its property test over crash schedules still owed: the store as memory and
+  disk, a crash at any step, no pin lowering and the disk never holding a version above its pin.
+  The account's own keys (`g`, 2026-12-19, backlog 0.550, 0.552): a device of the account counts
+  the recovery record its compromise rotation signed again, and none the thief signed under the
+  old master key once every wrap of it under the new password is marked, failing without the mark.
+  A fork at a position where a revealed recovery key signed, which a device that never pinned the
+  entry takes, is a residual of 15.10.9 (backlog 0.521 (a')). Still owed: the own pair against a
+  second key the server induces by withholding the stored one (15.8.1, backlog 0.550 (a)), and the
+  chain of 15.8.1 across two rosters and on a first-sight walk (backlog 0.540 (a1)), with the segment a
+  counted vouch opens and the unreached list of a revocation (backlog 0.603 (a+), 0.663 (ii+)), which
+  TLA+ `chain.tla` checks without the cryptography (`ch-h-links-undo-honest`, `ch-iip-compromise-honest`). `g23` (a
+  recovery after a compromise that kept the typed recovery key) fails, which backlog 0.553 (a)
+  closes, a new recovery key at every compromise rotation as v1 makes; with it, `g27` (R2's
+  commitment to generation g + 1 of the old key, that key leaked) fails and `g30` finds the next
+  revocation under that commitment never counting, nothing leaked, where 0.553 (v)'s commitment to
+  the new key's generation 0 holds (`g28`) and its next revocation counts (`g29`, reachable);
 - a property test of convergence over malicious switchers, any subset of good boxes, sybil members,
   offline windows and self-heals (gap runs of one epoch, of several, and of more than 512 after a
   long absence): every honest account member who may switch reaches a head whose key it holds, with
@@ -5536,7 +10361,9 @@ The signed log head stays for later, with roster head codes (14.6).
   a revocation included, and no removed party gets a key;
 - api tests for the entry in clear (`ENTRY_MISMATCH` for each field, a `prev` naming no page or a
   page of another first epoch), the self-heal (`SELF_HEAL_REFUSED` without a V_h token, from the
-  member's own epoch or with another gap run, `KEY_EPOCH_NOT_CURRENT`, the closed head of h, its
+  member's own epoch or with another gap run, or by a non-admin from a self-heal whose notice names
+  its entry for a box or a key, an admin's taken and a notice naming the server refusing nothing,
+  backlog 0.221 (a), `KEY_EPOCH_NOT_CURRENT`, the closed head of h, its
   coverage), the gap fill (`NOT_A_GAP`, one per sender and epoch, a link-only sender), the old-head
   fetch (a token matching V_e only, read-only, `KEYRING_HEAD_NOT_FOUND`, a head from before the
   floor), the clear fields of member, role, device and revocation entries stored and served, a
@@ -5556,15 +10383,25 @@ The signed log head stays for later, with roster head codes (14.6).
   not n + 1 refused; a format entry whose `min` is not one above the one before refused; pinned
   writes refused with 503 `NOT_DURABLE` while the standby list is empty and accepted once it is set,
   other writes accepted in both, the triggers refusing `UPDATE` and `DELETE` but the cascade of a
-  whole project's or account's deletion, and `PINNED_WRITES_FROZEN` while the freeze row is set;
+  whole project's or account's deletion, and `PINNED_WRITES_FROZEN` while the freeze row is set,
+  a manifested project's listed write and a first manifest's commit refused with both while a
+  project with no manifest takes its row writes (backlog 0.594 (b)); the TLA+ freeze model
+  (docs/research/tla/freeze.tla, `make tla`, not in this mirror; backlog 0.594), one project's
+  manifest history pinned by two devices, `wal_a` acknowledging and `wal_b` behind it, a crash
+  whose recovery reads one directory or both and freezes, the found tail applied only over an
+  unmoved manifest, and the emergency lever, its invariant that outside a freeze every pin is on the
+  server's chain (`ResumesUntouched`), **checked on 2026-12-19**: holding with the manifest a pinned
+  fact through a late tail and the lever (`fz-bc-lever`), violated as A4 stood (`fz-a-freeze`,
+  `fz-a-lever-both-dirs`), with the durability or the freeze half alone (`fz-b-freeze`,
+  `fz-c-lever`), and under IA1's restart residual (`fz-bc-residual`, backlog 33.40);
   two key changes staged on one project, the loser refused with
   `PROJECTS_MOVED` and a held write settled once at the winner's commit, and once at the last
   expiry when none commits;
 - a property test of the manifest tree (15.8.2) over random sequences of inserts and `rev`
   changes, a key change's rewrite of every entry included: the root a device updates entry by entry,
-  the root the server computes over its stored entries with a request's applied, and the root a
-  writer without a list computes from served ways all equal the root built from scratch over the
-  final set, whatever the order of inserts, and `count` equals the set's size; run three times, as
+  the root the server computes over its stored entries with a request's applied, and the root the
+  web writer computes over the whole list of its last sync with a 409's delta applied (backlog 0.588
+  (b)) all equal the root built from scratch over the final set, whatever the order of inserts, and `count` equals the set's size; run three times, as
   every randomized property test;
 - a property test over adversarial manifest schedules (15.8.2, review 2026-12-11): once a device
   holds a manifest pin, a manifest it refuses, none served, a list or delta it refuses, a manifest at
@@ -5572,23 +10409,319 @@ The signed log head stays for later, with roster head codes (14.6).
   with the unchecked rows flagged, never in the 15.7 fallback, so a server that serves a refused list
   hides no chosen row; a manifest at a higher verified epoch replaces a `mepoch` pinned under an
   older one, 2^63 - 1 included; only a device with no pin falls back to 15.7; a row of a listed
-  slot above or below its entry's `rev`, at its `rev` with another version hash or `fmt`, with no
-  entry, and an entry with no row each end in the same state with those rows flagged (backlog
-  0.144); and api tests for 409
+  slot above or below its entry's `rev`, at its `rev` with another `fmt`, with no entry, and an
+  entry with no row each end in the same state with those rows flagged (backlog 0.144), and a row at
+  its entry's `rev` and `fmt` with
+  another version hash and no `chain` served is unreadable, that row alone, the project's state
+  unchanged (backlog 0.589 (a)), but a row under a sealed entry whose version hash and stored bytes
+  both fail its MAC ending in the server-fault state (backlog 0.331 (d)), and one whose served
+  chain fails is unreadable and reported as "The report" says (`check_carried`,
+  `reported_carries`); and api tests for 409
   `STALE_MANIFEST` on a stale `expected_mepoch` and on a first manifest while one is stored, 409
   `ID_TAKEN` for a `history` id already listed, an entry for a row of an unlisted slot
   (`member-key`, `sig`, `roster-sealed`, `keyring`, `keyring-fill`) refused with 400
   `INVALID_PAYLOAD`, a first manifest that sets no id on a listed row that has none, or one on a row
   that has one (backlog 0.147 (a)), each request changing nothing, and a write of
   unlisted slots alone accepted with no manifest, the stored one unchanged (backlog 0.143);
+- for the decisions of 2026-12-22 (15.8.2, 15.9.5, backlog 0.566 (a'), 0.581 (f), 0.583 (c), 0.587
+  (c), 0.590 (d), 0.594 (b)): an api test that once the marks are emptied (an immediate shutdown of
+  the e2e database) every `listSince` and every 409 `STALE_MANIFEST` gets `list`, F is written
+  where no F row exists, and every delta after it is exact; a check that the nightly dump holds no
+  row of the marks table; api tests of the 400 to a `history` page at a p above the stored
+  `mepoch`, in a project with no manifest and below the F of the marks, and a device test that a
+  400 to a page followed by an accepted manifest at the same p is the fault (backlog 0.601 (a'));
+  api tests that a pending element's two lists ride
+  exactly when `listSince` is absent or below the `mepoch` at which it entered type 1, and a device
+  test that a device lacking them asks once with no `listSince` and refuses an answer without them;
+  a property test of the progress rule over hostile schedules bounded by n accounts, invented
+  changes faulting within three per account (backlog 0.620 (e)), and leaves, resets and a reset's
+  undo never, one account's included; and the
+  queue tests: a write refused `FORMAT_NEWER` held, listed and sent again, the update state shown
+  only on the device's own read of a manifest whose MAC holds or a v2 marker, and a listed write
+  refused `PINNED_WRITES_FROZEN` sent again after `Retry-After`, never listed as refused for good;
 - a property test that a self-heal never commits on a chain that does not complete, and that a
   device with no pinned head never takes a roster shorter than the newest rotation entry whose tag
   verifies;
+- for the window after a self-heal (15.8.2, backlog 0.210 to 0.213, 0.215, 0.222, 0.229): ProVerif
+  queries, on the model of 37.10 extended with the manifest, that a manifest a device accepts at the
+  current epoch was rebuilt by a holder of the anchor's key that accepted the anchor, or is flagged
+  provisional; that a confirmation a reader holding the anchor's key accepts, its record's tag
+  verifying, was made by a holder of that key that checked the copy under it, its pair not below the
+  confirmer's pin and floor at e_M, and neither of them above e_M from a manifest without this copy,
+  and the provisional set against it, so a member holding the current key alone, with the server,
+  cannot make such a reader accept a record for another set; that no reader that pinned an element
+  accepts its absence without its record in the chain; that from the F2b floor the writer the
+  element's history entry names signed its digest; a hostile holder of the anchor's key confirming
+  falsely in any case (15.7); that no ended instance gets a box at or after the entry that ends
+  it; and that the bound s refuses the anchor once an entry above it binds a higher one. A TLA+
+  model checked with TLC, since ProVerif checks traces and not progress: three members and five
+  epochs, members present, absent or hostile, with self-heals, switches, removals under their
+  freeze, rebuilds, re-anchors, nested provisional sets as pending elements, confirmations, leaves,
+  resets and deletions, rows only an absent member can open and gap fills, the safety rules of the
+  window as invariants, among them that the server clears an element only with the anchor key's
+  token, that every manifest it takes carries types 1 and 3 byte for byte, that every honest
+  provisional set passes a bridge's mirror check, its element's history row, the rows its request
+  writes and, when its writer restaged every claim, the rows it re-addressed being the only keys
+  that differ from the anchor's list, and that no honest bridge
+  reports a fault for a manifest it accepted (backlog 0.237), every window closing under weak
+  fairness of the present honest members when one of them is an account member, and every pending
+  element eventually confirmed or reported as a server fault while an honest member's device that
+  holds K_{e_M} and K_c and accepts the anchor is present, under weak fairness of that bridge,
+  whatever its pin and whatever listed rows it cannot open, a hostile or absent bridge blocking none,
+  checked to fail with the bridge required to hold every listed row's key and to hold as decided
+  (15.8.2, backlog 0.210 (ii'), 0.222 (c), 0.229 (b)). **Checked on 2026-12-19** by the window
+  model (docs/research/tla/window.tla, `make tla`, not in this mirror; backlog 0.360), with three
+  members, five epochs (four for liveness with two hostile), one or two hostile, present and absent members, self-heals, switches,
+  removals, rebuilds, re-anchors after T and at once, nested provisional sets, confirmations,
+  reports, gap fills and an absent member's rows: that every manifest the server takes carries
+  types 1 and 3, an element leaving type 1 only into type 3 (failing when the server takes a drop),
+  that the anchor every reader holding K_{e_M} accepts holds across each window, and that listed
+  writes wait while it is open, so no honest device MACs an unflagged manifest over a list it did
+  not verify (each failing under its mutation); every window closing (failing with no provisional
+  set after T, two hostile members holding the anchor's key alone) and every pending element
+  confirmed or reported, failing with the bridge required to hold every listed row's key. Still
+  owed on it: the server clearing an element only with the anchor key's token (no member without
+  that key confirms in the model), the mirror check and the no-false-report rule (bytes, pins and
+  floors are abstracted), and removals' freeze, leaves, resets and deletions. Property tests, run three times: the server's rebuild
+  check over random rows (non-members' rows carried, a member's row carried refused, junk carried,
+  every live row covered), the acceptance of the anchor over random runs of key changes in the
+  window and hidden rebuilds, several devices' stages with one winner, the parser of the manifest's
+  types 1 to 3 (order, lengths, n against the chain), types 1 and 3 carried byte for byte across
+  random runs of writes and key changes, the bridge's mirror check over random honest provisional
+  sets, removals' included and writers that restage every claim, passing every one, and failing
+  for one row added, dropped or moved outside those exceptions, the copy check over random pins and floors, the reader's
+  carried-chain check and report over random heads with gap markers, and a removal setting aside
+  junk, gap rows and rows below the previous `live` with their reseals, a rebuild that opened only
+  the kept copy naming no row read (backlog 0.222 (c), 0.223 (b), 0.231 (b), 0.232 (b));
+- for the window's anchor and its closer (15.8.2, 15.8.3, 15.10.4, backlog 0.252 (b), 0.278, 0.253
+  (b), 0.250 (a)): in the roster and manifest tests, a switch at m by H with a box to A that does
+  not open, H's rebuild at m and A's self-heal naming H's entry at m, A's commit carrying the
+  provisional set at m + 1 with no wait of T; the same with H's key change inside an open window;
+  under backlog 0.480 (a+K), a healer whose own box at e_M did not open or whose key failed
+  V_{e_M} writing P at once whatever its notice names, the server or another signer included, and
+  one whose box at e_M was not served (reasons 1 and 2) or opened waiting T; below the F2b floor, an anchor with an uncounted switch at e_M + 1 accepted and
+  an uncounted removal there refused as a withheld manifest; in the api tests, a provisional set in
+  the commit of a self-heal that opens the window taken, a removal's commit at rest carrying one
+  refused (both checked on the window model, backlog 0.360: no honest request refused, failing
+  when the server reads `key_epoch` before the commit, and no removal's commit at rest carrying P,
+  nor any element naming an anchor a reader refuses, failing when the server drops the removal
+  clause), and, once the rebuild is built, another
+  member's rebuild landing first and the closer's next listed write carrying its tombstones, taken
+  from a session of the closer's account only, refused from another account's and for a row of an
+  instance its entry does not close; C closing at m and going offline, B's rebuild winning and D
+  switching to m + 1, C's next listed write at m + 1 carrying its tombstones resealed under
+  K_{m+1}, same signature and version hash, taken, and the same tombstones sealed at m refused with
+  409 `KEY_EPOCH_NOT_CURRENT`; a tombstone whose row a re-joined account wrote again, or whose
+  stored `rev` moved, dropped without failing the request that carries it; on the device, the owed
+  set kept across a restart, a restore and a new session after a password change, and emptied once
+  C's own instance ends. On the TLA+ window model above: liveness that after any key
+  change with bad boxes listed writes resume within one honest sync, checked to fail with that
+  self-heal waiting T and with (ix) dropped (checked on 2026-12-19 as the invariant that every
+  honest self-heal's commit leaves the window closed, failing under both mutations as required, and
+  holding with one hostile member only: with two, h's switch opening the window and g's in it
+  moving the anchor, the healer's notice names h and not the anchor's signer g, so it waits T,
+  backlog 0.480; a trigger on the healer's own box at e_M holds there; that trigger, with the honest
+  server keeping the box at e_M, is the rule from backlog 0.480 (a+K) with 0.490 (i), decided
+  2026-12-22, the model's `OldBoxes = "kept"` standing for that store: `f2-two-hostile-anchor-box`,
+  `r1`, `r2` hold and `m10` fails as required, and `d1` and `d2` fail under the deletion it
+  replaces), and that every ended instance's rows end at its
+  closer's next listed write after its commit, under weak fairness of the closer, across a key
+  change between the closing commit and that write;
+- for the reseal's token and the unmapped tombstone (15.2, 15.10.6, 15.10.7, backlog 0.277 (a),
+  0.280 (a)): api tests that a reseal with K_c's token alone at an epoch whose verifier the server holds, or with a K_e token that matches no
+  previous verifier of e, is answered 409 `NOT_SET_ASIDE`, one with K_c's and K_e's taken once and
+  a second refused; on the device, the reseal sending both tokens; and a property test, run three
+  times, over random third-party tombstones, rosters and secrets held, that a reader shows the
+  server fault only where it holds the S that formed the `addr`, `Rejoined` wins over any mapping,
+  and an `Unmapped` tombstone moves nothing it shows and is checked again once that S arrives;
 - api tests for coverage (`BOXES_MISSING`, `BOX_KEY_UNKNOWN`, a key registered after the start),
   `BOX_KEY_UNKNOWN` returning the hashes, a rescue only at the current epoch and only to a
   registered, unburned key, a rescue to a key that has a box after its cannot-open notice, the
   notice itself (signed, one per device and epoch, at the current epoch only, for the sender's own
-  hash, a link-only sender with `fetch_secret`), and burned keys refused.
+  hash, a link-only sender with `fetch_secret`), and burned keys refused;
+- for the compromise flow and the staged commit (7.5, 15.8.2, 15.10.5, backlog 0.219 (a) + (d),
+  0.236 (c), 0.238 (a) + (r)): api tests that two sessions A and B of one account, A changing the
+  password, leave B's start answered 401 `UNAUTHENTICATED` and B's sign-in with the old password 401
+  `INVALID_CREDENTIALS`, A's start, parts and commit landing; that with a reset pending, from a
+  session signed in after its request, the flow's cancel under the age rule, then its password
+  change, start, parts and commit land, the commit without the cancel answered 403
+  `RESET_BLOCKS_KEY_CHANGE`, and a reset requested after the change refusing the commit but for a
+  session 72 hours older than the request or the recovery key; that two sessions of one account each
+  stage a different project and commit with no 410, both naming one project leaving the second
+  `PROJECTS_MOVED`, a deleted session's staged commit answered 410, and a compromise's follow-up
+  after a sibling's start still exempt; that a listed write between staging and commit refuses
+  nothing, a project refused for its own reason (a reset staling a window project's rebuild, a
+  moved epoch) is listed for a follow-up with the account part applied, and a switch's commit
+  carrying a manifest or a listed row outside an open window is refused with 400 and one carrying
+  none taken; on the device, the flow sending the password change before the start and the commit
+  proved with the new password, a self-heal owed while its own staged commit owes follow-ups
+  waiting, and a staged rebuild discarded by no start. A TLA+ model checked with TLC, beside the
+  window model above: an owner process (cancel, change, drain, start, stage, commit) and a thief
+  process holding a session and writing listed rows at any step, with liveness "the compromise
+  commit lands" and "the account part lands" under weak fairness of the owner only, checked to fail
+  as written before and to hold now, and the safety that no start, part or commit is accepted from a
+  session created before the last password change but the changer's; in a second configuration the
+  thief also holds the password, where only that safety is checked, a thief changing the password
+  first being the residual of 7.5; two devices of one account with automatic key changes, liveness "every owed key change
+  commits". A ProVerif query that every manifest a device accepts after a switch was MACed under K_m
+  by a holder of K_m or is an anchor MACed under K_n. Property tests, run three times: random
+  interleavings of sign-ins, password changes and starts across sessions, the server never taking a
+  start from a deleted session; random commits with concurrent writes and moves, the server setting
+  aside exactly the projects refused for their own reason;
+- for the roster decisions of 2026-12-17 (15.8.3, 15.8.4, 15.10.4, 15.2, backlog 37.76 (c), 37.78
+  (f) + (g), 37.79 (c'), 37.80 (c), 0.224 (b), 0.233 (a), 0.234 (c)): property tests, run three
+  times, over random roster histories of leaves, removals, reported resets, re-joins by vouch and by
+  link and closing key changes, that a non-removal listing never ends an instance nor moves a role,
+  that an instance ends only by its own `leave`, an admin's removal or its account's new instance,
+  never making that new instance or its voucher heir, that the walk's waiting set equals a model's
+  and every closing entry lists it whole, that no box key is registered twice, and that the server's
+  marked rows are exactly the live rows an account wrote in an earlier membership while it holds a
+  later one; ProVerif queries, on the model of 37.10, that a hostile member with the server ends no
+  instance and gains no role by a listing, that a closing tombstone in the address form counts
+  against no row of another account nor of a live instance, and that no third-party tombstone counts
+  against an entry other than the instance's first closer; TLA+ liveness, on the model above, that
+  every re-join by an invitation or a link lands, the sole member's commit included, and every
+  closing key change commits, with a gap at a gone account's row and a re-joiner that never syncs;
+  and api tests for 409 `ENTRY_MISMATCH` on a closing entry that leaves a waiting instance out, on a
+  member entry naming a registered box key, and on a box key copied from another live instance, a
+  join accepted with the account's earlier rows marked, a rebuild carrying a marked row, and the
+  account's first-sync write clearing the mark;
+- for the roster decisions of 2026-12-17 written on branch spec.decisions11a (8.4, 15.8.3, 15.8.4,
+  15.10.4, backlog 37.94 (b), 37.95 (b), 37.96 (i), 37.97 (a), 37.98 (s), 37.99 (c) + (d) + (v),
+  37.100 (e), 37.101 (a), 37.102 (b), 37.103): property tests, run three times, over random roster
+  histories with suspensions, lifts, re-entries by vouch and by link and removals, that no entry
+  signed under a suspended instance's keys counts but its `leave` and its lift, that no join tag
+  ends another key's running instance while another account holds a live one, but under the key of
+  the account's last instance to hold admin, that no box goes to an instance whose tag the boxing
+  device did not check nor a counted rotation entry above it attests, and that a removal's end never
+  regains; ProVerif queries, on the model of 37.10, that no K_m goes to a box key whose join tag no
+  honest holder checked, against a server alone (checked on 2026-12-19, model `a` above), and that a holder of K_e with the server ends no
+  shared project's instance by a join tag; api tests for 409 `ENTRY_MISMATCH` on a suspended
+  instance's vouch, `role`, `device` and rotation entries, on a lift of an account recorded as reset,
+  on a join-tag re-entry under a new key in a project with two account members, on a `join epoch`
+  other than `key_epoch` and on a member's switch listing a live instance the server did not report
+  gone (a reported reset's listing taken), and for 403 `PROJECT_KEY_ROTATED` on a join-tag entry with
+  K_n's token after a commit to m, a held join dropped at that commit; and e2e web specs for the
+  "Reset, waiting" member's Remove and "Also remove", the leave sheet naming an unsuspended
+  successor, the "Invite back" line and the expired link with "Ask for link";
+- for the decisions of 2026-12-18 written on branch spec.decisions12 (8.1, 15.8.2, 15.8.3, 15.10.4,
+  backlog 0.296 (c), 37.104 (b), 37.106 (a), 37.113 (d), 37.122 (a), 37.128 (e)): property tests,
+  run three times, over random roster histories with removals and link joins from the floor, that
+  every join tag an honest server appends names the epoch the walk numbers at its position, and
+  over below-floor schedules with withheld manifests, that no anchor a device accepts is below its
+  keyring head's `live`; api tests for a self-heal that leaves out a join-tag instance of its gap
+  run taken and one that leaves out any other box refused with 409 `BOXES_MISSING`, for a lift with
+  no token taken and refused for an account recorded as reset, and for 409 `ENTRY_MISMATCH` on a
+  member entry starting a new instance under a suspended instance's key and on a join-tag entry
+  below the F2b floor; and the ProVerif query of 37.10 that no K_m goes to a box key whose join tag
+  no honest holder checked, with the self-heal's exemption (checked on 2026-12-19 by model `a`
+  above with a self-heal over the join's epoch, the exemption, a server's rule, changing no box);
+- for the decisions of 2026-12-18 written on branch spec.decisions13 (15.5.1, 15.8.2, 15.8.3,
+  15.10.4, 15.10.6, backlog 0.292 (b), 0.307 (a'), 0.311 (d), 0.312 (b'), 37.105 (c), 37.114 (e),
+  37.120 (c), 37.123 (d), 37.127 (b)): property tests, run three times, over random carried chains
+  with reseals and re-addressing, that no honest run reports a carry and every carry of a row at a
+  listed key at or above its carrier's previous `live` is reported (backlog 0.315 (c)), and that every entry an honest rebuilder carries is
+  on the set-aside list or at a recorded gap-run epoch; api tests for a reseal at an epoch with no
+  verifier taken with K_c's token and one at an epoch with a verifier still refused without K_e's,
+  for `format {2}` by an admin or a non-admin account member taken once no v1 row of the converted slots is
+  left and refused before, for a compromise commit boxing its own new keys taken, for a lift and a
+  same-key return after a reset's undo taken, a listing of the undone account's earlier instance
+  refused and of the instance the reset's keys started taken, for a revoke of a suspended instance
+  taken and that instance's lift then refused for an account recorded as reset, and for the kept
+  chains of a staged rebuild over a gap-run row and a set-aside row, none kept for a row at a
+  listed epoch, each dropped at a write or on leaving the list; and an e2e web spec for the locked-out
+  member's line and export;
+- for the decisions of 2026-12-18 written on branch spec.decisions14 (15.2.1, 15.5, 15.5.1, 15.8.2,
+  15.8.3, 15.10.2, 15.10.4, 15.10.6, backlog 0.313 (b), 0.314 (d), 0.315 (c), 0.316 (a), 0.319 (d),
+  0.320 (a), 0.322 (c), 0.323 (c), 0.324 (e), 0.330 (b), 0.331 (d), 37.133 (a)): api tests for a
+  restaging that leaves a stored tag unstaged refused, one dropping type 2 without the token of the
+  key of type 2's s refused and with it taken, a rebuild applying a pair or an `addr` other than its
+  key change's staged list refused and a non-admin's or a link-only device's applying it taken, a
+  claim write in the window answered 409 `PROJECT_ROTATING`, a plain staged rewrite in a manifested
+  project refused without a manifest at m and taken with one, `format {2}` by an unsuspended
+  link-only device taken, the conversion naming a junk row set aside then taken and a v2 row named
+  set aside refused, a set-aside v1 row's conversion taken and the row off the list, a v1 reseal of
+  it refused with 409 `FORMAT_NEWER`, and a first manifest with a sealed entry taken, the next
+  switch of a fresh device without K_n after a removal from n boxing the joiner at n taken; and
+  property tests, run three times, that every claim tag a rebuild stores below the F2b floor is one
+  an admin staged or the stored one, that the v1 set of the checked slots only shrinks after the
+  first v2 row, and over random carried chains with two removals and a fill that no honest re-carry
+  is reported;
+- for the decisions of 2026-12-18 written on branch spec.decisions15 (15.2.1, 15.6, 15.8.2, 15.10.6,
+  backlog 0.350 (c), 0.351 (a), 0.355): api tests for a provisional set applying a kept list without
+  a token of its own taken on the commit's token, one lacking it and carrying type 2 beside a kept
+  list refused 400 `PROVISIONAL_FORM`, a key change staging none dropping a kept list and a
+  non-admin's confirmation after it carrying type 2 taken, a request applying a list at an epoch
+  above its own refused 400 `INVALID_PAYLOAD`, a removal by an admin while a list is kept mapping
+  through it with no token taken, its tags stored `restaged` and the list dropped, one by an admin
+  whose device applies none sending the clearing form taken and the list dropped, a removal by an
+  admin with every other tag `unmapped` and no token taken and the same by a non-admin, or with one
+  mapped pair and no kept list, refused 400 `PROVISIONAL_FORM`; a property test, run three times, over random kept lists that applying one
+  without the claims' key gives the tags and addresses the key's holder gives; and a TLA+ invariant
+  beside the ones above, that after any removal no claim tag is under a secret the removed member
+  holds, under a removal that cannot map, with and without a kept list;
+- for the decisions of 2026-12-19 written on branch spec.decisions16 (15.6, 15.8.2, 15.10.9, backlog
+  0.355 (a), 0.356 (b), 0.361 (d)): api tests for a key change's commit whose staged pairs carry no
+  `k` taken, a rebuild applying the list with each `k` taken, and a committer's pair whose `addr`
+  does not recompute refused 400 `INVALID_PAYLOAD` at that rebuild, the window held until the next
+  key change drops the list; and device and library tests (a client decision, no server form) for
+  the owed key change: after a compromise switch with a verified `revoke` whose list a self-heal
+  dropped, made by a holder of type 2's key at its next sync, an admin's plain staged rewrite and a
+  member's forward switch after the cap, each dropping type 2; none while a list is kept at the
+  current epoch; and the same key change made after a staged pair's recompute fails or its rebuild
+  gets 400, below the F2b floor a non-admin only reporting;
+- for the decisions of 2026-12-22 written on branch spec.decisions22c (7.5, 8.5, 15.2, 15.2.1, 15.5,
+  15.8.2, 15.8.3, 15.9.5, 15.10.4, 15.10.6, 15.10.9, backlog 37.68 (d), 0.470 (i), 0.187 (a'),
+  0.214 (a), 0.480 (a+K), 0.490 (i), 0.500 (c''), 0.370 (a), 0.396 (i), 0.390 (b), 0.380 (a) and
+  (c), 25.68 (a)): a library test that a link-only device holding an `anon_member_id` for the
+  project draws another device id, and an api test that the honest server refuses a genesis naming
+  or omitting a `u8(2)` `member_ref`, an `anonymous_project_members` row neither named nor omitted,
+  400 `INVALID_PAYLOAD`, the reader refusing it as malformed (backlog 0.642 (a)); api tests that a creation in the
+  three membership slots carrying its own tag write is taken from an account whose row held a
+  `restaged` tag, one with none refused 409 `CLAIM_NOT_OWN`, one whose riding write is refused
+  409 `IDENTITY_RESTAGED`, one whose riding write meets `IDENTITY_TAKEN` keeping that code, a build
+  below F2b answered `FORMAT_NEWER` first, and a stale offline device's creation, queued before a
+  removal restaged its tag, carrying the own tag write computed at send time and taken, and queue tests
+  that both codes keep the entry, sent again at a later sync, never listed as refused for good,
+  the project's entries about other rows passing it; the conversion staging's api tests of
+  section 16; a library test of `heal_commit` that a healer whose box at e_M did not open, or whose
+  key failed V_{e_M}, writes P at once whoever its notice names, and none for reasons 1 and 2 nor
+  for a healer whose box key was registered after e_M, which waits T, and
+  api tests that from the F2b floor the honest server keeps each recipient's box at e_M across
+  later commits, serves it with e_M's entry, and drops it once a manifest above e_M is stored or
+  its key burns; api tests that a switch and a removal after a self-heal over a link join's epoch,
+  the join's first counted rotation entry above being that self-heal, are taken without that
+  join's box, and an ordinary missing box still refused 409 `BOXES_MISSING`, with the TLA+ join
+  model's `j14`, `j15` and `j16` kept in `make tla`; library tests that a reseal under a sealed
+  entry holding against the kept copy is read, one whose version hash or copy differs reported as
+  "the server or the resealer" and the copy read, one without the copy's key shown unchecked and
+  never a server fault, and that a rebuild carries a set-aside row, opened or not, until its
+  reseal holds and MACs it only then; device and library tests that the owed key change is made
+  after a plain switch or a self-heal whose commit staged none left type 2 at the current epoch,
+  window closed and no list kept, and none while the window is open or a list is kept; the device
+  and api tests of 0.380 in section 16; and api tests that the first move of the master key from
+  `amk_epoch` 0 reseals the pending invitation copies the rotation set serves, clears one that
+  does not open and every copy of a rotation whose field is absent, the latter still landing, a
+  rotation carrying the field refused `ROTATION_INCOMPLETE` when another device wrote a copy after
+  the set's fetch, and that a retired generation's restore brings the copies back, none whose
+  invitation is gone;
+- for the decisions of 2026-12-22 written on branch spec.decisions22e: api tests that a stage is
+  found by the hash of its `stage` alone, refused 410 from another session or none, two stages of
+  one session standing side by side and the first landing ending the other, and no `stage` stored
+  in clear (backlog 0.597 (c')); api tests that an epoch-0 password change, a compromise
+  rotation's one request and a reset request without the three identity fields get 400
+  `CLIENT_OUTDATED` on an account with an identity key and land on one without, and that a first
+  identity-key write is refused 403 `RESET_BLOCKS_KEY_CHANGE` while such a reset is pending
+  (0.602 (b+)); api tests of 409 `IDENTITY_KEY_STORED` to a second first write, 400
+  `SIGNATURE_INVALID` to a `keys_sig` that does not verify, and a reset's undo and a restore
+  bringing back the key, wrap and `keys_sig`, the CHECK refusing a row with one of the three
+  (0.604); device tests that a recovery whose master key's gap record says `gap`, or on a device
+  that opened a marked wrap, writes its wrap marked and rotates before any other write, and api
+  tests that the record has one length and is copied with the generation (0.605); the
+  conversion's 409 `ENTRY_MISMATCH` with the ids, a set-aside participant row not counting
+  (0.640, 0.641); and api tests that a write with a `sig` on an unsigned slot, a signed slot's v2
+  pair without one, a `sig` marked on one half or at another epoch get 400 `INVALID_PAYLOAD`, and
+  that the `sig` is served where it is stored (0.680).
 
 ### 15.11 Composite signatures (built, no caller yet)
 
@@ -5684,8 +10817,9 @@ the escrow wrap and link (15.3), the canonical JSON of the notation, the device'
 the extension map (15.5.2), `k_manifest`, the manifest's entries, tree, ways and pin (15.8.2), the
 version hash of a version with no `sig` pair with `k_pin` (15.4.1), the identity key, device
 certificate, account keys and account format entry (15.8.1, 9.2, 15.5.1), one roster entry of each
-kind with the box-key record and the confirmation and join tags (15.8.3, 15.5.1) and the signature
-pair (15.4.1), all from code no build calls yet; those owed
+kind with the box-key record and the confirmation and join tags (15.8.3, 15.5.1), the signature
+pair (15.4.1), five decisions of 2026-12-14 (15.2.1, 15.8.2, 15.4.1, 15.8.3) and the provisional
+set's types (15.8.2, 15.2.1), all from code no build calls yet; those owed
 for 15.1 to 15.8 and for 15.10 are listed at the end.
 
 **v1 pair** (`stored_ciphertext_still_opens`). Key `[0x07; 32]`. The plaintext is the JSON string
@@ -5754,7 +10888,8 @@ SHA-256(ephemeral || kemCt || nonce || ct) = En87WjuyLSiVoWSs++KCKQsjpihTgLRFKCM
 **Typed wraps** (`stored_typed_wraps_still_open`). Wrapping key `[0x07; 32]` in every case; project
 `00000000-0000-0000-0000-000000000001`, account `00000000-0000-0000-0000-000000000002`. Each pair
 opens as the key `[0x09; 32]`, through its own function only: the escrow row does not open as a
-private key, and the `amk` wrap does not open for epoch 2.
+private key, the `amk` wrap does not open for epoch 2, and the `amh` wrap, the length of the `amk`
+one, opens through `open_amh` only, never `open_amk` (7.5).
 
 ```
 escrow       ct = 4EgoMjw6glRbGcADHVhU/+gkku6+Ro3JrxFUK4ecPoK87ID40NRoeEdXiUN6rTVR19oKvdoR+/6BRCthI2t7AfKMthCFwp4uyCx42Z56WHj00aPcMZNP7T0dj/XUgjGesMRunQvZ4Utq5+LxnRoBsPwmb7nCn2t6zrEGMa1BOB1kTX1llg==
@@ -5763,6 +10898,8 @@ account-sk   ct = +MWeqSq7YI3bZMMAl+ZXBjKMk0aW+M+MYBBtt3dFPiKtB2XfqD+ZPLNfdv55Bs
              iv = FsvOOstyX/DDggzcFwNVBpUDFtLPcPSI
 amk, epoch 1 ct = xb/BOCpqw2zNvrInTfvUJN770eHJN7SE98Cz01p0zsPkrd48l/t4CMlPM8//LhXJzfOAzz5ag3fY+Nkla1CB9MwsQHyRxdcOnBQbQzdBgYXU1I0680R05ks0btwlDTWSBeAjGwWFgO/AKqghWLGVYGx83BDmvLUqsL7wnS9n6fKs1AceHs8UcO0B484=
              iv = j9A9HhA57ntuS+Sx2HGUo9NoU44KFcsg
+amh, epoch 1 ct = 1FOI9UDLNDvAWB+TSGafj0MWI88oHaOXdwkaQ9zDroBoVTkqwVSrVO/F/DnP2yGHQ7trT5uoOtysvwCdigypak8KLAPCU+J5g1AFKl0JkRY8F3TOFt7pqTrPRnzcBkjfjGx3hiERzfyKamp/vhfAJNOlSSOXzCmbboExhuMgaPextcS6lPEt4i6opUk=
+             iv = fGZvv6W+c1Vf/9bhAr/p+c9RWp+SS+Go
 amk-recovery ct = /K2Bfcg8Dm4DBQsep1jzC8TsTQkV+qRQydmDeU20SpjdSObcaNBqTlNrEFJ3jAlg7wBqUPDoDzKcu7fXYjYEYL3L+OTPKSVbpr+74vU1kYflNDcLjbgJLurDvlHakh4Bp6t4D7F0EtsDN3QmyjM6M0qnOWIkO/ua/npw8h1Fr5/wmkX7OeSI2Qukfg==
              iv = b+9DTnEXIF3segtubW/ohw6O1nVTqp9n
 ```
@@ -5880,7 +11017,8 @@ as `aad` builds it. Project `00000000-0000-0000-0000-000000000001` at epoch 1 in
 names an account id; participant `00000000-0000-0000-0000-00000000000b`; expense `00000000-0000-0000-0000-00000000000a`; `rev` 1 wherever
 the table has one. The ids the inputs of this section fix nowhere are chosen here: rule
 `00000000-0000-0000-0000-000000000010`, history entry `00000000-0000-0000-0000-000000000011`, friend request
-`00000000-0000-0000-0000-000000000012` and `roster_hash` `[0x1f; 32]`. `sig` names the expense at `rev` 1;
+`00000000-0000-0000-0000-000000000012`, the `invite-copy` invitee the account above, and
+`roster_hash` `[0x1f; 32]`. `sig` names the expense at `rev` 1;
 `keyring` is the head of epoch 2 of the 15.10 vectors (a 0, no `prev`, `live` 0), the Keyring AAD
 those vectors owed; `keyring-fill` is the gap fill of epoch 2 sealed under the key of epoch 4 (15.10
 "A gap fill"); `escrow` wraps the key of epoch 2; `amk` is at `amk_epoch` 1. The `participant` and
@@ -5909,6 +11047,7 @@ preferences     = 00000016636f756e7465642f76322f707265666572656e6365730000000800
 payment-methods = 0000001a636f756e7465642f76322f7061796d656e742d6d6574686f6473000000080000000000000001
 friend-label    = 00000017636f756e7465642f76322f667269656e642d6c6162656c0000001000000000000000000000000000000012
 friend-pins     = 00000016636f756e7465642f76322f667269656e642d70696e73000000080000000000000001
+invite-copy     = 00000016636f756e7465642f76322f696e766974652d636f70790000001000000000000000000000000000000001000000100000000000000000000000000000000c
 recovery-record = 0000001a636f756e7465642f76322f7265636f766572792d7265636f7264000000080000000000000001
 device-list     = 00000016636f756e7465642f76322f6465766963652d6c697374000000080000000000000001
 amk             = 0000000e636f756e7465642f76322f616d6b000000100000000000000000000000000000000c0000000400000001
@@ -5956,6 +11095,35 @@ The pair above read for epoch 1 is refused at step 7; its plaintext sealed with 
 read for epoch 1 is refused at step 8, its `epoch` 2 not the AAD's. The plaintext, AAD and `ct` were
 also computed with Node.js's OpenSSL (`chacha20-poly1305` after an HChaCha20 written for the check)
 and match.
+
+**An invitation's preselected participant** (15.2, 15.2.1, backlog 25.64;
+`the_invitation_plaintext_with_a_participant_matches_its_known_answer` in
+[`friends_service.rs`](packages/ui/src/friends/friends_service.rs), `the_copy_matches_its_known_answer`
+in [`invite_participant.rs`](packages/ui/src/friends/invite_participant.rs)). The box plaintext of
+project `00000000-0000-0000-0000-000000000001` from account `00000000-0000-0000-0000-000000000002` to
+`00000000-0000-0000-0000-000000000003` with key `[0x09; 32]`, preselecting participant
+`00000000-0000-0000-0000-00000000000b` (260 bytes; without a participant the key is absent):
+
+```
+{"use":"invite","project":"00000000-0000-0000-0000-000000000001","from":"00000000-0000-0000-0000-000000000002","to":"00000000-0000-0000-0000-000000000003","key":"CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk","participant":"00000000-0000-0000-0000-00000000000b"}
+```
+
+The sender's copy of that participant in the `invite-copy` slot, project
+`00000000-0000-0000-0000-000000000001`, invitee `00000000-0000-0000-0000-00000000000c` (backlog
+25.69 (b): no invitation id), under the master key `[0x07; 32]`, nonce `[0x05; 24]`, its AAD
+the `invite-copy` row above, plaintext `{"participant":"00000000-0000-0000-0000-00000000000b"}` (54
+bytes), as the column stores it (nonce, commitment, ciphertext; 126 bytes), in standard base64:
+
+```
+BQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFTLIF1721Rui5N47w8aizdFdaIFT1oH0ht3NRGJjWYIKKmAWMbwOgTLIOx32TuYLqHdVpRdRoDUaLfLaQfq2WV2kj2i0ktObmBbzMnnzH/7TuBaHznXDco2hayIo6/dvs0H0WNOhP
+```
+
+`open_copy` gives the participant back, and nothing under another project, invitee or master key
+(`the_copy_opens_only_for_its_project_and_invitee`), nor beside another invitee of the same project
+(`a_copy_sealed_for_one_invitee_does_not_open_beside_another_of_the_same_project`); a copy naming the
+all-zero id, a non-canonical form or none opens to nothing. The box plaintext, the AAD and the
+stored bytes were also computed with Node.js's OpenSSL (`chacha20-poly1305` after an HChaCha20
+written for the check) and match.
 
 **Link** (15.3, 15.5.1; `a_link_takes_min_in_plain_decimal_only`). The link of `[0x09; 32]` is
 `CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk`. `link_candidate` takes it with `min` 1 and with the
@@ -6012,9 +11180,11 @@ notation allows no sign, and 2^53 for `rev` and `mepoch`, whose binary range is 
 refused: `at` 0 to 2^53 - 1, `interval` 1 to 2^32 - 1, `ends.value` 0 to 2^32 - 1, `next` 0 to
 2^32 - 1, `target.rev` 1 to 2^53 - 1. Refused: a UUID in upper case, the nil UUID, braced, as a URN
 or without hyphens; `b64url` `__4=`, `__5` and `//4`; `b64` `//4` and `//5=`; the dates `2026-1-08`
-and `2026-02-30`. Read against the layout of a participant, `{"name":<string>,"removed":true?,"ext":[...]?}`:
-`removed` before `name`, `name` missing, a key `eid`, `ext` before `removed`, and `ext` where the
-layout does not list it, each refused; `null` where a string goes and `false` where `true` goes are
+and `2026-02-30`. Read against the layout of a participant as it stood before backlog 0.175 (d),
+`{"name":<string>,"removed":true?,"ext":[...]?}`: `removed` before `name`, `name` missing, a key
+`eid`, `ext` before `removed`, and `ext` where the layout does not list it, each refused (against
+`{"name":<string>,"ext":[...]?}`, a `removed` key there refused, pinned below in "The removed set
+and the payment-method copy"); `null` where a string goes and `false` where `true` goes are
 values of another type. An object keyed by ids, and a list of ids, out of order or with an id twice,
 refused. Padding (backlog 37.42 (b)): the participant `{"name":"Alice"}`, 16 bytes, padded by
 `pad_json` to 256 reads through `read_padded`, and `read` refuses it as whitespace; padded to 16
@@ -6122,12 +11292,23 @@ their M_u (backlog 0.146 (a)), which `check_rev` and `check_once` take as they t
 `a_path_and_an_absent_match_their_known_answer`, `an_update_moves_the_root_and_its_delta_rebuilds_it`,
 `a_list_with_another_root_or_count_is_refused`, `the_manifest_bytes_and_mac_match_their_known_answer`,
 `a_device_pins_epoch_mepoch_and_mac`, `a_refusal_after_a_pin_is_a_server_fault`,
-`only_five_slots_are_listed`, `a_write_carries_one_entry_for_each_listed_row_it_writes_and_no_other`,
+`eight_slots_are_listed`, `a_membership_entry_names_addr_alone_and_matches_its_known_answers`,
+`a_write_carries_one_entry_for_each_listed_row_it_writes_and_no_other`,
 `a_row_is_checked_against_its_entry`, `malformed_entries_and_ways_are_refused` and the property tests
 `the_root_does_not_depend_on_the_order_of_insertion`, `any_flipped_bit_of_a_listed_entry_or_a_way_is_refused`
 and `a_delta_applied_equals_the_list_rebuilt` in [`v2_manifest.rs`](packages/ui/src/v2_manifest.rs),
-which no build calls yet). Project 1, epoch 2 with the key `[0x09; 32]` and its `k_manifest` above.
-The entries, whose version hashes are inputs chosen as in "Revision" but for the v1 expense, whose
+which no build calls yet; `k_entry_matches_its_known_answer` there, with `k_entry` in
+[`v2_claims.rs`](packages/ui/src/v2_claims.rs)). Project 1, epoch 2 with the key `[0x09; 32]` and its
+`k_manifest` above, s 2, the epoch of the project's first manifest, so S is S_2 of "Claims under
+type 2" below and every entry MACs under its `k_entry` (backlog 0.163 (c), 0.172 (e)):
+
+```
+S_2                              = 97571f4f08b91c43fe43a640f97e118acc58951bc78fdce58bb5ce440422cd21
+k_entry of S_2                   = dff7be14d6e002af6ba426ffa1c5f963ae6266868c145689bcb054567b67dd5d
+```
+
+It differs from S_2 and from `k_manifest`; a row checked under `k_manifest` or under the
+`k_entry` of the key of epoch 1 is refused. The entries, whose version hashes are inputs chosen as in "Revision" but for the v1 expense, whose
 hash is that of its M_u above:
 
 - `project`: `rev` 1, hash `[0xa1; 32]`, `fmt` 2;
@@ -6141,45 +11322,56 @@ hash is that of its M_u above:
 
 ```
 root, no entry (empty)           = e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
-the project entry                = 0000000770726f6a656374000000080000000000000001000000208e0ed50e50da415e9d6fbcf251184558c66b2e5fe5150dc840beff55631ed34c000000020002
-root, the project entry alone    = 2c2d78bada8ae4dfd8a5ef4c2f28d93e32c8d7d565968e125e624b5c5eeff9c2
-the participant entry            = 0000000b7061727469636970616e74000000100000000000000000000000000000000b00000008000000000000000100000020f37b236e1014850264f2b3184b083f030fd21591bfe248a440a73ffcc3899730000000020002
-root, project and participant    = 5b6b28dca72a62f3a2884c5eca1f73f1839510856bf3e6cb8fddf1a280a2249a
+the project entry                = 0000000770726f6a65637400000008000000000000000100000020033d8c1e912399f8660c3effac78a682848a023504ec5866b622476258723aab000000020002
+root, the project entry alone    = 1446ce6311619229db8286ef15a5ab9c31840d4a25657dd803b9c897219f1966
+the participant entry            = 0000000b7061727469636970616e74000000100000000000000000000000000000000b0000000800000000000000010000002037949ccf253ea83c87dd61fa9ce929f10986fdd524193ee274aeb718773ba430000000020002
+root, project and participant    = 6f6acadfb00dba6ec49b3a718b9232efcd8d39db0f5ab53748359d6e28614605
 ```
 
 The six as a whole list, ascending by `key`, each `key` then its entry:
 
 ```
 2ec5aced7f0fdaebe693558394938d1550dca4f3afb531c711e048448749a207
-  00000007657870656e7365000000100000000000000000000000000000000a00000008000000000000000100000020415f4e1e2177b5c1726bd55de679c7ddd40d444d65f7c63acf7e0c4fab2c948a000000020001
+  00000007657870656e7365000000100000000000000000000000000000000a00000008000000000000000100000020e77c73c152a183c13bf45b74b24f7818ea456357a8a6eebc5be33f752336d1ec000000020001
 7b98aba7b7f3d6441b562174d883d44c33e8d7bb4c25c3256609f3068cc71b92
-  0000000472756c65000000100000000000000000000000000000001100000008000000000000000100000020097bfb39e13a3e4fcefc82aa381bdaa1ce669ff5cffdec2ca37e5e8a100e9737000000020002
+  0000000472756c650000001000000000000000000000000000000011000000080000000000000001000000206d622a555a9f8ca67627cc4a7f8eb644fe9574793ce6eaa58a3bd6463b7024c7000000020002
 ae7f2ee5ae534bf4403cd388c53d4e2b53ef1ca8b47fa6448e2ca15ea89108d4
-  00000007657870656e7365000000100000000000000000000000000000001300000008000000000000000100000020fe71d985c8b332ae31014f87708abb1acbdaeb688d22e7a57c6cd0a127d2837e000000020002
+  00000007657870656e7365000000100000000000000000000000000000001300000008000000000000000100000020bb08612d634a838934b06d65d2a1b5a899f042a74d37a7ed0b61192988e21910000000020002
 ae8c19ffe2b5c03ea29cc6831de9bc4ea1204122d934724636eab010ed9b9c43
-  00000007686973746f72790000001000000000000000000000000000000010000000202e587b30048b8fa835046712c66d1518986d6ffb0ab62ef7b4de4af180f7802d000000020002
+  00000007686973746f7279000000100000000000000000000000000000001000000020e97ea41e01798c2edf5c836d4935a17fdb9e4c348cab5fc5aa41e142df3869cd000000020002
 d0e39b00ef365cbc89477b3324e7bb46317c7fe7e6598ded10071a977b3d8464
-  0000000770726f6a656374000000080000000000000001000000208e0ed50e50da415e9d6fbcf251184558c66b2e5fe5150dc840beff55631ed34c000000020002
+  0000000770726f6a65637400000008000000000000000100000020033d8c1e912399f8660c3effac78a682848a023504ec5866b622476258723aab000000020002
 e39bd2d93bc537c0b41a7fd378caebc8a03021addf2dab91c6735b89e7da3505
-  0000000b7061727469636970616e74000000100000000000000000000000000000000b00000008000000000000000100000020f37b236e1014850264f2b3184b083f030fd21591bfe248a440a73ffcc3899730000000020002
+  0000000b7061727469636970616e74000000100000000000000000000000000000000b0000000800000000000000010000002037949ccf253ea83c87dd61fa9ce929f10986fdd524193ee274aeb718773ba430000000020002
 ```
 
 ```
-root of the six                  = 272e87750917f9ca06b1b179645338a79266cf2cd247c27a75990576958dd72c
+root of the six                  = ef81e04f52c597d59d8b57ac500369cecc97838b9e2e89f395d0441044f818df
 manifest, mepoch 1, count 6, empty ext
   = 00000013636f756e7465642f76322f6d616e696665737400000010000000000000000000000000000000010000000400
-    00000200000008000000000000000100000008000000000000000600000020272e87750917f9ca06b1b179645338a792
-    66cf2cd247c27a75990576958dd72c00000000
-mac                              = 7ce50b026232be793f351eba2cbf972a8025484e6945fe99f4c6a9e2de43d50c
+    000002000000040000000200000008000000000000000100000008000000000000000600000020ef81e04f52c597d59d
+    8b57ac500369cecc97838b9e2e89f395d0441044f818df00000000
+mac                              = cfecf4136f346a0c47083b8d0149d4935bd83c636fa84719be47c1109983a4e7
+```
+
+The same at epoch 3 with s 2, a key change that kept the secret, so e comes before s in the bytes,
+MACed under the `k_manifest` of the key `[0x23; 32]` of epoch 3:
+
+```
+manifest, e 3, s 2, mepoch 1, count 6, empty ext
+  = 00000013636f756e7465642f76322f6d616e696665737400000010000000000000000000000000000000010000000400
+    000003000000040000000200000008000000000000000100000008000000000000000600000020ef81e04f52c597d59d
+    8b57ac500369cecc97838b9e2e89f395d0441044f818df00000000
+mac                              = ffe5e41aacc2b67f30d2eb9a6478ed66b67e38ba4f0d28c3b0c0b7511d7d4e7d
 ```
 
 The `path` to the v1 expense, at depth 2:
 
 ```
 0000005500000007657870656e7365000000100000000000000000000000000000000a00000008000000000000000100
-000020415f4e1e2177b5c1726bd55de679c7ddd40d444d65f7c63acf7e0c4fab2c948a00000002000100000040974329
-1f8d03bf312a251321de6e867fb85a63583d407a1d798568d7956c50a86892b65535f9e5b9bb64dadd9a75a40a2b6388
-36492a23317485588153d47be8
+000020e77c73c152a183c13bf45b74b24f7818ea456357a8a6eebc5be33f752336d1ec00000002000100000040c0e463
+2a9f67d2909e3f1034aa90a39154d882e71c2af7a673d5aaee9f5a66e26487178c5619d72854bbee1c34a398dc90813b
+e2984cae18c2daccfd798e74ea
 ```
 
 Asked as the `path` of expense `00000000-0000-0000-0000-000000000014`, whose `key` is
@@ -6189,11 +11381,11 @@ Asked as the `path` of expense `00000000-0000-0000-0000-000000000014`, whose `ke
 `ad7902833bb8a99ec737c786cb1f31355de78b8c1146fd2e347b8a6a11b513b5`, ends in an `empty` subtree at depth 7, under the two keys that share `ae`:
 
 ```
-00000000000000e0868fedf9fcf1e56bdd5b5eec13f3148b55913bfe4690c2c4c41cea2a791f4babc25543763793dff2
-19ae58ced99ee975b5f5c0371441333953fd081e0b92cdb2e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934c
+00000000000000e031515cc2a49285be1a0e41c6ef167207d4cf7912e66970e3a3840596aeaa8393b201ba8830da8c65
+9ac6b1a90d6839c8bb9609cdaf731c6d3b3c6daf9bed749ee3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934c
 a495991b7852b855e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855e3b0c44298fc1c14
 9afbf4c8996fb92427ae41e4649b934ca495991b7852b855e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934c
-a495991b7852b855a46dc16113680eea82d514c06145dd119da1facb666bb431da1f248e59bcee9f
+a495991b7852b855e22ea22c07da0162554788d9f96f20e23ad80189e789d8e9cfe3c22351aade9a
 ```
 
 It is refused as a `path`, as an `absent` against the root after the update below, and as the
@@ -6201,13 +11393,13 @@ It is refused as a `path`, as an `absent` against the root after the update belo
 `rev` 2 with hash `[0xb2; 32]`:
 
 ```
-the participant entry at rev 2   = 0000000b7061727469636970616e74000000100000000000000000000000000000000b00000008000000000000000200000020b87b637ae0a41f1b090d6dbf3885fded40f2699e780450977e442d04596b26cd000000020002
-root after                       = 7f1fe1af6135aef3948b745b8d8bbb765566f1c133b291fa0e9ae6b928133ab8
+the participant entry at rev 2   = 0000000b7061727469636970616e74000000100000000000000000000000000000000b000000080000000000000002000000207a268bb30efba8feaa58858083c4f5826fec9af8539b43a77a15839d7302da3d000000020002
+root after                       = 3a54b6a211ab38b2c609766ba2fee1d8fa318d10b50d6f20a4e877ac848b1986
 manifest, mepoch 2, count 6
   = 00000013636f756e7465642f76322f6d616e696665737400000010000000000000000000000000000000010000000400
-    000002000000080000000000000002000000080000000000000006000000207f1fe1af6135aef3948b745b8d8bbb7655
-    66f1c133b291fa0e9ae6b928133ab800000000
-mac                              = c28c71b62e5c63bb1648310d346e4fe2c366142c45d3058e4758545e6a9a5473
+    0000020000000400000002000000080000000000000002000000080000000000000006000000203a54b6a211ab38b2c6
+    09766ba2fee1d8fa318d10b50d6f20a4e877ac848b198600000000
+mac                              = f0ddd7fbd541f127530048c3643a6a4186e525bbac49ca7ac8a9af377366d585
 ```
 
 The delta of that one entry, applied to the list of mepoch 1, gives the list of mepoch 2; an empty
@@ -6217,32 +11409,106 @@ them against `count` 6, a list with one entry twice (`Twice`), two entries swapp
 order, an entry with a byte after it or one short, an id of 15 bytes or nil, `rev` 0 outside a v1
 rule, `rev` 2^63, a 31-byte MAC, a 1-byte `fmt` or `fmt` 0, a `history` entry with a `rev` field, a
 `project` entry with an id, an entry in an unlisted slot (`member-key`, `sig`, `roster-sealed`,
-`keyring`, `keyring-fill`, an account slot) or in `claim-label`, `payment-copy` or `badge-copy`,
-which `v2_manifest.rs` lists once backlog 0.152 fixes their entries' ids (0.145 (b)), and a
+`keyring`, `keyring-fill`, an account slot), and a
 way whose siblings are not a multiple of 32 bytes or number more than 256. A v1 rule's entry takes `rev` 0.
 The pin, a device at epoch 2: no pin takes (2, 1, `mac`); the same again is the same; mepoch 2 is
 pinned in its place; mepoch 1 after it a rollback; another manifest at (2, 1) with a valid MAC a
 fork; a pin (1, 2^63 - 1) gives way to (2, 1); a flipped bit of `mac`, or a MAC under the key of
 epoch 1, refused; another project refused; at epoch 1 the device waits; at epoch 3 the manifest of
-epoch 2 is refused; `mepoch` 0 or 2^63 and a truncated `ext` are malformed, while an `ext` of type 1,
-flags 0 is read, and one of type 1, flags 1, is accepted, its effect left to 15.5.2. With type 1,
+epoch 2 is refused; `mepoch` 0 or 2^63 and a truncated `ext` are malformed, while an `ext` of type 4,
+flags 0 is read, and one of type 4, flags 1, is accepted, its effect left to 15.5.2 (type 4, as types
+1 to 3 are the provisional set's since backlog 0.222 (c), "A provisional set" below). With type 4,
 flags 2 at (2, 2), MACed under the key of epoch 2, the manifest is refused as hidden by a newer
 writer (`Newer`, "update the app") with no pin and with the pin (2, 1); the same with its MAC
 flipped or under the key of epoch 1, below a pin (2, 3), at (2, 2) against another pinned `mac`, or
 for another project, is refused as before, a server fault on a pinned device (backlog 37.48 (a);
 `a_manifest_hidden_by_a_newer_writer_asks_for_an_update_only_once_its_mac_and_pin_hold`). Any other
-refusal with no pin reads the rows as 15.7 says; with a pin it is the server fault. A write that converts the v1 expense to `rev` 2 at `fmt` 2, writes a claim label and
+refusal with no pin reads the rows as 15.7 says; with a pin it is the server fault. A write that converts the v1 expense to `rev` 2 at `fmt` 2, writes a member key and
 creates the history entry carries exactly the two entries, in either order; missing one, adding
-the project's, naming the expense twice, at `rev` 3 or at `fmt` 1, refused. A row at its entry's `rev`,
+the project's, naming the expense twice, at `rev` 3 or at `fmt` 1, refused. The same write with a
+claim label at the `addr` below carries three, the claim label's under that `addr`; one naming the
+entity id `00000000-0000-0000-0000-00000000000b` in its place, or another `addr`, is refused. A row at its entry's `rev`,
 `fmt` and hash holds; any one of them changed, or no entry, is a server fault. Every value above
 was also computed with Node.js's OpenSSL by an implementation of its own, the tree built as T(S, d)
 over sets rather than from the sorted list, and the ways checked there too, and matches. The
 property tests run 512 cases each: the root equals T(S, d) for any order and any insertion one
 entry at a time; any one flipped bit of a listed entry or of a way is refused; a delta applied
-equals the list rebuilt. Built around what is open: an entry with no row is left to the caller until
-a `history` read of 500 rows is settled (0.148).
+equals the list rebuilt. A delta across a rebuild (15.8.2, backlog 0.173 (d), 0.358;
+`a_marked_whole_list_across_a_rebuild_replaces_the_kept_list` and
+`a_device_that_sees_s_change_asks_for_the_whole_list`): the six above and three membership entries
+(`claim-label`, `payment-copy`, `badge-copy`, `rev` 1, hashes `[0xc1; 32]` to `[0xc3; 32]`) at the
+`addr` of participant `...0b` and account `...17` under S_2, kept, then rebuilt at epoch 3, s 3,
+under the key `[0x23; 32]`, every entry MACed again under its `k_entry` and the three at their
+`addr` under S_3: the whole list, marked, replaces the kept nine and holds; the same bytes merged
+as a delta keep the three old addresses and are refused for their count, as is a marked list one
+entry short, and the kept list against the rebuilt manifest is refused for its root; a refused
+answer leaves the kept tree as it was. A device keeping the list of s 2 asks for the whole list
+once it accepts a manifest of s 3, as one keeping none does; one whose s is unchanged asks for the
+delta since its kept `mepoch`. No value above moves. An entry with no row is left to the caller until the paged `history` read
+of backlog 0.148 (b) is built. The manifest's bytes carry `field(u32_be(s))` after `e` (15.8.2,
+backlog 0.172 (e)), and a manifest that differs only in s has another `mac`. Every value from the
+entries on was also computed from these formulas by
+[`scripts/v2-vectors.mjs`](scripts/v2-vectors.mjs) (group `manifest`), the v1 expense's hash from
+its M_u, the ways descending T(S, d).
 Every entry here names an entity id: a v1 row that has none takes one in the request that writes the
 project's first manifest (backlog 0.147 (a)), a step of the v2 write path, owed with it.
+
+**The membership slots' entries** (15.8.2, backlog 0.152 (b) widened, 0.158 (a), 0.177 (a), 0.182
+(b); `a_membership_entry_names_addr_alone_and_matches_its_known_answers` and
+`eight_slots_are_listed` in [`v2_manifest.rs`](packages/ui/src/v2_manifest.rs), which no build calls
+yet). Each names one id, `addr`, 32 bytes, and has a `rev`: `addr` of (E, f) under S_2, the
+participant `00000000-0000-0000-0000-00000000000b`, account `00000000-0000-0000-0000-000000000017` and
+the S of the key `[0x09; 32]` of epoch 2 ("Claims" below), `c70a0a4a54c14fbc9121ef274481993e06c2a57d514639f201d34fa0f66f3e33`.
+`rev` 1, `fmt` 2, hashes `[0xc1; 32]`, `[0xc2; 32]` and `[0xc3; 32]`, MACed, as the six above, under
+the `k_entry` of S_2; each `key` then its entry:
+
+```
+claim-label   e04ab0b6db1ce50cda35c0a61d8fcc07792e3ac56fcc3985ab97a68fc3539d71
+  0000000b636c61696d2d6c6162656c00000020c70a0a4a54c14fbc9121ef274481993e06c2a57d514639f201d34fa0f66f3e33000000080000000000000001000000202907f3f4ea75110d2f905dc089cd6201b9302980859e727b1cdfd59bea075c00000000020002
+payment-copy  78b9ff8ce5769a0312cf443d2649de41e8700d467370b1b2751e7983000349b1
+  0000000c7061796d656e742d636f707900000020c70a0a4a54c14fbc9121ef274481993e06c2a57d514639f201d34fa0f66f3e3300000008000000000000000100000020e4b01058688555eb670564b44f460d638f78cfe0c1f60749a704c3b94f1cd80c000000020002
+badge-copy    154f5668b1645176b65a9f982d49c155b3143e165a51b07523c2dc8b0c54399d
+  0000000a62616467652d636f707900000020c70a0a4a54c14fbc9121ef274481993e06c2a57d514639f201d34fa0f66f3e33000000080000000000000001000000202019f5adc4673db49348a8399fa104b47c505611f473c1cc61f3916018c80423000000020002
+root of the six and the three = db75a7631ec23f0a0180a49dff6288ec071819593420ab32290e3c591669496f
+```
+
+Refused as malformed, in each of the three slots: an entity id of 16 bytes in place of `addr`, two
+ids, a 31-byte `addr`, an all-zero `addr` (as a nil entity id, backlog 0.152), no `rev` field, `rev` 0 (at `fmt` 1 too), no id; and an `addr` in an
+entity-id slot. The entries, their keys and the root of the nine were also computed with Node.js's
+OpenSSL by [`scripts/v2-vectors.mjs`](scripts/v2-vectors.mjs) (group "membership entries"), its tree
+built as T(S, d) over sets, which gives the root of the six above too, and match.
+
+**The update state** (15.8.2, backlog 37.62 (a), 37.64 (ii) (c); `the_update_state_matches_its_known_answers`,
+`the_update_state_sticks_until_a_manifest_at_or_above_its_floor_is_accepted` and
+`a_refusal_in_the_update_state_adds_the_server_fault_beside_update_the_app` in
+[`v2_manifest.rs`](packages/ui/src/v2_manifest.rs), which no build calls yet). Project 1, epoch 2,
+s 2, the six entries and their root above, `count` 6. The manifest at (2, 2) with the `ext` of type 4,
+flags 2 and an empty value (type 1 until backlog 0.222 (c) defined it), and the MACs of it, of the same at (2, 2) with an empty `ext` and of the
+same at (2, 3) with an empty `ext`:
+
+```
+manifest, mepoch 2, ext 00040200000000
+  = 00000013636f756e7465642f76322f6d616e696665737400000010000000000000000000000000000000010000000400
+    000002000000040000000200000008000000000000000200000008000000000000000600000020ef81e04f52c597d59d
+    8b57ac500369cecc97838b9e2e89f395d0441044f818df0000000700040200000000
+mac, the hidden one at (2, 2)    = 0e183186081d8b801126dfcdec82fb68a6609f8bcffa370321740a9eff578740
+mac, another at (2, 2)           = 07b937ab00a3323f27b4607d1525aa357db7463c46943e0831d9aefda4e8d03d
+mac, at (2, 3)                   = 5cf974cfcf9855196103694b4a0b40404f58c4b9f88ec193ed8a545fa1b58603
+```
+
+A device pinned at (2, 1) with `mac` above is served the hidden manifest: refused as `Newer`, its
+floor (2, 2) with the hidden one's `mac` and its `ext` (backlog 0.247), and "update the app" shown. With that floor, the manifest at (2, 1) served again is a rollback and
+the other at (2, 2) a fork, each a server fault shown beside "update the app"
+(`UpdateAppAndServerFault`), so neither ends the state; the hidden one again is
+`Newer` again ("update the app" alone); the one at (2, 3) is accepted and pinned, ending the state, after which the hidden one
+is a rollback. A device holding that floor and no pin, served the hidden manifest with its `mac`'s
+first byte flipped (`0f183186...`), refuses it as `Mac`, a server fault shown beside "update the
+app", the rows unchanged, as the update state left them (with that floor alone, as 15.7 says with
+no pin); every other refusal with the floor is the
+same, with a pin and without; with a pin and no floor it is the plain server fault, with neither
+the rows read as 15.7 says (backlog 37.64 (ii) (c)). Each value above was also computed with Node.js's OpenSSL (`hkdfSync` with an empty
+salt for `k_manifest`, `createHmac`; [`scripts/v2-vectors.mjs`](scripts/v2-vectors.mjs), group
+`update state`), the MAC at (2, 1) above with it, and matches.
 
 **Payload shapes** (15.2.1; `the_row_payloads_match_their_known_answers`,
 `the_account_payloads_match_their_known_answers`, `payloads_refused_each_by_the_reader`,
@@ -6279,7 +11545,8 @@ The history entry `updated` naming that expense at `rev` 2 with `changed` `["nam
 The tombstone is `{"deleted":true}` in 256 bytes, from `write_expense` and `write_rule` alike, and
 the participant `{"name":"Alice"}` of "v2 pair" above is `write_participant`'s. The account
 structures, for account c `00000000-0000-0000-0000-00000000000c` with master key `[0x07; 32]`, the
-identity key from the seed `[0x12; 32]` and the recovery key `[0x1a; 32]`, each signature with
+identity key from the seed `[0x12; 32]`, the recovery key `[0x1a; 32]` and the new one `[0x20; 32]` a
+compromise rotation makes (backlog 0.553 (v)), each signature with
 ML-DSA's `rnd` `[0x13; 32]`; large values by their SHA-256, everything in hex:
 
 ```
@@ -6287,6 +11554,7 @@ seed_P, project 1                    = 82218eac834db87dd97b963eb683eb6ff66ff54f0
 pcert, 4,056 bytes, empty ext        = SHA-256 b029988cdf772f585e5c2a9d634a6e10e638a3dc0b4ec32d21048aefd943235e
 pcert_sig                            = SHA-256 5ea89a24f64be76309aa01535784d5e7ae4f53d1a21f9c498465504638f53d88
 c_P of rpk_0, project 1              = 400d42b097ac029d9baae356cb3d65b3b245f5b7316e740a067816808a898a2a
+c_P of the new key's rpk_0           = be24deb61c3dded6594fd928f4de2eb44c7836f7f7439e15108ad27624af9b96
 sealed, the sealed part's hash       = 1904c0f4402f266c9fc014daf49a8de89e87f7b27499b51e1c75a414941ebf3d
 verifier_hash                        = 139e51b81797b13fc0e8bac45a6c46bb9d76697951de0095a6ea6fa8dec645ef
 S, 2,089 bytes                       = SHA-256 adf371a00618f6789743944da7d5ff8332acf5942036d71447c9993bc82dc946
@@ -6322,7 +11590,9 @@ entry in a share's `ext` does the same, and flags 1 there makes `money` read-onl
 device holding a tombstone at `rev` 3 with version hash `[0xa3; 32]` reads a version at `rev` 4, or
 one whose `parent` is `[0xa3; 32]`, as unreadable (`after_tombstone`); the participant, project and
 history readers refuse `{"deleted":true}`, and the expense and rule readers `{"deleted":false}` and a
-tombstone with any other key. With `"ext":[{"type":1,"flags":0,"value":"AQ"}]` last in the project's
+tombstone with any other key but an `ext` last, whose vectors follow ("The tombstone's `ext`",
+backlog 37.54 (b)); 0.151 (b), which made the three membership slots' tombstone not terminal, is
+pinned in "Tombstones of the membership slots" below. With `"ext":[{"type":1,"flags":0,"value":"AQ"}]` last in the project's
 `name`, in a `budgets` and in a category entry of each form, in the rule's first payer entry and its
 `payers`, in `ends`, the schedule's `rule` and `schedule`, and in the history entry's `target`, each
 row reads and is written back byte for byte (backlog 37.44 (c)); flags 2 in a side entry hides
@@ -6344,12 +11614,82 @@ account plaintexts and `sealed` were also computed with Node.js and match, and b
 the three signatures verify there (ML-DSA-65 with the label as its context, Ed25519 over M'); S with
 generation 1 verifies under neither.
 
+**The tombstone's `ext`** (15.2.1, backlog 37.54 (b); `the_tombstone_with_an_ext_matches_its_known_answer`
+and `a_tombstone_may_end_with_an_ext_of_flags_0_only` in [`v2_shapes.rs`](packages/ui/src/v2_shapes.rs),
+which no build calls yet). The tombstone with one entry of type 1, flags 0 and the value `[0x01]`,
+`write_expense`'s and `write_rule`'s output alike, padded to 256 bytes:
+
+```
+{"deleted":true,"ext":[{"type":1,"flags":0,"value":"AQ"}]}
+```
+
+```
+the tombstone, padded            = SHA-256 af45afebf907970034407fe30e88c5fefaa776acb35abd674657c8004a516a82
+```
+
+Sealed as a v2 pair in the `expense` slot and opened, the expense and rule readers read it as a
+tombstone carrying that entry and write it back byte for byte; the participant reader refuses it
+(`UnknownKey`). Refused by the expense and rule readers: the same with `ext` before `deleted`
+(`UnknownKey`), and with flags 1 or 2 (`Range`), whose read-only or hidden effect on a deletion no
+rule defines; the writers refuse flags 1 and 2 too. The padded bytes and their SHA-256 were also
+computed with Node.js and match.
+
+**The removed set and the payment-method copy** (15.2.1, 15.4, backlog 0.175 (d), 0.176 (d);
+`the_removed_set_is_a_strictly_ascending_list_after_default_shares`,
+`a_v1_removed_moves_into_the_project_payloads_set`, `a_participant_carries_no_removed_key`,
+`a_payment_copy_names_its_source_rev_and_carries_no_shared_flag`, `a_payment_copy_is_padded_within_the_cap`
+and the property test `a_written_payment_copy_reads_back` in [`v2_shapes.rs`](packages/ui/src/v2_shapes.rs),
+`read_padded_within` in [`v2_json.rs`](packages/ui/src/v2_json.rs), which no build calls yet). The
+project of "Payload shapes" with participants b and d removed, `write_project`'s output, padded to
+512 bytes:
+
+```
+{"name":{"name":"Trip"},"currency":"EUR","status":"ongoing","defaultShares":{"00000000-0000-0000-0000-00000000000b":2},"removed":["00000000-0000-0000-0000-00000000000b","00000000-0000-0000-0000-00000000000d"],"claimTagSecret":"HBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBw"}
+```
+
+It is what `convert_participants` gives from three v1 participant rows, d's `{"name":"Bob","removed":true}`
+with `eid`, `slot` and an unknown key, e's `{"name":"Erin"}` and b's `{"name":"Alice","removed":true}`
+in that order: each participant written `{"name":<its name>}`, every other v1 key dropped, the set
+strictly ascending; with no participant removed the project is the 256-byte one above, no
+`removed` key. A hide and a restore (`Project::set_removed`) write the set alone, in any order, to
+the same bytes. Refused by the reader: the set out of order or with an id twice (`Order`), empty
+(`Empty`), an id in upper case (`Form`), `"removed":true` (`Type`) and the set before
+`defaultShares` (`KeyOrder`); a participant with `"removed":true`, before or after `name` or
+after its `ext`, or with `eid` (`UnknownKey`), its `ext` before `name` (`KeyOrder`) and no `name`
+(`MissingKey`). The payment-method copy of a `payment-methods` blob at `rev` 3 holding an IBAN
+labelled `Main` and a PayPal address with an empty label, both shared, and an unshared IBAN, as
+`derive_payment_copy` derives it and `write_payment_copy` writes it, padded to 256 bytes:
+
+```
+{"methods":[{"kind":"iban","value":"FR7630006000011234567890189","label":"Main"},{"kind":"paypal","value":"alice@example.org"}],"sourceRev":3}
+```
+
+```
+the project with the removed set, padded = SHA-256 16a306abf6efb8e17ce9e432535df9a0b72f2b0897ad81428444a76765913de4
+the payment-method copy, padded          = SHA-256 c6025edec06969a498ef7dde433511b37f7960bfccede2fa07408401fc6a0a09
+```
+
+Sealed as a v2 pair in `payment-copy` and opened, it reads back; its write sends `sourceRev` 3 in
+clear (`clear_source_rev`), the tombstone `{"deleted":true}`, which the copy reader reads and
+writes in 256 bytes, none. A blob with no method shared derives that tombstone only over a live
+copy row (an unsharing, 15.8.2) and nothing in a project with none, so no tombstone is written
+where no copy was. `sourceRev` 1 and 2^53 - 1 read; refused: 0 and 2^53 (`Range`), as a
+string (`Type`), missing (`MissingKey`), a method with `"shared":true`, a key `rev` beside it and
+a tombstone carrying `sourceRev` (`UnknownKey`), and a label `""` (`Empty`); `methods` may be
+empty. Padded within the cap (5.3), the top bucket `floor(32768 / 4) * 3 - 16` = 24,560 bytes: a
+copy whose JSON is 256, 257, 16,384, 16,385, 24,560 or 24,561 bytes is padded to 256, 512, 16,384,
+24,560, 24,560 and 24,561 (none added), and each read only at that length, `pad_json`'s power of two
+and one byte more or less refused (`Padding`). The two JSON texts, their padded SHA-256, the
+derivation and the padded lengths were also computed with Node.js and match.
+
 **Identity key** (15.8.1, 9.2, 15.5.1; `the_identity_key_matches_its_known_answers`,
 `the_account_format_entry_matches_its_known_answer`, `identity_wraps_refused`,
-`certificates_refused`, `a_friend_code_is_26_base32_characters_of_its_128_bits_in_groups_of_five`, `the_friend_qr_carries_both_full_digests_sorted` and the property
+`certificates_refused`, `a_friend_code_is_26_base32_characters_of_its_128_bits_in_groups_of_five`, `the_friend_qr_carries_both_full_digests_sorted`, `a_friend_qr_is_all_in_the_qr_alphanumeric_set`,
+`friend_qrs_refused` and the property
 tests `a_certificate_with_any_one_bit_flipped_is_refused`,
-`an_account_structure_with_any_one_bit_flipped_is_refused` and
-`an_identity_wrap_with_any_one_byte_changed_is_refused` in
+`an_account_structure_with_any_one_bit_flipped_is_refused`,
+`an_identity_wrap_with_any_one_byte_changed_is_refused` and
+`a_friend_qr_reads_back_any_sorted_pair_of_digests` in
 [`v2_identity.rs`](packages/ui/src/v2_identity.rs), which no build calls yet). Account c
 `00000000-0000-0000-0000-00000000000c`, its identity key from the seed `[0x12; 32]`, master key
 `[0x07; 32]`, project 1, device seed `[0x14; 32]`, every signature with `rnd` `[0x13; 32]` through
@@ -6375,7 +11715,9 @@ keys_stmt, 1,275 bytes                  = SHA-256 aded8a9ea4d89007e7c5bbae147eb0
 keys_sig                                = SHA-256 ebcd5349a7895e9c37e3c0cafec8d684dbf0b12f981ada143612f0a93802297d
 friend code                             = CIQAL-B5AUI-VCPTS-R33MJ-WGF2Y4
 friend code of f, seed [0x30; 32]       = TZU6I-G24DJ-FMWGC-5EQDE-BYLB7E
-QR of c and f, either friend's row      = counted-fc1:EiAFh6CiKifOUd7Ymxi6x9PBhqiQLZ1-wjL5X0adXaCeaeQbXBpKyxhdJAZA4WH5kxeYWFJA2K1l2C6w5uFUFA
+digest(c)                               = 12200587a0a22a27ce51ded89b18bac7d3c186a8902d9d7ec232f95f469d5da0
+digest(f)                               = 9e69e41b5c1a4acb185d240640e161f9931798585240d8ad65d82eb0e6e15414
+friend QR of c and f, 115 characters    = COUNTED-FC1:CIQALB5AUIVCPTSR33MJWGF2Y7J4DBVISAWZ27WCGL4V6RU5LWQJ42PEDNOBUSWLDBOSIBSA4FQ7TEYXTBMFEQGYVVS5QLVQ43QVIFA
 account format entry F, format 2        = 00000019636f756e7465642f76322f6163636f756e742d666f726d6174000000100000000000000000000000000000000c00000002000200000000
 its signature, context format           = SHA-256 c400904b44bf7df8238d07f8c14691d70a2ce007019ff97a4a1418f4e59421d8
 ```
@@ -6383,7 +11725,16 @@ its signature, context format           = SHA-256 c400904b44bf7df8238d07f8c14691
 `pcert` is that of "Payload shapes", signed under `project-identity`; `cert` under `identity` by
 the project identity key, `keys_stmt` under `account-keys` by the identity key. The friend code is
 the first 16 bytes of its digest in RFC 4648 base32 without padding, grouped 5-5-5-5-6 with
-hyphens (backlog 37.49 (b)). The wrap sealed by `seal_slot` in the
+hyphens (backlog 37.49 (b)). The QR of c and f is `COUNTED-FC1:` and the RFC 4648 base32 of
+digest(c) || digest(f), c's digest being the smaller, without padding (9.2, backlog 37.56 (b)); it
+replaces the `counted-fc1:` and `b64url` form pinned on 2026-12-13, whose 64 bytes it carries
+unchanged. Every character of it, and of the QR of c with the keys of the seeds `[0x00; 32]` to
+`[0x1f; 32]`, is in the QR alphanumeric set. It is refused with its last character `B` or `H` (a
+non-zero pad bit, `Padding`), with its digests swapped (`Order`), and (`Form`) in lower case,
+whole or in part, with a `0`, `1` or `8`, one character short or long, with `=` padding, a
+leading space or a trailing newline, with the prefix `COUNTED-FC2:`, without its colon or its prefix,
+empty, and in its withdrawn `counted-fc1:` form. The QR and the two friend codes were also
+computed with Node.js from the two digests and match. The wrap sealed by `seal_slot` in the
 `identity-key` slot under the master key opens; it is refused under `[0x08; 32]` (commitment), for
 account e (AEAD) and as a v1 pair (marker), and its plaintext is refused with its keys out of order,
 an unknown or repeated key, the account in upper case or null, `use` `account-sk`, a `key` whose
@@ -6422,26 +11773,31 @@ each kind, walked as a whole:
   `[0x2c; 32]` (the heads and `box_hash` stand in for those of 15.10), by c's device key, with the
   confirmation tag under `[0x09; 32]` as its trailer;
 - 6 `revoke`: c's project identity key replaced by the key of the seed `[0x18; 32]`, which signs it,
-  both device `cert_hash`es ascending, box key 0, generation 0, `c_P` next that of `rpk_1`, with the
+  both device `cert_hash`es ascending, box key 0, generation 0, `c_P` next that of `rpk_0` of the new recovery key `[0x20; 32]` (backlog 0.553 (v)), with the
   trailer of `rpk_0` and its signature over E under `rsk_0` (15.8.4).
 
 ```
 kind      E bytes  SHA-256 of E                                                      SHA-256 of sig                                                    roster_hash
 genesis   7,572    24ad8e68c590b9953bb185fc6f6092847d0fd63eec32d07232eba594921f1e37  927d72ead14f937d734213bbf82e9285b5481afc56feb2abd4f0b7ffe078415c  cef9698fa1b4526f1eb21e4301748dd1e9c62572376aeab98d6e01da94bb9601
-member    3,426    83fe70c224f1a68e2e5a0b4a1093e4393260a471be5b6601d8fc8db02efa7ee9  fe745cc8ee77d7d27a0c653b21aee629a6691e5f7c680d9a5c58f588532dbc65  e2eb7aaa3c81f753d1214741cd4470da3f74c7170c9b694af26e7d0807b32752
-format    142      01f880d010d134abfc8f39c6a64120c8497c780eb4571127a88f83c3b270c1be  c70c97149afe64828588f2425a0559606e103d8a10ea05704fc913a25c6a34e5  443ecc60e8f322786c3d43dd217718ea6b2b34164d527fca54101c5718fb1713
-device    7,527    12b5e27b2ceea65ca41a45e5e914cc8f4c47fd29ad07dd8c87ee1b2a0f1f3dd5  f1faf7c604a5b7dd63e7bb5cc9b2d61017e67daabe4e8ee1fb2fc1cb271366bf  0a7c9becf3b880c1f16010bd7617bd5124c74b5c22601e81f144c0119a7cf265
-role      160      d141a34bb3d61252403241556a6af522cbc006d9df6e5fbe45a629b8c51e1f0c  8df4306df4e03d1c07bf0bcfb3c64874b24a19f10fcb26eab4a4ed4c395fd88a  69e5a196b3740575de33511dd8d4ff3c78764b2e5b05826bbffcc8e71bad9989
-rotation  371      79691d35e21123b6e37aa0a1b5a93db38f642b1cbe35292dca1712e8cee7fa1f  b558c9480843c0189682ab3daaa0a4c3f8c7868378229354569e380fc80b324c  217e68c2e0c886fbbf84631aa5b00593bf542db11a17462a7d97231959e6eab7
-revoke    4,224    d6e64bb817229840ec850ee50e8bdead42c775e05ccd60fae89ca3a82b09c228  9fda74bde8cb2fbaba3047bd5ea4bb56de70f3b9b5b799123d92a15fe2e16850  41fabe13d5971bf93f0d6d3d813814937a4cf18ec0456b4a5f1e2c813b64d499
+member    3,430    3ab4a05b68da1b537dfe3c136bf9b67cdb84196a196ee3c2498ad9e6379f3039  1cf169ac8e49be07a2bd9aeb629d76d6dab5574e432916b628d10b5e4ae518b1  8ea3e238173ddd9342fb3ba0dfb6e5dc0118b47f31110d6b8d9a7ccef7e8af3c
+format    142      598e42e5dea7825616c898be675ab06b08bf7f424bbe40ddfe0c8210930e87a2  390f324c9b28f357afc2dd800cd39b840877079aeadb1bebeeff098f6ed08963  5ad40b95de9f81d173791c1c0f5425f183350ed8ce45528f2747b06426e3b446
+device    7,527    1ab7af58fdb4f96116165eb5f15deb93fd794785e8c5d966052f95f36aea687a  210d81c1b2602a660d88b786413126bd6a3118b5cebd62f04226aa83898d7088  4ffb6adb9091f858faf4f3c93a176e28478941bf8a3645d11424cf53e7af570f
+role      160      55b0be96053a0801856f5a6d5208fa06dea2d745eeb803591da662483aef57b8  19accea145eb31a8b7e660ee3d6444399e3d834682ce191e267ef80992d8e034  085ce4ebc4dbd57f28c0efa4c78a56190b3ea0507863b6b35ab3773227d33ad2
+rotation  371      348ae57340f91cad97431b0abd7717d975e88f59039b1d42ed6d9adad1e6e39d  764b336dc5305d4f1e27d1c2ee9f143aa9aca309a25b164e31346dfa1623f373  12d4b9e16556d1025980ffa57c62a57d5aacb2901078a4097862782062f72bc6
+revoke    4,224    3fb1615dcb444b9e230bb713f5f807bcd3384da278deb630fa6d620ac3004f42  cd5254cda1bbc2ad540c03ddb61974513a8353aacfb5668804d796632dcb9577  1759f90b1ec486888d230ea9f0b23c8dee1d9a1b9c0d21f11daf6ebb88de2263
 ```
 
 ```
-E of the format entry  = 00000018636f756e7465642f76322f726f737465722f666f726d6174000000100000000000000000000000000000000100000008000000000000000200000020e2eb7aaa3c81f753d1214741cd4470da3f74c7170c9b694af26e7d0807b3275200000020601d9804019ee6025fd62735b38b50d6f9ab9343666639f2752bdcc01bf5b5d000000002000200000000
-E of the role entry    = 00000016636f756e7465642f76322f726f737465722f726f6c650000001000000000000000000000000000000001000000080000000000000004000000200a7c9becf3b880c1f16010bd7617bd5124c74b5c22601e81f144c0119a7cf26500000020601d9804019ee6025fd62735b38b50d6f9ab9343666639f2752bdcc01bf5b5d000000011010000000000000000000000000000000e000000010200000000
-confirmation tag       = 4388a28b425c12d672f9ba11f4f8a46dbd8b680f0dc0b13b5bbead554d4da28e
-join tag, key [0x08; 32], over the member entry
-                       = b4ddb45dfeead43dbb885aeab0d14c59fa46c515f51acd2d722a9ba556021f2d
+E of the format entry  = 00000018636f756e7465642f76322f726f737465722f666f726d61740000001000000000000000000000000000000001000000080000000000000002000000208ea3e238173ddd9342fb3ba0dfb6e5dc0118b47f31110d6b8d9a7ccef7e8af3c00000020601d9804019ee6025fd62735b38b50d6f9ab9343666639f2752bdcc01bf5b5d000000002000200000000
+E of the role entry    = 00000016636f756e7465642f76322f726f737465722f726f6c650000001000000000000000000000000000000001000000080000000000000004000000204ffb6adb9091f858faf4f3c93a176e28478941bf8a3645d11424cf53e7af570f00000020601d9804019ee6025fd62735b38b50d6f9ab9343666639f2752bdcc01bf5b5d000000011010000000000000000000000000000000e000000010200000000
+confirmation tag       = 99fb15eadc5056b248ded34dbf01e8b4954f68a28fa5c1671b5275d225e712e4
+link join, c's member entry naming e = 1, 3,434 bytes
+                       = SHA-256 d35446a96f034553300ca9585ed9ac600b1b45e78ce9d7bce34a493a5b542701
+its signature          = SHA-256 8ffd5b07148b89d4267a0e660e34a691c51820b320085144151831af15aaf965
+its join tag, key [0x08; 32]
+                       = fb342a6f995856dcfd6b068f0fbf315cf402114d773a87c28f6a77915003311c
+its roster_hash, the tag as trailer
+                       = c6634fc0fde8fe1e7e1174f8a9505d3bdebfa12e9de4bbe706c54e3438e61bda
 box key 0, X25519      = 6602e3493237d4abb0e48bd0a5377d51757a893f31db3c9942db5959ad424d77
 box key 0, ML-KEM-768  = SHA-256 10b577340b51961af61185442667d3046475e0d5dcbae75fc33d999144f633ff
 box_key_hash           = 43182b49d218558774865238f33b0c9405882611c9a28229e425aba8b47eeab0
@@ -6453,28 +11809,50 @@ genesis instance of c  = 6ecba6b39bbcd5948029bcd71b3742a86d05427b476f6d3f4f17a01
 sealed                 = 1904c0f4402f266c9fc014daf49a8de89e87f7b27499b51e1c75a414941ebf3d
 ```
 
+**The join epoch** (backlog 37.99 (d), 37.108; `the_member_entry_names_its_join_epoch_after_its_vouch`,
+`the_confirmation_tag_binds_the_key_and_the_entry`): the member entry carries `field(join epoch)`
+between `field(vouch)` and `field(ext)` (15.8.3). In c's member entry above it starts at byte 3,422
+(from 0), right after the empty `field(vouch)`, as `00000000` since that entry carries no join tag,
+and the entry is 3,430 bytes; the link join above is the same entry naming e = 1, `00000004` then
+`00000001` at that byte, 3,434 bytes, signed by the same key, its join tag under `[0x08; 32]`, the
+key of epoch 1. Every member entry of this section and every `roster_hash` chained after one was
+re-pinned from the code on 2026-12-18 with that layout. `scripts/v2-vectors.mjs` recomputes with
+Node.js, and matches: the seven entries of the table, the format and role E, the confirmation tag,
+the link join and its tag, f's member entry carrying a vouch, the compromise commit's entries 7 to 9
+and the values of f's re-join chains it checked before ("A vouch replayed after a removal" but its
+unused vouch, the re-join under "Tombstones of the membership slots", "An older ender and an ended
+account's own versions"). The other values the layout moved, in "The rotation entry's field form",
+"An admin vouch after a demotion", the unused vouch, the first tables of "Tombstones of the
+membership slots", "A leave, its burn and the succession" and the "Forward epochs" chain, were
+recomputed with Node.js on 2026-12-18 and match, the "Forward epochs" table's four SHA-256 of E
+re-pinned then from E (backlog 37.125, 37.129).
+
 The sealed part is c's: salt `[0x1d; 32]`, name `Carol`, `pcert` and `pcert_sig` above, `rpk_0` at
 generation 0; sealed in `roster-sealed` under the key of epoch 1, `[0x08; 32]`, with the nonce
 `[0x05; 24]`, its `ct` is 21,919 characters of SHA-256
-`857ea80e06e262e85b7178b373c278dff744d117c7de9f065a50187cdf087864`; it opens there and not under the
+`1a14819ab4e9d073dc6fdc75471b1417882a2216cdafdc394519ef012afd2fb5`; it opens there and not under the
 `roster_hash` of another entry. Each entry reads back to its own bytes. The walk refuses an entry
 at a sequence other than the next, another `prev`, a signature by another key or under `identity`,
 a trailer on an entry that takes none, a member entry that starts an instance with neither vouch nor
 join tag, another signing key for a running instance or a role above its genesis membership, a
 `c_P` bound late without the recovery signing key, a format entry by a member while there is an
-admin, or with `min` other than one above the counting one, a role entry by a key with no instance
+admin (with `min` 2 by c, an unsuspended account member, taken since backlog 37.105 (c), and by an
+unsuspended link-only device since backlog 0.323 (c), the code still refusing it with `Role`, owed
+with backlog 37.105), or with `min` other than one above the
+counting one, a role entry by a key with no instance
 or for an account with none; the revocation with `c_P` of another generation, without its trailer,
 or signed by the key it replaces. After it, c's first device no longer counts and its signatures are
 refused at a later head, and the counting format is 1 again, its entry's signer revoked. The reader
-refuses an entry with a trailing byte, a list out of order, a `genesis` at sequence 1 or a member
+refuses an entry with a trailing byte, a list out of order (a genesis's memberships aside, in join order
+from backlog 37.67 (c2)), a `genesis` at sequence 1 or a member
 entry at 0, a switch with a notice, a rotation of kind 3, a removal without `claim_secret_hash` or
 without instances, a self-heal with its gap reversed or a notice of reason 7, an epoch above 2^31 -
 1, a role 3, a member reference of kind 3, `min` 0, a link-only member without `fetch` or an
 account with one, a signing key that does not parse, a `genesis` whose memberships and omitted
 accounts meet, and an unknown kind. A vouch counts when signed at a head of the chain by the device
 key of an account member there (any account member, backlog 37.50 (a)), for the
-member and project its entry names, with a role not below the entry's, an admin role only from an
-admin; it is refused for another member, from a key with no instance, at a head the chain does not
+member and project its entry names, with a role not below the entry's, a vouch stating admin only
+from an admin; it is refused for another member, from a key with no instance, at a head the chain does not
 hold, signed under `identity`, or with a join tag beside it, and a join by link is refused as admin.
 A vouch by c's first device at the head of entry 1 counts for an entry after entry 5 and not after
 the revocation at 6, and one by c's second device at the head of entry 3 the same; the first counts
@@ -6484,6 +11862,406 @@ signature or its trailer is refused, and in the rotation entry's tag fails the c
 vouch's own bytes are pinned below ("Forward epochs"), for an account f, since e's entry continues
 its genesis instance and carries none (backlog 37.53 (a)); the server's `ENTRY_MISMATCH` checks of a
 genesis stay owed with 15.10 below.
+
+**The rotation entry's field form** (15.8.2, 15.8.3, backlog 0.172 (e), 0.198 (a);
+`every_kind_reads_with_the_4_byte_form_of_its_last_field`, `the_4_byte_form_matches_its_known_answers`,
+`a_manifest_is_checked_against_the_s_its_epochs_entry_binds` and
+`a_projects_v1_form_entries_still_verify_after_its_first_manifest` in
+[`v2_roster.rs`](packages/ui/src/v2_roster.rs), with `Rotation::binds` there and `check_secret` in
+[`v2_manifest.rs`](packages/ui/src/v2_manifest.rs), which no build calls yet). The chain of "Roster
+entries" to s = 5, its switch to epoch 2 in the v1 form, then, as after a first manifest at epoch
+2, at 6 a switch from 2 to 3 carrying `u32_be(2)`, the kept s, and at 7 a removal of e's genesis
+instance from 3 to 4 with `live` 4 carrying `u32_be(4)`, both by c's first device with the heads
+and box of entry 5 and their confirmation tags under `[0x23; 32]` and `[0x24; 32]`:
+
+```
+entry              E bytes  SHA-256 of E                                                      SHA-256 of sig                                                    roster_hash
+6 switch, s 2      375      5cecc7c263d623251616de7600d42f8dd238ec33fb8ae1d7096345eb5b405a6a  c487fe1c0251055148d038941c4d5a7203038e4e2f77ebf928a7b5c009862b93  60bbf11edfaf423ab9a2cf287a827355225bea5e96b6bb576a7e1b65d873a03f
+7 removal, s 4     407      4d876793abe16c7635b336026417a8eb22d0d428799f7642c0b87e83240cbedc  50bf18453cfc4709244225d57498d4df379ec1dbebfe11f3d75e2ffce206556c  5c3d95108fab6289e954a516ceac2a00d6b0c057e3feea2a4cd97659c9ee3bc7
+```
+
+```
+E at 6, its last 12 bytes = 000000040000000200000000
+confirmation tag at 6     = 5d0a7796293978cd868e2ed11c17a1a938c4fa31202bec571a03ec865df0d510
+confirmation tag at 7     = b078280a7f34ddf3c6bdef2ec5a9660a194c38f0145b7e874ba57751127ec37a
+```
+
+Every kind reads with the 4-byte form, a removal included, and binds its value; the v1 form binds
+the entry's own m, so entry 5 binds 2, 6 binds 2 and 7 binds 4. A last field of 3 or 5 bytes, a
+removal with an empty one, a switch with a 32-byte one (`Form`) and an s above 2^31 - 1 (`Range`)
+are refused, and a writer given both a hash and an s writes neither (`NotCanonical`); from backlog
+0.227 (a) a 4-byte s above the entry's m and a removal whose s is not its m are refused as malformed
+too (backlog 0.276, `a_rotation_entrys_s_above_its_m_and_a_removals_s_other_than_its_m_are_malformed`):
+entry 5 read with `u32_be(3)`, above its m 2, and a switch, a self-heal or a repair from 2 to 3
+binding 4 or 2^31 - 1 (`Range`), and a removal from 2 to 3 binding 0, 2 or 4 (`Form`). The device
+checks the s of a manifest at e against the s the counted rotation entry of e binds: at 2 the first
+manifest's s 2 holds against the v1-form entry and s 1 is refused; at 3, s 2 (the commit, owing its
+rebuild) and 3 (the rebuild) hold and 1 is refused; at 4, s 4 holds and the removal's commit that
+keeps s 2 is refused; s above e is malformed, and an epoch with no entry binds nothing. The check
+takes what `check_manifest` returned: `Wait` (no K_e) passes unchecked, as a manifest whose s the
+device cannot open leaves the project as a key it lacks does (15.10.3), and `Pin` and `Same` are
+checked. The refusal `Secret` answers `Rebuild` with or without a pin, never the server fault; with
+a floor kept it answers "update the app" and the server fault, since that state writes nothing
+(15.8.2) and an older build's rebuild could drop a newer writer's flags-2 `ext`. The
+chain 0 to 7 walks and anchors, and a v1-form switch from 4 to 5 after it still verifies and binds 5:
+which form an entry carries is the server's check, never the device's (owed below). E at 6 and 7 from
+their fields (E at 5 with s, `prev`, n, m, the kind, `live`, the instance and the last field changed),
+their hashes, `roster_hash`es and tags were also computed with Node.js, the device key from its
+seed, and match; both halves of each signature verify there under `roster` and not under `row`.
+
+**The window after a self-heal** (15.8.2, 15.8.3, backlog 0.210 (viii), 0.211 (iv'), 0.212;
+`an_anchor_holds_across_two_self_heals_until_an_entry_above_it_binds_another_s` and
+`a_self_heals_listing_only_suspends_and_a_leave_waits_through_its_window_for_the_next_closer` in
+[`v2_roster.rs`](packages/ui/src/v2_roster.rs), with `Roster::anchors` there and `check_anchor` in
+[`v2_manifest.rs`](packages/ui/src/v2_manifest.rs), and
+`a_self_healers_tombstone_counts_for_nothing_and_its_closers_does` in
+[`v2_sig.rs`](packages/ui/src/v2_sig.rs), which no build calls yet; tested without known answers). The chain of "Roster entries" to s = 5, its switch to epoch 2 in the v1 form binding 2,
+then by c's first device a self-heal from 2 to 3 and one from 3 to 4, each binding 2 in the 4-byte
+form. The anchor, a manifest at 2 with s 2, is refused by `check_manifest` at epoch 4 (`Epoch`) and
+accepted by `check_anchor` under the key of 2, `Same` against its pin and `Pin` without one; a
+device without that key neither accepts nor refuses it (`Window`), which `check_secret` passes
+once its s is not above 2, while it passes `Wait` unchecked, unless its pair is below the higher of
+its pin and its floor (a pinned rebuild at 4, which writes no rotation entry, or a floor there:
+`Rollback`) or at it with another `mac` (`Fork`); its `mac` under the current key, a pin above it, a fork and another
+project are refused as at the current epoch, and a manifest at the current epoch is
+`check_manifest`'s. With the self-heal at 4 binding 3, a rebuild at 3 came between, and the anchor
+served again is refused (`Epoch`) with or without the key; so is an anchor whose s the entries
+above do not bind, one with a removal just above it, which binds its own m (the removal of "The
+rotation entry's field form"), one with no entry above it, a manifest at 3, above which the self-heal at 4
+moved from inside the window rather than from an anchor, and the manifest at 2 after a bridge's
+self-heal from 2 to 3, which binds 3, its own m, and so closes the window. Which entries close rows (15.8.3, "The closer
+is a commit that writes them"): after f's member entry at 6, a self-heal from 2 to 3 binding 2 that
+lists f's instance only suspends it (backlog 37.78 (f)): f stays live, no entry holds authority over
+her rows and none waits; a switch from 3 to 4 binding 2, inside the window, listing f's instance and
+e's genesis instance suspends e and changes nothing for f, and the switch from 4 to 5 binding 5 that
+closes the window, listing both, closes neither; once f's account starts a later instance by a
+vouch, which ends the suspended one, a switch listing it is refused (`Binding`). After f's `leave`
+at 7 instead, a self-heal listing her leave-ended instance is refused, and so is a switch from 3 to 4
+binding 2 inside the window after a self-heal listing nothing; the switch from 3 to 4 binding 4,
+which closes the window, lists it as its closer at 9 and holds that authority, a tombstone by c's
+device naming its `prev` counting and one naming the self-heal's `prev` not, and a second closer is
+refused; a bridge's self-heal binding 3 closes no row either, and the next switch, binding the kept 3
+outside any window, is the closer (since backlog 0.219 (d) a switch at rest writes no listed row
+in its commit, so its committer writes those tombstones in its rebuild or, when another member's
+rebuild lands first, in its next listed write that lands, backlog 0.250 (a); the walk's half is
+unchanged). The walk tells a key change
+inside the window from the s it binds (15.8.3, Values): the anchor's, below its m, where a closer
+binds its own m and an entry after a rebuild another s. Since backlog 0.219 (d) every key change
+but a removal opens the window as a self-heal does (backlog 0.249,
+`an_anchor_holds_under_a_switch_or_a_repair_above_it_and_never_under_a_removal`): after the switch
+at 6 of "The rotation entry's field form", binding 2, the anchor at 2 holds, and so it does after a
+switch or a repair from 2 to 3 binding 2 at the chain to s = 5, accepted by `check_anchor` at epoch
+3 under the key of 2 (`Pin`) and `Window` without it; a second key change from 3 to 4 binding 2
+keeps it, one binding 3 shows a rebuild at 3 came between and leaves the manifest at 3 the anchor,
+and after a removal from 2 to 3, binding 3, the manifest at 2 is refused (`Epoch`): the walk names
+no kind, the parser's refusal of a removal whose s is not its m (backlog 0.276, "The rotation
+entry's field form") being what keeps a removal from opening a window. Inside a window a switch
+opened, as inside a self-heal's, a key change takes no closing listing
+(`a_window_a_switch_opened_takes_no_closing_listing`): after f's member entry at 6, a switch from
+2 to 3 binding 2 and her `leave`, a switch from 3 to 4 binding 2 that lists her instance is refused
+(`Binding`) and one that lists nothing accepted. No waiting instance is left out (15.8.3, backlog
+0.233 (a), 0.260, `a_closing_entry_lists_every_instance_waiting_for_its_closer` and
+`only_a_leave_ended_instance_waits_for_its_closer`, with `Roster::waiting`, the set a committing
+device lists): after f's member entry at 6 and her
+`leave` at 7, a switch from 2 to 3 listing nothing and a removal of e's genesis instance listing it
+alone are refused (`Binding`), the removal listing both and the switch listing f's instance
+accepted; a self-heal from 2 to 3 and a switch from 3 to 4 inside its window, each binding 2 and
+listing nothing, are accepted, the switch from 4 to 5 binding 5 that closes the window is refused
+listing nothing and accepted listing f's instance, and once f started a later instance a switch
+listing nothing is accepted; an instance a self-heal's listing suspended does not wait, so an
+admin's removal from 3 to 4 after that self-heal listing e's instance alone is accepted, and refused
+after f's `leave` and a self-heal listing nothing: only a leave-ended instance waits for a closer
+(backlog 37.78 (f), built with 37.90). Their bridge holds every listed row's key; from backlog 0.229
+(b) a device that holds K_{e_M} and K_c and accepts the anchor is one, carrying what it cannot open,
+and a provisional set's element and confirmation (backlog 0.222 (c)) are owed below. Below the F2b
+floor (15.8.2, 15.10.4, backlog 0.253 (b), 0.294,
+`below_the_f2b_floor_an_anchor_holds_under_an_uncounted_switch_or_repair_and_never_under_a_removal`,
+with `Roster::anchors_uncounted`; tested without known answers) no entry is counted, so the rule
+reads the rotation entries served, unsigned and unchained, by their clear fields: the anchor at 2
+with s 2 holds under an uncounted switch, repair or self-heal from 2 to 3 binding 2, accepted by
+`check_anchor` at epoch 3 under the key of 2 (`Pin`) and `Window` without it, and under a second
+one from 3 to 4 binding 2; it is refused (`Epoch`, the server fault of a withheld manifest) under
+an uncounted removal from 2 to 3, in either form, with or without the key, the kind byte alone
+refusing it for an s of 3, which the removal binds, and under a removal from 3 to 4, a switch from
+3 to 4 binding 3, a v1-form switch from 2 to 3, no entry served at 3, another project's entry or
+one that does not read; an entry at or below 2 bears on nothing. A self-heal that answers the
+anchor's own key change (15.8.2, 15.10.4, backlog 0.252 (b) with 0.278, 0.293;
+`a_self_heal_naming_the_signer_of_the_anchors_key_change_writes_the_provisional_set_at_once`,
+`inside_a_window_a_bridges_key_change_with_bad_boxes_is_answered_by_the_provisional_set_at_once` and
+`a_notice_naming_another_device_of_the_anchor_signers_account_writes_the_set_at_once` in [`v2_roster.rs`](packages/ui/src/v2_roster.rs), with `Roster::heal_commit` and `HealCommit::s`
+there, and `a_self_heals_provisional_set_mirrors_the_anchor_it_cannot_check`,
+`a_set_refuses_an_anchor_ext_whose_unknown_type_a_reader_would_not_write_under`,
+`a_set_refuses_an_opened_row_that_is_not_its_entrys`,
+`a_set_refuses_another_projects_anchor_or_one_below_the_pin`,
+`a_sets_type_2_is_its_anchors_s_and_an_anchor_whose_s_is_above_its_e_is_malformed`,
+`a_set_refuses_a_written_row_below_the_anchors_rev` and
+`the_provisional_sets_writer_appends_its_element_and_keeps_the_stored_types` in
+[`v2_manifest_provisional.rs`](packages/ui/src/v2_manifest_provisional.rs), with
+`provisional_set` in [`v2_manifest.rs`](packages/ui/src/v2_manifest.rs); tested without new known
+answers, the writer's values being those of "A provisional set" below, which
+[`scripts/v2-vectors.mjs`](scripts/v2-vectors.mjs) recomputes): c and e, e's switch from 1 to 2 binding 2, then c's switch from 2 to 3 binding 2 with a
+box to e that does not open. With c's rebuild at 3 as the anchor, e's self-heal from 3 to 4 whose
+notice names c's entry at 3 by its head hash, for reason 3 or 4, writes the provisional set in its
+commit at once, binding its own m 4, which closes the window; for reasons 1, 2, 5 and 6, another
+head hash, an epoch with no entry, the anchor at 2, e's, or an anchor epoch with no counted entry,
+it writes nothing listed unless it waited T, binding the stored s 3, and the anchor at 3 holds; a
+bridge rebuilds in its commit whatever its notice names. Inside the window c's switch at 3 opened,
+c's key change from 3 to 4 binding 4, a bridge's that rebuilds in its commit, is answered the same
+way by a notice naming c's entry at 4 or at 3, and not with e's anchor at 2. The signer is the
+member, by its account: with c's second device certified, a notice naming c's first device's entry
+at 2 answers the anchor at 3 written by c's second device at once (backlog 0.293). These three
+`heal_commit` tests pin 0.252 (b)'s trigger on the notice's signer, superseded by backlog 0.480
+(a+K) (15.8.2): their rewrite to the healer's own box at e_M is owed under backlog 0.293, the
+provisional-set writer's tests that follow unchanged. The writer, over an
+anchor at 3 of four rows under the key of 3 that it opens all but an expense, writes at 4 with
+`mepoch` one above, its element naming the anchor's digest, 4, that `mepoch` and its history row,
+type 2 the anchor's s 3, the expense carried and every other row MACed again, its history row
+added and the rows its request writes in place of the anchor's; a bridge's mirror and copy checks
+pass and a reader at 4 accepts it; a list that is not the anchor's (`Count`), no history row eid_H
+(`Entries`) or an epoch not above the anchor's (`Malformed`) is refused, and so are an anchor
+whose `ext` holds type 4 with flags 1 or 2 (`Malformed`), which P would MAC under K_c and every
+reader then refuse to write under for good, while type 4 with flags 0 is kept after types 1 and 2;
+an opened row served at `rev` 4, with another `fmt` or as another row, where the anchor's entry
+holds `rev` 5 (`Row`); another project's anchor (`Project`), one below the pin or the floor
+(`Rollback`) or at the pinned pair with another `mac` (`Fork`), a pin below its epoch bounding
+nothing; an anchor at 3 whose s is 4, above its e (`Malformed`); and a written row below the
+anchor's `rev` (`Mirror`). Over the same anchor with s 2 and no type 2, the set's type 2 is 2, the
+anchor's s, not its e. Over the anchor and P of
+"A provisional set" below, the writer gives P's and P2's `ext` and elements byte for byte, P2
+keeping P's type 2, and over C it keeps C's type 3.
+
+**A carried entry** (15.8.2, backlog 0.210 (xi); `a_carried_entry_matches_its_known_answers` in
+[`v2_manifest.rs`](packages/ui/src/v2_manifest.rs), with `Entry::carried` and `carried_mac` there,
+which no build calls yet). `k_entry` is an input, `[0x26; 32]`, standing for the `k_entry` of a later
+secret. The project entry of "Manifest" is carried under it, that carried entry carried again under
+`[0x27; 32]`, bound as served and not as the original, the form backlog 0.223 (b) keeps,
+and the history entry of "Manifest" carried
+under `[0x26; 32]`; each keeps its slot, ids, `rev` and `fmt`:
+
+```
+carried project entry   = 0000000770726f6a656374000000080000000000000001000000200d772b3176e0328c7dac622e7e0e1c92a538c199a5f79e4d3c915d963f3367cf000000020002
+carried again           = 0000000770726f6a6563740000000800000000000000010000002070a0f23c32e5bc2e4ea38821931df9004cf54bbbf5dbde4d67db537ad9c38777000000020002
+carried history entry   = 00000007686973746f7279000000100000000000000000000000000000001000000020e9bbe70fd6855820128ede155a0ec9498670c96857b96dd327c1f04006b70af3000000020002
+```
+
+The MAC changes with any byte of the stored entry and without the label, and a stored entry that
+does not parse is refused (`Malformed`). The three were also computed with Node.js
+([`scripts/v2-vectors.mjs`](scripts/v2-vectors.mjs), group `carried`) and match.
+The reader's check of a carried row (15.8.2, backlog 0.223 (b); `check_carried`, `Link`, `Carried`,
+`Owner`, `reported_carries`, `Page::lists_key` and `Keyring::lists_key`, tested by
+`a_carried_row_opens_through_a_chain_of_two_carries`,
+`a_carry_keeps_the_slot_ids_rev_and_fmt_it_binds`,
+`a_carry_is_reported_at_a_listed_key_and_not_at_a_gap_marker`,
+`a_bridge_lacking_a_listed_rows_key_accepts_the_anchor_and_carries_that_row`,
+`a_membership_row_carried_by_re_addressing_rebuilds_opens_through_each_addr` and the property tests
+`the_carried_chain_check_and_report_hold_over_random_heads_with_gap_markers` and
+`the_carried_chain_check_holds_over_random_re_addressed_membership_chains` in
+[`v2_manifest_carried.rs`](packages/ui/src/v2_manifest_carried.rs), and
+`a_head_lists_a_key_through_the_older_pages_it_opened` and the property test
+`a_head_lists_a_key_over_random_chains_of_pages` in
+[`v2_keyring_tests.rs`](packages/ui/src/v2_keyring_tests.rs), which no build calls yet) adds no
+derivation: "carried again", listed at s 4 under `[0x27; 32]`, binds "carried project entry" at s
+3 under `[0x26; 32]`, which binds the project entry of "Manifest" at s 2, whose MAC under that
+vector's `k_entry` of S_2 is that of `[0xa1; 32]` with `rev` 1 and `fmt` 2, so the chain verifies
+that hash and the carries at 4 and 3; it is unreadable, not a server fault (but for a resealed
+set-aside row, reported as "the server or the resealer", 15.10.6), for a byte or an s of any link
+changed, a link dropped, added or moved, a link's secret the reader lacks, another hash, `rev`,
+`fmt` or row, a carry whose slot, ids, `rev` or `fmt` is not the one it binds (in the three
+membership slots an `addr` moved between two links checked instead as the row's (E, A) address
+under the S of any epoch the reader holds at or below that link's s, since backlog 0.307 (a') and
+0.330 (b), with no (E, A) given, an `addr` of another account or participant, one under an S above
+that link's s or under no S the reader holds each unreadable), or no chain. The
+carries are those whose MAC held, each s once. A carry at epoch c is reported only when the head
+at c the device opened lists the row's epoch as a key, its own epoch c counted as one, never at a
+gap marker, nor when the device opened no head at c or lacks a page below it, nor for the last
+link, the write itself; since backlog 0.312 (b'), a row whose epoch is above its last link's s, a
+resealed set-aside row, has each carry at or below its epoch judged at its kept copy's epoch, and
+reported only at or above the `live` its carrier moved from (backlog 0.315 (c)), owed with backlog
+0.312 and 0.315, which turns
+the case of a row set aside at a gap epoch by a removal at 4 and resealed at 4 (reported `[4]`
+today) to nothing, `Page::lists_key` and its own-epoch test unchanged. The chain was also checked with
+Node.js and holds.
+
+**A sealed entry** (15.8.2, backlog 0.331 (d), 0.356 (b); `a_sealed_entry_matches_its_known_answers`
+and `a_row_under_a_sealed_entry_opens_through_its_stored_bytes` in
+[`v2_manifest_tests.rs`](packages/ui/src/v2_manifest_tests.rs), with `Stored`, `sealed_mac`,
+`Entry::sealed`, `Held` and `check_opened` in [`v2_manifest.rs`](packages/ui/src/v2_manifest.rs),
+which no build calls yet). `k_entry` is that of S_2 of "Manifest". The v1 expense
+`00000000-0000-0000-0000-00000000000a` of "Manifest", `rev` 1, `fmt` 1, stored as junk with `ct`
+the base64 of `[0x5a; 40]` and `iv` that of `[0x5b; 24]`; the v2 expense
+`00000000-0000-0000-0000-000000000013`, `rev` 1, `fmt` 2, as junk with `ct` `v2:` and the base64 of
+`u32_be(2) || [0x5c; 48]`, `iv` `v2:` and that of `[0x5d; 24]`, and its `sig` pair `v2:` with
+`u32_be(2) || [0x5e; 64]` and `[0x5f; 24]`; the same with the `sig` pair swapped for one with
+`u32_be(2) || [0x60; 64]`:
+
+```
+v1 expense, SHA-256 of stored          = 42e542495c64dcf0c83ae9d58cb5253f8efe552622d6815eb458a42654bd2bd1
+v1 expense, sealed entry               = 00000007657870656e7365000000100000000000000000000000000000000a000000080000000000000001000000203dbd6578e01ee59c9ad910bc59392f0bddcb97d37df04c0f4898e03e80c6696d000000020001
+v2 expense, SHA-256 of stored          = df2d9ba8d6e3cf522951afefa1ac9c2272ec9bc64ed8e72e3ad4162535bd4f68
+v2 expense, sealed entry               = 00000007657870656e7365000000100000000000000000000000000000001300000008000000000000000100000020fdc35e111d37cfd20176ce82f8210c5bec48cc4201b04d871929d2c59b818519000000020002
+v2 expense, sig swapped, SHA-256       = 1a196794ef2d7593381eb8c8a97070764fdd15b87637452dc4df0f09b0d30624
+v2 expense, sig swapped, sealed entry  = 00000007657870656e7365000000100000000000000000000000000000001300000008000000000000000100000020e5bbb521c78e73939138c07bb375d6a68afdae96abbb89782196c516eb7fdb05000000020002
+```
+
+The MAC changes without its label; a v1 row served with a `sig` pair hashes as without one. A v2
+row served without its `sig` pair, or with one not marked as v2, a pair marked on one half only and
+text that is not base64 are unreadable (`Unreadable`). A reader that opened a row reads it when its
+entry's MAC holds over its version hash (`Version`, checked first, the bytes then unread) or as a
+sealed entry over the bytes served (`Sealed`, never a manifest anchor, 15.4.1), and has a server
+fault (`Row`) for another blob, a re-signed `sig` pair, another `rev`, `fmt` or row, another
+`k_entry`, no entry, or a carried entry outside its chain. `check_carried` takes the stored pairs
+too (`a_chain_ending_at_a_sealed_entry_holds_against_the_stored_bytes` in
+[`v2_manifest_carried.rs`](packages/ui/src/v2_manifest_carried.rs)): a sealed entry listed with no
+chain holds with no carry, carried once at 3 and again at 4 it holds with carries `[3]` and `[4, 3]`,
+each `Sealed`, and a swapped blob, a re-signed or stripped `sig` pair, another s or `rev` make it
+unreadable, a plain entry with no chain still no carry. The exception of 15.10.2 opens a set-aside
+row through the sealed entry of a first manifest at 5 and through a rebuild at 6 that carried it,
+and through neither for another version under the same key, another `sig` pair, none, or another s
+(`a_set_aside_row_opens_through_the_sealed_entry_of_a_first_manifest` in
+[`v2_keyring_aside.rs`](packages/ui/src/v2_keyring_aside.rs), `Through` carrying the stored pairs).
+The six were also computed with Node.js ([`scripts/v2-vectors.mjs`](scripts/v2-vectors.mjs), group
+`sealed`) and match. The check of 0.370 (a) against the kept copy is not built.
+
+**A provisional set** (15.8.2, 15.2.1, backlog 0.222 (c), 0.237, 0.247;
+`the_provisional_types_match_their_known_answers`, `the_provisional_types_read_back_as_written`,
+`the_provisional_types_are_refused_in_any_other_form`,
+`a_manifest_with_type_1_is_accepted_once_the_types_are_understood`,
+`a_pin_and_a_floor_keep_their_manifests_ext`,
+`the_writer_and_the_confirmer_are_named_by_their_history_entries`,
+`a_record_with_a_wrong_tag_is_the_server_or_the_confirmer`,
+`a_confirmation_drops_its_elements_and_extends_the_chain`,
+`a_later_manifest_keeps_every_pinned_element_and_record`,
+`the_copy_check_compares_the_pin_and_the_floor_at_e_m_only`,
+`a_provisional_set_mirrors_its_anchor_list_but_for_its_written_and_readdressed_keys`,
+`an_anchor_that_carried_a_row_mirrors_into_a_set_that_opens_it`,
+`a_device_that_keeps_a_list_takes_no_set_below_it` and the property tests
+`the_provisional_types_parse_only_their_own_form`, `the_copy_check_holds_over_random_pins_and_floors`,
+`the_mirror_check_passes_every_honest_set_and_fails_one_row_moved` and
+`type_3_counts_and_chains_every_record_confirmed` in
+[`v2_manifest_provisional.rs`](packages/ui/src/v2_manifest_provisional.rs), which no build calls
+yet). The anchor A is the "Manifest" vector's at (2, 1), K_2 = `[0x09; 32]`. P re-anchors it at
+(3, 2) under K_3 = `[0x23; 32]`, its history entry `00000000-0000-0000-0000-000000000020`, its
+type 2 the anchor's s 2, `count` and `root` A's; P2 re-anchors P after a key change at (4, 3) under
+K_4 = `[0x24; 32]`, its history entry `...0021`, appending its element after P's; C at (4, 4) is a
+bridge's confirmation of both, restaging the claims (no type 2). A's s is 2, P's 3, P2's and C's 4,
+the s a rebuild sets being its epoch and a confirmation at the set's own epoch keeping it (15.8.2);
+the anchor's MACed bytes carry it, and so does the digest:
+
+```
+digest of A           = 514149b95c26c4ab994f8e894e29f1b75ce22831a728d8a893bf11bb28ba93e6
+k_provisional(K_2)    = 9d63b6826af5242be6d7dc6ee47e4db56e4a3671e7e83f64413b4e592d129c9b
+P's element           = 00000002514149b95c26c4ab994f8e894e29f1b75ce22831a728d8a893bf11bb28ba93e6
+                        00000003000000000000000200000000000000000000000000000020
+P's ext               = 0001020000004000000002514149b95c26c4ab994f8e894e29f1b75ce22831a728d8a893
+                        bf11bb28ba93e60000000300000000000000020000000000000000000000000000002000
+                        02020000000400000002
+P's mac               = dbb39db0d09e05b593ba366521ee059ea9a1436b3cdeb6d83fe32ee13d288a6c
+tag                   = 8d63fc52c8d2fa6219f70d0fd558fa1201c2c916267bfc7861c0d6eee9f58d11
+record_1              = 00000002514149b95c26c4ab994f8e894e29f1b75ce22831a728d8a893bf11bb28ba93e6
+                        0000000300000000000000028d63fc52c8d2fa6219f70d0fd558fa1201c2c916267bfc78
+                        61c0d6eee9f58d11
+digest of P           = ae3b655e085d1c4939f8a6a3f8f7795c0b6b16ddd390d97ddce6f8217c1d2af6
+P2's mac              = 205acfd93e78f6a1641ab11ad9fdeb5068641e46e8758729c6080e5d87ebc38e
+record_2              = 00000003ae3b655e085d1c4939f8a6a3f8f7795c0b6b16ddd390d97ddce6f8217c1d2af6
+                        000000040000000000000003315827dc4ad9a5654e2d39cdf7d196e5236ca0bee0a6e634
+                        8b98960d60e23e9c
+chain_1               = 1f5b56f97768e3737654cbed670148f2596c5d2a57eede5f75e5cb92643d5361
+chain_2               = 5e392038c897f3c971f4102fe9a963da02afe21fa6b46d9800ee6c77f88247d0
+C's ext               = 0003000000002800000000000000025e392038c897f3c971f4102fe9a963da02afe21fa6
+                        b46d9800ee6c77f88247d0
+P's history ext       = 0001000000002400000002514149b95c26c4ab994f8e894e29f1b75ce22831a728d8a893
+                        bf11bb28ba93e6
+C's history ext       = 0002000000004800000002514149b95c26c4ab994f8e894e29f1b75ce22831a728d8a893
+                        bf11bb28ba93e600000003ae3b655e085d1c4939f8a6a3f8f7795c0b6b16ddd390d97ddc
+                        e6f8217c1d2af6
+```
+
+P2's `ext` is type 1 with P's element then `00000003`, the digest of P, `00000004`,
+`0000000000000003` and the id `...0021`, then P's type 2. P, P2 and C are accepted and pinned with
+their `ext`, where `check_manifest` refused P as `Newer` before; an undefined type 4 with flags 2 still
+hides P. Refused as malformed, by the reader and by `check_manifest` under a valid `mac`: type 1
+empty, of 63 or 65 bytes, with flags 0 or 1, two elements at one e_A or descending, e_P at or below
+e_A or above the manifest's `e`, `mepoch_P` 0 or 2^63, eid_H nil; type 2 of 3 or 5 bytes, above e or above s (4 at e 4, s 3), and a manifest whose s is above its e (5 at e 4, its type 2 4),
+with flags 0; type 3 of 39 or 41 bytes, n 0 or 2^63, with flags 1 or 2 (`mepoch_P`, n and eid_H
+take the ranges of the notation and of 15.9.1). P's writer is named only by a history entry about no
+row in P's list whose type 1 equals the element's first 36 bytes; C's confirmer only by one whose
+type 2 names exactly its records. Each record's tag verifies under K_{e_A} and P's or P2's `mac`, and
+fails, "the server or the confirmer", under another epoch's key, another set's `mac`, another
+project or any changed byte past e_A. Confirming in another order than type 1's, an element twice
+or one already confirmed is malformed. A device pinned at P accepts P2 and accepts C with both
+records, refuses (`Dropped`) C with one or in the wrong order, a manifest without P's element or
+with it changed; pinned at C, it refuses type 3 gone, a lower n or a chain the records served after
+its n-th do not reach, and a pinned element is held only by a record after the pinned n; `check_kept`
+and `check_copy` take the same list, every record served from the first. The copy check (`check_copy`, A against P's element): with no pin and no floor,
+or either below e_A, or at (2, 1) with A's `mac`, or (2, 0), it passes; a pin or floor at (2, 2), at
+(2, 1) with another `mac` or at (3, 1) from a manifest without the copy is a rollback, a fork and a
+rollback; one pinned or kept as a floor from P or P2, or from C with both records served, passes,
+and from C with one record served, or from C's bytes without type 3, or with n records whose chain
+is not its chain_n, or with a valid chain whose records name another copy, is a rollback; a later device
+pinned at (2, 5) reports the copy C's record names; a copy at (2, 2) or with a flipped `mac`, or at
+another epoch than e_A, does not hash to the element (`Digest`), and one whose `mac` fails under
+K_{e_A} is `Mac`. The mirror check passes P's list with its new history row among the rows its request
+writes and a row its writer could not open carried; a written row must stay in P at a `rev` not below
+the anchor's, a re-addressed one may go and its new key appear; it refuses a row dropped, added, at
+another `rev` or `fmt`, MACed over another version hash, over the hash P MACed where the anchor's entry
+holds another, or carried under another key, and a list against another `count` or `root`. An anchor
+that carried a row passes when the caller gives the row's hash as verified through the carried chain
+(`Served::Verified`, backlog 0.223 (b)), and never with the raw hash against the carried MAC. A device keeping a
+list refuses a set with a row below its `rev` or an entry left out. The property tests run 512 cases
+each, three times: types 1 to 3 read back as written and refuse any truncation or flipped byte, an e
+below an e_P and an s below s_claim; the copy check over random pins and floors equals the rule;
+every honest random set, with rows the anchor carried, rows its writer carried, a row its request
+writes and a re-addressed row, passes the mirror check, and one other row dropped, added or moved
+fails it; type 3 counts and chains every record confirmed, in one confirmation or two, and a device
+pinned between them refuses the list with a record dropped or two swapped. A removal's set-aside
+rows are not modelled (backlog 0.274). Every
+value above was also computed with Node.js's OpenSSL by an implementation of its own (`hkdfSync`
+with an empty salt, `createHmac`, `createHash`; [`scripts/v2-vectors.mjs`](scripts/v2-vectors.mjs),
+group `provisional`), with the update state's MACs, and matches.
+
+**Claims under type 2** (15.8.2 "Claims under the flag", backlog 0.228 (d), 0.273;
+`the_claim_keys_match_their_known_answers`,
+`claims_follow_type_2s_s_while_it_stands_and_else_the_manifests`,
+`a_device_lacking_the_key_of_type_2s_s_holds_its_claims_and_membership_writes_back` and
+`the_first_holders_rebuild_restages_every_claim_it_maps_under_type_2s_secret` and
+`a_device_that_cannot_accept_the_manifest_takes_no_claims_from_its_type_2` in
+[`v2_claims_tests.rs`](packages/ui/src/v2_claims_tests.rs), and
+`a_set_whose_writer_holds_the_claims_key_restages_them_and_writes_no_type_2` in
+[`v2_manifest_provisional.rs`](packages/ui/src/v2_manifest_provisional.rs), which no build calls
+yet). Project 1, participants E `...000b` and E2 `...000d`, accounts f `...0017` and e `...000e`;
+K_2 and K_4 are "A provisional set"'s, P2 at (4, 3) carrying type 2 = 2, C restaging the claims under
+its s 4:
+
+```
+S of K_2 = [0x09; 32]          = 97571f4f08b91c43fe43a640f97e118acc58951bc78fdce58bb5ce440422cd21
+S of K_4 = [0x24; 32]          = 3b2d05f17749d3f1516405f214cb9d12f28904aef60b004ebf4e8399e455da0a
+claim tag over E under S_2     = 48c0924284f41d38b0de80167c2bd5a32e8e8a884632a842edeaa352c2641726
+claim tag over E2 under S_2    = dcd478024d9ef17c188bd0fde15f3e76d0ab42e5fc4d3e0060d030ba135c6b87
+addr of (E, f) under S_2       = c70a0a4a54c14fbc9121ef274481993e06c2a57d514639f201d34fa0f66f3e33
+addr of (E2, e) under S_2      = 52105ca1736fdbb27c488dec4af0db11a37cefd722f4280a2d5f3f47ee8e11f7
+claim tag over E under S_4     = 93fc9c67f56a0e82b3e62750ec48a3988f9a099e3114aa015b21cdf431840ce8
+claim tag over E2 under S_4    = 004ea938f3e71e88108a4732a7b585633bd9a86578b78820ea32872bde5015d8
+k of (E, f) under S_4          = 3d89ef4e0b88606e56fa4b6d2db61426ae3aea8ee2ff9676fd3b717ceb5615fe
+addr of (E, f) under S_4       = cffb3cd6217739660aa1f921c6cc59591e4432f2c3f67811fca95ac1f04d8be6
+k of (E2, e) under S_4         = fcf1091af9cb76a8fa183949494cd99cbd666653f302b407e7ca3bb0482f06fa
+addr of (E2, e) under S_4      = 31fc9a07f08713c281dbf3dad740e32c4572f31afdbef6b79c66ba421986258c
+```
+
+A device holding K_2 and K_4 derives the claims' secret from K_2 under P2 and from K_4 under a
+manifest with no type 2 or with type 2 = 4; type 2 = 5 under s 4 is malformed. At e 4 with s 3, from K_3 with no type 2, and type 2 = 4 is malformed. A device holding K_4
+alone gets none under P2, and holds its claims and membership-slot writes back; one holding K_2 alone
+gets none either, as it cannot accept P2 and its type 2 is then the server's word (15.2.1 step 1).
+The restaging from S_2 to S_4 with E and E2 staying swaps f's claim of E and e's of E2, each to its
+tag, `addr` and `k` above, and gives back apart a tag of a removed participant, one that maps to no
+participant and one already under S_4, which the server's compare-and-swap clears (participant-tag.md
+§2.2); the participants that stay are every entity id the list holds but those opened as tombstoned
+or in the removed set, a row the writer cannot open counting as staying. A provisional set whose
+writer restaged from S of the key of type 2's s (or of the anchor's s) to S of K_c writes no type 2,
+over A from S_2 to S_3 and over P from S_2 to S_4; over P it is refused (`Claims`) from S_3, by a
+writer lacking K_2, and to S_3; one whose writer lacks the key carries P's type 2 on. The claim tag over E under S `[0x25; 32]` and the three
+addresses of "Tombstones of the membership slots" are recomputed by the same implementation. Every
+value above was also computed with Node.js's OpenSSL by an implementation of its own
+(`scripts/v2-vectors.mjs`, group `claims`), and matches.
 
 **Signature pair** (15.4.1; `the_signature_pair_matches_its_known_answers`,
 `signature_pairs_refused` and the property test `a_signed_row_with_any_one_bit_flipped_is_refused`
@@ -6528,6 +12306,428 @@ by its OpenSSL), the HKDF and HMAC steps, base32, the X25519 and ML-KEM-768 box 
 XChaCha20-Poly1305 pairs with their commitments, was also computed with Node.js and matches; both
 halves of every signature verify there (ML-DSA-65 with `counted/` and the context as its context,
 Ed25519 over the prefixed message), and under another context neither does.
+
+**A kind 2 over a v2 row** (15.4.1, backlog 37.60 (a); `a_kind_2_over_a_v2_row_matches_its_known_answers`
+and `a_kind_2_counts_only_over_a_row_that_was_v1_as_far_as_the_device_knows` in
+[`v2_sig.rs`](packages/ui/src/v2_sig.rs), which no build calls yet). The expense of "Signature pair"
+at `rev` 2, kind 2: label `counted/v2/convert`, context `convert`, author account c, signed by c's
+device key, `seq` 1, `parent` zero, `roster_head` the genesis entry's, empty `ext`, `rnd`
+`[0x13; 32]`. M is 746 bytes: the first bytes below, the 512 padded bytes, then the same last bytes
+as "Signature pair".
+
+```
+M, before the payload  = 00000012636f756e7465642f76322f636f6e76657274000000100000000000000000000000000000000100000007657870656e7365000000100000000000000000000000000000000a00000008000000000000000200000200
+version_hash           = 57a2f72b26fc8fa6bba7d8ff6f8392120d93489618f7250fe47172b0d94e0b2c
+signature, context convert
+                       = SHA-256 43b0432f18403c1572106f96a77470adf0095080ed1d99b7d4835ce6a9d444b5
+sig_plain, 3,523 bytes = SHA-256 3b46f2260ffbffc5209b06d3fe64a4ab7ab183eb3f437ab788f9e8537324da02
+```
+
+Against the genesis entry alone, it verifies with that `version_hash` for a device holding neither
+a pin nor an entry of the row, for one whose accepted entry is at `rev` 1 with `fmt` 1, and for one
+holding its own version, pinned at `rev` 2 and listed at `rev` 2 with `fmt` 2: the conversion read
+again. It is refused as unreadable (`NotV1`) for a device holding a pin of the row at `rev` 1, an
+earlier version, or whose accepted entry is at `rev` 1 with `fmt` 2 (or 3), the row being v2 as far as
+the device knows; and for a pin at `rev` 1 beside an entry at `rev` 1 with `fmt` 1, a pin being
+of a v2 version (15.4). M and `version_hash` were also computed with Node.js's OpenSSL, the
+`version_hash` of kind 2 at `rev` 1 of "Signature pair" with them, and match.
+
+**An admin vouch after a demotion** (15.8.3, backlog 37.55 (b), 37.64 (i) (a);
+`an_admin_vouch_after_a_demotion_matches_its_known_answers`,
+`an_admin_vouch_counts_only_from_a_voucher_admin_at_its_head_and_at_the_entry` and
+`an_admin_vouch_from_a_voucher_member_at_its_head_is_refused_though_admin_at_the_entry` in
+[`v2_roster.rs`](packages/ui/src/v2_roster.rs), which no build calls yet). The chain of "Roster
+entries" up to entry 4, e made admin. At its head, c's first device vouches for account f
+`00000000-0000-0000-0000-000000000017`, invitee identity key of the seed `[0x16; 32]`, once as admin
+and once as member. A role entry at 5 then makes c member, signed by c's device key, c being admin
+at 4. f's member entry at 6: role as its vouch, index 1, its signing key of the seed `[0x17; 32]`,
+which signs it, box key 1 of the master key `[0x0e; 32]`, `sealed` the hash of "Roster entries", no
+`c_P`, no `fetch`, no trailer, empty `ext`, `rnd` `[0x13; 32]` throughout.
+
+```
+admin vouch, 5,526 bytes        = SHA-256 e7c31ed7e59fcb6bed6bd3389109a341354297e3b2455084da762b6f5158cc89
+member vouch, 5,526 bytes       = SHA-256 a091e33790fae6ef6f4a0435026e026f9a013b705df8e65766f2e917a9e310cd
+E of the role entry at 5        = 00000016636f756e7465642f76322f726f737465722f726f6c65000000100000000000000000000000000000000100000008000000000000000500000020085ce4ebc4dbd57f28c0efa4c78a56190b3ea0507863b6b35ab3773227d33ad200000020601d9804019ee6025fd62735b38b50d6f9ab9343666639f2752bdcc01bf5b5d000000011010000000000000000000000000000000c000000010100000000
+```
+
+```
+entry               E bytes  SHA-256 of E                                                      SHA-256 of sig                                                    roster_hash
+5 role, c member    160      aff8c0bb16cd1e08660679c90668f94cad8807bb29b960313f01cb5c783984bd  d820ff5c3d933caa0551a415843e35e0b20497f86d25a0a01893a920f0cd829b  8f14197a95a4050a65660a4b3cd1796c08d06b1e891889dcaa0631793e2991ad
+6 member, f admin   8,924    e56fbbf3491cd844063a39528610dfb953dcbb78d95c850bd7f2fc084c076cda  e51bead08baeda5000d60e6a8f78c482d7bda4e32709b82724e86f28eb28a7cb  e3a5ac0eadab0ee423ef283f284be2c3959d2f85750b7be0e9ba720ea87ea214
+6 member, f member  8,924    c77abb2040eb93ba5e30a15d50bf38e35f9aae332f70db7fb660f53087eb8b7d  1620217055b5c0467b9b46f3ff9a95d004270cc136eec01a23af6817d1bed0b7  a81ff80270400b246cf2f28bab1fb8f656200a468b6a55805d47e9e1e94fa96c
+```
+
+f's entry as admin is refused (`Role`): its voucher was admin at the vouch's head and is member at
+the entry's position. f's entry as member under the admin vouch is refused too (`Role`): the cap
+judges the role the vouch states, not the one the entry takes (backlog 37.64 (i) (a)). f's entry
+as member, under the member vouch from the same voucher, counts.
+Without the role entry, f's admin entry at 5 counts. The reverse is refused too: a vouch granting
+admin from a voucher who was member at its head and is admin again at the entry (`Role`; a genesis
+with c and e both admin, e's device demoting c, then promoting c back). E of the role entry at 5 and
+its SHA-256 were also computed with Node.js from its fields and match.
+
+**A vouch replayed after a removal** (15.8.3, backlog 37.58 (a); `a_replayed_vouch_matches_its_known_answers`,
+`a_vouch_starts_at_most_one_instance` and `a_voucher_whose_instance_ended_after_the_head_vouches_for_no_one`
+in [`v2_roster.rs`](packages/ui/src/v2_roster.rs), which no build calls yet). The chain of "Roster
+entries" up to entry 5, the switch from epoch 1 to 2. At its head, c's first device vouches for f as
+member (the used vouch), and f's member entry at 6, made as in "An admin vouch after a demotion",
+carries it; its `roster_hash` is f's instance. At the head of 6, c's device vouches for f again (the
+unused vouch). At s = 7 a `removal` by c's device from epoch 2 to 3, previous head `[0x2b; 32]`,
+new head `[0x2b; 32]`, a 0, no `prev`, `live` 3, the verifier and the box of the switch in "Roster
+entries" (standing in for those of 15.10), f's instance, `claim_secret_hash` `[0x2d; 32]`, with the confirmation tag under
+`[0x23; 32]` as its trailer, ends f's instance. Then at s + 1 = 8, f's member entry carries the used
+vouch again (the replay), or the unused one, or a fresh vouch made at the head of 7, that entry
+under box key 2 of `[0x0e; 32]`, the fresh entry only, since the removal burned key 1 (15.10.4 "A box
+key is registered once"; re-pinned from the code alone on 2026-12-17, backlog 37.93, with every entry
+and version after it in "Tombstones of the membership slots" and the vectors that extend it; every
+moved value was recomputed on 2026-12-18 with Node.js from the fields, the ML-DSA-65 half by a FIPS
+204 signer written for the check, its keys those of Web Crypto's `raw-seed` import and its signatures
+verifying there, and matches, backlog 37.121).
+
+```
+used vouch, 5,526 bytes         = SHA-256 5ac0e2b00420669454ee823e29c050017749992c1023a1dc41da859e144ddb40
+unused vouch                    = SHA-256 16c98e976b4b42f75b515aab7c3645720e45ee93c96c409268a18192d76c9631
+fresh vouch                     = SHA-256 43d1f189a391b4cb647f24446239104d6d657ad148e692ddcba53d316d9b6592
+f's instance                    = 8fb3b670e97d3b1885c8cf549d6576fdae96822e3a46c07ad7e548d73bea13f4
+tag of the removal              = 6fac76ac3499532c619cb4f48f67973cb5f20bd969060c3b0c3423a912d6f008
+```
+
+```
+entry               E bytes  SHA-256 of E                                                      SHA-256 of sig                                                    roster_hash
+6 member, f         8,924    aba3f9461ef7b37551a6d08b0a12286422fab993e4d35abfaf47f00fe341ac6f  9ff6dc4e081f28356a64c849f42c4fc6cbb1d1965c431a6385f5ee2fe1264d93  8fb3b670e97d3b1885c8cf549d6576fdae96822e3a46c07ad7e548d73bea13f4
+7 removal           435      d83079cb392d563d2a78a62b7d7a3c78c4cfb0d51a7121331b3d0827ecab1cbc  9041dca79a060765fa4938e9414b22f9ffe13dcb693544508fa2a0cad4b116cf  a0583c9efe519531f613fa05b81eeea7998e62dde66cf5dc4b58cff009d94de5
+8 member, replayed  8,924    29f9b4c18a83db42d4a082b9388d6be45f73a30afc1a238bd2d1e35c30442b23  5a0a8374b559aa02c0f1caccbd999e2f638d40cc0033ac708bf67cb36d9c198c  5403b3cec097ce14a9a86f801a614341fb2fa480570ad53e417e9898fc15ec8b
+8 member, fresh     8,924    c8e7c30604596cf30946184bb575c7433a0e473d28237f16c7aa91ed793f327f  1e742e797be50218de555a9eb98d80940f91f20ed9a37c1cc892db0d4328e8c8  8d427332a09ac7a8e249c6db6608111150472eabb3ffdb0a64f3da363b25abd0
+```
+
+The replay is refused (`Proof`): an entry after its vouch's head ended an instance of f. So is the
+unused vouch, signed before the removal and never carried. The fresh vouch, made after the removal by
+a current member, counts and starts a new instance. A vouch is refused too when its voucher's own
+instance ended after its head, though the voucher is back with a new instance and its device has
+certified itself again in it (`Proof`; a genesis with c and e both admin, e's device removing c, c back
+under a vouch by e, then c's `device` entry; before that entry c's device vouches for no one, its
+certificate counting only in the instance it was written in, backlog 0.209 (b)). A used vouch
+replayed under another key while the instance it started still runs is refused too (`Proof`), the
+instance of its `member_ref` at its head not being the live one, while an invitation back signed
+after a switch has suspended that instance counts (backlog 37.90). E of the removal and its SHA-256 were also computed with Node.js from its
+fields, f's instance and the verifier included, and match.
+
+**Tombstones of the membership slots** (15.2, 15.2.1, 15.4.1, 15.8.3, backlog 0.151 (b), 0.164 (a),
+0.181 (d), 0.234 (c), 0.261; `the_membership_address_matches_its_known_answers`,
+`a_third_party_tombstone_counts_only_against_the_entry_that_ended_the_instance`,
+`a_closing_tombstone_counts_only_at_an_addr_that_maps_to_its_row`,
+`a_closer_writes_its_tombstone_unread` and
+`a_rejoined_account_takes_its_rows_back_under_its_own_signature` in
+[`v2_sig.rs`](packages/ui/src/v2_sig.rs), the readers `membership_addr` and `membership_writer`
+there, the closer's `close`, and `after_tombstone` in
+[`v2_shapes.rs`](packages/ui/src/v2_shapes.rs), which no build calls yet). Re-pinned on 2026-12-17
+in the address form of backlog 0.234 (c): c's third-party tombstone carries f's `addr` in the
+participant's place in its AAD and M, with `parent` zero (15.2, 15.4.1); f's own versions keep
+their form, their `parent` the new tombstone's version hash. The chain of "A vouch
+replayed after a removal" to s = 7: f's member entry at 6 under the used vouch, its `roster_hash`
+f's instance, and the removal at 7 by c's first device ending that instance. Every version below is
+in `claim-label`, kind 1, empty `ext`, `rnd` `[0x13; 32]`, its payload the tombstone
+`{"deleted":true}` or the label `"Alice"`, each padded to 256 bytes; an own version's ids are
+participant E `00000000-0000-0000-0000-00000000000b` and an account, a third-party tombstone's that
+account's `addr` and the account. Each `addr` is under the manifest secret S `[0x25; 32]` of
+project 1 over E (15.8.2), the claim tag over E under its `k_claim` being
+`345e81551425a08dfa5dbf09f384be34a6a7f53ff58d10c6c8afc1d320e904a8`:
+
+```
+addr of (E, f)              = 22b95e4dbe4653435fe5b2f845eaeccc4cdf223fccf1f0dfbadb9e4ccaae100e
+addr of (E, e)              = 30dc715e7969a7c1433e9703442a9e7bb439a930da1a2b5dd5e2abcd4baa3e12
+addr of (E, f), S [0x26; 32] = 03644034f240ee7937fbc0557d8449b7d9c1a12b530899993a763411ba04a0cc
+```
+
+The third-party tombstone of f's row at `rev` 2: author account c, signed by c's first device, the
+removal's signer, `seq` 1, `parent` zero, `roster_head` f's instance, the removal's `prev`. M is
+526 bytes: the first bytes below, the 256 padded bytes, then the last bytes below.
+
+```
+M, before the payload  = 0000000e636f756e7465642f76322f726f7700000010000000000000000000000000000000010000000b636c61696d2d6c6162656c0000002022b95e4dbe4653435fe5b2f845eaeccc4cdf223fccf1f0dfbadb9e4ccaae100e000000100000000000000000000000000000001700000008000000000000000200000100
+M, after the payload   = 00000011010000000000000000000000000000000c00000020601d9804019ee6025fd62735b38b50d6f9ab9343666639f2752bdcc01bf5b5d0000000080000000000000001000000200000000000000000000000000000000000000000000000000000000000000000000000208fb3b670e97d3b1885c8cf549d6576fdae96822e3a46c07ad7e548d73bea13f400000000
+version_hash           = 5f424b504d09844da72f70964f7d79b463569bab1422a591b72ddf0ef2d14373
+signature, context row = SHA-256 f8e1b16156144ed0d26d005e61d331db0e82f752e9b92d4459a05c5f5a4ecf41
+sig_plain, 3,523 bytes = SHA-256 782d2c6f388e51c6e4c924ad505840f35dcc7dd43625c88891749c34b9e3957a
+```
+
+Against entries 0 to 7, read with S and E, it counts: its signer is that of the rotation entry at 7,
+whose instance list ended f's instance, it names that entry's `prev`, f holds no live instance
+(backlog 0.164 (a)), and its `addr` maps to (E, f). Each version below verifies under 15.4.1 against
+the same chain and is unreadable (`Writer`): the same tombstone naming the removal's own
+`roster_hash` or the switch's at 5; the same signed by c's second device, which signed no ending
+entry; c's label `"Alice"` at `rev` 2 in f's row (ids E and f, `parent` `[0xa1; 32]`), a live
+version by another account; c's tombstone of account e's row at e's `addr`, whose instance no
+entry ended; and c's tombstone of f's row in the form before backlog 0.234 (c), ids E and f with
+`parent` `[0xa1; 32]` (version hash `9b48096d...`, pinned in the test). The same tombstone
+at e's `addr` naming account f, at f's `addr` under S `[0x26; 32]`, or read with another E or
+another S is, as a tombstone that passes `Writer` and not `Rejoined` (15.2), the server fault of
+15.10.7 (`Address`); read with no secret, by a reader that lacks
+the S that formed it, it reads `Unmapped`, neither counted nor a fault, as does the one at e's
+`addr`, each read again with S once the reader holds it, and with f back at 8 it reads `Rejoined`
+before any mapping is checked, at e's `addr`, under `[0x26; 32]` or with no secret alike (15.2,
+backlog 0.280 (a), 0.290). f's own version in the address form is
+refused (`Slot`), an own version naming E, and a kind 2 of the tombstone, signed under `convert`,
+is unreadable (`Writer`), kind 2 being only a v1 row's conversion (15.4.1). The closer, `close` with K_m of the removal
+(`[0x23; 32]`, epoch 3), writes for a listed row of f at stored `rev` 4, whose epoch 2 its keyring marks as a gap,
+the tombstone at `rev` 5 in each of the three slots, unread: it opens under K_m with ids `addr` and f, `parent` zero, and
+counts; it reads `Rejoined` once f is back at 8, and `Writer` when c's second device signs it. It
+skips, as the server fault (`Address`), a row listed as f's at e's `addr` when its own claims map
+it to e, and writes it when it cannot compute that `addr`.
+
+```
+version                                   version_hash                                                      SHA-256 of signature
+tombstone, roster_head of 7               d8ada423a7a25d00b3491b38d6894edc9288e833cb0cdbb6995dda4b3a8116eb  86baa64edc762a690933b6555f41d4de7e9440ff564f2ca6a8b74aa73782eb15
+tombstone, roster_head of 5               8989f0cdb912a380de534d84a763cc5f30482de414bf795b0a23badb6bf0363e  4636ea5be5049d642c6ab11b3e1939807dae495818014ecb94d939005bcb6da4
+tombstone, c's second device              2f424e1e24dbf3c8686ffabb64f35b56256a85acc52ce20cf37418dd93aecfca  cb1c3958f77bd7f8e4e49d04caad9cb4ba544487a33d29b3396c48214c06c356
+"Alice" by c                              b092495d4c3acadb9eac3ea43b84bd4d53a19754ae3cf3aa237b4476d7e505a8  201e4c223bb2bf1f111c8b9e4b09a86e86dcfb01dc5d57863caabbae851f9b8c
+tombstone of e's row                      df2a625ad22dddf4d0d9890faee01f2247575ba9b99cc8d11c0658f187d1e624  f2b25a31c86775c0ace7bda13b4e785fb87cea35f51f5d3d69091d3e89ccda2e
+```
+
+Then f comes back (backlog 0.181 (d)): at 8 f's member entry under the fresh vouch of "A vouch
+replayed after a removal", at 9 f's `device` entry for the device key from the device seed
+`[0x33; 32]`, its certificate signed under `identity` by f's project identity key (the seed
+`[0x17; 32]`) and the entry by the device key. From 8 on f holds a live instance, and the
+third-party tombstone above, which still verifies under 15.4.1, is unreadable (`Rejoined`). f's device
+then takes the row back at the head of 9, `parent` the third-party tombstone's version hash: its own
+tombstone at `rev` 3, or the label written back at `rev` 3, each `seq` 1 and counted, signed by the
+account its AAD names. After its own tombstone, the label at `rev` 4 (`seq` 2, `parent` that
+tombstone's hash) counts too, a tombstone of `claim-label` not being terminal (`after_tombstone`
+passes it), while the same `rev` 4 and `parent` over a tombstone at `rev` 3 of `expense` is unreadable
+(`AfterTombstone`, backlog 0.151 (b)). f's device's `signer` is
+`d05799cf36b2783c70065cc5bd7c4db98808ee5558d6aa17bf41a599dc36e02d`.
+
+```
+entry               E bytes  SHA-256 of E                                                      SHA-256 of sig                                                    roster_hash
+8 member, f back    8,924    c8e7c30604596cf30946184bb575c7433a0e473d28237f16c7aa91ed793f327f  1e742e797be50218de555a9eb98d80940f91f20ed9a37c1cc892db0d4328e8c8  8d427332a09ac7a8e249c6db6608111150472eabb3ffdb0a64f3da363b25abd0
+9 device, f's       7,527    9889b1e8e7cce496b53e1c5b3ccee11a7285da1eb40d1789d441644ea4341b34  683e2a78ae7ae1a98b12685279bb48b00a90d8b23addcd984d2d27ae2390a70c  888f4fe38df8ad5f6d76d88d052d9929c12ed0261755d472fc660f34ec36eac3
+```
+
+```
+f's version                               version_hash                                                      SHA-256 of signature
+tombstone at rev 3                        bf13dbb18350a956890013a668a2ee1e8e65a64ac40d6f8ac0deb41f96a1762f  877e84b3a1a68494d2d5ba9db75f08ef748bf5c1e5f03302ef69f5286e02827c
+"Alice" written back at rev 3             a2f67cfa6ff6075ec4bab109b6ce33c1530ad27522c2c8c9192af0a1bccfdccc  cf5ac29b9ee09e19b1e8c36acf73a173fef5e591160d149d10a05301b12e7a72
+"Alice" at rev 4 over its tombstone       fda0b6847e68939b9c9e9c341e22b451425f3d6bec49a6d84ee6abab00efbf1c  b672d223023c4321a3a9d5c1186aab2e6f045294021b6aa8fdf8606e9be26b98
+```
+
+Every M and version hash above, f's certificate and the `device` entry's E and `roster_hash` were
+also computed with Node.js from their fields, the composite public keys from their seeds included,
+and match; both halves of every signature verify there under its context (`row`, `roster`,
+`identity`), and no version's under `convert`. At the re-pin the claim tag, the three `addr`, every
+M and version hash of the versions above were computed again with Node.js's OpenSSL from S, the ids
+and the fields, and match, and both halves of each version's signature verify there under `row` and
+neither under `convert`. c's tombstones in "An older ender and an ended account's own versions" and
+at `rev` 2 in "A leave, its burn and the succession", and f's versions over them, are re-pinned
+below in the address form too. The leave-ended instance a rotation entry lists
+(backlog 0.178 (a)) is pinned below, "A leave, its burn and the succession".
+
+**An older ender and an ended account's own versions** (15.2, 15.4.1, 15.10.4, backlog 0.193 (b),
+0.194 (b) with (b'), 0.209 (b), 0.217; `an_older_enders_tombstone_counts_nothing_after_a_later_end`,
+`an_ended_accounts_own_label_reads_as_ended` and `an_ended_accounts_device_certificate_counts_nothing`
+in [`v2_sig.rs`](packages/ui/src/v2_sig.rs), the readers `membership_writer` there and
+`Roster::latest_ender`, `Roster::signer_at` and `Roster::still_live` in [`v2_roster.rs`](packages/ui/src/v2_roster.rs),
+which no build calls yet). The chain of "Tombstones of the membership slots" to s = 9, f back,
+then at 10 a removal by c's second device ending f's second instance (the `roster_hash` of 8),
+from epoch 3 to 4 with `live` 4 and its tag under `[0x24; 32]`; with f back again, at 11 f's member
+entry under a fresh vouch by c's first device at the head of 10 and box key 3, and at 12 f's device certifying
+itself again in that instance, its first sync of it (15.8.4), the `device` entry of 9 at s = 12. W is
+the version hash of f's label written back at `rev` 3 above, `a2f67cfa...`. Re-pinned on 2026-12-17
+with c's tombstones in the address form of backlog 0.234 (c) (backlog 0.261): ids f's `addr` of
+"Tombstones of the membership slots" and f, `parent` zero, read with S `[0x25; 32]` and E.
+
+```
+entry               E bytes  SHA-256 of E                                                      SHA-256 of sig                                                    roster_hash
+10 removal of f     435      61d34c5d41d508ae90630922f6724532a043400f6d35596fed18664658af0215  58a904ea46aee1dab4cc30dfa37758aa95113df919e5a62685fd46ca1e7db78a  ca3c91986f6eabf2dcf7f37030cb18b94c4a1499fa97d274bc40d8a9feace98a
+11 member, f back   8,924    324abc618ec14c1a3ff6797bbb7d1becbaba569b9895b04a2a524b4fbba20a39  5a82a2ba267e607ba80554448479c5ceccbab063db9f459eb4d5f60b0a5ed8f3  76d23adbd860191a9f1d03b5767ba52baf36aa2cb862f2027e417ef852c24d3a
+12 device, f again  7,527    89dd8516936cacd7be36d82dd63994d528f0ad447d493f111b1c0198d7cedc3b  dc72d1026a9f583aeec08860cdbb3c2911dabf763ede072a761b587fcf8f082b  afa5c120abc848dff1c491ccdf90bafd5eb7d4af823e8e60926a16748aa65a2c
+```
+
+Against entries 0 to 10 the latest ender of f is the removal at 10. c's tombstone of f's
+`claim-label` at `rev` 4, `parent` zero, signed by c's second device (`seq` 1) naming the removal's
+`prev` (9), counts; the same signed by c's first device (`seq` 2) naming 6, the `prev` of the
+removal at 7 that ended f's first instance, is unreadable (`Writer`), as is each signer naming the
+other's head (backlog 0.193 (b)). With f back at 11 the later ender's tombstone reads `Rejoined`
+and the older one's still `Writer`. f's label written back at `rev` 3 above, signed at 9 while f
+was live, still verifies against entries 0 to 10 and reads as ended (`Ended`), never as a fault,
+while f's own tombstone at `rev` 3 above counts (backlog 0.194 (b)). f's device certificate, written
+at 9 in f's second instance, counts at 9 alone and for nothing at 8, 10 and 11 (backlog 0.194 (b'),
+0.209 (b)): f's label at `rev` 4 (`seq` 2, `parent` W) naming 10 is unreadable (`Signer`), and so is
+the expense of "Signature pair" signed by f's device (`seq` 3) naming 10, while the same naming 9 is
+verified, the window 15.7 leaves. With f back at 11 the label at `rev` 4 naming 11 and the expense
+naming 11 are unreadable (`Signer`), and the label written back at `rev` 3, signed at 9 in the
+instance the removal at 10 ended, reads as ended (`Ended`, backlog 0.217). From f's `device` entry at
+12 the certificate written there counts: the label at `rev` 4 naming 12 counts and the expense naming
+12 is verified, while the label signed at 9 still reads as ended.
+
+```
+version                                   version_hash                                                      SHA-256 of signature
+c's tombstone, second device, head 9      113fb7f8a93c0e682202ed74e8acf638c6fb026c3edf0f41cd85aaa80375348f  31d38b0493fcdd3f93722ff83322eb291f121a0d1099f57f19041ed09af17e44
+c's tombstone, first device, head 6       60249d636801e415c9adb196675e9f83e97062ac2aa79e943bbf1ad3469373ff  8776748a2e92350f0b17a6bbbca1356258ef7b34e50a6c7e9335a1aec09a5686
+f's "Alice" at rev 4, head 10             584a3f7525775d945372b8050e9c4c18132d7c5a7ec1fde43f3c08b5ce6521b4  68aeac2ebdb8dd2ee50bc8987084d63ec48eca89c27aff1e84e378f1a014161e
+f's "Alice" at rev 4, head 11             a823a7fae10536e6136761e5b0252855cf623c57c0ae3fbde849088381bd18f7  484a88922aeece08e76a07bb689e0a5c72f857eb481fcd0b7d09e10ca8cfd4d4
+f's "Alice" at rev 4, head 12             e05450382855b933487714e4f32b1160b61f93a7316804914a14dfcc076d2f66  d428b409da7c2797f64643e5795f0b60f6396cc91b67731b5f1422a86af61d7d
+f's expense, head 9                       0d60214fec7908eddb1a93ae2dbcbd31100a3acb9cdb1ed3a02151ea0d172ee1  7e32d9fac6bffbec8dafb9b7915e8a84b6a716e4358ac6921efc4c131ccd014b
+f's expense, head 10                      beb30e5048386bc5f7ea819387fa72a33e03e63ef1464fdaceabab47a8f11cfd  afa7a882cadd7534224956cd31a966fbdda20c0aab7f3722bc0f36300e1e71ea
+f's expense, head 12                      1b122e2122b54710236afb9212d4a9e88f0f217b3f7de69c824cabe2e9e1742a  451bb990fac347a2189e997b210897d95fb8f18c1ad193f899d4aef6706a4190
+```
+
+The removal's E from its fields (the rest of the removal at 7), its tag, the `device` entry at 12
+from the one at 9 (its s and `prev` alone differ, f's certificate verifying under f's project
+identity key), the version hashes of both earlier versions and of every version above were also
+computed with Node.js, the composite public keys from their seeds included, and match; both
+halves of every signature verify there under its context (`roster`, `row`, `identity` for f's
+certificate), and no version's under `convert`; at the re-pin the M and version hash of c's two
+tombstones and of f's three labels at `rev` 4 were computed again with Node.js's OpenSSL from `addr`,
+W and the heads, and match, and both halves of each signature verify there under `row`, neither
+under `convert`. Owed: the later ender's commit tombstoning the row
+an older ender's tombstone holds (15.10.5, 15.10.6, no commit writer yet); the leave's cases are
+pinned below.
+
+**A leave, its burn and the succession** (15.8.3, 15.10.4, backlog 37.63 (a), 37.65 (c) with
+37.71, 37.66 (a), 37.67 (c) with (c2), with 37.59 (a), 0.178 (a), 0.193 (b) and 0.194 (b), and
+37.78 (f) + (g) and 37.79 (c') built with 37.90;
+`a_leave_ends_the_instance_it_names_and_matches_its_known_answers`,
+`every_verified_end_burns_its_box_keys`,
+`a_rotation_entry_suspends_a_live_instance_it_lists_and_takes_a_leave_ended_one_once`,
+`a_committer_whose_head_ends_a_staged_recipient_draws_a_fresh_key`,
+`a_leave_is_signed_by_the_instances_current_key`,
+`the_genesis_lists_its_memberships_in_join_order`,
+`the_last_admins_end_makes_the_first_started_account_instance_admin`,
+`a_step_down_a_suspension_and_a_re_join_follow_the_succession`,
+`a_non_removal_listing_suspends_its_instance_until_its_own_member_entry_lifts_it`,
+`a_removal_ends_only_the_instances_its_admin_picks`,
+`a_re_entry_by_vouch_ends_its_accounts_running_instance_and_neither_it_nor_its_voucher_is_heir`,
+`the_last_admins_account_regains_it_under_the_same_project_identity_key`,
+`a_suspended_admins_same_key_re_entry_still_counts_the_open_case_of_37_104`,
+`a_suspended_instance_signs_only_its_own_leave_and_its_lift`,
+`a_key_changed_re_entry_ends_a_running_instance_by_vouch_only_outside_r4s_sole_case_and_the_last_admin_key`,
+`a_removed_admins_same_key_re_entry_regains_nothing`,
+`after_a_reset_the_sole_members_commit_re_enters_then_certifies_then_switches`,
+`a_join_tag_counts_only_under_the_key_of_the_epoch_it_names`,
+`a_walk_given_the_key_of_the_epoch_refuses_a_forged_join_tag_inside_append`,
+`an_invite_back_of_a_reset_suspended_admin_by_the_only_other_member_leaves_no_admin` and
+`a_last_admin_that_stepped_down_regains_nothing_while_her_instance_runs` in
+[`v2_roster.rs`](packages/ui/src/v2_roster.rs), `a_leavers_rows_read_from_its_leave_entry` in
+[`v2_sig.rs`](packages/ui/src/v2_sig.rs); the readers `Roster::append`, `leave_entry`, `burned`,
+`coverage`, `fresh_key_needed`, `role`, `suspended`, `anchored_in` and `append_with` there, which no
+build calls yet). The chain of "Roster
+entries" to s = 5, then at 6 f's member entry under the vouch of "A vouch replayed after a
+removal" (instance `8fb3b670...`, box key 1 of `[0x0e; 32]`), then at 7 f's `leave`, signed by f's
+project identity key (seed `[0x17; 32]`):
+
+```
+E of f's leave at 7 = 00000017636f756e7465642f76322f726f737465722f6c656176650000001000000000000000000000000000000001000000080000000000000007000000208fb3b670e97d3b1885c8cf549d6576fdae96822e3a46c07ad7e548d73bea13f4000000110100000000000000000000000000000017000000208fb3b670e97d3b1885c8cf549d6576fdae96822e3a46c07ad7e548d73bea13f400000000
+entry               E bytes  SHA-256 of E                                                      SHA-256 of sig                                                    roster_hash
+7 leave of f        156      d0b0eea9a77b024a86b41ee712b343049ffe4b61b52dbe051142f3870b53bb99  50a1dcf686a073a61238068664e1f8231bd1b75952b3e6d1fc205575b09e6008  0d2cd2cdb3da077c1869d042eabe2bff85d604d0e9da7d8519df2adf9f9cf492
+```
+
+The walk refuses a leave naming c's instance or naming f's under c's `member_ref` (`Binding`),
+signed by c's project identity key or c's device (`Signature`), by e, whose genesis instance has no
+key since e wrote no member entry (`Signer`), or with a trailer; after it, a second leave of f
+(`Binding`) and f's used vouch replayed (`Proof`). A leave at s = 0 or with a 31-byte instance is
+malformed. `leave_entry` gives f's leave at the head while f is live, none after it, when the
+device drops its entry, and none for e, which has no key to sign one. After the compromise commit of
+"Roster entries", c's leave counts under the new project identity key and is refused under the one
+it replaced (`Signature`); a link-only device that joined by link leaves under its own key, refused
+under another, its box key burned. Every verified end and every suspension burns: after f's leave,
+a removal of f, or a switch listing f's live instance (a reset or an account deletion), which only
+suspends it, f staying live and suspended, f's box key `fb7886ff...` is burned and c's
+`43182b49...` not; the revocation at 6 of "Roster entries" burns c's. A commit started at 6 covers
+both keys, c's alone once f's instance ends or is suspended or its own list names it, and none at 5
+under the revocation's burn; past the head there is no coverage to read. A switch may list an
+instance: one still live is suspended there (e's genesis instance, f untouched), one never started
+is refused (`Binding`), a leave-ended one is taken once, the
+latest ender then being that switch, and refused when listed a second time or after f's re-join,
+as is one a removal ended. A committer that staged boxes to c's and f's keys draws a fresh K_m once its
+head holds f's leave or its own list names f's instance, and not for c's key burned by the
+revocation. The genesis reads its memberships in the order given, e before c, and refuses one
+`member_ref` twice (`Form`); `omitted` stays ascending (`Order`). Succession: with c admin and e
+member in the genesis, a link-only device at 1 and f vouched at 2, c's leave makes e admin, e's
+next member entry must carry role 2 (`Role` with 1), e's leave makes f admin, the link-only device
+skipped, and f's leave leaves no admin; c stepping down makes e admin, and alone stays member; e's
+switch listing c's instance (a reported reset), with c's and e's member entries and e's device
+written, only suspends c, who keeps admin, e no heir; after c's leave and re-join by link, e's leave
+makes f admin, the re-joined c last in order. A suspension (37.78 (f)): c's box key `43182b49...`
+burned and left out of coverage, c live, admin and suspended, nothing waiting; a second listing of
+c changes nothing; c's own member entry continuing her instance under box key 3 of `[0x0e; 32]`
+lifts it, her instance unchanged and her new key covered, so a rescue reaches her. An admin's
+removal listing e alone, after e's switch suspended f, ends e and leaves f suspended; the next
+removal listing f ends her and is her latest ender. An end by the account's new instance (37.78
+(g)): with f vouched at 4 and a link-only device at 5, c's member entry under a vouch by e's device
+and a new project identity key (seed `[0x18; 32]`) ends c's running instance there, burns its key,
+her genesis-time device certificate then counting no more, and makes f admin, neither the new c nor
+its voucher e heir; nothing waits and no entry holds authority over the ended instance; a second
+join-tag entry by the link-only device while its instance runs is refused (`Binding`). The regain
+(37.79 (c')): c alone with the link-only device, c's leave leaves no admin, and her re-join by link
+under the same project identity key makes her admin, her next member entry then needing role 2
+(`Role` with 1), while under a new key she stays member; a suspended admin c re-entering by link
+under her own key keeps the role, e no heir, as the code still pins it (refused since backlog
+37.104 (b), her way back the lift, owed with backlog 37.132); c alone, stepped down by a `role` entry, regains
+nothing at a re-entry while her instance runs, SPEC naming "the account's ended one". After e's
+switch suspends c, e's invitation back of c under a new key ends the admin instance and leaves no
+admin, at that entry and after e's next switch, as backlog 37.100 (e) keeps it. A suspended
+instance signs only its own way out (37.94 (b), backlog 37.107): after e's switch suspends c, c's
+`role`, `format`, `device` (a second device of c), switch and removal entries are refused
+(`Signer`), and f's member entry under c's vouch, signed at that head or before it (`Proof`); c's
+`leave` is taken, and her lift, after which her `role` entry counts again. A key-changed re-entry
+ends a running instance by vouch only (37.96 (i), backlog 37.107): beside e's live instance, a
+join-tag entry for c under a new key (seed `[0x44; 32]`), c suspended or not, and one for e under
+another (seed `[0x45; 32]`), e never admin, are refused (`Proof`); the same c entry under e's vouch
+ends c's instance with neither the new c nor e heir, no admin then, and c's return by link under
+her own key is taken and regains admin; with f vouched at 4 the same vouch makes f heir and c's
+same-key return stays member; with c alone and a link-only device, her join-tag entry under a new
+key is R4's sole case and taken. The regain skips a removal (37.102 (b), backlog 37.107): c alone,
+her switch of kind removal listing her own instance, then her same-key re-entry by link leaves her
+member. R4 after a reset: c alone, her join-tag entry under the new key ends her
+running instance, she stays member, a switch before her `device` entry is refused (`Signer`), and
+after it a switch listing the earlier instance is refused (`Binding`) and one listing nothing
+accepted. The join tag (15.8.3), checked by tag anchoring wherever the device holds the key of the
+epoch current at the entry's position, the epoch the first rotation entry moves from before it: a
+link-only device's join at 4 under `[0x08; 32]`, the key of epoch 1, followed by e's switch from 1
+to 2, anchors, and refused (`Tag`) with a random tag or one under `[0x09; 32]`; after that switch, a
+server's re-entry for c under a fresh key with 32 random bytes as its tag, which ends c's running
+instance in the walk, is refused by a holder of `[0x09; 32]`, and the same entry with its tag under
+that key anchors, which only a holder of K_2 can write, and which 37.96 (i) now refuses as a
+re-entry under a new key beside e's live instance; `append_with`, given that
+key, refuses the forged entry inside the walk (`Tag`), and takes it given none, anchoring then
+left to its caller. Since 37.96 (i) these two are pinned with c alone, R4's sole case, the walk
+refusing the same entry beside e's live instance (`Proof`) whatever its tag. A device without that key checks nothing. Since 37.108 the entry names its epoch (15.8.3, backlog
+37.99 (d)): a join tag is carried exactly when the trailer is 32 bytes, `vouch` empty and `join
+epoch` 4 bytes, anything else malformed, a vouched entry with a 32-byte trailer included
+(`a_join_tag_is_carried_exactly_when_the_trailer_vouch_and_join_epoch_agree`); above the first
+rotation entry the walk refuses an e other than its number (`Epoch`), below it anchoring refuses an
+e other than that entry's n, or than c with none, whatever `live` a later removal raised (15.8.3,
+backlog 37.128 (e), 37.130; `a_join_below_the_first_rotation_entry_stays_honest_once_a_removal_raises_live`), and a link-only entry naming e = c - 1
+with a random tag in a project rotated under v1 whose keyring holds K_c alone, and checks the tag
+under the named epoch's key (`Tag`; `a_join_tag_names_its_epoch_and_is_checked_under_its_key`).
+These are tested without known answers.
+
+With f's device certificate at 7 instead, f's leave at 8 and at 9 c's first device's switch from
+epoch 2 to 3 listing f's leave-ended instance (its tag under `[0x23; 32]`):
+
+```
+entry               E bytes  SHA-256 of E                                                      SHA-256 of sig                                                    roster_hash
+7 device of f       7,527    c1be678d823f6bca5c5c12be2c2b1859cf9b91fb57f9545288d9ebd95afc4259  8e82966d5526a9621fb9abf69acf56697ccfc0960085b4fbd0706fd5eee78fa5  df9f79bd9efa5a50ac36bd2697db29b0c5cac79bf713708f0748c8ab4ff525be
+8 leave of f        156      28c928b4e8c8be26158a3fbacd147f966123a68a20a148eb72cfe34eae1fee5b  2c2108af1d6ae5053ddf5ee8d2d9bad69cb33e5955eadbfbec0a645a0aa12e36  7816ca5a65ee37087fc47984137890647521443cef417f5b224591065a7353e2
+9 switch listing f  403      3bd3a3e27f5a1b9e2f53ad4f294d9d276da527fbd84c0c4a30f2de693683e66b  6b850a25aeb9e8651c175d6bf95b6faa8a576f6cda0be91fc6f64ea89db2b119  5c3930b580fb00e3b1f64c1a8cf96be4660409b9e9f73b4dc19c128dfc1c4082
+
+version                                   version_hash                                                      SHA-256 of signature
+f's "Alice" at rev 2, head 7              603ab0ebb3ac10ec16b6f88e4742726f28f982f6f5d237da04a199f89f3dbcd9  1655918e9a70f831c01c9ee15b69649a6cfde3d99ab4026e71a1a8e7ba9adc07
+c's tombstone at rev 2, head 8            953f5ec7a37153842ba947c54b8fab10075060f4dc797f38ee766da9e23ab266  fc6bc72c19df8bfca6b652e7894a4d30004274849256bc0f0a1f20e99d7d5e56
+```
+
+Both versions name `seq` 1. f's label names `parent` `[0xa1; 32]` with ids E and f; c's tombstone,
+re-pinned on 2026-12-17 in the address form of backlog 0.234 (c) (backlog 0.261), names f's `addr`
+of "Tombstones of the membership slots" and f, `parent` zero, read with S `[0x25; 32]` and E. f's label, signed while f was live, verifies
+and reads as ended (`Ended`), f's own tombstone counts, c's tombstone naming 8, the switch's `prev`,
+counts against the switch (backlog 0.178 (a)) and the same naming 7 does not (`Writer`); f's label
+naming 8 is unreadable (`Signer`). Both leaves' E and the switch's from their fields (V_m read from
+the switch's bytes), the SHA-256 of each E, the hashes of the entries at 7 to 9 and their signatures,
+the tag, the version hashes from their M and the composite public keys of f, f's device and c's
+device from their seeds were also computed with Node.js and match, c's tombstone again at the
+re-pin from `addr` and its fields; both halves of the signatures of
+the entries at 7 to 9 verify there under `roster` and of the versions under `row`, none under
+`convert`, and the leave at 8 neither under `identity` nor by f's device key.
 
 **Forward epochs** (15.10, 15.8.3, 7.1; `the_keyring_page_matches_its_known_answers`,
 `keyrings_refused_by_the_reader`, `a_row_under_an_older_key_opens_through_the_keyring`,
@@ -6656,13 +12856,33 @@ box, that of its key to box key 0, and its confirmation tag as its trailer.
 - **A compromise commit's entries** (15.10.5): after entries 0 to 6 of "Roster entries" (6 being
   the revocation by the key of `[0x18; 32]`), 7 the certificate under that key of the device key of
   seed `[0x19; 32]` (derived for project 1 as 15.11 says), signed by that device key; 8 c's member
-  entry under the new identity key, index 1, box key 1, `c_P` of `rpk_1`, no `sealed`; 9 the
+  entry under the new identity key, index 1, box key 1, `c_P` of the new key's `rpk_0`, `sealed` the hash of its
+  sealed part `{"salt":"<[0x21; 32]>","name":"Carol","pcert":"<pcert>","pcertSig":"<pcert_sig>","rpk":"<rpk_0 of [0x20; 32]>","generation":0}`,
+  12,670 bytes padded to 16,384, `pcert` naming project 1, account c, the new project identity key
+  of `[0x18; 32]` and c's new account identity key, from the seed `[0x1b; 32]`, which signs it
+  under `project-identity` (backlog 0.551); 9 the
   rotation from epoch 2 to 3 by the new device key, previous head `[0x2b; 32]` (entry 5's), new head
-  `[0x2e; 32]`, V_3 that of `[0x23; 32]`, box key 0 with `box_hash` `[0x2c; 32]`, tag under
+  `[0x2e; 32]`, V_3 that of `[0x23; 32]`, box key 1 with `box_hash` `[0x2c; 32]`, tag under
   `[0x23; 32]`; and the record of box key 1 signed by the new identity key. Accepted; the same
   rotation by the old device key, a certificate signed by the old identity key after the revocation,
   and the rotation with the new certificate missing, each refused, as is one flipped bit of any of
-  the three.
+  the three, and the rotation boxing box key 0, which the revocation burned (15.10.4 "A reader
+  checks the boxes it can judge"). Entry 9 boxed key 0 until 2026-12-17; re-pinned then from the
+  code alone (backlog 37.93), its row below recomputed with Node.js on 2026-12-18 and matching
+  (backlog 37.121). Entries 8 and 9 were pinned again on 2026-12-22 with entry 8's sealed part,
+  computed with Node.js alone, the sealed part of entry 1 rebuilt from its fields matching
+  `sealed` above, and the library's known answers moved with them
+  (`a_compromise_commit_writes_its_entries_in_order`, backlog 0.551). Entries 6 to 9 were pinned
+  again on 2026-12-22 for backlog 0.553 (v), entry 6's `c_P next` and entry 8's `c_P` and sealed
+  `rpk` moved from the old key's generation 1 to the new key's generation 0, computed with Node.js
+  and the library's known answers moved with them. The pin's move (15.8.1,
+  backlog 0.540 (a1)): a device of another member that pinned c's account identity key of
+  `[0x12; 32]` counts the revocation at 6 and moves its pin, at entry 8, to the key of
+  `[0x1b; 32]`; entry 8 with a `pcert` naming another project identity key than the revocation's
+  new one is refused and moves nothing, an entry starting a new instance of c above 6 with a
+  `pcert` under the key of `[0x12; 32]` is refused, and a fresh device walking 0 to 9 starts its
+  chain at the key of entry 1's `pcert` and ends on the key of `[0x1b; 32]`, the one the server
+  serves.
 - **A genesis** (15.10.4): a device that recorded e's membership as deleted, that is not named, or
   that can open a membership the genesis leaves out, refuses the genesis of "Roster entries" as a
   fork; one that knows e as admin keeps it and reports e.
@@ -6703,8 +12923,8 @@ box key 1, ML-KEM-768   = SHA-256 0bfdbe53e47d307a6a062cbe3a47136623c698a605b324
 box key 1, box_key_hash = fb7886ffc7272fb659f2b66f5f9c0a5d598bb81c6de64779370b5c9bf5d845d6
 fetch                   = 2df363a5446fe98c6b93c5641516f252a058753b73962728b1e8b579a6ca3a34
 k_confirm, epoch 2      = 3eb8c92c85cfd58ad7a5820c518d1ca7b8c600b70e412eb66d0ce4ea2ed174d6
-tag of the switch 1-2   = 85a8ab3104b4dfecf64e42a3058f3bf55e785009b3bc884aaf8a295077dcaf9a
-E of the switch 1-2     = 0000001a636f756e7465642f76322f726f737465722f726f746174696f6e0000001000000000000000000000000000000001000000080000000000000003000000200b66ad4816f1be5fcd71aa728d7be6eff5634872f703562b158e0b8d214be1de00000020601d9804019ee6025fd62735b38b50d6f9ab9343666639f2752bdcc01bf5b5d000000001010000000400000001000000200c0d1c6945e5a2f40f7e3a22b11cff7512f506611d37f4f96073b44519a5fcc3000000040000000200000020402d70d39dcc812aa1d7e61ecacdf9acf0a89e6b379f9eeeb2b8036966893344000000040000000000000000000000040000000000000020c7d71b34e0bc546eeeb242052f4bdee3a81b9ac6245b378ac3d4a76a119897e60000004043182b49d218558774865238f33b0c9405882611c9a28229e425aba8b47eeab0067b38d4f0fe3346d08b58e3815206ca03ae6ae9675f039ddb3c2e75b96b27680000000000000000000000000000000000000000
+tag of the switch 1-2   = 20f620af92aa1d197afed879dba36af01bbb507145c54e44c4b35960fce0485a
+E of the switch 1-2     = 0000001a636f756e7465642f76322f726f737465722f726f746174696f6e00000010000000000000000000000000000000010000000800000000000000030000002038c5656a3609d7343260b2acaf7dda753b8efba2d23f577047b733ae68019efd00000020601d9804019ee6025fd62735b38b50d6f9ab9343666639f2752bdcc01bf5b5d000000001010000000400000001000000200c0d1c6945e5a2f40f7e3a22b11cff7512f506611d37f4f96073b44519a5fcc3000000040000000200000020402d70d39dcc812aa1d7e61ecacdf9acf0a89e6b379f9eeeb2b8036966893344000000040000000000000000000000040000000000000020c7d71b34e0bc546eeeb242052f4bdee3a81b9ac6245b378ac3d4a76a119897e60000004043182b49d218558774865238f33b0c9405882611c9a28229e425aba8b47eeab0067b38d4f0fe3346d08b58e3815206ca03ae6ae9675f039ddb3c2e75b96b27680000000000000000000000000000000000000000
 self-heal head, epoch 4 = {"use":"keyring","project":"00000000-0000-0000-0000-000000000001","epoch":4,"live":0,"keys":[{"epoch":0,"key":"BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc"},{"epoch":1,"key":"CAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg"},{"from":2,"to":3,"gap":true}]}
 its keyring_hash        = 4d895d32a08ff701ffc49a37b46765841f0f3c36ff69cf176c722964416aa959
 gap fill of epoch 2     = {"use":"fill","project":"00000000-0000-0000-0000-000000000001","epoch":2,"key":"CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk"}
@@ -6718,20 +12938,22 @@ cannot-open notice      = 00000016636f756e7465642f76322f63616e6e6f742d6f70656e00
 its signature           = SHA-256 f8d8686fbeaceeeb94b48569517ba8743162fe2a73a019c851eb3caf253394db
 vouch message           = 2,109 bytes, SHA-256 c564f14895b2bf938c2db8a66236afbaf4a8f8b7372953fdf713885bfaf341bb
 vouch                   = 5,526 bytes, SHA-256 7874b4923609df6d6d28f2bd4d05eeef4735f85b20deee9982372aab1f6be717, signature SHA-256 f3ee855e75eac0157523e068f0e274c2b6345ee0f577b83faca9f86964eeb0b2
-f's member entry        = 8,888 bytes, SHA-256 bb4f84615e86e636d3318f14f446aa7a64d71bbb861d437c01596fd7d99662aa, signature SHA-256 006d43cce866aa85f73e2e7c434e60f60e562787b3e4af4f46eed5a2554f285d
-its roster_hash         = 1e14cfc464466b8298688b795f970fa01f7aee3bfd5abc7ed1c67071ccac67ea
+f's member entry        = 8,892 bytes, SHA-256 755f013b68844b975d9e4419eb9b2de1c0d2230615730edb7ca6ca9206b508df, signature SHA-256 6d48bb594ce684ff9db8e89c01d2891981550a81015e5e8536109e98c9371a02
+its roster_hash         = afdb6717c4f2979f904af55ff81ff2f52de437cff099b8711e33f437b3e9573b
 record of box key 1     = SHA-256 776780ab9489949dc9aa3965a75a21ccc92d57f720d5cde1c4163522f255d1ae, signature SHA-256 35094104975e406b8ad34307812d12758127d45cf8f0df85e761edbeabbfe023
+entry 8's pcert         = 4,056 bytes, SHA-256 0a8d90f871e359470b297a4693eb39ade5e09fb400248f5bd47f578136c16bf6, pcert_sig SHA-256 8e83d44545258c97547fb95915fe2cda3f6fdb7f705c298c13b14af1f41d2e16
+entry 8's sealed        = 0d94f29eb666a13f94a2bfb48b4e6be3f03974c54a5d70ae377b35c585560803
 ```
 
 ```
 entry       E bytes  SHA-256 of E                                                      SHA-256 of sig                                                    roster_hash
-switch 0-1  371      98bc3ee9a1d308670b74ab2172409e2dd7d228a55163cb44b0e577c698cd69dd  67bfd65298b75697506483e0b24d337293b22f74fc6dee832d3c5a5816d2d81e  0b66ad4816f1be5fcd71aa728d7be6eff5634872f703562b158e0b8d214be1de
-switch 1-2  371      0aa84483395d4d31b6f1b1b1505f02440abb42239ddfd7b9aa8aaabef6c302b9  bab5a24e6a9447249b2c140da183604e410dc9f5c9fa5d014d119644501a00c0  48cb3e6112187e89173cae136fdc37675f74369ac3779156d5fd190f10158640
-removal     435      62b7590dbf976ef6cf6f6bba9248b778f7c743e171994521327949d3faf27ce5  c94929929900fcc0a91b5c0b9d9e4e6ecaa5b45ed90c92b28f2218059ffbcf25  6ea285217ca69cf465bda4900d43cb153515d5e1122878f85bce5d8a2cc739ef
-repair      371      1763da76ea44761c257db9b97faac02c78f32fdf0ee446c517ecb335a4f59a4a  05a2ece7a646499a1b2213fcf23e56a663ab2354e1d49bc00fecc70f02597eb2  3600bdd650768b3e68140ac766c9270e58520836d6de0679cb2a8c5d7d68d40f
-7 device    7,527    0704c5912e009dbc0480841a8a0a40493279380e28dd92bbc0bd5e0a780bbf89  a8c6e405302164ab64aa73257273359b5150b81ad21789912e308f2fd698191c  d58f6c2c877927e740f77f1698b00910db6a3ffc28381481996a655186e32f70
-8 member    3,394    73770a41077c1a3ee2a47fc7fec4c17dcf8eff5f2569ddaff1310820197e4f7e  b9139d8e9da7137e55b4857b14b4472f29dc9c9fb59020842687facb370e4046  28f548013bfdb4f2fde0136814d04a2e7228e9f4494b94df64082f6ba4f85f3f
-9 rotation  371      1f22185cd5b8bb8e1cb87d1f455440370a2ef5f2300ac2d6118831cc61d3ff23  98d24be57af1efa90028ffeb4215ccd4cffb0b4fedd64a484c8cdd742ea5f1b7  1a25d1137efeba24f653caa511d5c168868dffdb3f1c22b7da91744440f02683
+switch 0-1  371      20631efa5011aa2757e544f70b826c4ebf35fd8ed1db106427569df6ad7a63e1  bb25124417d558e4719807715bc777bb0a6ab29517957d26962ce142084cbaa6  38c5656a3609d7343260b2acaf7dda753b8efba2d23f577047b733ae68019efd
+switch 1-2  371      e7ceb278ef5a83ea754e853cd7aa84a8f81ac9baf69b94e022f6bad7369d9d8c  3ef63c262974d0811af02fa3169f9e9202ca26c4189f26e218755ca6d94a1ccf  d2b786399e1bb2feae8f42a72f58df921170cf2ad8010764448ecb21d9507621
+removal     435      3d9a9f3be274dc82a9dc3ca19e0fb56b7f3c1988a1d891fce8f0e902b8c9f4cf  b9220874996cf48a4f9a099abe250deaa6acef565931ea71c611d32ce408605a  635de642d110c051beb45b0bf8831eb87715bea94ec5de5836055eca8d52d0c9
+repair      371      41c1ef876cb74a4865ddc48347e2958a2176e7a6ba21b4f5cd199aeb20daa59c  96f81f8d768390b1b72fd38fd2e77704f534aaff02e448ac9e3472116d4db197  aabd601bf39a306a9f0380c127a8eeaa08ec1272063a6d99788267814fee15ab
+7 device    7,527    2d7edfab921ee1582ed29c05e119f310a556e76aa8812ffe2768f54fffa911cb  d4de6473b4a42400e96a0ba2e41ab11ed168342fceb33e48b6c9d95d7dd82aea  37ce549fa63eaac2dcefebff21a5ec9884e80b3c5580c089a0816cce98f9952c
+8 member    3,430    e68dfc1d3f7bbcbafd781cc41fec1826db86a885efbe5e458cc2e36c61abd1dc  5d28428049a2781bc63434b02e20ca71d84b55c99b4736cae9aa633841d12e1c  37bbea877c70f29474e4eed9d8736fe1bad7ae70f40702c6b082c7cd7e660834
+9 rotation  371      df5d43f7e65a73081d0d0aa7f016c753185902405f44c54653b334ac675c6487  560a2c757196e100e28b0b1919fe62f2519d17af17019e287fd7a4702f1e32d3  5555f85c1fd4f29df59eccfad05e7bc6fdda64908c5f9f605df5dd8042de4049
 ```
 
 Every value above, the page and fill pairs, the box (decapsulated with Web Crypto's `raw-seed`
@@ -6763,16 +12985,592 @@ pins it. The pair and the pairs refused of 15.1, every AAD of 15.2, the payload 
 the escrow wrap and link of 15.3, the canonical JSON of the notation, the device's side of 15.4, the
 extension map of 15.5.2, the version hash of a version with no `sig` pair and `k_pin` of 15.4.1,
 `k_manifest` and the manifest of 15.8.2, the identity key of 15.8.1 and 9.2, the roster entries of
-15.8.3, the format entries of 15.5.1 and the signature pair of 15.4.1 are pinned above.
+15.8.3, the format entries of 15.5.1 and the signature pair of 15.4.1 are pinned above, and so are
+six decisions of 2026-12-14 with their code: the tombstone's `ext` (backlog 37.54 (b)), the update
+state (37.62 (a), with 37.64 (ii) (c)), a kind 2 over a v2 row (37.60 (a)), an admin vouch after a demotion (37.55 (b), with 37.64 (i) (a)),
+a vouch replayed after a removal (37.58 (a)) and the friend QR's text (37.56 (b)), and three
+reader rules of the membership slots with their code: a version after their tombstone (0.151 (b)), a
+third-party tombstone counted against the removal that ended its instance (0.164 (a)) and a re-joined
+account taking its rows back (0.181 (d)), and two of 2026-12-16 with their code: a third-party
+tombstone counted only against the latest ender (0.193 (b)) and an ended account's own versions and
+device certificates (0.194 (b) with (b')), and three of 2026-12-16 and 2026-12-17 with their code:
+the removed set's bytes and its conversion (0.175 (d)), the payment-method copy's layout (0.176 (d))
+and the rotation entry's field form, read by the device (0.198 (a)), and the device's side of the leave package of 2026-12-16
+with its code: the `leave` entry, every end burning, a rotation entry's instance list, the fresh K_m
+and the succession (37.63 (a), 37.65 (c) with 37.71, 37.66 (a), 37.67 (c) with (c2)).
 
 - **Revision** (15.4): the server answer for `rev` stored + 2^16 (applied) and stored + 2^16 + 1
   (refused), in the api tests of 37.10; the device's side is pinned above.
 - **The manifest** (15.8.2): the server's 400 `INVALID_PAYLOAD` for a manifest whose `root`
   differs from that of its stored entries with the request's applied, and its other checks of a
   write, in the api tests of 37.10 with the v2 write path; the device's side is pinned above.
+- **The decisions of 2026-12-14**, with their code:
+  - the manifest secret, `k_entry`, `k_claim`, `k_addr` and `addr`, the three membership slots'
+    entries under `addr` alone and the manifest vectors under `k_entry` being pinned above, a forward switch carrying no
+    entry but those of the rows it writes, its tombstones included, and a removal's rebuilt set with the server's checks of it (15.8.2, backlog 0.152,
+    0.157, 0.163, with 0.172);
+  - a payment copy written at its own `rev` (15.2, 15.4, backlog 0.160 (a)); its payload naming the
+    account blob's `rev` and the project payload's removed set are pinned above ("The removed set and
+    the payment-method copy", backlog 0.165 (a), 0.175 (d), 0.176 (d));
+  - an account deletion's request carrying the tombstones of its three per project, one project
+    refused and the next written, and a tombstone of these slots stored under the account id and
+    `addr` before the F2b floor and under `addr` alone from it, the account id its write names dropped (15.2,
+    backlog 0.166 (a), (b'), with 0.177 (a) and 0.179 (a));
+  - in the api tests, no key boxed to an instance a `leave` ended (15.8.3, backlog 37.59 (a), with
+    37.63 (a)); the device's side is pinned above, "A leave, its burn and the succession";
+  - a test that the QR encoder writes the friend QR pinned above as one alphanumeric segment,
+    version 5 at level M (9.2, backlog 37.57 (a));
+  - in the api tests, `FORMAT_NEWER` for a v1 write of a listed slot, a removal and a key change from
+    below F2b in a manifested project, a leave and a stripped claim label from it applied, and a
+    payment save answering per project (15.5, backlog 0.158 (a), 0.168 (a), 0.161 (a)); a leave with
+    no token (8.1, backlog 0.162 (a)); the first manifest's moves of the v1 membership blobs at `rev`
+    1 (15.2.1, backlog 0.159 (a)); the paged `history` read at p and its 409 (15.8.2, backlog 0.148
+    (b), with 0.174 (d), owed below).
+- **The decisions of 2026-12-15**, with their code:
+  - a `claim-label`, `payment-copy` and `badge-copy` entry with the one id `addr`, its `key` over the
+    slot and `addr`, and the same entry with a second id refused, frozen before step 1b (15.8.2, 15.5
+    step 1, backlog 0.177 (a), with 0.182 (b));
+  - a removal's rebuilt set carrying a tombstone of `claim-label` at its old `addr` with only its MAC
+    renewed under the new `k_entry`, and a version written back after it read as a creation at the
+    current `addr` (15.2, 15.8.2, backlog 0.177 (a));
+  - the claim tag under `k_claim` over the entity id, with the first manifest's restaging of every
+    claim's tag (15.2.1, 15.8.2, backlog 25.51 (a), with 0.172);
+  - in the api tests, a write over a tombstone of these slots from another account's session refused
+    before the F2b floor, and the floor's sweep leaving every tombstone under its slot and `addr` alone
+    (15.2, backlog 0.179 (a)); a claim-tag write and a `claimTagSecret` edit from below F2b in a
+    manifested project refused with `FORMAT_NEWER`, a write changing `userId` from it refused too,
+    and a tag riding the write that escrows the key stripped with the row's `claim_tag`,
+    `claim_tag_by` and `user_id` unchanged (15.5, backlog 25.51 (a), 0.158 (a));
+  - a device whose instance a rotation entry listed for a reset while its session holds showing the
+    server fault and repairing in place by its own member entry, then rescued, its rows never
+    tombstoned (15.7, 15.8.4, backlog 0.180 (a) as reopened by 37.78 (f) on 2026-12-17; owed below).
+- **The decisions of 2026-12-16**, with their code:
+  - `k` = HMAC-SHA256 under `k_addr`, the label `counted/v2/membership-address`, over
+    `field("counted/v2/membership-address") || field(project id) || field(E) || field(A)`, and
+    `addr` = SHA-256 over `field("counted/v2/membership-commit") || field(project id) ||
+    field(claim_tag) || field(A) || field(k)`, for two accounts and one participant, each `addr`
+    differing from the other and from the claim tag over E, frozen before step 1b (15.8.2, backlog
+    0.182 (b), 0.185 (c), with 0.172);
+  - account A's `claim-label` tombstone at A's `addr`, then account B's claim of the same
+    participant written as a creation at B's `addr` and listed, its entry `key` differing from A's,
+    before and after the F2b floor (15.2, 15.8.2, backlog 0.182 (b));
+  - A, no longer claiming a participant B's claim now holds, ending its `claim-label`,
+    `payment-copy` and `badge-copy` for it each by its own tombstone at stored `rev` + 1, counted,
+    and, in the api tests, a write-back of one of them that leaves A, holding no claim tag, with a
+    live row refused (15.2, backlog 0.151 (b), 0.181 (d), with 0.182 (b), amended by 0.189 (a));
+  - a removal's rebuilt set re-addressing a live row of A under the new `addr` computed from E and
+    the A of its live address, and A's tombstone kept at its old `addr` (15.2, 15.8.2, backlog 0.177
+    (a), with 0.182 (b));
+  - in the api tests, a creation in these slots from an account whose membership row holds no own
+    claim tag, or only a `converted` or `restaged` one, refused, the same applied when its request
+    writes the claim as own (15.2, backlog 0.182 (b)), the refusal 409 `CLAIM_NOT_OWN` (backlog 0.187
+    (a'));
+  - in the api tests, under `addr` as a commitment (15.2, 15.7, 15.8.2, backlog 0.185 (c), replacing
+    the squat vector of 0.182 (b)): a creation by B at A's `addr` refused with 400
+    `INVALID_PAYLOAD`, then A's creation there taken; a creation whose `k` does not open its
+    `addr` for the session's account and its own claim tag refused; a creation with a junk `k`
+    taken at its writer's own place; a second live row of one account in one slot refused, and a
+    re-pick ending the old row and creating the new one in one request taken; the first manifest's
+    moves and a rebuild's re-addressing each checked against the row's account and the tag the
+    request restages, one with a wrong `k` refused; a rebuild re-addressing each account's one live
+    row per slot by its claim, B's junk row moved onto B's own new `addr` with no duplicate key; no
+    `k` stored in any column; a creation by B at A's `addr` answered 400 even when A's row is
+    stored there, the `k` check first; an unclaim without the tombstones of its live rows refused
+    and with them taken, and a first manifest moving no blob of an account without a claim tag
+    (backlog 0.189 (a));
+  - A's device meeting 409 `ID_TAKEN` at its own `addr`: with its own account's row there, writing
+    over it at stored `rev` + 1; with none, showing the server fault of 15.10.7 (15.2, 15.8.2,
+    backlog 0.185 (c));
+  - the first manifest's request writing the project payload without `claimTagSecret`, clearing
+    `projects.claim_secret_hash`, a pending invitation's clear `claim_tag` and a retired
+    membership's, a reset
+    made before it and undone after it bringing back no claim, and a reset made after it and undone
+    bringing the claim back (15.2.1, backlog 0.184 (d)); the device's side is pinned: a device
+    pinned to `claimTagSecret` accepting its absence, and the served hash's, in a project with a
+    manifest it accepted, mapping no tag under it there and writing neither it nor its hash nor a
+    new one, and refusing the same version in a project with none, its pin kept and written back
+    (`the_first_manifests_version_retires_the_pin_and_nothing_is_written_back`, `claim_tags.rs`;
+    15.2.1 claims step 5, backlog 0.184 (d), 0.359); and, for backlog 0.380 (a) with (c), a device
+    test that in a project with a manifest it accepted a version holding `claimTagSecret` and a
+    served `claim_secret_hash` are both ignored, no server fault shown and the version counted, a
+    version re-adding the key with a name edit counted, and an api test that after the first
+    manifest's request no write to the project leaves `projects.claim_secret_hash` set;
+  - in the api tests, a clear `claim_tag` on an invitation to a manifested project stripped with the
+    invitation stored (15.5, backlog 0.186 (g), 25.67); the box plaintext with E, the sender's copy
+    and an invitation with no clear `claim_tag` are pinned above (backlog 25.64);
+  - in the api tests, a project edit or a key change's commit naming the wire field
+    `claimSecretHash` in a manifested project refused, the cleared column staying empty (15.2.1,
+    backlog 0.184 (d)).
+- **The decisions of 2026-12-16 written on branch spec.decisions7**, with their code:
+  - S, `k_entry`, `k_claim` and `k_addr` from K_s under `counted/v2/manifest-secret`, s in the
+    manifest bytes, a manifest whose s is above its `e` refused, and a rotation entry carrying
+    `u32_be(s)` in place of `claim_secret_hash` in a manifested project, m for a removal and the
+    kept s for a switch (15.8.2, 15.8.3, backlog 0.172 (e), with 0.191), the library's half pinned above
+    ("Manifest", "Claims under type 2", "The rotation entry's field form"); in the api tests, a plain
+    write moving s, a first manifest whose s is not the stored `key_epoch`, and a second rebuild at
+    one epoch refused;
+  - a switch's commit keeping s (superseded by backlog 0.219 (d): it writes no manifest, its anchor
+    pinned above, "The window after a self-heal", 0.249), then a staged rebuild at m moving it, one lost to a race rebased by
+    the delta, one finished by another member's device, and a delta asked from below the last rebuild
+    answered with the whole list, marked (15.8.2, backlog 0.173 (d));
+  - `history` pages newest first by keyset `before`, at most 500 rows, done once every listed key
+    is fetched, and in the api tests `HISTORY_MOVED` only after a rebuild above p (15.8.2, backlog
+    0.174 (d));
+  - the conversion's participant rows and project row staged in parts and applied at once (15.2.1,
+    15.5, backlog 0.175 (d), 0.202 (b)); the set's bytes and the conversion of a v1
+    `"removed":true` into it are pinned above ("The removed set and the payment-method copy");
+  - in the api tests, a copy whose clear `sourceRev` is not the stored payment-methods `rev` refused
+    with `PAYMENT_METHODS_STALE`, and a tombstone's write sending none taken (15.2.1, 15.4, backlog
+    0.176 (d)); the layout and the clear value a write sends are pinned above;
+  - from the F2b floor, a live write over a tombstone of these slots without `k`, or with a `k`
+    for another account or tag, refused (15.2, 15.8.2, backlog 0.190 (a));
+  - the later ender's commit tombstoning the row an older ender's tombstone held (15.2, 15.8.3,
+    backlog 0.193 (b); the reader's side pinned above, "An older ender and an ended account's own
+    versions", and the `leave`-ended instance listed after its account re-joined in "A leave, its
+    burn and the succession");
+  - in the api tests, the server's checks of a `leave` in their order, a leave in a removal's freeze
+    refused with the membership deleted and the removal's list naming her, and the leaver's box keys
+    burned at the leave and at a list ending an instance, an account deletion's included (15.8.3,
+    15.10.4, 15.10.6, backlog 37.63 (a), 37.65 (c), 37.71); the device's side is pinned above;
+  - a commit staged before a leave refused with the new head, signed again without her and her box
+    refused, and the commit writer redrawing K_m with every staged write bound to it, in the api tests
+    and in ProVerif `l3` (15.10.4, backlog 37.66 (a)); the device's test of when to draw is pinned
+    above;
+  - in the api tests, a genesis in another order than `join_seq` refused, and the trigger and the
+    role checks following the succession (15.8.3, 15.10.4, backlog 37.67 (c) with (c2)); the
+    device's side is pinned above, and the genesis of "Roster entries", c having joined first, keeps
+    its bytes;
+  - a device with no usable secret refusing an ordinary key change, a pinned device in the fault
+    state carrying its pin, and the reset claims commit writing a new hash and no tags (8.5, backlog
+    25.65 (d) with 25.66);
+  - a device refusing a manifest at an epoch whose counted rotation entry binds an s that is neither
+    the manifest's s nor its `e`, read from the manifest's bytes (15.8.2, backlog 0.172 (e), 0.198
+    (a)); `check_secret` over the manifest is pinned above ("The rotation entry's field form");
+  - the field's form, as 0.198 (a) defines it: in the api tests, a rotation entry carrying the
+    32-byte or empty form where the server stores a manifest refused with `ENTRY_MISMATCH`, and one
+    carrying the 4-byte `u32_be(s)` where it stores none refused the same way; and a device holding
+    K_m rebuilding at m on `Rebuild` with the rebuild writer of backlog 0.173 (d) (15.8.2, 15.8.3,
+    backlog 0.172 (e), 0.198 (a)); the device's reading of both forms, the v1-form switch binding
+    s = m, the commit's manifest that keeps the old s refused with `Rebuild` rather than the server
+    fault, the entry at the first manifest's epoch binding that epoch, and a project's v1-form
+    entries verifying after it are pinned above ("The rotation entry's field form");
+  - a payment copy merged as one group: a copy meeting a newer version derived again from the
+    current blob, never merged key by key (15.2.1, backlog 0.176 (d)).
+- **The decisions of 2026-12-17 written on branch spec.decisions8**, with their code (the field's
+  form of 0.198 (a) is above, with 0.172 (e)):
+  - every key change owing its rebuild: a plain switch and a repair each leaving s below m and
+    another member's device finishing the rebuild from the manifest's s < e alone (since backlog
+    0.219 (d), from the anchor they leave below m, pinned above, "The window after a self-heal",
+    0.249); a compromise's
+    switch in a project whose roster binds no `c_P`, writing no `revoke` entry, rebuilt the same
+    way; and a manifest with s = e read as owing nothing (15.8.2, backlog 0.199 (a));
+  - after a self-heal to m + 1: its commit writing no manifest and no listed row, and in the api
+    tests one that carries either refused, and a listed write before its rebuild refused; a device
+    holding K_m accepting the manifest at m while its epoch is m + 1; the rebuild at m + 1 by a
+    member holding K_m refusing a list that does not match the manifest at m, then setting s to
+    m + 1; and the healer's history entry taken after the rebuild (15.8.2, 15.10.4, 15.10.5, backlog
+    0.200 (b));
+  - in the api tests, from the F2b floor and outside a key change's commit, B's tombstone over A's
+    tombstone refused with 400, one with no `k` refused, A's own over a third-party one at a carried
+    `addr` taken with the older tag its `addr` opens with, and a re-joined A ending a row of a
+    participant it no longer claims; a key change's commit taking one with no `k` (15.2, 15.8.2,
+    backlog 0.201 (a));
+  - a conversion whose participant rows need two parts staged and applied at once, no participant
+    hidden in v1 shown between the parts, and one part when they fit (15.2.1, 15.5, backlog 0.202
+    (b));
+  - owed by the review of spec.decisions8: a device without K_m showing the project as waiting,
+    never as a server fault (15.8.2, backlog 0.200 (b)); in the api tests, a listed write in the
+    window answered 409 `PROJECT_ROTATING`, after the `k` check's 400 and before `STALE_MANIFEST`,
+    and its retry taken once the window closes (15.8.2, backlog 0.200 (b)); the honest race of a
+    committer that signed its entry in the v1 form before another member's first manifest landed,
+    answered `STALE_MANIFEST` and signed again in the 4-byte form (15.8.3, backlog 0.198 (a)); and
+    the conversion staging's expiry (backlog 0.214), and, in the api tests, its form (15.5 step 3,
+    backlog 0.214 (a)): two converters, the first commit ending the other's parts; an expense
+    written during the staging, the commit taken; a participant row edited during it, 409
+    `STALE_REV`; a key change ending it; a part past the bound, 413 `STAGED_TOTAL_TOO_LARGE`; a part
+    or commit after the hour, 410 `STAGED_COMMIT_EXPIRED`; a link-only converter's parts kept by
+    token and device id; and a commit leaving a participant row v1 refused with 409 and the ids.
+- **The decisions of 2026-12-17 written on branch spec.decisions9**, with their code:
+  - a device certificate counting only in its own instance, pinned above in "An older ender and an
+    ended account's own versions" with f's `device` entry at 12; as vectors still: a pre-reset
+    device's certificate refused in the instance the reset's re-join starts, under a new identity
+    key, for a vouch and a version alike, and the sole account member's re-join commit carrying its
+    `device` entry between its member entry and its rotation entry, both tested without known
+    answers (`a_certificate_counts_only_in_the_instance_it_was_written_in`,
+    `the_sole_members_re_join_commit_carries_its_device_entry` in
+    [`v2_roster.rs`](packages/ui/src/v2_roster.rs)) (15.2, 15.4.1, 15.8.4, 15.10.4, backlog 0.209 (b),
+    0.217);
+  - the window after a self-heal: a switch in the window writing
+    no manifest and no listed row, and in the api tests a compromise commit with a project in the
+    window committed whole (backlog 0.213; since 0.219 (a) a project refused for its own reason is
+    set aside instead, pending 0.248); a bridge's self-heal and a bridge's switch rebuilding in
+    their commit, each entry binding its own m, the self-heal's writing no tombstone and taking no
+    closing listing (backlog 0.210 (ix), (iv')); a provisional set with its pending element, its members' live
+    rows left at their `addr`, carried where its writer cannot open them and accepted so while the
+    flag stands, its confirmation at an unchanged s re-addressing them and restaging the tags, a
+    confirmation refused for a set that drops an entry of the copy, a bridge whose pin and floor are below
+    e_M, or above it from a manifest carrying this copy, confirming whatever the copy's pair, a device reporting a copy below its pin or floor at e_M, at
+    its pair with another `mac`, or with a pin or floor above e_M from a manifest without this copy, a
+    device whose floor is a provisional set it could not read confirming after the update, a device
+    that pinned a manifest carrying the copy not comparing it again, a device that held K_{e_M} and
+    became a bridge after pinning the set confirming it, a device that got K_{e_M} after pinning the
+    set confirming it, the confirmed manifest's record naming
+    the copy and a later device with a higher pin or floor at e_M reporting it from there, and a device that keeps a list refusing a set below it; in
+    the api tests a provisional set refused outside the window, and a later write whose manifest
+    drops its element refused with 400 `PROVISIONAL_FORM`, until the confirmation (backlog 0.210
+    (ii'), with 0.222, 0.228); the TLA+ property that every provisional set is eventually confirmed or reported
+    while an honest bridge is present (15.10.10), checked since 2026-12-19 by the window model
+    (docs/research/tla/window.tla, `ElementsSettle`, not in this mirror; backlog 0.360); an admin's removal in the window as the rebuild and as a provisional set (backlog 0.213
+    (iii)); a second rebuilder's stage dropped once the first commits (backlog 0.215);
+  - a rebuild carrying a gone account's live row at its `addr` without `k`, and in the api tests
+    the server refusing a member's row carried so, after a switch and after a self-heal alike
+    (backlog 0.211 (v), 0.220), and a staged rebuild a reset made stale between staging and commit
+    answered 409 `STALE_MANIFEST` at an unchanged `mepoch`, its rebuilder reading the memberships and
+    claims' tags again and committing with the gone account's row carried, never the same request
+    twice; a re-joined account's row at a carried `addr` ended
+    by its own tombstone and created again at its current `addr` (backlog 0.217).
+- **The decisions of 2026-12-17 written on branch spec.decisions10a**, with their code:
+  - a switch's commit with no manifest and no listed row, and the anchor at n accepted with the
+    switch's entry at n + 1 above it, binding the anchor's s; the anchor accepted the same under a
+    repair just above it and refused under a removal (15.8.2, backlog 0.219 (d); the library's half
+    pinned above, "The window after a self-heal", 0.249; the commit's form owed with 0.248);
+  - in the api tests, the compromise flow's pending reset cancelled first under the age rule and
+    its password change next, a stale session's start refused,
+    one staged commit per session, a compromise commit setting aside a project refused for its own
+    reason, and a switch's commit carrying a manifest outside a window refused, as 15.10.10 lists
+    (7.5, 15.10.5, backlog 0.219 (a), 0.236 (c), 0.238 (a) + (r)).
+- **The decisions of 2026-12-17 written on branch spec.decisions10c**, with their code:
+  - the walk's half of 37.78 (f) + (g) and 37.79 (c') is pinned above in "A leave, its burn and the
+    succession" (backlog 37.90): the suspension and its lift, a removal ending only what it lists, a
+    re-entry by vouch ending its account's running instance with neither it nor its voucher heir,
+    the same-key regain, and the sole member's commit after a reset in the order member entry with
+    a join tag, `device`, switch, replacing
+    `after_a_reset_the_sole_members_commit_ends_its_instance_before_it_re_joins` and
+    `a_step_down_a_reset_and_a_re_join_follow_the_succession`; owed still: a deletion's signed
+    `leave` per project (15.8.3, backlog 37.92) and a rescue box posted to a lifted key, with the
+    app (15.10.4);
+  - in the api tests, a closing entry that leaves out a waiting instance answered 409
+    `ENTRY_MISMATCH` (15.8.3, backlog 0.233 (a), 0.260; the walk's half pinned above, "The window
+    after a self-heal");
+  - a closing tombstone in the address form, its AAD, M and version hash, counting for a row at an
+    epoch the closer's keyring marks as a gap, `Rejoined` after its account re-joins, `Writer` by a
+    signer that did not close the instance, and the account's write-back naming its version hash
+    counting; the re-pin of "Tombstones of the membership slots" (15.2, 15.4.1, backlog 0.234 (c),
+    0.261); the same tombstone read with no secret `Unmapped`, and one whose `addr` does not map
+    `Rejoined` while its account holds a live instance, with 15.10.10's property test over random
+    third-party tombstones, rosters and secrets held (15.2, backlog 0.280 (a), 0.290);
+  - the walk's half of 37.76 (c) and 37.80 (c), pinned on 2026-12-17 (backlog 37.93):
+    `a_rotation_entrys_boxes_are_sound_at_its_signing_head_and_a_key_left_without_one_is_reported`
+    (a box to a hash not registered, of an instance its own list ends or suspends, burned by a
+    leave, a replacement or a compromise revocation, refused `Binding`, a hash named twice never
+    reading; a live key left out accepted and `Roster::unboxed` giving it with the entry's signer,
+    read at the signing head) and `a_box_key_is_registered_once` (a member entry naming another
+    live instance's key, its own replaced or burned key, a return or a lift under its burned key,
+    refused `Binding`; a restatement of its unburned current key accepted; `Roster::next_index`
+    one above the highest index its `member_ref` named, none above `MAX_EPOCH`); owed still, in the
+    api tests, an unsound box answered 409 `BOX_KEY_UNKNOWN` at commit and a member entry naming a
+    registered key 409 `ENTRY_MISMATCH`, and the rescue posted with the app; an honest compromise
+    commit boxing its own new keys since backlog 37.120 (c), as entry 9 of "A compromise commit's
+    entries" already boxes c's new box key 1, so `Roster::unboxed` gives none for it, owed with
+    backlog 37.120 (15.10.4, backlog 37.76 (c), 37.80 (c),
+    37.93);
+  - in the api tests, a re-join with one marked earlier row accepted, a rebuild staged before the
+    account's first sync carrying it and landing, and the account's first-sync tombstone clearing
+    the mark (15.2, 15.8.2, backlog 0.224 (b), 0.262).
+  - a forged re-entry: a join-tag member entry under a new identity key for the admin's
+    `member_ref`, its tag computed with K_e by a member, ending her running instance and naming no
+    voucher, and with such entries for every instance started before a hostile member's, that
+    member made heir, the admin's same-key return then regaining nothing; the walk's half pinned as
+    the residual of 15.7 "Who becomes admin" above in "A leave, its burn and the succession"
+    (backlog 37.90), the tag checked by a device that holds K_e pinned there too
+    (`a_join_tag_counts_only_under_the_key_of_the_epoch_it_names`); its refusal under 37.96
+    (i) replaced that test on 2026-12-18 (backlog 37.107, below);
+  - a closing tombstone over a row whose `addr` maps to another account's (E, B) read as the
+    server fault and skipped by a closer that can compute it, and in the api tests a closing
+    tombstone over a row of an account that re-joined and holds no mark refused and dropped from
+    the closer's rebuild (15.2, 15.8.3, backlog 0.234 (c), 0.261, 0.264);
+  - a removal listing only its target and the "Reset, waiting" instances its admin picked, a
+    suspended instance it did not pick staying suspended, the walk's half pinned above in "A leave,
+    its burn and the succession" (`a_removal_ends_only_the_instances_its_admin_picks`, backlog
+    37.90), the commit's half owed with its writer (15.8.3, 15.10.6, backlog 37.78 (f), 37.95).
+  - the box rule's join-tag half, pinned on 2026-12-17 (15.10.4 "a join tag that verifies", backlog
+    37.99 (v), 37.103): `coverage_and_rescues_reach_a_join_tag_instance_only_once_its_tag_is_checked`,
+    `Roster::coverage` and `Roster::unboxed` reaching a link-only join only once the device checked
+    its tag under the key of its epoch, a server's random tag or a tag under another epoch's key never;
+    a join in a chain with no rotation entry is reached once the key of the epoch it names checks its
+    tag, since 37.108 on 2026-12-18
+    (`a_join_tag_instance_before_any_rotation_entry_is_covered_once_the_key_of_its_named_epoch_checks_it`,
+    which replaced the open case of 37.99 (d)); the attestation by the first counted rotation entry above
+    it built on 2026-12-19 (backlog 37.109, 37.133 (a), below).
+- **The decisions of 2026-12-17 written on branch spec.decisions10b**, with their code:
+  - the manifest's types 1 to 3, the library's half pinned above ("A provisional set", with s
+    since backlog 0.172 (e)); in the api tests a write dropping type 1 or changing type 3
+    refused with 400 `PROVISIONAL_FORM`, a confirmation without K_{e_A}'s token refused, and one in
+    the rebuild after a later key change taken (15.2.1, 15.8.2, backlog 0.222 (c));
+  - claims under type 2: the library's half pinned above ("Claims under type 2"); a removal that
+    cannot map clearing the tags, marking the rows and each member's re-tag and write-back landing;
+    in the api tests type 2 dropped without a full restaging or clearing refused, in the form backlog
+    0.319 (d) decides, below (15.8.2, 15.10.6, backlog 0.228 (d) + (e), 0.273, 0.318);
+  - a bridge holding K_{e_M} and K_c but not a listed row's key rebuilding with that row carried and
+    confirming, through the rebuild writer (backlog 0.173 (d)); the vectors' `check_anchor` and
+    `Roster::anchors` with such a bridge, at the roster's chain (15.8.2, backlog 0.223 (b), 0.229
+    (b)); the reader's chain of two carries, a link changed and the report at a listed key and not at
+    a gap marker are pinned above ("A carried entry"), as is a bridge accepting the anchor without
+    a listed row's key and carrying it;
+  - a removal setting aside a junk row, a row at a gap epoch of its head and a row below the
+    previous `live`, and ending the removed member's own membership row; a served set-aside row
+    opened through its carried entry on a device that holds its key, each carry judged against the
+    `live` its own carrier moved from (backlog 0.315 (c)), its
+    reseal at the current epoch with the same M and signature, and in the api tests a reseal of a
+    row not on the list, a second reseal, one at another epoch and one without a K_e token matching
+    the previous verifier of the row's stored epoch e answered 409 `NOT_SET_ASIDE`, the copy kept
+    until a rebuild that opened the stored reseal names the row read, one that opened only the copy
+    naming nothing, and a junk reseal sent first by a holder of K_e leaving the copy opened for good
+    (15.10.2, 15.10.6, backlog 0.231 (b), 0.232 (b), 0.277 (a), 0.291); the library's half, every
+    case before the api tests, runs over the self-heal history of "Forward epochs" with a removal
+    at 5 (`Keyring::stage` and `Keyring::open_set_aside` in
+    [`v2_keyring.rs`](packages/ui/src/v2_keyring.rs), tests in `v2_keyring_aside.rs`), pinning no
+    new value; a v1 row is never resealed, its conversion from the F2b floor its way back (backlog
+    0.314 (d), below);
+  - in the api tests, a 4-byte s other than the one the commit leaves stored answered 409
+    `ENTRY_MISMATCH` (15.8.3, backlog 0.227 (c) + (a), 0.226, 0.276; the reader's half pinned
+    above, "The rotation entry's field form");
+  - in the api tests, a non-admin's self-heal from a self-heal whose notice names its entry for a
+    box or a key refused with 409 `SELF_HEAL_REFUSED`, an admin's taken, and one whose notice names
+    the server taken (15.10.4, backlog 0.221 (a)).
+- **The decisions of 2026-12-17 written on branch spec.decisions11a**, with their code:
+  - the walk's half pinned on 2026-12-18 above in "A leave, its burn and the succession" (backlog
+    37.107): a suspended instance's vouch, `role`, `format`, `device`, switch and removal refused,
+    its lift and its `leave` taken (`a_suspended_instance_signs_only_its_own_leave_and_its_lift`);
+    a join-tag member entry under a new key ending the admin's running instance in a project with
+    two account members refused, the same with a vouch taken, neither the new instance nor its
+    voucher heir, R4's sole case taken, and c's return by link under her own key after a forged end
+    taken
+    (`a_key_changed_re_entry_ends_a_running_instance_by_vouch_only_outside_r4s_sole_case_and_the_last_admin_key`);
+    a removal listing every account instance, its signer's included, then a removed admin's
+    same-key re-entry left member (`a_removed_admins_same_key_re_entry_regains_nothing`); the
+    suspended admin's same-key re-entry kept as before
+    (`a_suspended_admins_same_key_re_entry_still_counts_the_open_case_of_37_104`), refused since
+    backlog 37.104 (b), owed with backlog 37.132; the forged
+    re-entry's pinned residual replaced (15.8.3, backlog 37.94 (b), 37.96 (i), 37.102 (b));
+  - the library's half pinned on 2026-12-18 (backlog 37.108): the member entry and join tag vectors
+    re-pinned with `join epoch` (above, "The join epoch"); below the first rotation entry, a join
+    tag naming an e other than that entry's n refused (backlog 37.128 (e), 37.130) and one at the keyring's K_e
+    anchoring; in a project that rotated under v1, with no rotation entry and a keyring holding K_c
+    alone, a link-only entry naming e = c - 1 with a random tag refused; above it, an e other than
+    the walk's number refused; a vouched entry with a 32-byte trailer, and a link join with an empty
+    `join epoch`, malformed (`the_member_entry_names_its_join_epoch_after_its_vouch`,
+    `a_join_tag_is_carried_exactly_when_the_trailer_vouch_and_join_epoch_agree`,
+    `a_join_tag_names_its_epoch_and_is_checked_under_its_key`); the keyring's walk passing its m to
+    `Roster::anchored_in`, c unused since a walk always has the rotation entry of m (backlog 37.126,
+    `the_walk_takes_a_join_below_the_first_rotation_entry_only_at_that_entrys_n`), and in the api tests both
+    malformed entries answered 409 (15.8.3, backlog 37.99 (d), 37.108);
+  - a chain with a genesis and a link-only member entry with a random tag and no rotation entry,
+    whose box key `coverage` leaves out, and the same at a self-healer's gap epoch; a join at an e
+    below a later rotation entry's `live` or inside its `gap` run, which that entry does not attest,
+    left out by a device without K_e (15.10.4, backlog 37.99 (v), 37.103, 37.109);
+  - in the api tests, the server's instance checks of 15.10.4 and the expired join token, as
+    15.10.10 lists them, a vouch by a device of a suspended instance and a same-key return of an
+    account recorded as reset refused, and a listing of a leaver whose entry never landed taken
+    (backlog 37.94 (b), 37.96 (i), 37.97 (a), 37.101 (a), 37.110).
+- **The decisions of 2026-12-17 written on branch spec.decisions11b**, with their code:
+  - in the api tests, a provisional set taken in the commit of a self-heal that opens the window
+    (15.8.2, 15.10.4, backlog 0.252 (b), 0.278, 0.293);
+  - in the api tests, once the rebuild is built, another member's rebuild landing before the
+    closer's, the closer's next listed write carrying its tombstones taken from a session of its
+    account and refused from another account's or for a row of an instance its entry does not
+    close; after a key change in between, the tombstones resealed at the new epoch with the same
+    M and signature taken, and sealed at the closing epoch refused with 409
+    `KEY_EPOCH_NOT_CURRENT`; a dropped tombstone not failing its request; the owed set's survival
+    and its end at the closer's own end (15.8.3, backlog 0.250 (a));
+  - in the api tests, a removal's commit at rest carrying a provisional set refused (15.8.2,
+    backlog 0.253 (b), 0.252 (b)).
+- **The decisions of 2026-12-18 written on branch spec.decisions12**, with their code (no vector
+  value moves):
+  - below the F2b floor, a removal from 2 to 3, then the manifest from before it served as the
+    anchor under an entry served as a switch from 2 to 3: refused (`Epoch`) by a device whose
+    head's `live` is 3 and by one in a project without a keyring at epoch 3, with or without the
+    key of 2, an anchor at the head's `live` still holding: the anchor at 2 under `live` 0 or 2,
+    and the removal's own manifest at 3 under a switch from 3 to 4 with `live` 3 (15.8.2, backlog
+    0.296 (c), 0.317;
+    `below_the_f2b_floor_an_anchor_below_the_heads_live_is_refused_as_a_withheld_removal_manifest`
+    in [`v2_roster.rs`](packages/ui/src/v2_roster.rs), `check_anchor` taking the head's `live`,
+    none in a project without a keyring);
+  - a link join at e = 1, then a removal from 1 to 2: anchors; a switch, then a removal: a join
+    below the switch naming its n anchors
+    (`a_join_below_the_first_rotation_entry_stays_honest_once_a_removal_raises_live`); below the
+    first rotation entry, a join naming its n - 1 or n + 1 refused; with no rotation entry, a join
+    naming c - 1 refused and c taken (`a_join_tag_names_its_epoch_and_is_checked_under_its_key`); a
+    property test over random histories of switches, removals and link joins, run three times, every
+    honest join anchoring and one naming its number's neighbour refused
+    (`over_switches_removals_and_link_joins_only_the_walks_number_anchors`) (15.8.3, backlog 37.128
+    (e), 37.113 (d), code 37.130 and 37.126); in the api tests a join-tag entry below the F2b floor
+    refused with 409 `ENTRY_MISMATCH` (backlog 37.134);
+  - in the api tests, a self-heal that leaves out a join-tag instance whose epoch lies in its gap
+    run and that no counted rotation entry attests taken, and one that leaves out any other
+    instance's box refused with 409 `BOXES_MISSING` (15.10.4, backlog 37.106 (a), code 37.131);
+  - a member entry starting a new instance under a suspended instance's own key, by link or by
+    vouch, refused by the walk; in the api tests a lift sent with K_n's token or with none after the
+    suspending commit taken on its signature, refused with 409 `ENTRY_MISMATCH` for an account
+    recorded as reset, and that same-key entry refused with 409 `ENTRY_MISMATCH` (8.1, 15.8.3,
+    backlog 37.104 (b), 37.122 (a), code 37.132).
+- **The decisions of 2026-12-18 written on branch spec.decisions13**, with their code (no vector
+  value moves; the tests of the library named below turn):
+  - in the api tests, a reseal of a set-aside row at an epoch the server holds no verifier for,
+    taken with K_c's token alone and refused without it, and at an epoch with one still refused
+    without K_e's token (15.10.6, backlog 0.292 (b), code 0.291);
+  - the walk taking `format {2}` signed by c, an unsuspended account member, while e is admin
+    (`Role` in the code today), refusing it by a suspended instance (by a link-only device too,
+    turned by backlog 0.323 (c), below), and
+    refusing `min` 3 by a member while there is an admin; in the api tests `format {2}` by an
+    admin or a non-admin account member refused with 409 `ENTRY_MISMATCH` while a v1 row of `project`,
+    `participant`, `expense`, `rule` or `history` is stored and taken once none is (15.5.1,
+    backlog 37.105 (c), code 37.105);
+  - in the api tests, a compromise commit boxing its own new box keys taken, as entry 9 of "A
+    compromise commit's entries" boxes c's box key 1, and `Roster::unboxed` then giving no key of
+    its signer (15.10.4, backlog 37.120 (c), code 37.120);
+  - in the api tests, an account reset after a listing suspended its instance, then undone: the
+    lift on its session taken, refused without the undo; a same-key return after the undo taken;
+    a non-removal listing of the account's other live instance refused after the undo; a listing of
+    the instance the reset account started under its new keys taken after the undo and refused
+    before it; a compromise rotation keeping the lineage (15.8.3, backlog 37.123 (d), 37.124, code
+    37.123);
+  - a revoke of a suspended instance taken and the instance still suspended, a `role` or
+    `device` entry under `revoke.new` refused (`Signer`) and a lift under it taken and lifting;
+    in the api tests that lift refused with 409 `ENTRY_MISMATCH` for an account recorded as reset,
+    the revoke before it taken (15.8.3, backlog 37.127 (b), code 37.127);
+  - a row of a membership slot carried by two rebuilds, each re-addressing it, three `addr`s down
+    its chain: taken; one link's `addr` swapped for another
+    account's address under that link's s, or a chain of another participant's row, refused; a
+    project row whose link differs in id still refused; the property test over random chains
+    extended to the three slots, run three times (15.8.2, backlog 0.307 (a'), code 0.307;
+    `a_membership_row_carried_by_re_addressing_rebuilds_opens_through_each_addr` and
+    `the_carried_chain_check_holds_over_random_re_addressed_membership_chains` in
+    [`v2_manifest_carried.rs`](packages/ui/src/v2_manifest_carried.rs));
+  - a row set aside at a gap epoch 2 by a removal at 4 and resealed at 4: reported `[4]` by the
+    code today, nothing since backlog 0.312 (b'); the same at a listed epoch 3 resealed at 4:
+    reported through the copy; a row below the previous `live` resealed from a cache: nothing; a
+    row never resealed at 4 carried at 4: reported; a carry at 3 of a row resealed at 5: judged at
+    the copy's epoch; a resealed row served with no copy: reported; the property test over random
+    chains extended with reseals, run three times (15.8.2, 15.10.6, backlog 0.312 (b'), code 0.312);
+  - in the api tests, a staged rebuild after a switch over a row at a gap-run epoch keeping its
+    replaced entry with its s and serving the chain, a set-aside row's chain kept across two
+    rebuilds, a row at a listed epoch keeping none, and a kept chain dropped when its row is
+    written again or leaves the set-aside list (15.8.2, backlog 0.311 (d), code 0.311).
+- **The decisions of 2026-12-18 written on branch spec.decisions14**, with their code (no pinned
+  value moves; the sealed entry's values are new, written in "A sealed entry" above):
+  - the sealed entry of a first manifest (15.8.2 "A sealed entry", backlog 0.331 (d)): its MAC
+    under `k_entry` over the label `counted/v2/sealed-entry`, slot, ids, `rev` and SHA-256 of
+    `field(ct_bytes) || field(nonce)` of the stored blob pair, followed for the v2 row by
+    `field(sig_ct_bytes) || field(sig_nonce)` of its `sig` pair (backlog 0.356 (b)), for a v1 and a
+    v2 junk `expense` row of "Manifest", pinned in "A sealed entry" above
+    (`a_sealed_entry_matches_its_known_answers` in `v2_manifest_tests.rs`, group `sealed` of
+    `scripts/v2-vectors.mjs`); one that opens a row checking the stored bytes and reading it, a
+    swapped stored row and a v2 row's `sig` pair swapped for a re-signed one after the seal each a
+    server fault, one stripped unreadable (15.4.1), the sealed entry never counting as the manifest
+    anchor of a version, a rebuild carrying it with the chain then ending at it, and the exception
+    of 15.10.2 opening a set-aside row through it (code 0.331;
+    `a_row_under_a_sealed_entry_opens_through_its_stored_bytes`,
+    `a_chain_ending_at_a_sealed_entry_holds_against_the_stored_bytes` and
+    `a_set_aside_row_opens_through_the_sealed_entry_of_a_first_manifest`); a reader that cannot
+    open it showing it unreadable, as any row; in the api tests the first manifest's request with
+    that entry taken (code 0.352);
+  - `format {2}` signed by an unsuspended link-only device while there is an admin taken by the
+    walk, by a suspended one refused (`Signer`), `min` 3 by it refused (`Role`), turning the
+    spec.decisions13 case above that refuses a link-only signer; in the api tests a conversion
+    naming a junk `expense` row set aside then taken with `min` 2, one naming a v2 row set aside
+    refused, a set-aside v1 row converted after the pin taken and off the list, a v1 reseal of it
+    refused with 409 `FORMAT_NEWER`; in `v2_keyring_aside.rs` a pinned keyring opening a set-aside
+    v1 row through the exception and giving its kind 2 conversion, and a v1 reseal at c with `kep` e
+    or `kep` c still refused, by the `kep` check and the carried chain (15.5, 15.5.1, 15.10.6,
+    backlog 0.314 (d), 0.323 (c), 0.324 (e), code 37.105);
+  - in the api tests, a restaging that leaves a stored tag of a member account unstaged refused, a
+    request dropping type 2 with every tag marked unmapped and no token of the key of type 2's s
+    refused (400 `PROVISIONAL_FORM`) and with it taken, a key change's commit carrying the claims'
+    restaging and its rebuild by a non-admin or a link-only device applying it taken, one changing a
+    pair or an `addr` refused (400 `INVALID_PAYLOAD`), a pair whose `read` changed before the commit
+    cleared with the account's rows marked, a claim stored after the committer's read, with no pair,
+    cleared the same and the commit taken, an unmapped pair's account's rows marked and its re-join
+    taken, a type 2 drop at an epoch with no stored verifier taken with K_c's token alone, a claim write in the window answered 409
+    `PROJECT_ROTATING`, a self-heal's rebuild with no list carrying type 2 (15.2.1, 15.8.2, backlog
+    0.319 (d), 0.322 (c), code 0.318 and 0.322);
+  - a plain staged rewrite's rotation entry of kind removal naming no live instance, none or only
+    waiting ones, taken by the walk in both field forms and moving `live` to m, a later entry
+    keeping an older `live` refused (`Live`), a closing one that leaves a waiting instance out
+    refused (`Binding`) (backlog 0.188;
+    `a_plain_staged_rewrite_signed_as_a_removal_naming_no_live_instance_moves_live_to_m` in
+    [`v2_roster.rs`](packages/ui/src/v2_roster.rs)), and
+    in the api tests its commit in a manifested project refused without a manifest at m and taken
+    with one, an anchor at m then accepted below the floor (15.8.2, 15.8.3, 15.10.2, backlog 0.188,
+    0.320 (a), code 0.320);
+  - no keyring, a link join at c and a removal from c to c + 1: `Roster::coverage` on a device whose
+    `key_of` gives only K_{c+1} includes the joiner, the removal attesting it; a self-heal whose
+    gap run holds c still leaving it out; in the api tests that device's next switch boxing it
+    taken, not 409 `BOXES_MISSING` (15.10.4, backlog 37.133 (a), code 37.109, 37.131; the library's
+    half, a switch or a repair from c attesting it too, a later self-heal over c changing
+    nothing, a switch inside the window after a self-heal over c attesting nothing,
+    `coverage_and_rescues_reach_a_join_tag_instance_the_first_rotation_entry_above_it_attests_from_its_epoch_outside_its_gap`
+    in [`v2_roster.rs`](packages/ui/src/v2_roster.rs), `Roster::unboxed` reaching it as well; a
+    server's random tag at c, then a self-heal over c and the healer's switch from c + 1: left out,
+    `a_servers_forged_join_under_a_self_heal_over_its_epoch_is_attested_by_no_later_switch_of_the_healer`,
+    backlog 37.109);
+  - in `v2_manifest_provisional.rs`, an anchor whose inherited element's copy fails its `mac` under
+    a key the writer holds refused (`Mac`), a type 3 record with a bad tag at a held e_A refused, a
+    type 2 below the writer's pinned claims s refused (`Claims`), a mirrored entry below the pinned
+    list's `rev`, or a pinned entry left out, refused (`Mirror`), and an honest anchor with inherited
+    elements at held epochs still written (15.8.2, backlog 0.313 (b), code 0.313);
+  - a membership row carried by a provisional set at an `addr` under type 2's S, then re-addressed
+    and carried by a rebuild: taken, its link's `addr` holding under that older S; the same link at
+    another participant's `addr` under that S refused; a row written under the flag then carried by
+    a re-addressing rebuild taken (15.8.2, backlog 0.330 (b), code 0.307, in the first test above);
+  - `open_set_aside` on a device holding neither the head nor the entry of the removal that first
+    set the row aside opening it (refused by the code today, the fresh device of
+    `v2_keyring_aside.rs`); a later removal's re-carry, after a fill splits the row's epoch out of
+    the marker, not reported, and a carry by a remover that could open the row at or above its
+    previous `live` reported (15.8.2, 15.10.2, backlog 0.315 (c), code 0.315);
+  - a v2 blob with a valid AEAD tag and a garbage signature resealed by a removal with its `sig`
+    pair and refused by the 15.4.1 reader at m (`Signature`), the same row honestly signed read as
+    verified: `a_garbage_signature_resealed_by_a_removal_is_refused_by_the_reader_at_m` in
+    `v2_keyring_aside.rs`, the shape of `a_blob_and_its_sig_pair_are_resealed_or_set_aside_together`,
+    which pins the staging half, `b"sig_plain"` being no signature (15.10.6, backlog 0.316 (a),
+    code 0.357).
+- **The decisions of 2026-12-18 written on branch spec.decisions15**, with their code (no pinned
+  value moves):
+  - in `v2_manifest_provisional.rs`, `provisional_set` with a served kept list and no key of type
+    2's s re-addressing every live membership row and writing no type 2 (refused `Claims` today); a
+    list whose staged tag maps to no listed participant, two accounts on one participant, or an
+    `addr` that does not recompute, refused as a server fault; the confirmation the same, at the
+    list's epoch only (15.8.2, backlog 0.351 (a), 0.355, code 0.318);
+  - a removal's staging from a kept list under the list's S, each staying member mapped under the
+    removal's S, and without a list every tag but its admin's own `unmapped`; in the api tests the
+    forms of "Type 2 dropped" above, each list kept with no `k`, applied at its own epoch only and
+    dropped by the next key change, a removal's and a self-heal's staging none included, a
+    provisional set closing the window dropping none it did not apply (15.2.1, 15.8.2, 15.10.6,
+    backlog 0.322 (c), 0.350 (c), 0.355, code 0.318).
+- **The decisions of 2026-12-19 written on branch spec.decisions16**, with their code (no pinned
+  value moves; the sealed entry's vectors above carry the `sig` pair's fields):
+  - the sealed entry's `stored` with and without a `sig` pair, as above, written in "A sealed
+    entry" above (15.8.2, backlog 0.356 (b), code 0.331, 0.352 for the writer);
+  - a key change's commit sending each mapped pair's `addr` and no `k`, the applying request's `k`
+    checked, a malformed pair refused at the committer's own rebuild (15.6, 15.8.2, 15.10.9, backlog
+    0.355 (a), code 0.322);
+  - on a device holding type 2's key, type 2 standing below the epoch of a compromise switch whose
+    `revoke` entry it verified: a key change made at its next sync, a plain staged rewrite on an
+    admin's device and a forward switch on a member's once the cap allows, its commit staging the
+    restaging and its rebuild dropping type 2; no key change where no `revoke` was verified, the
+    device lacks that key, or a list is still kept at the current epoch, the compromise switch's
+    own rebuild not yet landed (15.8.2, backlog 0.361 (d), code 0.391);
+  - on a device whose recompute of a kept list's pair fails, or whose rebuild applying it gets 400
+    `INVALID_PAYLOAD`: "the server or the committer" shown and the owed key change made at that
+    sync, an admin's plain staged rewrite or a member's forward switch once the cap allows, the
+    list dropped; below the F2b floor a non-admin's device reporting only (15.8.2, 15.10.9, backlog
+    0.355 (a), code 0.391).
 
 Beside the vectors, also owed: the property tests, api tests, fuzz target and seeds, restore drill
-and ProVerif model that 15.10.10 lists, word for word.
+and ProVerif model that 15.10.10 lists, word for word; of the model, what 15.10.10 marks checked is
+done (link joins and their attestation, rewinds and the pins of 15.4 and 15.8.2, the revocation and
+its generations, on 2026-12-16 and 2026-12-19, and the Tamarin lemma that a device's pins only grow,
+docs/research/tamarin/pins.spthy, on 2026-12-19), the rest still owed.
 
 ## 17. Source map
 
@@ -6792,10 +13590,10 @@ and ProVerif model that 15.10.10 lists, word for word.
 | Format v2 canonical JSON (15, 15.2.1) and extension map (15.5.2), no caller yet | [`packages/ui/src/v2_json.rs`](packages/ui/src/v2_json.rs) |
 | Format v2 payload shapes (15.2.1), no caller yet | [`packages/ui/src/v2_shapes.rs`](packages/ui/src/v2_shapes.rs) |
 | Format v2 revision pins (15.4) and `k_manifest` (15.8.2), no caller yet | [`packages/ui/src/v2_rev.rs`](packages/ui/src/v2_rev.rs) |
-| Format v2 manifest: entries, tree, ways, lists, deltas and pin (15.8.2); version hash of a version with no `sig` pair and `k_pin` (15.4.1), no caller yet | [`packages/ui/src/v2_manifest.rs`](packages/ui/src/v2_manifest.rs) |
+| Format v2 manifest: entries, tree, ways, lists, deltas and pin, the anchor of the window after a self-heal and carried entries (15.8.2); version hash of a version with no `sig` pair and `k_pin` (15.4.1), no caller yet | [`packages/ui/src/v2_manifest.rs`](packages/ui/src/v2_manifest.rs) |
 | Format v2 identity wrap, device certificate, `pcert`, account keys, friend code and account format entry (15.8.1, 9.2, 15.5.1), no caller yet | [`packages/ui/src/v2_identity.rs`](packages/ui/src/v2_identity.rs) |
 | Format v2 roster entries, chain walk, box keys, tags and vouch (15.8.3, 15.5.1, 15.8.4), no caller yet | [`packages/ui/src/v2_roster.rs`](packages/ui/src/v2_roster.rs) |
-| Format v2 signature pair: `sig_plain`, M, version hash and the reader's checks (15.4.1), no caller yet | [`packages/ui/src/v2_sig.rs`](packages/ui/src/v2_sig.rs) |
+| Format v2 signature pair: `sig_plain`, M, version hash and the reader's checks (15.4.1), and whose version counts in the membership slots (15.2), no caller yet | [`packages/ui/src/v2_sig.rs`](packages/ui/src/v2_sig.rs) |
 | Project token | [`packages/ui/src/common/project_token.rs`](packages/ui/src/common/project_token.rs) |
 | Proof of creator | [`packages/ui/src/common/creator_proof.rs`](packages/ui/src/common/creator_proof.rs) |
 | Key rotation, member-key directory, rotation boxes | [`packages/ui/src/rotation.rs`](packages/ui/src/rotation.rs), [`packages/ui/src/rotation_flow.rs`](packages/ui/src/rotation_flow.rs), [`packages/api/src/projects/rotation_controller.rs`](packages/api/src/projects/rotation_controller.rs) |

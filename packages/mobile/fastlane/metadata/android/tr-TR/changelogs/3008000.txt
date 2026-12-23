@@ -1,0 +1,2 @@
+• Paylaşım: bir kişinin tutarını yazdığında o tutar sabit kalır, kalanı da diğerleri arasında paylaştırılır. Tutarın kilidini açmak için kilide dokun
+• Küçük düzeltmeler ve iyileştirmeler

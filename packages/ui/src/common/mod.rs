@@ -5,12 +5,36 @@
 /// tests run concurrently and clobber each other's value - which showed up as a test reading
 /// another test's file after the var was cleared and the path fell back to `$HOME`.
 #[cfg(all(test, not(target_arch = "wasm32")))]
-pub(crate) fn env_lock() -> std::sync::MutexGuard<'static, ()> {
+pub(crate) fn env_lock() -> EnvGuard {
     static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     // A failing test panics while holding the guard, which poisons the mutex. Recover rather than
     // unwrap, or one genuine failure cascades into PoisonError for every other env-dependent test
     // and buries the actual cause.
-    ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+    let lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    HOLDS_ENV_LOCK.set(true);
+    EnvGuard { _lock: lock }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+thread_local! {
+    static HOLDS_ENV_LOCK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) struct EnvGuard {
+    _lock: std::sync::MutexGuard<'static, ()>,
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+impl Drop for EnvGuard {
+    fn drop(&mut self) {
+        HOLDS_ENV_LOCK.set(false);
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) fn holds_env_lock() -> bool {
+    HOLDS_ENV_LOCK.get()
 }
 
 /// The loaded-and-successful value of a resource, cloned. `None` while pending or on error.
@@ -50,7 +74,7 @@ pub use date_format::{
 };
 
 mod project_tile;
-pub use project_tile::{project_initial, tile_class, tile_text, ProjectTile};
+pub use project_tile::{emoji_choice_label, project_initial, tile_class, tile_text, ProjectTile};
 
 mod emoji_grid;
 pub use emoji_grid::{EmojiGrid, EMOJI_CHOICES};
@@ -101,6 +125,7 @@ pub mod fx_cache;
 pub use fx_cache::CachedFx;
 
 pub mod account_sync;
+pub mod claim_tags;
 pub mod creator_proof;
 pub use account_sync::{apply_pull, copy_missing, forget_left, left_elsewhere, to_push};
 
@@ -175,14 +200,15 @@ pub use bottom_dock::BottomDock;
 mod error_utils;
 pub use error_utils::{
     answered, error_key, hold_retry_ms, is_pinned_hold, refused, CONFIRM_WAITS_MS, error_message, is_claim_proof_error, is_client_outdated_error,
-    is_email_not_verified, is_id_taken_error, is_identity_taken_error, is_offline_error, is_participant_gone_error,
+    is_email_not_verified, is_id_taken_error, is_identity_taken_error, is_invitation_gone_error, is_offline_error, is_participant_gone_error,
     is_payment_methods_stale_error, is_preferences_stale_error, is_project_gone_error, is_project_stale_error, is_rate_limited, RATE_LIMIT_RETRY_MS, REQUEST_PACE_MS,
     is_recurring_stale_error, is_rev_required_error, is_stale_rev_error,
 };
 
 mod membership;
+pub mod member_rotation;
 pub use membership::{
-    adopt_page_key, adopt_project_key, answer_key_offer, key_answers, ensure_membership, identity_locked, key_offer_shown, leave_project_and_forget, ClaimOutcome,
+    adopt_page_key, adopt_project_key, answer_key_offer, key_answers, convert_legacy_claims, ensure_membership, identity_locked, key_offer_shown, leave_project_and_forget, write_claim, ClaimOutcome,
     LEAVE_CONFIRM_MESSAGE, LEAVE_CONFIRM_TITLE, LEAVE_UNSENT,
 };
 
@@ -246,7 +272,7 @@ pub mod write_fresh;
 pub mod write_fresh_rows;
 
 pub(crate) mod project_create;
-pub use project_create::{add_project_fresh, resolve_pending, Unsent};
+pub use project_create::{add_project_fresh, resolve_pending, resolve_pending_settled, Unsent};
 
 mod app_contexts;
 pub use app_contexts::{
@@ -259,10 +285,11 @@ mod splash;
 pub use splash::{use_client_ready, SplashScreen};
 
 mod update_required;
-pub use update_required::UpdateRequiredScreen;
+pub use update_required::{UpdateRequiredScreen, STORE_URL};
 
 pub mod project_token;
 pub mod request_once;
+pub mod save_answer;
 #[cfg(target_arch = "wasm32")]
 pub mod web_dom;
 

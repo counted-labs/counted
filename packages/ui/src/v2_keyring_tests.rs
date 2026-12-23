@@ -1,7 +1,7 @@
 use super::*;
 use crate::v2_pair::{aad, open_escrow, Candidate};
-use crate::v2_roster::tests::{box_key_0, chain, device, device_signer, hex, next, prev, sha256, signed, walked, ACCOUNT_C, ACCOUNT_E, BOX_MASTER_KEY, CLAIM_SECRET_HASH, PROJECT_1};
-use crate::v2_roster::{account_ref, box_key_okm, confirmation_tag, confirms, genesis_instance, Body, Rotation, Signed, ADMIN, REMOVAL, REPAIR, SWITCH};
+use crate::v2_roster::tests::{box_key_0, chain, device, device_signer, hex, link_member, next, prev, sha256, signed, walked, ACCOUNT_C, ACCOUNT_E, BOX_MASTER_KEY, CLAIM_SECRET_HASH, PROJECT_1};
+use crate::v2_roster::{account_ref, box_key_okm, confirmation_tag, confirms, genesis_instance, join_tag, Body, Member, Rotation, Signed, ADMIN, REMOVAL, REPAIR, SWITCH};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use proptest::prelude::*;
 
@@ -398,6 +398,7 @@ fn rotation(entries: &[Signed], kind: u8, served: &Served, epoch: u32, head_n: [
         gap: None,
         notice: None,
         claim_secret_hash: None,
+        s: None,
     };
     change(&mut body);
     let roster = walked(entries).unwrap();
@@ -433,10 +434,10 @@ fn the_signed_rotation_entry_matches_its_known_answers() {
         .map(|signed| (signed.e.len(), hex(&signed.e), sha256(&signed.sig), hex(&crate::v2_roster::roster_hash(&signed.e, &signed.sig, &signed.t))))
         .collect();
     let want: Vec<(usize, String, String, String)> = vec![
-        (371, "0000001a636f756e7465642f76322f726f737465722f726f746174696f6e000000100000000000000000000000000000000100000008000000000000000200000020e2eb7aaa3c81f753d1214741cd4470da3f74c7170c9b694af26e7d0807b3275200000020601d9804019ee6025fd62735b38b50d6f9ab9343666639f2752bdcc01bf5b5d0000000010100000004000000000000002000000000000000000000000000000000000000000000000000000000000000000000000400000001000000200c0d1c6945e5a2f40f7e3a22b11cff7512f506611d37f4f96073b44519a5fcc30000000400000000000000000000000400000000000000209f42b0c56c6be44366230c03c2a7da6b63eee1a4c243219d24b8245cd400c18b0000004043182b49d218558774865238f33b0c9405882611c9a28229e425aba8b47eeab09f5f54689867e143de3cae9ea0c8303e8b0b62ede3b079da49e035a4c15af0420000000000000000000000000000000000000000".to_string(), "67bfd65298b75697506483e0b24d337293b22f74fc6dee832d3c5a5816d2d81e".to_string(), "0b66ad4816f1be5fcd71aa728d7be6eff5634872f703562b158e0b8d214be1de".to_string()),
-        (371, "0000001a636f756e7465642f76322f726f737465722f726f746174696f6e0000001000000000000000000000000000000001000000080000000000000003000000200b66ad4816f1be5fcd71aa728d7be6eff5634872f703562b158e0b8d214be1de00000020601d9804019ee6025fd62735b38b50d6f9ab9343666639f2752bdcc01bf5b5d000000001010000000400000001000000200c0d1c6945e5a2f40f7e3a22b11cff7512f506611d37f4f96073b44519a5fcc3000000040000000200000020402d70d39dcc812aa1d7e61ecacdf9acf0a89e6b379f9eeeb2b8036966893344000000040000000000000000000000040000000000000020c7d71b34e0bc546eeeb242052f4bdee3a81b9ac6245b378ac3d4a76a119897e60000004043182b49d218558774865238f33b0c9405882611c9a28229e425aba8b47eeab0067b38d4f0fe3346d08b58e3815206ca03ae6ae9675f039ddb3c2e75b96b27680000000000000000000000000000000000000000".to_string(), "bab5a24e6a9447249b2c140da183604e410dc9f5c9fa5d014d119644501a00c0".to_string(), "48cb3e6112187e89173cae136fdc37675f74369ac3779156d5fd190f10158640".to_string()),
-        (435, "0000001a636f756e7465642f76322f726f737465722f726f746174696f6e0000001000000000000000000000000000000001000000080000000000000003000000200b66ad4816f1be5fcd71aa728d7be6eff5634872f703562b158e0b8d214be1de00000020601d9804019ee6025fd62735b38b50d6f9ab9343666639f2752bdcc01bf5b5d000000001050000000400000001000000200c0d1c6945e5a2f40f7e3a22b11cff7512f506611d37f4f96073b44519a5fcc3000000040000000200000020dfbfd15fe91877f41d13acb7a715d9c02a89757a362c6a692e36901de24d50a6000000040000000000000000000000040000000200000020c7d71b34e0bc546eeeb242052f4bdee3a81b9ac6245b378ac3d4a76a119897e60000004043182b49d218558774865238f33b0c9405882611c9a28229e425aba8b47eeab0067b38d4f0fe3346d08b58e3815206ca03ae6ae9675f039ddb3c2e75b96b276800000020f4fe13508ac67f9b5e015f504157d28f9e57c2541e6fb6896d5b84e2b5855f600000000000000000000000202d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d00000000".to_string(), "c94929929900fcc0a91b5c0b9d9e4e6ecaa5b45ed90c92b28f2218059ffbcf25".to_string(), "6ea285217ca69cf465bda4900d43cb153515d5e1122878f85bce5d8a2cc739ef".to_string()),
-        (371, "0000001a636f756e7465642f76322f726f737465722f726f746174696f6e0000001000000000000000000000000000000001000000080000000000000003000000200b66ad4816f1be5fcd71aa728d7be6eff5634872f703562b158e0b8d214be1de00000020601d9804019ee6025fd62735b38b50d6f9ab9343666639f2752bdcc01bf5b5d000000001020000000400000001000000200c0d1c6945e5a2f40f7e3a22b11cff7512f506611d37f4f96073b44519a5fcc3000000040000000200000020402d70d39dcc812aa1d7e61ecacdf9acf0a89e6b379f9eeeb2b8036966893344000000040000000000000000000000040000000000000020c7d71b34e0bc546eeeb242052f4bdee3a81b9ac6245b378ac3d4a76a119897e60000004043182b49d218558774865238f33b0c9405882611c9a28229e425aba8b47eeab0067b38d4f0fe3346d08b58e3815206ca03ae6ae9675f039ddb3c2e75b96b27680000000000000000000000000000000000000000".to_string(), "05a2ece7a646499a1b2213fcf23e56a663ab2354e1d49bc00fecc70f02597eb2".to_string(), "3600bdd650768b3e68140ac766c9270e58520836d6de0679cb2a8c5d7d68d40f".to_string()),
+        (371, "0000001a636f756e7465642f76322f726f737465722f726f746174696f6e0000001000000000000000000000000000000001000000080000000000000002000000208ea3e238173ddd9342fb3ba0dfb6e5dc0118b47f31110d6b8d9a7ccef7e8af3c00000020601d9804019ee6025fd62735b38b50d6f9ab9343666639f2752bdcc01bf5b5d0000000010100000004000000000000002000000000000000000000000000000000000000000000000000000000000000000000000400000001000000200c0d1c6945e5a2f40f7e3a22b11cff7512f506611d37f4f96073b44519a5fcc30000000400000000000000000000000400000000000000209f42b0c56c6be44366230c03c2a7da6b63eee1a4c243219d24b8245cd400c18b0000004043182b49d218558774865238f33b0c9405882611c9a28229e425aba8b47eeab09f5f54689867e143de3cae9ea0c8303e8b0b62ede3b079da49e035a4c15af0420000000000000000000000000000000000000000".to_string(), "bb25124417d558e4719807715bc777bb0a6ab29517957d26962ce142084cbaa6".to_string(), "38c5656a3609d7343260b2acaf7dda753b8efba2d23f577047b733ae68019efd".to_string()),
+        (371, "0000001a636f756e7465642f76322f726f737465722f726f746174696f6e00000010000000000000000000000000000000010000000800000000000000030000002038c5656a3609d7343260b2acaf7dda753b8efba2d23f577047b733ae68019efd00000020601d9804019ee6025fd62735b38b50d6f9ab9343666639f2752bdcc01bf5b5d000000001010000000400000001000000200c0d1c6945e5a2f40f7e3a22b11cff7512f506611d37f4f96073b44519a5fcc3000000040000000200000020402d70d39dcc812aa1d7e61ecacdf9acf0a89e6b379f9eeeb2b8036966893344000000040000000000000000000000040000000000000020c7d71b34e0bc546eeeb242052f4bdee3a81b9ac6245b378ac3d4a76a119897e60000004043182b49d218558774865238f33b0c9405882611c9a28229e425aba8b47eeab0067b38d4f0fe3346d08b58e3815206ca03ae6ae9675f039ddb3c2e75b96b27680000000000000000000000000000000000000000".to_string(), "3ef63c262974d0811af02fa3169f9e9202ca26c4189f26e218755ca6d94a1ccf".to_string(), "d2b786399e1bb2feae8f42a72f58df921170cf2ad8010764448ecb21d9507621".to_string()),
+        (435, "0000001a636f756e7465642f76322f726f737465722f726f746174696f6e00000010000000000000000000000000000000010000000800000000000000030000002038c5656a3609d7343260b2acaf7dda753b8efba2d23f577047b733ae68019efd00000020601d9804019ee6025fd62735b38b50d6f9ab9343666639f2752bdcc01bf5b5d000000001050000000400000001000000200c0d1c6945e5a2f40f7e3a22b11cff7512f506611d37f4f96073b44519a5fcc3000000040000000200000020dfbfd15fe91877f41d13acb7a715d9c02a89757a362c6a692e36901de24d50a6000000040000000000000000000000040000000200000020c7d71b34e0bc546eeeb242052f4bdee3a81b9ac6245b378ac3d4a76a119897e60000004043182b49d218558774865238f33b0c9405882611c9a28229e425aba8b47eeab0067b38d4f0fe3346d08b58e3815206ca03ae6ae9675f039ddb3c2e75b96b276800000020f4fe13508ac67f9b5e015f504157d28f9e57c2541e6fb6896d5b84e2b5855f600000000000000000000000202d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d00000000".to_string(), "b9220874996cf48a4f9a099abe250deaa6acef565931ea71c611d32ce408605a".to_string(), "635de642d110c051beb45b0bf8831eb87715bea94ec5de5836055eca8d52d0c9".to_string()),
+        (371, "0000001a636f756e7465642f76322f726f737465722f726f746174696f6e00000010000000000000000000000000000000010000000800000000000000030000002038c5656a3609d7343260b2acaf7dda753b8efba2d23f577047b733ae68019efd00000020601d9804019ee6025fd62735b38b50d6f9ab9343666639f2752bdcc01bf5b5d000000001020000000400000001000000200c0d1c6945e5a2f40f7e3a22b11cff7512f506611d37f4f96073b44519a5fcc3000000040000000200000020402d70d39dcc812aa1d7e61ecacdf9acf0a89e6b379f9eeeb2b8036966893344000000040000000000000000000000040000000000000020c7d71b34e0bc546eeeb242052f4bdee3a81b9ac6245b378ac3d4a76a119897e60000004043182b49d218558774865238f33b0c9405882611c9a28229e425aba8b47eeab0067b38d4f0fe3346d08b58e3815206ca03ae6ae9675f039ddb3c2e75b96b27680000000000000000000000000000000000000000".to_string(), "96f81f8d768390b1b72fd38fd2e77704f534aaff02e448ac9e3472116d4db197".to_string(), "aabd601bf39a306a9f0380c127a8eeaa08ec1272063a6d99788267814fee15ab".to_string()),
     ];
     assert_eq!(got, want);
     let k_confirm: [u8; 32] = {
@@ -444,7 +445,7 @@ fn the_signed_rotation_entry_matches_its_known_answers() {
         hkdf::Hkdf::<Sha256>::new(None, &k(2)).expand(b"counted/v2/confirm", &mut out).unwrap();
         out
     };
-    assert_eq!((hex(&k_confirm), hex(&entries[3].t)), ("3eb8c92c85cfd58ad7a5820c518d1ca7b8c600b70e412eb66d0ce4ea2ed174d6".to_string(), "85a8ab3104b4dfecf64e42a3058f3bf55e785009b3bc884aaf8a295077dcaf9a".to_string()));
+    assert_eq!((hex(&k_confirm), hex(&entries[3].t)), ("3eb8c92c85cfd58ad7a5820c518d1ca7b8c600b70e412eb66d0ce4ea2ed174d6".to_string(), "20f620af92aa1d197afed879dba36af01bbb507145c54e44c4b35960fce0485a".to_string()));
     let mut flipped = entries[3].clone();
     flipped.t[31] ^= 1;
     assert!(!confirms(&k(2), &flipped));
@@ -590,6 +591,71 @@ fn a_self_heal_and_its_gap_fill_match_their_known_answers() {
     assert_eq!(overlap.plaintext(), Err(Malformed::Order));
 }
 
+/// SPEC §15.8.2 "The report", backlog 0.223 (b): the head this device opened at a carry's epoch,
+/// read through the older pages it opened.
+#[test]
+fn a_head_lists_a_key_through_the_older_pages_it_opened() {
+    let (_, closed_served, head, head_served) = pages_vector();
+    let mut device = Keyring::held(P, 513, page_key(513));
+    assert_eq!(device.head(513), None, "a one-key keyring opened no page");
+    device.follow(514, page_key(514), &head_served, &store(vec![closed_served]), &Evidence::Listing, &no_rows).unwrap();
+    assert_eq!(device.head(514), Some(&head));
+    assert_eq!([3, 511, 512, 513, 514, 515].map(|epoch| device.lists_key(514, epoch)), [Some(true), Some(true), Some(true), Some(true), Some(true), Some(false)]);
+    assert_eq!(Keyring::held(P, 513, page_key(513)).lists_key(514, 513), None, "no head it opened at 514");
+    let mut partial = device.clone();
+    partial.pages.retain(|_, page| page.epoch == 514);
+    assert_eq!((partial.lists_key(514, 3), partial.lists_key(514, 512)), (None, Some(true)), "a closed page it does not hold");
+
+    let (entries, head_1, _, head_4, healed) = self_heal_history();
+    let roster = walked(&entries).unwrap();
+    let mut behind = Keyring::first_sight(P, 1, k(1), &head_1, &none, &Evidence::Roster(&walked(&entries[..3]).unwrap()), &no_rows).unwrap();
+    behind.follow(4, k(4), &head_4, &none, &Evidence::Roster(&roster), &no_rows).unwrap();
+    behind.take_fill(2, k(2), &roster.rotation(2).unwrap().1.v_m).unwrap();
+    let head_5 = next_head(P, Some((&healed, hash(&head_4))), k(4), 4, 5, 0, &|epoch| behind.key(epoch));
+    let head_5_served = served(&head_5, &k(5));
+    let mut with_5 = entries.clone();
+    with_5.push(rotation(&with_5, SWITCH, &head_5_served, 5, hash(&head_4), |_| {}));
+    behind.follow(5, k(5), &head_5_served, &none, &Evidence::Roster(&walked(&with_5).unwrap()), &no_rows).unwrap();
+    let at_4 = behind.head(4).unwrap().clone();
+    assert_eq!(at_4, healed);
+    assert_eq!([1, 2, 3, 4].map(|epoch| behind.lists_key(4, epoch)), [Some(true), Some(false), Some(false), Some(true)], "the head at 4 marks 2 and 3 as a gap");
+    assert_eq!([1, 2, 3, 4].map(|epoch| behind.lists_key(5, epoch)), [Some(true), Some(true), Some(false), Some(true)], "the head at 5 lists the filled 2");
+    assert_eq!(behind.lists_key(3, 1), None, "no head it opened at 3");
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(512))]
+
+    /// A chain of pages from f, each sealed at the epoch after its last, with gap markers, one page
+    /// possibly missing: `lists_key` answers from the head through `prev`, `None` below f or past a
+    /// page the device does not hold.
+    #[test]
+    fn a_head_lists_a_key_over_random_chains_of_pages(f in 0..50u32, sizes in proptest::collection::vec(1..6u32, 1..4), gaps in proptest::collection::vec(any::<bool>(), 15), dropped in proptest::option::of(0..3usize), epoch in 0..80u32) {
+        let mut pages = vec![];
+        let mut a = f;
+        for (at, size) in sizes.iter().enumerate() {
+            let keys = (a..a + size).map(|e| if gaps[(e - f) as usize] { Listed::Gap(e, e) } else { Listed::Key(e, k(e)) }).collect();
+            pages.push(Page { project: P, epoch: a + size, live: 0, prev: (at > 0).then_some([at as u8; 32]), keys, ext: vec![] });
+            a += size;
+        }
+        let c = a;
+        let last = pages.len() - 1;
+        let dropped = dropped.filter(|at| *at < last);
+        let mut keyring = Keyring::held(P, c, k(c));
+        keyring.heads.insert(c, [last as u8 + 1; 32]);
+        keyring.pages = pages.iter().enumerate().filter(|(at, _)| Some(*at) != dropped).map(|(at, page)| ([at as u8 + 1; 32], page.clone())).collect();
+        let expected = if epoch >= c {
+            Some(epoch == c)
+        } else if epoch < f {
+            None
+        } else {
+            let holding = pages.iter().position(|page| (page.a()..page.epoch).contains(&epoch)).unwrap();
+            dropped.is_none_or(|at| at < holding).then(|| !gaps[(epoch - f) as usize])
+        };
+        prop_assert_eq!(keyring.lists_key(c, epoch), expected);
+    }
+}
+
 #[test]
 fn a_long_gap_takes_one_entry() {
     let page = Page { project: P, epoch: 700, live: 0, prev: None, keys: vec![Listed::Key(0, k(0)), Listed::Key(1, k(1)), Listed::Gap(2, 699)], ext: vec![] };
@@ -636,6 +702,25 @@ fn a_walk_crosses_a_role_grant_with_no_key_of_the_epochs_it_crosses() {
     device.follow(4, k(4), &head_4, &none, &Evidence::Roster(&walked(&entries).unwrap()), &no_rows).unwrap();
     assert_eq!((device.pin(), picked(device.pick(2)), picked(device.pick(3))), (4, Ok(k(2)), Ok(k(3))));
     assert_eq!(walked(&entries).unwrap().rotation(4).map(|(s, ..)| s), Some(6));
+}
+
+#[test]
+fn the_walk_takes_a_join_below_the_first_rotation_entry_only_at_that_entrys_n() {
+    let base = chain();
+    let head_2 = served(&head(2, 0), &k(2));
+    let d_key = shared::composite_sig::SigningKey::from_seed(&[0x42; 32]);
+    let joined_at = |e: u32| {
+        let mut entries = vec![base[0].clone(), base[1].clone()];
+        let roster = walked(&entries).unwrap();
+        let mut join = signed(&next(&roster, Body::Member(Member { join_epoch: Some(e), ..link_member(&d_key) })), &d_key, vec![]);
+        join.t = join_tag(&k(e), &join.e, &join.sig).to_vec();
+        entries.push(join);
+        entries.push(rotation(&entries, SWITCH, &head_2, 2, [0; 32], |_| {}));
+        at(1, k(1)).follow(2, k(2), &head_2, &none, &Evidence::Roster(&walked(&entries).unwrap()), &no_rows).map(|_| ())
+    };
+    assert_eq!(joined_at(1), Ok(()));
+    assert_eq!(joined_at(0), Err(Refused::Chain(crate::v2_roster::Refused::Epoch)), "a tag under a key only an earlier member held (backlog 37.126)");
+    assert_eq!(joined_at(2), Err(Refused::Chain(crate::v2_roster::Refused::Epoch)));
 }
 
 /// An honest history of `ops` key changes from epoch 0, a removal where `ops` says so, each head
@@ -767,3 +852,6 @@ fn a_rotation_box_with_any_one_bit_flipped_does_not_open() {
     }
 }
 
+
+#[path = "v2_keyring_aside.rs"]
+mod aside;

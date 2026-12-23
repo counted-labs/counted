@@ -159,11 +159,13 @@ fn a_404_lands_a_delete_and_drops_any_other_entry_with_a_notice() {
     let k = generate_key();
     let gone = || Err(server_error(shared::errors::EXPENSE_NOT_FOUND, 404));
     let ops = every_kind(&k, &k);
-    assert!(matches!(answer(&ops[2], gone(), Build::V340), Answer::Landed(Some(Landed::Deleted(3)))));
-    assert!(matches!(answer(&ops[1], gone(), Build::V340), Answer::Dropped(SyncFailure::ConflictEdit(_))));
-    for op in [&ops[0], &ops[3], &ops[4]] {
-        assert!(matches!(answer(op, gone(), Build::V340), Answer::Dropped(SyncFailure::ConflictOther(_))));
-    }
+    crate::common::test_fixtures::with_data_dir("answer_404", |_| {
+        assert!(matches!(answer(&ops[2], gone(), Build::V340), Answer::Landed(Some(Landed::Deleted(3)))));
+        assert!(matches!(answer(&ops[1], gone(), Build::V340), Answer::Dropped(SyncFailure::ConflictEdit(_))));
+        for op in [&ops[0], &ops[3], &ops[4]] {
+            assert!(matches!(answer(op, gone(), Build::V340), Answer::Dropped(SyncFailure::ConflictOther(_))));
+        }
+    });
 }
 
 /// I13, Q4: refused for good is any refusal but a 404, a failure to reach the server, 5xx, 429 and
@@ -183,6 +185,7 @@ fn refusals_are_classified_and_only_a_refusal_for_good_is_listed() {
         (server_error("Forbidden", 403), true),
         (server_error("Bad request", 400), true),
         (server_error("This was changed elsewhere", 409), true),
+        (server_error(shared::errors::FORMAT_NEWER, 409), true),
         (server_error("Not Found", 404), true),
     ];
     for (err, for_good) in cases {
@@ -234,11 +237,13 @@ fn a_creation_whose_row_was_deleted_since_ends_quietly_under_3_4_1_only() {
     let ops = every_kind(&k, &k);
     let deleted = || Err(server_error(shared::errors::EXPENSE_NOT_FOUND, 404));
     let project_gone = || Err(server_error(shared::PROJECT_NOT_FOUND, 404));
-    assert!(matches!(answer(&ops[0], deleted(), Build::V341), Answer::DeletedSince));
-    assert!(matches!(answer(&ops[0], project_gone(), Build::V341), Answer::Parked { gone: true }));
-    assert!(matches!(answer(&ops[0], deleted(), Build::V340), Answer::Dropped(SyncFailure::ConflictOther(_))));
-    assert!(matches!(answer(&ops[1], deleted(), Build::V341), Answer::Parked { gone: true }), "an edit of a row gone parks");
-    assert!(matches!(answer(&ops[2], deleted(), Build::V341), Answer::Landed(Some(Landed::Deleted(3)))));
+    crate::common::test_fixtures::with_data_dir("answer_deleted_since", |_| {
+        assert!(matches!(answer(&ops[0], deleted(), Build::V341), Answer::DeletedSince));
+        assert!(matches!(answer(&ops[0], project_gone(), Build::V341), Answer::Parked { gone: true }));
+        assert!(matches!(answer(&ops[0], deleted(), Build::V340), Answer::Dropped(SyncFailure::ConflictOther(_))));
+        assert!(matches!(answer(&ops[1], deleted(), Build::V341), Answer::Parked { gone: true }), "an edit of a row gone parks");
+        assert!(matches!(answer(&ops[2], deleted(), Build::V341), Answer::Landed(Some(Landed::Deleted(3)))));
+    });
 }
 
 /// What the drain does once such a creation is settled: landed here, out of the refused list, the
@@ -744,6 +749,7 @@ mod whole_move {
         listed: Option<Listed>,
         lists: usize,
         calls: Vec<(&'static str, [u8; 32])>,
+        refuse_creations: Option<(u16, String)>,
     }
 
     /// The server under one project key: it serves A's row only under A's key, and creates, serves
@@ -805,6 +811,9 @@ mod whole_move {
         async fn create(&mut self, request: CreatableExpense) -> Created {
             let mut world = self.world.borrow_mut();
             world.calls.push(("create", self.key));
+            if let Some((status, code)) = world.refuse_creations.clone() {
+                return Created::Refused { status, code };
+            }
             if self.key != self.b {
                 let (status, code) = refused();
                 return Created::Refused { status, code };
@@ -1163,6 +1172,37 @@ mod whole_move {
             Session::RateLimited(_) => "rate limited",
             Session::Yielded => "yielded",
         }
+    }
+
+    /// SPEC 15.9.5 Q4 (backlog 0.562, 0.566 (a')): a write refused 409 `FORMAT_NEWER` is held,
+    /// kept, listed as any refusal for good while the device's own read shows no newer format, and
+    /// sent again at each replay until it lands; the device never drops it.
+    #[test]
+    fn a_write_refused_format_newer_is_held_listed_and_sent_again() {
+        in_a_scope("w3_format_newer", || {
+            let (a, b) = (generate_key(), generate_key());
+            let state = LocalStorageState { projects: vec![LocalStorageProject { project_id: B, encryption_key: Some(key_to_fragment(&b)), ..Default::default() }], ..Default::default() };
+            assert!(crate::common::local_storage::write_to_ls(&state));
+            assert!(!crate::common::local_storage::reads_newer_format(&state, B), "this device keeps no manifest pin or floor here");
+            let creation = json!({ "id": C, "label": "", "op": { "type": "write", "project_id": B, "slot": "expense", "eid": C, "row": null, "base_rev": null, "base": null, "intent": taxi(&b, C) } });
+            assert!(in_one_step(|store| write_change_as(Build::V350, store, &[creation])).unwrap());
+            let world = World { refuse_creations: Some((409, shared::errors::FORMAT_NEWER.into())), ..Default::default() };
+            let world = Rc::new(std::cell::RefCell::new(world));
+            let mut m = Move { a, b, state, world, refused_now: HashSet::new(), undone_now: HashSet::new(), waited: false, now_ms: 0 };
+            let creates = |m: &Move| m.world.borrow().calls.iter().filter(|(call, _)| *call == "create").count();
+            for replay in 1..=2 {
+                assert_eq!(drain_replay(&mut m), "done, entries left", "replay {replay}");
+                assert_eq!(creates(&m), replay, "sent again at each replay");
+                assert!(m.refused_now.contains(&C));
+                assert_eq!(REFUSED.peek().get(&C), Some(&crate::tid!("error-generic")), "never \"update the app\" on the server's answer alone");
+                let queue = in_one_step(|store| Snapshot::read_as(Build::V350, store).queue()).unwrap();
+                assert_eq!(queue.iter().map(|e| e.id).collect::<Vec<_>>(), vec![Some(C)], "held, never dropped");
+            }
+            m.world.borrow_mut().refuse_creations = None;
+            assert_eq!(drain_replay(&mut m), "done, queue empty");
+            assert_eq!(m.world.borrow().created.len(), 1);
+            assert!(!REFUSED.peek().contains_key(&C));
+        });
     }
 
     fn ends_undone(m: &mut Move) {

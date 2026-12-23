@@ -184,6 +184,7 @@ fn every_json_key_takes_a_range_within_i_json() {
         (OCCURRENCES, 0, u32_max),
         (NEXTS, 0, u32_max),
         (TARGET_REVS, 1, safe),
+        (SOURCE_REVS, 1, safe),
     ];
     for (range, low, high) in ranges {
         assert_eq!(uint(&int(low), range.clone()), Ok(low as u64), "{range:?}");

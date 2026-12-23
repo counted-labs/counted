@@ -154,7 +154,7 @@ fn active_amounts(entries: &[UserEntry]) -> Vec<(i32, f64)> {
     entries
         .iter()
         .filter(|e| e.checked && e.amount > 0.0)
-        .map(|e| (e.user.id, e.amount))
+        .map(|e| (e.user.id, shared::to_cents(e.amount) as f64 / 100.0))
         .collect()
 }
 
@@ -277,6 +277,7 @@ mod tests {
             checked,
             amount,
             shares: 1.0,
+            fixed: false,
         }
     }
 

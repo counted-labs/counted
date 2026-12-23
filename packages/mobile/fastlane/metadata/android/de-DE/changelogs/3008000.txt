@@ -1,0 +1,2 @@
+• Aufteilung: Wenn du den Betrag für eine Person eingibst, bleibt er gleich, und der Rest wird unter den anderen aufgeteilt. Tippe auf das Schloss, um den Betrag zu entsperren
+• Kleine Fehlerbehebungen und Verbesserungen

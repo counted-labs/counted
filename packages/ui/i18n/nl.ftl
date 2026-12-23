@@ -196,6 +196,7 @@ erase-device-unreachable = Kon niet controleren of je projecten in je account st
 erase-device-at-risk = Deze projecten staan niet in je account en gaan verloren. Wil je ze houden, annuleer dan en kopieer eerst hun link:
 erase-device-unconfirmed = Een project dat op dit apparaat is gemaakt, is niet door de server bevestigd. Als het bestaat, heeft alleen dit apparaat de sleutel, en door te wissen ben je het voorgoed kwijt.
 erase-device-unconfirmed-other-account = Het is met een ander account gemaakt: log eerst in met dat account om het te houden.
+erase-device-unfinished = Het beveiligen is niet klaar: na het wissen kan dit apparaat het niet meer afmaken.
 erase-device-confirm = Wissen en uitloggen
 erase-device-confirm-anyway = Toch wissen
 erase-device-erasing = Wissen…
@@ -277,6 +278,7 @@ add = Toevoegen
 create = Aanmaken
 creating = Bezig met aanmaken…
 edit = Bewerken
+duplicate = Dupliceren
 leave = Verlaten
 close = Sluiten
 paste = Plakken
@@ -666,6 +668,7 @@ expenses-search-summary =
     } · { $total } · alle maanden
 participants-shares-for = Delen van { $name }
 participants-amount-for = Bedrag voor { $name }
+participants-unfix = Ontgrendel het bedrag voor { $name }
 reimbursement-add = Afrekening toevoegen
 project-forget = Uit mijn lijst verwijderen
 project-history-title = Geschiedenis
@@ -921,7 +924,8 @@ reimbursements-empty-title = Alles is vereffend!
 reimbursement-record = Vereffenen
 settlement-recorded = Vereffening opgeslagen.
 reimbursement-pay-with = Betalen
-reimbursement-pay-shared-by = Gedeeld door { $name } - controleer de naam van de ontvanger die je app toont voordat je verstuurt.
+reimbursement-pay-shared-by-title = Gedeeld door { $name }
+reimbursement-pay-check-recipient = Controleer de naam van de ontvanger die je app toont voordat je verstuurt.
 reimbursement-pay-title = { $name } betalen
 reimbursements-mine-title = Jij bent schuldig
 reimbursements-others-title = Andere terugbetalingen
@@ -999,7 +1003,7 @@ history-by = Door { $name }
 notifications-label = Meldingen
 notifications-title = Meldingen
 notifications-empty = Niets nieuws
-notifications-reminder = { $from }: je bent { $amount } verschuldigd in { $project }
+notifications-reminder = Je bent { $amount } verschuldigd in { $project }
 
 ### Friends
 
@@ -1007,7 +1011,6 @@ friends-title = Vrienden
 friends-anonymous-body = Vrienden horen bij je account. Log in om mensen toe te voegen en ze zonder link in je projecten uit te nodigen.
 friends-add-title = Een vriend toevoegen
 friends-add-from-project = Als vriend toevoegen
-friends-add-short = Toevoegen
 friends-status-friend = Vrienden
 friends-status-sent = Verstuurd
 friends-request-sent = Verzoek verstuurd
@@ -1304,7 +1307,6 @@ error-recovery-key-held = Deze nieuwe sleutel is nog niet actief.
 error-project-key-required = Dit project heeft zijn sleutel nodig. Open het opnieuw via de deellink.
 names-or = { $first } of { $last }
 participants-admin-badge = Beheerder
-edit-project-admins = Beheerders: { $count }
 edit-project-succession = Als de laatste beheerder het project verlaat, wordt het lid met een account dat het langst in het project zit beheerder.
 member-sheet-account = Lid met een account
 member-actions = Acties voor { $name }
@@ -1387,6 +1389,12 @@ rotation-names-and-others =
     }
 rotation-confirm-remove = Verwijderen en sleutel wijzigen
 rotation-confirm-rotate = Sleutel wijzigen
+claims-reset = Wie-is-wie resetten
+claims-reset-title = Wie-is-wie resetten?
+claims-reset-body = Elk lid bevestigt opnieuw zijn deelnemer.
+claims-reset-first = Reset eerst wie-is-wie
+claims-unsynced = Wachten op een synchronisatie
+claims-readable = Wie-is-wie is weer leesbaar
 rotation-sealed =
     { $count ->
         [one] { $shown } item opnieuw versleuteld
@@ -1409,6 +1417,9 @@ rotation-new-link =
     }
 rotation-link-renewed = De link is vernieuwd.
 security-securing = Beveiligen…
+login-securing-finish = Maak het af op het apparaat dat je gebruikte.
+login-securing-recovery = Herstelsleutel gebruiken
+login-securing-reset = Wachtwoord resetten
 security-recovery-check = Te controleren
 fault-title = Serverprobleem
 fault-waiting = Wachten
@@ -1417,6 +1428,8 @@ fault-replace-keys = Sleutels vervangen
 fault-ask-message = Kun je me de link naar ‘{ $name }’ nog eens sturen?
 fault-to-redo = Opnieuw doen
 fault-redo-remove = { $name } verwijderen
+manifest-key-change = Sleutel wordt gewijzigd
+manifest-member-check = Wachten op een lid
 history-key-changed = Projectsleutel gewijzigd
 history-member-removed = { $name } hoort niet meer bij het project
 project-rotated-row-hint = De sleutel is gewijzigd. Vraag om de nieuwe link.
@@ -1434,7 +1447,7 @@ settings-recovery-key-replacing = Vervanging gepland
 settings-password = Wachtwoord
 settings-recovery-key-footnote = Zonder herstelsleutel wist een vergeten wachtwoord je voorkeuren, betaalgegevens en vriendcodes.
 erase-device-row = Dit apparaat wissen
-erase-device-row-hint = Meldt je af en bewaart alleen de taal.
+erase-device-row-hint = Meldt je af en verwijdert de gegevens die op dit apparaat zijn opgeslagen.
 account-delete-hint = Direct en definitief.
 settings-open-source = Open source, AGPL-3.0
 settings-upsell-short = Zonder account blijven je projecten op dit apparaat. Met een account volgen ze je overal, versleuteld.
@@ -1463,11 +1476,10 @@ friends-pending = In afwachting
 friends-from-project = Uit een project
 friends-accept-label = Verzoek van { $email } accepteren
 friends-decline-label = Verzoek van { $email } weigeren
-friends-add-hint-short = Deze persoon ziet je verzoek als die een account heeft. Zo niet, laat het weten.
 friends-send = Versturen
 friends-sent-hint = Nog geen account? Laat het weten: het bericht nodigt die persoon uit zich met dit adres aan te melden.
 friends-mail-checkbox = Stuur ook een uitnodiging per e-mail
-friends-mail-helper = E-mail is niet end-to-end-versleuteld: jouw adres en dat van de ander gaan via onze e-mailprovider, en deze persoon ziet jouw adres. Controleer het goed.
+friends-mail-helper = De e-mail is niet end-to-end versleuteld en wordt verwerkt door onze provider. Je adres staat in de verzonden e-mail.
 friends-mail-learn-more = Meer weten
 friends-sent-mail-hint = Counted stuurt dit adres een e-mail, tenzij het onlangs een uitnodiging kreeg of zich heeft afgemeld.
 friends-sent-private-hint = Niets heeft de versleuteling verlaten.
@@ -1711,6 +1723,14 @@ badge-anniversaire-how = Jaren op Counted: { $years }
 badge-shown-note = Het zegt niets over hoe betrouwbaar iemand is en geeft geen rechten in het project.
 members-title = Leden
 members-hint = Tik op een badge om de details te zien.
+members-add = Toevoegen
+members-share-link = Link delen
+members-add-confirm = { $count } toevoegen
+members-added = { $count ->
+    [one] Lid toegevoegd
+   *[other] { $count } leden toegevoegd
+}
+members-add-friend = Vriend
 
 # First project (docs/plans/onboarding-ux.md)
 onboarding-question = Waar begin je?

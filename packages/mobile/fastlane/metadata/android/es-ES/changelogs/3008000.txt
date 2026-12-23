@@ -1,0 +1,2 @@
+• Reparto: cuando escribes el importe de una persona, se queda fijo y el resto se reparte entre los demás. Toca el candado para desbloquear el importe
+• Pequeñas correcciones y mejoras

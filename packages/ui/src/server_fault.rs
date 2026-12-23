@@ -139,6 +139,7 @@ pub fn replace_forked(state: &mut LocalStorageState, project_id: Uuid, candidate
         project_id,
         user_id: entry.user_id,
         anon_member_id: entry.anon_member_id,
+        member_rotation: entry.member_rotation,
         synced_account: entry.synced_account,
         admin: entry.admin,
         encryption_key: Some(key_to_fragment(candidate)),
@@ -241,7 +242,7 @@ mod tests {
     }
 
     fn sync(project: Option<ProjectDto>) -> ProjectSync {
-        ProjectSync { claim_secret_hash: None, claims: None, data_version: 1, project, users: None, expenses: None, payments: None, recurring: None, server_date: None, server_time: None, rotated: None }
+        ProjectSync { claim_secret_hash: None, reminder_handle_kid: None, manifest: None, list: None, delta: None, claims: None, data_version: 1, project, users: None, expenses: None, payments: None, recurring: None, server_date: None, server_time: None, rotated: None }
     }
 
     fn refused(message: &str, code: u16) -> Result<ProjectSync, ServerFnError> {

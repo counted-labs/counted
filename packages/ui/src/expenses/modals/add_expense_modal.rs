@@ -22,7 +22,9 @@ use super::super::helpers::expense_modal_helpers::{
     conversion_matches_total, expense_payload, resolve_conversion, validate_expense_form,
     with_shares, Conversion, ValidatedExpense,
 };
-use crate::icons::{RightArrowIcon, WalletIcon};
+use crate::expenses::duplicate_expense::{duplicate_side, Duplicate};
+use crate::icons::{DuplicateIcon, RightArrowIcon, WalletIcon};
+use crate::ids::Directory;
 use super::super::hooks::use_fx_rates::use_fx_rates;
 use crate::decrypted::user_names;
 
@@ -82,6 +84,10 @@ pub struct AddExpenseModalProps {
     /// (backlog 16.23).
     #[props(default)]
     pub default_shares: std::collections::BTreeMap<i32, u32>,
+    /// A copy of a row (backlog 16.38): its fields and its split, dated today. Wins over the
+    /// `initial_*` props.
+    #[props(default)]
+    pub duplicate: Option<Duplicate>,
 }
 
 #[component]
@@ -90,9 +96,11 @@ pub fn AddExpenseModal(props: AddExpenseModalProps) -> Element {
     let own_key = props.project_key;
     let key_ctx = move || own_key.or_else(&*followed_key);
 
-    let init_name = props.initial_name.clone().unwrap_or_default();
-    let init_amount = props.initial_amount.unwrap_or(0.0);
-    let init_type = props.initial_expense_type.clone().unwrap_or(ExpenseType::Expense);
+    let duplicate = props.duplicate.clone();
+    let init_name = duplicate.as_ref().map(|d| d.name.clone()).or_else(|| props.initial_name.clone()).unwrap_or_default();
+    let init_amount = duplicate.as_ref().map(|d| d.total).or(props.initial_amount).unwrap_or(0.0);
+    let init_type = duplicate.as_ref().map(|d| d.expense_type.clone()).or_else(|| props.initial_expense_type.clone()).unwrap_or(ExpenseType::Expense);
+    let typed = duplicate.as_ref().and_then(|d| d.typed.clone());
     let initial_payer_id = props.initial_payer_id.or(props.stored_user_id);
     let initial_debtor_id = props.initial_debtor_id;
 
@@ -103,11 +111,21 @@ pub fn AddExpenseModal(props: AddExpenseModalProps) -> Element {
     let expense_type = use_signal(move || init_type);
     // Starts as the project's currency, so a single-currency project behaves exactly as before -
     // no rate field, and `use_fx_rates` stays disabled, so nothing is fetched.
-    let init_currency = props.initial_currency.clone().unwrap_or_else(|| props.currency.clone());
+    // A copy of a foreign row opens at the rate it was booked at, as the edit form does: blank would
+    // take this month's and re-split the copy on opening.
+    let init_currency = match &typed {
+        Some((_, currency, _)) => currency.clone(),
+        None => props.initial_currency.clone().unwrap_or_else(|| props.currency.clone()),
+    };
     let expense_currency = use_signal(move || init_currency);
-    let source_amount = use_signal(move || init_amount);
-    let rate_input: Signal<String> = use_signal(String::new);
-    let init_category = props.initial_category.clone();
+    let init_source = typed.as_ref().map_or(init_amount, |(amount, _, _)| *amount);
+    let source_amount = use_signal(move || init_source);
+    let init_rate = typed.as_ref().map(|(_, _, rate)| rate.to_string()).unwrap_or_default();
+    let rate_input: Signal<String> = use_signal(move || init_rate);
+    let init_category = match &duplicate {
+        Some(d) => d.category.clone(),
+        None => props.initial_category.clone(),
+    };
     let category: Signal<Option<String>> = use_signal(move || init_category);
     let payers_share_mode = use_signal(|| false);
 
@@ -116,11 +134,16 @@ pub fn AddExpenseModal(props: AddExpenseModalProps) -> Element {
 
     let init_payers = props.users.clone();
     let init_payer_names = names.clone();
-    let payers: Signal<Vec<UserEntry>> = use_signal(move || {
-        seed_entries(&init_payers, &init_payer_names, initial_payer_id, init_amount, false)
+    let payer_seed = duplicate.clone();
+    let payers: Signal<Vec<UserEntry>> = use_signal(move || match payer_seed {
+        Some(d) => duplicate_side(&init_payers, &Directory::build(), &init_payer_names, &d.payments, d.total, false),
+        None => seed_entries(&init_payers, &init_payer_names, initial_payer_id, init_amount, false),
     });
 
-    let (seeded_debtors, by_shares) = use_hook(|| seed_debtors(&props.users, &names, initial_debtor_id, init_amount, &props.default_shares));
+    let (seeded_debtors, by_shares) = use_hook(|| match &duplicate {
+        Some(d) => (duplicate_side(&props.users, &Directory::build(), &names, &d.payments, d.total, true), false),
+        None => seed_debtors(&props.users, &names, initial_debtor_id, init_amount, &props.default_shares),
+    });
     let debtors: Signal<Vec<UserEntry>> = use_signal(move || seeded_debtors);
     let debtors_share_mode = use_signal(move || by_shares);
 
@@ -324,6 +347,7 @@ pub fn AddExpenseModal(props: AddExpenseModalProps) -> Element {
     };
     let (banner, banner_icon) = match props.move_banner.clone() {
         Some(b) => (Some(b), Some(rsx! { RightArrowIcon { size: 18 } })),
+        None if props.duplicate.is_some() => (Some(tid!("duplicate")), Some(rsx! { DuplicateIcon { size: 18 } })),
         None if props.personal => (Some(tid!("personal-expense-banner")), Some(rsx! { WalletIcon { size: 18 } })),
         None => (None, None),
     };
@@ -339,6 +363,7 @@ pub fn AddExpenseModal(props: AddExpenseModalProps) -> Element {
             currency: props.currency.clone(),
             show_type_selector: !props.restrict_to_transfer,
             personal: props.personal,
+            focus_amount: props.duplicate.is_none(),
             banner,
             banner_icon,
             expense_name,
@@ -523,6 +548,40 @@ mod tests {
         assert_ne!(eid, source_eid);
         assert_eq!(ce.client_op_id, Some(eid), "the id sealed is the id sent in clear");
         assert!(!plain.contains(&source_eid.to_string()));
+    }
+
+    /// SPEC 15.9.2 W3 and 5.2: a copy seals its form's fields, its own entity id and nothing of
+    /// its source's payload, not even the fields the form does not show (backlog 16.38 D10, D11).
+    #[test]
+    fn a_copy_seals_its_form_alone_under_its_own_id() {
+        use crate::common::test_fixtures::make_user;
+        use crate::decrypted::DecryptedPayment;
+        use crate::expenses::duplicate_expense::duplicate_side;
+        use crate::ids::ExpenseId;
+        use shared::entity::{self, Slot};
+        let pay = |user: i32, is_debt: bool, amount: f64| DecryptedPayment {
+            id: 0,
+            expense_id: ExpenseId::from_row(7),
+            user_id: Directory::build().participant(user),
+            is_debt,
+            amount,
+            created_at: DateTime::default(),
+        };
+        let source = [pay(2, false, 60.0), pay(1, true, 30.0), pay(2, true, 15.0), pay(3, true, 15.0)];
+        let users: Vec<User> = (1..=3).map(|id| make_user(&test_key(), id, "x")).collect();
+        let names = vec![String::new(); 3];
+        let side = |is_debt| duplicate_side(&users, &Directory::build(), &names, &source, 60.0, is_debt);
+        let form = super::validate_expense_form("Courses", 60.0, "2026-12-18", &side(false), &side(true)).unwrap();
+        let eid = Uuid::new_v4();
+        let ce = build_creatable_expense(&test_key(), eid, &form, &ExpenseType::Expense, None, Uuid::nil(), 1, "added".into(), None, None).unwrap();
+        let plain = crate::crypto::decrypt(&test_key(), &ce.payload).unwrap();
+        let ep: ExpensePayload = serde_json::from_str(&plain).unwrap();
+        assert_eq!(ep.extra.keys().collect::<Vec<_>>(), vec![entity::EID, entity::SLOT]);
+        assert_eq!(entity::read(&plain, Slot::Expense), Ok(Some(eid)));
+        assert_eq!((ep.description, ep.recurring_id, ep.estimate), (None, None, false));
+        let shares: Vec<(i32, bool, f64)> = ep.shares.unwrap().into_iter().map(|s| (s.user_id, s.is_debt, s.amount)).collect();
+        assert_eq!(shares, vec![(2, false, 60.0), (1, true, 30.0), (2, true, 15.0), (3, true, 15.0)]);
+        assert!(plain.len() >= 256 && plain.len().is_power_of_two(), "the size classes of a typed add");
     }
 
     #[test]

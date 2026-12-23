@@ -212,6 +212,7 @@ erase-device-unreachable = Не вдалося перевірити, чи тво
 erase-device-at-risk = Цих проєктів немає у твоєму обліковому записі, і їх буде втрачено. Щоб їх зберегти, скасуй і спершу скопіюй їхні посилання:
 erase-device-unconfirmed = Проєкт, створений на цьому пристрої, не підтверджено сервером. Якщо він існує, ключ від нього є лише на цьому пристрої, і після очищення його буде втрачено назавжди.
 erase-device-unconfirmed-other-account = Його створено в іншому обліковому записі: щоб зберегти його, спершу увійди в цей обліковий запис.
+erase-device-unfinished = Захист не завершено: після очищення цей пристрій більше не зможе його завершити.
 erase-device-confirm = Очистити й вийти
 erase-device-confirm-anyway = Усе одно очистити
 erase-device-erasing = Очищення…
@@ -296,6 +297,7 @@ add = Додати
 create = Створити
 creating = Створення…
 edit = Змінити
+duplicate = Дублювати
 leave = Вийти
 close = Закрити
 paste = Вставити
@@ -668,7 +670,8 @@ reimbursement-owes = { $debtor } винен { $creditor }
 reimbursement-record = Розрахуватися
 settlement-recorded = Розрахунок записано.
 reimbursement-pay-with = Заплатити
-reimbursement-pay-shared-by = Поділився { $name } - перед надсиланням перевір ім’я отримувача, яке показує твій застосунок.
+reimbursement-pay-shared-by-title = Поділився { $name }
+reimbursement-pay-check-recipient = Перед надсиланням перевір ім’я отримувача, яке показує твій застосунок.
 reimbursement-pay-title = Заплатити { $name }
 reimbursements-mine-title = Ти винен
 reimbursements-others-title = Інші повернення
@@ -745,6 +748,7 @@ expenses-search-summary =
     } · { $total } · усі місяці
 participants-shares-for = Частки для { $name }
 participants-amount-for = Сума для { $name }
+participants-unfix = Розблокуй суму для { $name }
 reimbursement-add = Додати розрахунок
 project-forget = Видалити з мого списку
 project-history-title = Історія
@@ -1007,13 +1011,12 @@ update-required-button = Оновити
 notifications-label = Сповіщення
 notifications-title = Сповіщення
 notifications-empty = Нічого нового
-notifications-reminder = { $from }: ти маєш сплатити { $amount } у { $project }
+notifications-reminder = Ти маєш сплатити { $amount } у { $project }
 
 friends-title = Друзі
 friends-anonymous-body = Друзі прив’язані до твого облікового запису. Увійди, щоб додавати людей і запрошувати їх у свої проєкти без поширення посилання.
 friends-add-title = Додати друга
 friends-add-from-project = Додати в друзі
-friends-add-short = Додати
 friends-status-friend = Друзі
 friends-status-sent = Надіслано
 friends-request-sent = Запит надіслано
@@ -1314,7 +1317,6 @@ error-recovery-key-held = Цей новий ключ ще не активний.
 error-project-key-required = Цьому проєкту потрібен його ключ. Відкрий його знову за посиланням для спільного доступу.
 names-or = { $first } або { $last }
 participants-admin-badge = Адмін
-edit-project-admins = Адміни: { $count }
 edit-project-succession = Якщо в проєкті не залишиться адміна, цю роль отримає людина з обліковим записом, яка перебуває в ньому найдовше.
 member-sheet-account = Учасник з обліковим записом
 member-actions = Дії: { $name }
@@ -1395,6 +1397,12 @@ rotation-names-and = { $first } і { $last }
 rotation-names-and-others = { $names } і ще { $count }
 rotation-confirm-remove = Видалити й змінити ключ
 rotation-confirm-rotate = Змінити ключ
+claims-reset = Скинути, хто є хто
+claims-reset-title = Скинути, хто є хто?
+claims-reset-body = Кожен учасник знову підтверджує, хто він.
+claims-reset-first = Спершу скинь, хто є хто
+claims-unsynced = Очікування синхронізації
+claims-readable = Хто є хто знову можна прочитати
 rotation-sealed =
     { $count ->
         [one] { $shown } запис зашифровано наново
@@ -1423,6 +1431,9 @@ rotation-new-link =
     }
 rotation-link-renewed = Посилання успішно оновлено.
 security-securing = Захищаємо…
+login-securing-finish = Заверши на використаному пристрої.
+login-securing-recovery = Використати ключ відновлення
+login-securing-reset = Скинути пароль
 security-recovery-check = Перевірити
 fault-title = Проблема із сервером
 fault-waiting = Очікування
@@ -1431,6 +1442,8 @@ fault-replace-keys = Замінити ключі
 fault-ask-message = Можеш ще раз надіслати посилання на «{ $name }»?
 fault-to-redo = Повторити
 fault-redo-remove = Прибрати: { $name }
+manifest-key-change = Ключ змінюється
+manifest-member-check = Очікуємо учасника
 history-key-changed = Ключ проєкту змінено
 history-member-removed = { $name } більше не входить до проєкту
 project-rotated-row-hint = Ключ змінено. Попроси нове посилання.
@@ -1450,7 +1463,7 @@ settings-recovery-key-replacing = Заміна очікує
 settings-password = Пароль
 settings-recovery-key-footnote = Без ключа відновлення забутий пароль стирає твої уподобання, платіжні реквізити й коди друзів.
 erase-device-row = Очистити цей пристрій
-erase-device-row-hint = Виходить із облікового запису й зберігає лише мову.
+erase-device-row-hint = Виходить із облікового запису й видаляє дані, збережені на цьому пристрої.
 account-delete-hint = Негайно й остаточно.
 settings-open-source = Відкритий код, AGPL-3.0
 settings-upsell-short = Без облікового запису твої проєкти залишаються на цьому пристрої. З ним вони всюди з тобою, зашифровані.
@@ -1479,11 +1492,10 @@ friends-pending = Очікує
 friends-from-project = З проєкту
 friends-accept-label = Прийняти запит від { $email }
 friends-decline-label = Відхилити запит від { $email }
-friends-add-hint-short = Ця людина побачить твій запит, якщо має обліковий запис. Якщо ні, повідом її.
 friends-send = Надіслати
 friends-sent-hint = Ще немає облікового запису? Повідом: повідомлення запрошує зареєструватися з цією адресою.
 friends-mail-checkbox = Також надіслати запрошення електронною поштою
-friends-mail-helper = Електронна пошта не має наскрізного шифрування: твоя адреса й адреса цієї людини проходять через нашого поштового провайдера, і ця людина побачить твою адресу. Уважно перевір адресу.
+friends-mail-helper = Електронний лист не має наскрізного шифрування і буде оброблений нашим провайдером. Твоя адреса з’явиться в надісланому листі.
 friends-mail-learn-more = Докладніше
 friends-sent-mail-hint = Counted надішле лист на цю адресу, якщо вона нещодавно не отримувала запрошення і не відмовилася від них.
 friends-sent-private-hint = Ніщо не вийшло за межі шифрування.
@@ -1727,6 +1739,16 @@ badge-anniversaire-how = Років у Counted: { $years }
 badge-shown-note = Він нічого не каже про надійність людини й не дає жодних прав у проєкті.
 members-title = Учасники
 members-hint = Торкнися значка, щоб побачити подробиці.
+members-add = Додати
+members-share-link = Поділитися посиланням
+members-add-confirm = Додати { $count }
+members-added = { $count ->
+    [one] Учасника додано
+    [few] { $count } учасники додано
+    [many] { $count } учасників додано
+   *[other] { $count } учасника додано
+}
+members-add-friend = Друг
 
 # First project (docs/plans/onboarding-ux.md)
 onboarding-question = З чого почати?

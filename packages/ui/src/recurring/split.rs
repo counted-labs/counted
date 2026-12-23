@@ -69,6 +69,7 @@ mod tests {
             checked: true,
             amount,
             shares,
+            fixed: false,
         }
     }
 

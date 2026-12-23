@@ -23,6 +23,9 @@ pub struct HeldRotation {
     pub project_id: Uuid,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub removee: Option<i32>,
+    /// The confirmed reset of the claims (backlog 25.65 (d)), sent again as one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reset: bool,
 }
 
 /// A held key change that landed, kept on its project until the new-link sheet it owes is closed
@@ -48,9 +51,9 @@ pub enum RotationFailure {
 }
 
 /// A rotation the sheet could not finish: queued when the server held it back, shown otherwise.
-pub fn rotation_failed(state: &mut LocalStorageState, project_id: Uuid, removee: Option<i32>, e: &ServerFnError) -> RotationFailure {
+pub fn rotation_failed(state: &mut LocalStorageState, project_id: Uuid, removee: Option<i32>, reset: bool, e: &ServerFnError) -> RotationFailure {
     let Some(retry_ms) = hold_retry_ms(e, 1) else { return RotationFailure::Shown(error_key(e)) };
-    let held = HeldRotation { project_id, removee };
+    let held = HeldRotation { project_id, removee, reset };
     if !state.held_rotations.contains(&held) {
         state.held_rotations.push(held);
     }
@@ -121,6 +124,16 @@ fn mark(accounts: &mut Vec<Uuid>, account: Uuid, on: bool) {
 
 pub fn set_securing(state: &mut LocalStorageState, account: Uuid, on: bool) {
     mark(&mut state.securing, account, on);
+}
+
+/// A sign-in with the held key on a marked wrap shows "Securing..." and its finish; one on an
+/// unmarked wrap above the pin has seen the rotation land elsewhere (SPEC 7.5 "The held key").
+pub fn securing_at_sign_in(state: &mut LocalStorageState, account: &Account, pinned: Option<i32>, marked: bool) {
+    if marked {
+        set_securing(state, account.id, true);
+    } else if pinned.is_some_and(|pin| account.amk_epoch > pin) {
+        set_securing(state, account.id, false);
+    }
 }
 
 /// A held change marked in the store, its secrets kept out of it: a compromise rotation as
@@ -292,7 +305,7 @@ impl Due {
 enum Slot {
     Password,
     Recovery,
-    Rotation(Uuid, Option<i32>),
+    Rotation(Uuid, Option<i32>, bool),
 }
 
 async fn send_rotation(ls_ctx: Signal<LocalStorageState>, held: &HeldRotation, account: &Account, account_key: [u8; 32]) -> Option<([u8; 32], Result<([u8; 32], Landed), ServerFnError>)> {
@@ -308,7 +321,7 @@ async fn send_rotation(ls_ctx: Signal<LocalStorageState>, held: &HeldRotation, a
         None => None,
     };
     let by_link = load_audience(held.project_id, k1, users, account.id, held.removee).await.map_or(0, |a| a.by_link.len());
-    let rotated = rotate(ls_ctx, held.project_id, k1, account, account_key, entry.user_id, removal, Uuid::new_v4(), |_| {}).await;
+    let rotated = rotate(ls_ctx, held.project_id, k1, account, account_key, entry.user_id, removal, held.reset, Uuid::new_v4(), |_| {}).await;
     Some((k1, rotated.map(|r| (r.k2, Landed { removee: held.removee, boxed: r.boxed, by_link }))))
 }
 
@@ -369,7 +382,7 @@ impl Live {
         self.due.retain(|slot, _| match slot {
             Slot::Password => pending,
             Slot::Recovery => recovery,
-            Slot::Rotation(p, r) => held.iter().any(|h| h.project_id == *p && h.removee == *r),
+            Slot::Rotation(p, r, reset) => held.iter().any(|h| h.project_id == *p && h.removee == *r && h.reset == *reset),
         });
     }
 }
@@ -434,7 +447,7 @@ impl Resends for Live {
 
     async fn rotations(&mut self, account: &Account, key: [u8; 32]) {
         for h in read_from_ls().held_rotations {
-            let slot = self.due.entry(Slot::Rotation(h.project_id, h.removee)).or_insert_with(|| Due::after(0, FIRST_WAIT_MS));
+            let slot = self.due.entry(Slot::Rotation(h.project_id, h.removee, h.reset)).or_insert_with(|| Due::after(0, FIRST_WAIT_MS));
             if slot.at > now_ms() {
                 continue;
             }
@@ -525,21 +538,24 @@ mod tests {
         let project = Uuid::from_u128(1);
         for held in [status(shared::errors::NOT_DURABLE, 503), status(shared::errors::PINNED_WRITES_FROZEN, 409)] {
             let mut state = LocalStorageState::default();
-            assert_eq!(rotation_failed(&mut state, project, Some(3), &held), RotationFailure::Queued { retry_ms: 60_000 });
-            assert_eq!(rotation_failed(&mut state, project, Some(3), &held), RotationFailure::Queued { retry_ms: 60_000 });
-            assert_eq!(rotation_failed(&mut state, project, None, &held), RotationFailure::Queued { retry_ms: 60_000 });
+            assert_eq!(rotation_failed(&mut state, project, Some(3), false, &held), RotationFailure::Queued { retry_ms: 60_000 });
+            assert_eq!(rotation_failed(&mut state, project, Some(3), false, &held), RotationFailure::Queued { retry_ms: 60_000 });
+            assert_eq!(rotation_failed(&mut state, project, None, false, &held), RotationFailure::Queued { retry_ms: 60_000 });
+            assert_eq!(rotation_failed(&mut state, project, None, true, &held), RotationFailure::Queued { retry_ms: 60_000 });
+            assert!(state.held_rotations.iter().any(|h| h.reset), "a held reset of the claims is sent again as one");
+            state.held_rotations.retain(|h| !h.reset);
             assert_eq!(state.held_rotations.len(), 2, "queued once each");
             assert_eq!(held_removals(&state, project), vec![3]);
             assert!(key_change_held(&state, project));
         }
         let mut state = LocalStorageState::default();
-        assert_eq!(rotation_failed(&mut state, project, None, &status(shared::errors::NOT_PROJECT_ADMIN, 403)), RotationFailure::Shown("error-not-project-admin"));
+        assert_eq!(rotation_failed(&mut state, project, None, false, &status(shared::errors::NOT_PROJECT_ADMIN, 403)), RotationFailure::Shown("error-not-project-admin"));
         assert!(state.held_rotations.is_empty());
     }
 
     #[test]
     fn a_retry_waits_while_held_and_leaves_the_queue_once_answered() {
-        let held = HeldRotation { project_id: Uuid::from_u128(1), removee: Some(3) };
+        let held = HeldRotation { project_id: Uuid::from_u128(1), removee: Some(3), reset: false };
         let queued = || LocalStorageState { held_rotations: vec![held.clone()], ..Default::default() };
 
         let mut state = queued();
@@ -556,6 +572,18 @@ mod tests {
         assert!(state.held_rotations.is_empty());
     }
 
+    /// Review of 25.65 (d), Medium 2: a held key change sent again on a device that cannot read the
+    /// claims is refused on the device, an answer, so it leaves the queue with its message rather
+    /// than being sent every minute.
+    #[test]
+    fn a_held_key_change_refused_for_unreadable_claims_is_dropped() {
+        let held = HeldRotation { project_id: Uuid::from_u128(1), removee: None, reset: false };
+        let mut state = LocalStorageState { held_rotations: vec![held.clone()], ..Default::default() };
+        let refusal = crate::rotation_flow::claims_refusal(crate::rotation_flow::ClaimsAtKeyChange::ResetOnly);
+        assert_eq!(after_retry(&mut state, &held, &Err(refusal), 1), Retried::Dropped("claims-reset-first"));
+        assert!(state.held_rotations.is_empty());
+    }
+
     /// Backlog 0.57: a held key change that lands is kept on its project, wherever the user was, so
     /// the new-link sheet shows the next time the project opens; closing it forgets it. A change
     /// still held, or refused when sent again, owes no sheet.
@@ -563,8 +591,8 @@ mod tests {
     fn a_landed_held_change_waits_on_its_project_for_the_new_link_sheet() {
         use crate::common::local_storage::LocalStorageProject;
         let project = Uuid::from_u128(1);
-        let removal = HeldRotation { project_id: project, removee: Some(3) };
-        let rotation = HeldRotation { project_id: project, removee: None };
+        let removal = HeldRotation { project_id: project, removee: Some(3), reset: false };
+        let rotation = HeldRotation { project_id: project, removee: None, reset: false };
         let entry = LocalStorageProject { project_id: project, ..Default::default() };
         let mut state = LocalStorageState { held_rotations: vec![removal.clone(), rotation.clone()], projects: vec![entry.clone()], ..Default::default() };
         let landed = Landed { removee: Some(3), boxed: 2, by_link: 1 };
@@ -713,6 +741,20 @@ mod tests {
         assert_eq!(state.securing, vec![account]);
         set_securing(&mut state, account, false);
         assert!(state.securing.is_empty());
+    }
+
+    /// SPEC 7.5 "The held key": a sign-in on a marked wrap with the held key lands in "Securing..."
+    /// and its finish; an unmarked one above the pin ends it, one at the pin leaves it as it was.
+    #[test]
+    fn a_sign_in_with_the_held_key_lands_in_securing() {
+        let account = Account { id: Uuid::from_u128(9), amk_epoch: 2, ..Default::default() };
+        let mut state = LocalStorageState::default();
+        securing_at_sign_in(&mut state, &account, Some(2), true);
+        assert_eq!(state.securing, vec![account.id]);
+        securing_at_sign_in(&mut state, &account, Some(2), false);
+        assert_eq!(state.securing, vec![account.id], "at the pin, a server could serve the old password's wrap");
+        securing_at_sign_in(&mut state, &account, Some(1), false);
+        assert!(state.securing.is_empty(), "landed elsewhere");
     }
 
     type Keys = (Account, [u8; 32]);

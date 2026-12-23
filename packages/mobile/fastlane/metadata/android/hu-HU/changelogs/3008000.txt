@@ -1,0 +1,2 @@
+• Felosztás: ha beírod valakinek az összegét, az nem változik, a maradék pedig a többiek között oszlik meg. Koppints a lakatra az összeg feloldásához
+• Kisebb javítások és fejlesztések

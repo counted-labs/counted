@@ -1,0 +1,2 @@
+• Split: when you type one person's amount, it stays put and the rest is shared among the others. Tap the lock to unlock the amount
+• Small fixes and improvements

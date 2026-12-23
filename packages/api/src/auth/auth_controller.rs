@@ -96,8 +96,8 @@ pub async fn update_preferences(Json(preferences): Json<UpdatePreferences>) -> R
 #[put("/api/v1/auth/payment-methods")]
 pub async fn update_payment_methods(
     Json(payload): Json<UpdatePaymentMethods>,
-) -> Result<(), ServerFnError> {
-    crate::server::auth::update_payment_methods(payload).await
+) -> Result<Option<shared::SaveAnswer>, ServerFnError> {
+    crate::server::auth::update_payment_methods(payload).await.map(|()| None)
 }
 
 /// Seeds the keypair of an account that predates it. Write-once on the row, so a device that lost

@@ -241,7 +241,7 @@ mod tests {
     }
 
     fn saved(w: &Fake, served: &[User], changes: &[Change]) -> Result<Saved, ServerFnError> {
-        now(save(w, &TEST_KEY, P, served, changes))
+        crate::common::test_fixtures::with_data_dir("participant_write", |_| now(save(w, &TEST_KEY, P, served, changes)))
     }
 
     #[test]

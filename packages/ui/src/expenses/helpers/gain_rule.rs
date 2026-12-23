@@ -30,13 +30,15 @@ pub fn balance_delta(p: &DecryptedPayment, reversed: bool) -> f64 {
     if reversed { -credit } else { credit }
 }
 
-/// A key is still to write: a project `key` opens, not read-only, whose row lacks the gain rule
-/// or a claim tag secret. Every one, the personal project and those without a gain included, so the
+/// A key is still to write: a project `key` opens, not read-only, whose row lacks the gain rule,
+/// or a claim tag secret or its stored hash (`pin` this device's, `stored` the server's). Every one, the personal project and those without a gain included, so the
 /// write tells nothing.
-pub fn due(key: &[u8; 32], project: &ProjectDto) -> bool {
+pub fn due(key: &[u8; 32], project: &ProjectDto, pin: Option<[u8; 32]>, stored: Option<[u8; 32]>) -> bool {
     !project.read_only
-        && crate::crypto::decrypt_json::<ProjectPayload>(key, &project.payload)
-            .is_ok_and(|p| !p.gains_debit_receiver() || p.claim_tag_secret().is_none())
+        && crate::crypto::decrypt_json::<ProjectPayload>(key, &project.payload).is_ok_and(|p| {
+            !p.gains_debit_receiver()
+                || crate::common::claim_tags::secret_write(false, p.claim_tag_secret(), pin, stored) != crate::common::claim_tags::SecretWrite::Nothing
+        })
 }
 
 /// One writer at a time per project, and none again this session once one landed or found the key
@@ -104,8 +106,11 @@ async fn write_each(projects: Vec<(Uuid, [u8; 32])>, held_only: bool) -> bool {
         if held_only && crate::common::project_key(project_id) != Some(key) {
             continue;
         }
-        let pinned = read_from_ls().projects.iter().find(|p| p.project_id == project_id).and_then(|p| claim_secret_pin(p, &key));
-        match crate::common::write_payload_keys(project_id, key, pinned).await {
+        let state = read_from_ls();
+        let entry = state.projects.iter().find(|p| p.project_id == project_id);
+        let pinned = entry.and_then(|p| claim_secret_pin(p, &key));
+        let stored = entry.and_then(|p| p.claim_secret_hash).map(|h| h.0);
+        match crate::common::write_payload_keys(project_id, key, pinned, stored).await {
             Ok(written) => {
                 landed |= written.landed;
                 claim.settled = true;
@@ -147,19 +152,24 @@ mod tests {
         let older = ProjectPayload { name: "Trip".into(), currency: "EUR".into(), description: None, status: None, extra: Default::default() };
         let mut personal = older.clone();
         personal.extra.insert("kind".into(), "personal".into());
-        assert!(due(&k, &row(&older, false)));
-        assert!(due(&k, &row(&personal, false)), "the personal project too");
-        assert!(!due(&k, &row(&older, true)), "read-only");
-        assert!(!due(&[9; 32], &row(&older, false)), "another key");
+        let hash = |p: &ProjectPayload| Some(shared::claim_tag::claim_secret_hash(&p.claim_tag_secret().unwrap()));
+        assert!(due(&k, &row(&older, false), None, None));
+        assert!(due(&k, &row(&personal, false), None, None), "the personal project too");
+        assert!(!due(&k, &row(&older, true), None, None), "read-only");
+        assert!(!due(&[9; 32], &row(&older, false), None, None), "another key");
         let mut written = older.clone();
         written.take_gain_rule();
-        assert!(due(&k, &row(&written, false)), "the gain rule alone");
+        assert!(due(&k, &row(&written, false), None, None), "the gain rule alone");
         written.take_claim_tag_secret(None);
-        assert!(!due(&k, &row(&written, false)));
+        assert!(!due(&k, &row(&written, false), None, hash(&written)));
+        assert!(due(&k, &row(&written, false), None, None), "backlog 25.30: the secret's hash still to name");
+        assert!(due(&k, &row(&written, false), Some([0xe; 32]), None), "a pinned secret to write back");
+        assert!(!due(&k, &row(&written, false), None, Some([0xe; 32])), "nothing to write against the stored hash");
         let mut secret_only = older.clone();
         secret_only.take_claim_tag_secret(None);
-        assert!(due(&k, &row(&secret_only, false)));
-        assert!(!due(&k, &row(&ProjectPayload::new_project("Trip".into(), "EUR".into(), None), false)));
+        assert!(due(&k, &row(&secret_only, false), None, hash(&secret_only)));
+        let created = ProjectPayload::new_project("Trip".into(), "EUR".into(), None);
+        assert!(!due(&k, &row(&created, false), None, hash(&created)));
     }
 
     /// A claim dropped unsettled, as when its task is cancelled mid-write, frees the project; a

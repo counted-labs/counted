@@ -695,6 +695,10 @@ mod tests {
     fn sync(rows: Option<Vec<Expense>>) -> ProjectSync {
         ProjectSync {
             claim_secret_hash: None,
+            reminder_handle_kid: None,
+            manifest: None,
+            list: None,
+            delta: None,
             claims: None,
             data_version: 7,
             project: None,
@@ -798,6 +802,7 @@ mod tests {
             rate: None,
             recurring_id: None,
             estimate: false,
+            copyable: true,
         }
     }
 

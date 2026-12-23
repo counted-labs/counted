@@ -1,0 +1,2 @@
+• Verdeling: als je het bedrag voor iemand invult, blijft het vaststaan en wordt de rest over de anderen verdeeld. Tik op het slotje om het bedrag te ontgrendelen
+• Kleine verbeteringen en bugfixes

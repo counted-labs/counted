@@ -1,5 +1,5 @@
 use super::*;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::task::{Context, Poll, Waker};
@@ -19,6 +19,7 @@ struct Nginx {
     sent: Cell<usize>,
     refused: Cell<usize>,
     staged: Cell<usize>,
+    staged_project: RefCell<Option<shared::EncryptedPair>>,
     refuse: fn(usize) -> bool,
 }
 
@@ -48,6 +49,7 @@ impl Nginx {
             sent: Cell::new(0),
             refused: Cell::new(0),
             staged: Cell::new(0),
+            staged_project: RefCell::new(None),
             refuse: |_| false,
         }
     }
@@ -87,6 +89,9 @@ impl ScanCalls for Nginx {
         self.admit()?;
         assert!(req.rows.len() <= shared::ROTATION_PAGE, "the server's cap on a staged batch");
         self.staged.set(self.staged.get() + req.rows.len());
+        if req.table == "projects" {
+            self.staged_project.replace(req.rows.first().map(|r| r.payload.clone()));
+        }
         Ok(())
     }
 }
@@ -96,7 +101,11 @@ fn run_scan(nginx: &Nginx, k1: &[u8; 32]) -> Result<([u8; 32], Vec<QuarantinedRo
 }
 
 fn run_scan_counting(nginx: &Nginx, k1: &[u8; 32], sealed: impl FnMut(usize)) -> Result<([u8; 32], Vec<QuarantinedRow>), ServerFnError> {
-    let mut scanning = std::pin::pin!(scan(nginx, Uuid::new_v4(), Uuid::new_v4(), k1, Uuid::new_v4(), None, sealed));
+    scan_once(nginx, k1, None, None, sealed).map(|s| (s.k2, s.quarantine))
+}
+
+fn scan_once(nginx: &Nginx, k1: &[u8; 32], hidden: Option<i32>, carry: Option<[u8; 32]>, sealed: impl FnMut(usize)) -> Result<Scanned, ServerFnError> {
+    let mut scanning = std::pin::pin!(scan(nginx, Uuid::new_v4(), Uuid::new_v4(), k1, Uuid::new_v4(), hidden, carry, sealed));
     let Poll::Ready(scanned) = scanning.as_mut().poll(&mut Context::from_waker(Waker::noop())) else {
         panic!("a request outside the fake");
     };
@@ -175,4 +184,93 @@ fn the_scan_reports_a_growing_count_of_rows_sealed() {
     assert!(counts.windows(2).all(|w| w[0] < w[1]), "{counts:?}");
     assert_eq!(counts.last().copied(), Some(nginx.staged.get()));
     assert_eq!(nginx.staged.get(), 2_000);
+}
+
+/// Backlog 25.60 (d): every key change, not only a removal, stages the project payload with a new
+/// claim-tag secret, which the commit names by its hash and restages every claim under.
+#[test]
+fn a_key_change_without_a_removal_draws_a_new_claim_tag_secret() {
+    use base64::Engine as _;
+    for hidden in [None, Some(3)] {
+        let (k1, old) = (generate_key(), [0x1cu8; 32]);
+        let mut nginx = Nginx::new(&k1, &project_of(300), 27);
+        let payload = format!(r#"{{"name":"T","currency":"EUR","claimTagSecret":"{}"}}"#, base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(old));
+        nginx.rows.insert("projects".into(), vec![RotationRow { id: "p".into(), payload: encrypt(&k1, &payload).unwrap() }]);
+
+        let scanned = scan_once(&nginx, &k1, hidden, None, |_| {}).expect("the key change completes");
+
+        assert_eq!(scanned.payload_secret, Some(old), "{hidden:?}");
+        let new = scanned.new_secret;
+        assert_ne!(new, old, "{hidden:?}");
+        let staged = nginx.staged_project.borrow().clone().expect("the project row is staged");
+        let staged: shared::ProjectPayload = crate::crypto::decrypt_json(&scanned.k2, &staged).unwrap();
+        assert_eq!(staged.claim_tag_secret(), Some(new), "{hidden:?}");
+    }
+}
+
+/// Backlog 25.63: the hash the commit names is that of the secret sealed in the staged project row,
+/// one draw for both, so an honest commit never leaves the payload and the stored hash apart.
+#[test]
+fn the_committed_hash_is_that_of_the_secret_in_the_staged_project_row() {
+    let k1 = generate_key();
+    let mut nginx = Nginx::new(&k1, &project_of(300), 27);
+    nginx.rows.insert("projects".into(), vec![RotationRow { id: "p".into(), payload: encrypt(&k1, r#"{"name":"T","currency":"EUR"}"#).unwrap() }]);
+    let scanned = scan_once(&nginx, &k1, None, None, |_| {}).expect("the key change completes");
+    let scan = Scan {
+        project_id: Uuid::from_u128(9),
+        rotation_id: Uuid::nil(),
+        key_epoch: 2,
+        k2: scanned.k2,
+        quarantine: scanned.quarantine,
+        members: vec![],
+        rows: scanned.rows,
+        claim_secrets: ClaimSecrets { old: scanned.payload_secret, new: scanned.new_secret, carried: false },
+        hidden: None,
+    };
+
+    let (hash, _) = claim_restaging(&scan, &[], &[]);
+
+    let staged = nginx.staged_project.borrow().clone().expect("the project row is staged");
+    let staged: shared::ProjectPayload = crate::crypto::decrypt_json(&scan.k2, &staged).unwrap();
+    let sealed = staged.claim_tag_secret().expect("a secret in the staged row");
+    assert_eq!(hash, Some(Bytes32(shared::claim_tag::claim_secret_hash(&sealed))));
+}
+
+/// SPEC 8.5 "No silent wipe" (backlog 25.65 (d)): in the server-fault state a pinned device seals its
+/// pin in the new key in place of a new draw, and its commit names no hash and no tag, so the
+/// server keeps the stored hash and every tag. Only a pin the stored hash names is carried: another
+/// would seal a secret no unpinned device can use under the hash the server keeps (25.63's state).
+#[test]
+fn in_the_server_fault_state_a_pinned_device_carries_its_pin_into_the_new_key() {
+    use base64::Engine as _;
+    let (k1, pin, replaced) = (generate_key(), [0x50u8; 32], [0x51u8; 32]);
+    let mut nginx = Nginx::new(&k1, &project_of(300), 27);
+    let payload = format!(r#"{{"name":"T","currency":"EUR","claimTagSecret":"{}"}}"#, base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(replaced));
+    nginx.rows.insert("projects".into(), vec![RotationRow { id: "p".into(), payload: encrypt(&k1, &payload).unwrap() }]);
+
+    let stored_replaced = claims_at_key_change(true, Some(pin), Some(replaced), Some(shared::claim_tag::claim_secret_hash(&replaced)));
+    assert_eq!(stored_replaced, ClaimsAtKeyChange::Refused, "a pin the stored hash does not name is never carried");
+    assert_eq!(claim_secrets(stored_replaced, false, Some(pin), pin), None);
+    let claims = claims_at_key_change(true, Some(pin), Some(replaced), Some(shared::claim_tag::claim_secret_hash(&pin)));
+    assert_eq!(claims, ClaimsAtKeyChange::CarryPin(pin));
+    assert_eq!(claims_at_key_change(true, Some(pin), Some(replaced), None), ClaimsAtKeyChange::CarryPin(pin), "none stored yet");
+    let scanned = scan_once(&nginx, &k1, None, Some(pin), |_| {}).expect("the key change completes");
+    let staged = nginx.staged_project.borrow().clone().expect("the project row is staged");
+    let staged: shared::ProjectPayload = crate::crypto::decrypt_json(&scanned.k2, &staged).unwrap();
+    assert_eq!(staged.claim_tag_secret(), Some(pin), "the pin, not the payload's, not a new draw");
+
+    let carried = claim_secrets(claims, false, Some(pin), scanned.new_secret).expect("a pinned device's key change goes ahead");
+    let scan = Scan {
+        project_id: Uuid::from_u128(9),
+        rotation_id: Uuid::nil(),
+        key_epoch: 2,
+        k2: scanned.k2,
+        quarantine: scanned.quarantine,
+        members: vec![],
+        rows: scanned.rows,
+        claim_secrets: carried,
+        hidden: None,
+    };
+    assert_eq!(claim_restaging(&scan, &[], &[]), (None, vec![]), "no hash named, no tag cleared");
+    assert_eq!(claim_secrets(claims, true, Some(pin), pin), None, "no reset of the claims in the fault state");
 }

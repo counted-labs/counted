@@ -387,15 +387,10 @@ html[data-plat="android"] {
 }
 
 /* Stacked sheets: only the top scrim paints, or three levels stack to about 78% black. The lower
-   box recedes. Only a box with no open sheet inside it scales: `scale` makes it the containing
-   block of every fixed descendant. */
+   box keeps its size: a recede left it narrower than the sheet over it, and under Remove
+   animations on Android it jumped to that size in one frame (backlog B9m). */
 .modal-open:is(:has(~ .modal-open), :has(.modal-open)) {
   background-color: transparent;
-}
-
-.modal-open:is(:has(~ .modal-open), :has(> .modal-open)) > .modal-box {
-  scale: 0.94;
-  transform-origin: 50% 100%;
 }
 
 /* A sheet opened from inside a form (currency, repeat) is rendered in that form's box, and the

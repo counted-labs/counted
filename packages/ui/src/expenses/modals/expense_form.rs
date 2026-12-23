@@ -113,6 +113,10 @@ pub struct ExpenseFormProps {
     /// False for a recurring rule, whose date is its next occurrence rather than today or yesterday.
     #[props(default = true)]
     pub date_chips: bool,
+    /// False for a copy: the usual path is to save it as is or tap "Hier", and the keyboard would
+    /// cover the date chips. `use_modal_focus` then focuses the dialog.
+    #[props(default = true)]
+    pub focus_amount: bool,
     #[props(default)]
     pub banner: Option<String>,
     #[props(default)]
@@ -375,7 +379,7 @@ pub fn ExpenseForm(props: ExpenseFormProps) -> Element {
                                 aria_invalid: if error_msg().is_some() && source_amount() <= 0.0 { "true" } else { "false" },
                                 aria_describedby: if amount_error.is_some() { "expense-amount-error" } else if form_error.is_some() { "expense-form-error" } else { "" },
                                 enterkeyhint: "next",
-                                focus_on_mount: true,
+                                focus_on_mount: props.focus_amount,
                                 value: source_amount(),
                                 oninput: move |raw: String| {
                                     let Some(v) = parse_amount(&raw) else { return };

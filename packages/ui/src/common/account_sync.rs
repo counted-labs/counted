@@ -118,12 +118,18 @@ pub fn to_push(
             let user_id = local.user_id.filter(|_| project_key.is_some());
 
             let user_id_missing = user_id.is_some() && remote.is_none_or(|r| r.user_id.is_none());
+            // §3 own conversion and §2.6: the tag goes up beside the same `user_id`, never over a
+            // participant another device of the account re-picked.
+            let claim_tag = user_id.and_then(|row| super::claim_tags::own_claim_tag(local, row));
+            let tag_due = claim_tag.is_some_and(|own| {
+                user_id_missing || remote.is_some_and(|r| r.user_id == user_id && super::claim_tags::repair_due(r.claim_tag, r.claim_tag_by, own))
+            });
             // Seeding the verifier on a project that predates it, from the first key-holding
             // login: the token goes up whenever the server says the project still has none.
             let verifier_missing =
                 project_key.is_some() && remote.is_none_or(|r| !r.claim_verifier_seeded);
 
-            if remote.is_none() || user_id_missing || key.is_some() || verifier_missing {
+            if remote.is_none() || user_id_missing || tag_due || key.is_some() || verifier_missing {
                 // Only for a project this device is actually claiming an identity in: a label on a
                 // row with no `user_id` is served to nobody.
                 let label = match (user_id, account, account_key, project_key) {
@@ -131,7 +137,7 @@ pub fn to_push(
                     _ => None,
                 };
                 Some(UpsertAccountProject {
-                    claim_tag: None,
+                    claim_tag,
                     project_id: local.project_id,
                     user_id,
                     key,
@@ -196,6 +202,7 @@ pub fn apply_pull(
         mark_synced(state, &[remote.project_id], account_id);
         if let Some(entry) = state.projects.iter_mut().find(|p| p.project_id == remote.project_id) {
             entry.admin = remote.admin;
+            entry.own_claim = remote.claim_tag.zip(remote.claim_tag_by);
         }
 
         let (Some(ak), Some(wrapped)) = (account_key, remote.key.as_ref()) else { continue };
@@ -597,6 +604,68 @@ mod tests {
             assert!(device.projects[0].cached_project.is_none(), "nothing of the project is kept");
             assert!(to_push(&device, &[], None, None).is_empty(), "a token from before the rotation is not pushed");
         }
+    }
+
+    /// A device holding the key, its claim on participant 4 and the row it opened under `secret`,
+    /// pinned, with the server's hash of it.
+    fn claiming(id: Uuid, secret: [u8; 32]) -> LocalStorageProject {
+        let key = generate_key();
+        let mut s = state(vec![local(id, Some(4), Some(key_to_fragment(&key)))]);
+        crate::common::local_storage::pin_claim_secret(&mut s, id, &key, &secret, true);
+        let mut payload = shared::ProjectPayload { name: "T".into(), currency: "EUR".into(), description: None, status: None, extra: Default::default() };
+        payload.take_claim_tag_secret(Some(secret));
+        let row = shared::ProjectDto { payload: crate::crypto::encrypt_padded_json(&key, &payload).unwrap(), ..crate::common::test_fixtures::make_project(&key, id, "T", "EUR") };
+        let mut entry = s.projects.remove(0);
+        entry.cached_project = Some(row);
+        entry.claim_secret_hash = Some(shared::claim_tag::Bytes32(shared::claim_tag::claim_secret_hash(&secret)));
+        entry
+    }
+
+    /// §3 own conversion and §2.6 at login: a claim the server holds by `user_id` alone, under a
+    /// stale tag, or under a tag another account wrote, goes up with this device's tag beside the
+    /// `user_id`; an own tag that matches, a claim the server holds as another participant (a
+    /// re-pick elsewhere), and a project in the server-fault state push nothing.
+    #[test]
+    fn a_claim_whose_tag_is_missing_stale_or_not_own_goes_up_with_its_tag() {
+        use shared::claim_tag::{Bytes32, ClaimTagBy};
+        let id = Uuid::new_v4();
+        let secret = [0x3c; 32];
+        let entry = claiming(id, secret);
+        let own = crate::common::claim_tags::tag(&secret, id, 4).unwrap();
+        let served = |user_id, tag: Option<Bytes32>, by| {
+            let mut r = remote(id, user_id, None);
+            (r.claim_tag, r.claim_tag_by) = (tag, by);
+            r.claim_verifier_seeded = true;
+            r
+        };
+        let pushed = |entry: &LocalStorageProject, server: AccountProject| {
+            to_push(&state(vec![entry.clone()]), &[server], None, None).into_iter().map(|p| (p.user_id, p.claim_tag)).collect::<Vec<_>>()
+        };
+
+        for (name, server) in [
+            ("legacy", served(Some(4), None, None)),
+            ("stale", served(Some(4), Some(Bytes32([1; 32])), Some(ClaimTagBy::Own))),
+            ("converted", served(Some(4), Some(own), Some(ClaimTagBy::Converted))),
+            ("restaged", served(Some(4), Some(own), Some(ClaimTagBy::Restaged))),
+        ] {
+            assert_eq!(pushed(&entry, server), vec![(Some(4), Some(own))], "{name}");
+        }
+        assert!(pushed(&entry, served(Some(4), Some(own), Some(ClaimTagBy::Own))).is_empty());
+        assert!(pushed(&entry, served(Some(2), None, None)).is_empty(), "another device re-picked");
+        assert!(pushed(&LocalStorageProject { fault_since: Some(1), ..entry.clone() }, served(Some(4), None, None)).is_empty());
+        assert_eq!(pushed(&entry, served(None, None, None)), vec![(Some(4), Some(own))], "a user_id the server lacks carries its tag");
+    }
+
+    /// The tag on this account's row and who wrote it are kept for a device with no local identity.
+    #[test]
+    fn a_pull_keeps_the_claim_tag_on_the_accounts_row() {
+        use shared::claim_tag::{Bytes32, ClaimTagBy};
+        let id = Uuid::new_v4();
+        let mut s = state(vec![]);
+        let mut server = remote(id, None, None);
+        (server.claim_tag, server.claim_tag_by) = (Some(Bytes32([2; 32])), Some(ClaimTagBy::Restaged));
+        apply_pull(&mut s, &[server], None, Uuid::new_v4(), None);
+        assert_eq!(s.projects[0].own_claim, Some((Bytes32([2; 32]), ClaimTagBy::Restaged)));
     }
 
     #[test]

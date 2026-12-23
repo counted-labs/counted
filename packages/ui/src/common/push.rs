@@ -18,8 +18,9 @@ pub const LANG_FILE: &str = "push_lang";
 
 pub struct NativePush {
     pub platform: PushPlatform,
-    /// Asks the OS for permission and for a token; the token lands in the file, asynchronously.
-    pub request: Arc<dyn Fn() + Send + Sync + 'static>,
+    /// Asks the OS for a token, and for permission when `true`; the token lands in the file,
+    /// asynchronously.
+    pub request: Arc<dyn Fn(bool) + Send + Sync + 'static>,
 }
 
 static NATIVE: OnceLock<NativePush> = OnceLock::new();

@@ -218,6 +218,7 @@ erase-device-unreachable = Could not check that your projects are in your accoun
 erase-device-at-risk = These projects are not in your account and will be lost. To keep them, cancel and copy their link first:
 erase-device-unconfirmed = A project created on this device has not been confirmed by the server. If it exists, only this device holds its key, and erasing loses it for good.
 erase-device-unconfirmed-other-account = It was created under another account: to keep it, sign in with that account first.
+erase-device-unfinished = Securing is not finished: once erased, this device can no longer finish it.
 erase-device-confirm = Erase and sign out
 erase-device-confirm-anyway = Erase anyway
 erase-device-erasing = Erasing…
@@ -305,6 +306,7 @@ add = Add
 create = Create
 creating = Creating…
 edit = Edit
+duplicate = Duplicate
 leave = Leave
 close = Close
 paste = Paste
@@ -658,7 +660,8 @@ reimbursement-owes = { $debtor } owes { $creditor }
 reimbursement-record = Settle
 settlement-recorded = Settlement recorded.
 reimbursement-pay-with = Pay
-reimbursement-pay-shared-by = Shared by { $name } - check the recipient name your app shows before sending.
+reimbursement-pay-shared-by-title = Shared by { $name }
+reimbursement-pay-check-recipient = Check the recipient name your app shows before sending.
 reimbursement-pay-title = Pay { $name }
 reimbursements-mine-title = You owe
 reimbursements-others-title = Other reimbursements
@@ -732,6 +735,7 @@ expenses-search-summary =
     } · { $total } · all months
 participants-shares-for = Shares for { $name }
 participants-amount-for = Amount for { $name }
+participants-unfix = Unlock the amount for { $name }
 reimbursement-add = Add a settlement
 project-forget = Remove from my list
 project-history-title = History
@@ -1176,7 +1180,7 @@ update-required-button = Update
 notifications-label = Notifications
 notifications-title = Notifications
 notifications-empty = Nothing new
-notifications-reminder = { $from }: you owe { $amount } in { $project }
+notifications-reminder = You owe { $amount } in { $project }
 
 # Friends and invitations - see docs/plans/friends.md. "Request sent" is shown whether or not the
 # address has an account; nothing here may hint at which.
@@ -1184,7 +1188,6 @@ friends-title = Friends
 friends-anonymous-body = Friends are kept with your account. Sign in to add people and invite them into your projects without sharing a link.
 friends-add-title = Add a friend
 friends-add-from-project = Add as friend
-friends-add-short = Add
 friends-status-friend = Friends
 friends-status-sent = Requested
 friends-request-sent = Request sent
@@ -1481,7 +1484,6 @@ error-recovery-key-held = This new key isn’t active yet.
 error-project-key-required = This project needs its key. Open it again from its share link.
 names-or = { $first } or { $last }
 participants-admin-badge = Admin
-edit-project-admins = Admins: { $count }
 edit-project-succession = If the last admin leaves the project, the member with an account who joined earliest becomes admin.
 member-sheet-account = Member with an account
 member-actions = Actions for { $name }
@@ -1564,6 +1566,12 @@ rotation-names-and-others =
     }
 rotation-confirm-remove = Remove and change the key
 rotation-confirm-rotate = Change the key
+claims-reset = Reset who’s who
+claims-reset-title = Reset who’s who?
+claims-reset-body = Every member confirms their participant again.
+claims-reset-first = Reset who’s who first
+claims-unsynced = Waiting for a sync
+claims-readable = Who’s who is readable again
 rotation-sealed =
     { $count ->
         [one] { $shown } item re-encrypted
@@ -1586,6 +1594,9 @@ rotation-new-link =
     }
 rotation-link-renewed = The link was renewed successfully.
 security-securing = Securing…
+login-securing-finish = Finish on the device you used.
+login-securing-recovery = Use recovery key
+login-securing-reset = Reset password
 security-recovery-check = To check
 fault-title = Server problem
 fault-waiting = Waiting
@@ -1594,6 +1605,8 @@ fault-replace-keys = Replace keys
 fault-ask-message = Can you send me the link to “{ $name }” again?
 fault-to-redo = To redo
 fault-redo-remove = Remove { $name }
+manifest-key-change = Key changing
+manifest-member-check = Waiting for a member
 history-key-changed = Project key changed
 history-member-removed = { $name } is no longer part of the project
 project-rotated-row-hint = Its key changed. Ask for the new link.
@@ -1611,7 +1624,7 @@ settings-recovery-key-replacing = Replacement pending
 settings-password = Password
 settings-recovery-key-footnote = Without a recovery key, a forgotten password erases your preferences, payment details and friend codes.
 erase-device-row = Erase this device
-erase-device-row-hint = Signs you out and keeps only the language.
+erase-device-row-hint = Signs you out and deletes the data saved on this device.
 account-delete-hint = Immediate and permanent.
 settings-open-source = Open source, AGPL-3.0
 settings-upsell-short = Without an account, your projects stay on this device. With one, they follow you everywhere, encrypted.
@@ -1640,11 +1653,10 @@ friends-pending = Pending
 friends-from-project = From a project
 friends-accept-label = Accept { $email }'s request
 friends-decline-label = Decline { $email }'s request
-friends-add-hint-short = This person will see your request if they have an account. Otherwise, let them know.
 friends-send = Send
 friends-sent-hint = No account yet? Let them know: the message invites them to sign up with this address.
 friends-mail-checkbox = Also email them an invitation
-friends-mail-helper = Email isn’t end-to-end encrypted: your address and theirs go through our email provider, and your friend sees your address. Check it carefully.
+friends-mail-helper = Email isn’t end-to-end encrypted and will be handled by our provider. Your address will appear in the email sent.
 friends-mail-learn-more = Learn more
 friends-sent-mail-hint = Counted emails this address, unless it had an invitation recently or opted out.
 friends-sent-private-hint = Nothing left the encryption.
@@ -1888,6 +1900,14 @@ badge-anniversaire-how = Years on Counted: { $years }
 badge-shown-note = It says nothing about how reliable someone is and gives no rights in the project.
 members-title = Members
 members-hint = Tap a badge to see its details.
+members-add = Add
+members-share-link = Share link
+members-add-confirm = Add { $count }
+members-added = { $count ->
+    [one] Member added
+   *[other] { $count } members added
+}
+members-add-friend = Friend
 
 # First project (docs/plans/onboarding-ux.md)
 onboarding-question = Where to start?

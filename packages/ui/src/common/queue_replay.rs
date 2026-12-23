@@ -9,10 +9,10 @@ use std::collections::{BTreeMap, HashSet};
 use uuid::Uuid;
 
 use super::error_utils::{
-    error_message, is_project_stale_error, is_rate_limited, is_rev_required_error, is_stale_rev_error, RATE_LIMIT_RETRY_MS, REQUEST_PACE_MS,
+    error_message, is_project_stale_error, is_rate_limited, refusal_message, is_rev_required_error, is_stale_rev_error, RATE_LIMIT_RETRY_MS, REQUEST_PACE_MS,
 };
 use super::sleep;
-use super::local_storage::{cached_project_row, key_of, previous_keys_of, read_from_ls, LocalStorageState};
+use super::local_storage::{cached_project_row, key_of, previous_keys_of, read_from_ls, reads_newer_format, LocalStorageState};
 use super::offline_queue::{outgoing, read_queue, read_queue_as, Build, Entry, MoveOf, Moving, OpKind, Queue, QueuedOp, Slot, Status, BUILD};
 use super::project_token::scope_key;
 use super::project_write::replay_project_edit;
@@ -367,7 +367,7 @@ async fn drain<S: Rows + Creations + Listing>(
                             conflict_msg.set(Some(SyncFailure::Error(error_message(&e))));
                             return Session::Failed(held_keys(&state));
                         }
-                        Step::Refused(refusal) => refused_for(id, refusal, refused_now, conflict_msg),
+                        Step::Refused(refusal) => refused_for(id, refusal, newer_here(&state, entry.project), refused_now, conflict_msg),
                         _ => {}
                     },
                 }
@@ -432,7 +432,7 @@ async fn drain<S: Rows + Creations + Listing>(
                 return Session::Failed(held_keys(&state));
             }
             Answer::Refused(e) => {
-                let message = error_message(&e);
+                let message = held_message(&e, &state, entry.project);
                 conflict_msg.set(Some(SyncFailure::Error(message.clone())));
                 refused_now.insert(id);
                 REFUSED.write().insert(id, message);
@@ -460,7 +460,7 @@ async fn drain<S: Rows + Creations + Listing>(
                         return Session::Failed(held_keys(&state));
                     }
                     ParkOn::Refused(e) => {
-                        let message = error_message(&e);
+                        let message = held_message(&e, &state, entry.project);
                         conflict_msg.set(Some(SyncFailure::Error(message.clone())));
                         refused_now.insert(id);
                         REFUSED.write().insert(id, message);
@@ -586,7 +586,7 @@ async fn arrive_step<S: Rows + Creations + Listing>(
         Arrival::CopyRefused(refusal) => Step::Refused(refusal),
         Arrival::Moot => Step::Moot,
         other => {
-            if !settled_arrival(build, entry, id, other, remove.as_ref(), refetch, refused_now, waited, conflict_msg) {
+            if !settled_arrival(build, state, entry, id, other, remove.as_ref(), refetch, refused_now, waited, conflict_msg) {
                 return None;
             }
             Step::Moot
@@ -631,6 +631,7 @@ async fn attempt_arrival<S: Rows + Creations + Listing>(
 #[allow(clippy::too_many_arguments)]
 fn settled_arrival(
     build: Build,
+    state: &LocalStorageState,
     copy: &Entry,
     id: Uuid,
     arrival: Arrival,
@@ -652,8 +653,8 @@ fn settled_arrival(
             left
         }
         Arrival::RemoveRefused(refusal) => {
-            if let Some(remove_id) = remove.and_then(|r| r.id) {
-                refused_for(remove_id, refusal, refused_now, conflict_msg);
+            if let Some((remove, remove_id)) = remove.and_then(|r| Some((r, r.id?))) {
+                refused_for(remove_id, refusal, newer_here(state, remove.project), refused_now, conflict_msg);
             }
             true
         }
@@ -669,16 +670,24 @@ fn settled_arrival(
 
 /// Refused for good (Q4): a server's refusal raises its message, any other is kept silently; both
 /// are listed (Q9) and not picked again in this replay.
-fn refused_for(id: Uuid, refusal: Refusal, refused_now: &mut HashSet<Uuid>, mut conflict_msg: Signal<Option<SyncFailure>>) {
+fn refused_for(id: Uuid, refusal: Refusal, reads_newer: bool, refused_now: &mut HashSet<Uuid>, mut conflict_msg: Signal<Option<SyncFailure>>) {
     match refusal {
         Refusal::Server { status, code } => {
-            let message = error_message(&ServerFnError::ServerError { message: code, code: status, details: None });
+            let message = refusal_message(&ServerFnError::ServerError { message: code, code: status, details: None }, reads_newer);
             conflict_msg.set(Some(SyncFailure::Error(message.clone())));
             refused_now.insert(id);
             REFUSED.write().insert(id, message);
         }
         refusal => refuse_here(id, &refusal, refused_now),
     }
+}
+
+fn newer_here(state: &LocalStorageState, project: Option<Uuid>) -> bool {
+    project.is_some_and(|p| reads_newer_format(state, p))
+}
+
+fn held_message(e: &ServerFnError, state: &LocalStorageState, project: Option<Uuid>) -> String {
+    refusal_message(e, newer_here(state, project))
 }
 
 /// Refused here, before anything was sent: listed (Q9), never sent, and no message is raised. The

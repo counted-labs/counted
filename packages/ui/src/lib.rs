@@ -18,10 +18,12 @@ pub mod v2_pair;
 pub mod v2_json;
 pub mod v2_rev;
 pub mod v2_manifest;
+pub mod v2_claims;
 pub mod v2_shapes;
 pub mod v2_identity;
 pub mod v2_roster;
 pub mod v2_sig;
+pub mod v2_owed;
 pub mod v2_keyring;
 pub mod i18n;
 pub mod icons;
@@ -40,6 +42,7 @@ pub mod rotation;
 pub mod rotation_flow;
 pub mod held_writes;
 pub mod server_fault;
+pub mod manifest_read;
 pub mod route;
 pub mod santa;
 pub mod unsubscribe;
@@ -47,6 +50,8 @@ pub mod welcome;
 
 #[cfg(any(test, fuzzing))]
 pub mod fuzz;
+#[cfg(any(test, fuzzing))]
+pub mod fuzz_v2;
 #[cfg(test)]
 mod time_golden;
 #[cfg(test)]

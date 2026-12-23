@@ -1,0 +1,2 @@
+• Sadalījums: kad ievadi vienas personas summu, tā paliek nemainīga, un atlikums tiek sadalīts starp citiem. Pieskaries slēdzenei, lai atbloķētu summu
+• Nelieli labojumi un uzlabojumi

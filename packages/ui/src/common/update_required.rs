@@ -7,8 +7,12 @@ use super::UpdateRequired;
 /// native entry points only, beside `SplashScreen`, and outside the router so no page can render
 /// over it. The button is a plain link: in the WebView an anchor click goes to the system browser,
 /// which hands a store URL to the store.
+/// The store this build updates from, known once the native root has mounted the screen; none on the web.
+pub static STORE_URL: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+
 #[component]
 pub fn UpdateRequiredScreen(store_url: &'static str) -> Element {
+    use_hook(|| STORE_URL.set(store_url).ok());
     let required = use_context::<Signal<UpdateRequired>>();
     if !required().0 {
         return rsx! {};

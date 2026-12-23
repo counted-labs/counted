@@ -23,7 +23,7 @@ pub const EMOJI_CHOICES: &[&str] = &[
 pub fn EmojiGrid(
     id: String,
     selected: Option<String>,
-    /// Offers "none" first, drawn as what shows instead (a project's initial).
+    /// Offers "none" first, drawn as what shows instead (a project's initial or inferred emoji).
     #[props(default)]
     none_preview: Option<String>,
     onpick: EventHandler<Option<String>>,
@@ -49,9 +49,9 @@ pub fn EmojiGrid(
             if let Some(preview) = none_preview {
                 button {
                     r#type: "button",
-                    class: if none_selected { "aspect-square rounded-xl text-xs font-semibold bg-primary/15 ring-2 ring-primary" } else { "aspect-square rounded-xl text-xs font-semibold bg-base-300 text-base-content/70" },
+                    class: "{none_class(shared::emoji::is_allowed_emoji(&preview), none_selected)}",
                     aria_pressed: none_selected,
-                    aria_label: tid!("emoji-none"),
+                    aria_label: if shared::emoji::is_allowed_emoji(&preview) { tid!("expense-category-auto", emoji: preview.clone()) } else { tid!("emoji-none") },
                     onclick: move |_| {
                         haptic(Haptic::Selection);
                         onpick.call(None);
@@ -77,6 +77,15 @@ pub fn EmojiGrid(
 }
 
 const COLUMNS: usize = 8;
+
+fn none_class(preview_is_emoji: bool, selected: bool) -> &'static str {
+    match (preview_is_emoji, selected) {
+        (true, true) => "aspect-square rounded-xl text-xl leading-none bg-primary/15 ring-2 ring-primary",
+        (true, false) => "aspect-square rounded-xl text-xl leading-none bg-base-300",
+        (false, true) => "aspect-square rounded-xl text-xs font-semibold bg-primary/15 ring-2 ring-primary",
+        (false, false) => "aspect-square rounded-xl text-xs font-semibold bg-base-300 text-base-content/70",
+    }
+}
 
 /// Leaves the row above the selected one in view, so it does not read as the grid's first row.
 fn reveal_offset(cell: usize, cells: usize, scroll_height: f64) -> f64 {

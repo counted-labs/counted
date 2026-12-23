@@ -207,24 +207,64 @@ pub async fn sync_all(ids: Vec<Uuid>) -> Result<(LocalStorageState, Vec<ProjectS
             id,
             known_version: before.projects.iter().find(|p| p.project_id == id).map_or(NO_CACHED_VERSION, known_version),
             token: crate::common::project_token::tokens(&[id]).pop().flatten(),
+            list_since: None,
         })
         .collect();
     let request = BatchSync { projects };
-    let syncs = match sync_projects(Json(request.clone())).await {
+    let mut syncs = match sync_projects(Json(request.clone())).await {
         Err(e) if is_rate_limited(&e) => {
             sleep(RATE_LIMIT_RETRY_MS).await;
             sync_projects(Json(request.clone())).await?
         }
         result => result?,
     };
+    let now = shared::time::DateTime::now_utc().unix_secs();
     let mut state = read_from_ls();
-    for sync in &syncs {
-        if still_claims(&state, sync, &request.projects) {
-            cache_sync(&mut state, sync);
+    let mut stored = crate::manifest_read::pins(&state);
+    let mut reads: Vec<Option<crate::manifest_read::Read>> = syncs.iter().map(|sync| crate::manifest_read::judge_in(&mut state, sync, false, now)).collect();
+    let asked_again: Vec<KnownProject> = request
+        .projects
+        .iter()
+        .filter(|known| syncs.iter().zip(&reads).any(|(sync, read)| sync.project.as_ref().is_some_and(|p| p.id == known.id) && read.as_ref().is_some_and(|r| r.outcome == crate::manifest_read::Outcome::AskWhole)))
+        .map(|known| KnownProject { list_since: None, ..known.clone() })
+        .collect();
+    if !asked_again.is_empty() {
+        if !write_to_ls(&state) && crate::manifest_read::pins(&state) != stored {
+            return Err(unsaved());
+        }
+        let answers = sync_projects(Json(BatchSync { projects: asked_again })).await?;
+        state = read_from_ls();
+        stored = crate::manifest_read::pins(&state);
+        for answer in answers {
+            let Some(at) = syncs.iter().position(|s| s.project.as_ref().is_some_and(|p| answer.project.as_ref().is_some_and(|a| a.id == p.id))) else { continue };
+            let Some(read) = crate::manifest_read::judge_in(&mut state, &answer, true, now) else { continue };
+            reads[at] = Some(read);
+            syncs[at] = answer;
         }
     }
-    write_to_ls(&state);
-    Ok((before, syncs))
+    let mut kept = Vec::with_capacity(syncs.len());
+    for (mut sync, read) in syncs.into_iter().zip(reads) {
+        let pinned = sync.project.as_ref().is_some_and(|p| state.projects.iter().any(|e| e.project_id == p.id && e.manifest_pin.is_some()));
+        if read.is_some_and(|read| !read.takes_rows(pinned)) {
+            kept.extend(crate::manifest_read::held_sync(&state, &sync));
+            continue;
+        }
+        crate::common::claim_tags::absorb(&mut state, &mut sync);
+        if still_claims(&state, &sync, &request.projects) {
+            cache_sync(&mut state, &sync);
+        }
+        kept.push(sync);
+    }
+    if !write_to_ls(&state) && crate::manifest_read::pins(&state) != stored {
+        return Err(unsaved());
+    }
+    Ok((before, kept))
+}
+
+/// A pin that did not reach the store: the read is not taken (SPEC 15.10.7 "When a pin is written").
+fn unsaved() -> ServerFnError {
+    crate::common::local_storage::report_unsaved();
+    crate::server_fault::fault_error()
 }
 
 /// The cache still claims what the request claimed. One written while the request was out, such
@@ -677,6 +717,10 @@ mod tests {
         let k = test_key();
         ProjectSync {
             claim_secret_hash: None,
+            reminder_handle_kid: None,
+            manifest: None,
+            list: None,
+            delta: None,
             claims: None,
             data_version: version,
             project: Some(make_project(&k, id, "Corse", "EUR")),
@@ -701,7 +745,7 @@ mod tests {
         crate::common::upsert_project_key(&mut state, id, crate::crypto::key_to_fragment(&test_key()));
         cache_sync(&mut state, &answer(id, 7, Some(cafe())));
         assert_eq!(synced_ledgers(&state, &[], Uuid::nil()).len(), 1, "a project the answer left out keeps its cache");
-        let rotated = ProjectSync { claim_secret_hash: None, claims: None, data_version: -1, project: None, users: None, expenses: None, payments: None, recurring: None, server_date: None, server_time: None, rotated: Some(id) };
+        let rotated = ProjectSync { claim_secret_hash: None, reminder_handle_kid: None, manifest: None, list: None, delta: None, claims: None, data_version: -1, project: None, users: None, expenses: None, payments: None, recurring: None, server_date: None, server_time: None, rotated: Some(id) };
         assert!(synced_ledgers(&state, &[rotated], Uuid::nil()).is_empty());
     }
 
@@ -736,7 +780,7 @@ mod tests {
     fn an_answer_to_a_claim_the_cache_has_moved_past_is_dropped() {
         let id = Uuid::new_v4();
         let mut state = held(id);
-        let claimed = |known_version| vec![KnownProject { id, known_version, token: None }];
+        let claimed = |known_version| vec![KnownProject { id, known_version, token: None, list_since: None }];
         let empty = answer(id, 3, Some(vec![]));
         assert!(still_claims(&state, &empty, &claimed(NO_CACHED_VERSION)), "nothing cached, nothing claimed");
         cache_sync(&mut state, &answer(id, 7, Some(cafe())));

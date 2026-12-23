@@ -61,7 +61,9 @@ fn carol_format() -> AccountFormat {
 }
 
 const WRAP_JSON: &str = r#"{"use":"identity","account":"00000000-0000-0000-0000-00000000000c","key":"EhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhI"}"#;
-const FRIEND_QR: &str = "counted-fc1:EiAFh6CiKifOUd7Ymxi6x9PBhqiQLZ1-wjL5X0adXaCeaeQbXBpKyxhdJAZA4WH5kxeYWFJA2K1l2C6w5uFUFA";
+const FRIEND_DIGEST_C: &str = "12200587a0a22a27ce51ded89b18bac7d3c186a8902d9d7ec232f95f469d5da0";
+const FRIEND_DIGEST_F: &str = "9e69e41b5c1a4acb185d240640e161f9931798585240d8ad65d82eb0e6e15414";
+const FRIEND_QR: &str = "COUNTED-FC1:CIQALB5AUIVCPTSR33MJWGF2Y7J4DBVISAWZ27WCGL4V6RU5LWQJ42PEDNOBUSWLDBOSIBSA4FQ7TEYXTBMFEQGYVVS5QLVQ43QVIFA";
 const IDENTITY_AAD: &str = "00000017636f756e7465642f76322f6964656e746974792d6b6579000000100000000000000000000000000000000c";
 
 #[test]
@@ -230,17 +232,65 @@ fn a_friend_code_is_26_base32_characters_of_its_128_bits_in_groups_of_five() {
 fn the_friend_qr_carries_both_full_digests_sorted() {
     let carol = identity_key().verifying_key().to_bytes();
     let f = SigningKey::from_seed(&[0x30; 32]).verifying_key().to_bytes();
+    assert_eq!(hex(&friend_digest(&carol)), FRIEND_DIGEST_C);
+    assert_eq!(hex(&friend_digest(&f)), FRIEND_DIGEST_F);
     let qr = friend_qr(&carol, &f);
     assert_eq!(qr, FRIEND_QR);
+    assert_eq!(qr.len(), FRIEND_QR_LENGTH);
     assert_eq!(friend_qr(&f, &carol), qr);
     assert_eq!(friend_code(&f), "TZU6I-G24DJ-FMWGC-5EQDE-BYLB7E");
-    let digest = |key: &[u8]| Sha256::digest([field(b"counted/v2/friend-code"), field(key)].concat()).to_vec();
-    let mut both = [digest(&carol), digest(&f)];
-    both.sort();
-    let payload = qr.strip_prefix("counted-fc1:").unwrap();
-    assert_eq!(crate::v2_json::b64url(&Value::Str(payload.into()), Some(64)), Ok(both.concat()));
+    assert_eq!(read_friend_qr(&qr), Ok([friend_digest(&carol), friend_digest(&f)]));
     assert_ne!(friend_qr(&carol, &SigningKey::from_seed(&[0x18; 32]).verifying_key().to_bytes()), qr);
-    assert_eq!(friend_qr(&carol, &carol).len(), qr.len());
+    let own = friend_qr(&carol, &carol);
+    assert_eq!(own.len(), qr.len());
+    assert_eq!(read_friend_qr(&own), Ok([friend_digest(&carol); 2]));
+}
+
+#[test]
+fn a_friend_qr_is_all_in_the_qr_alphanumeric_set() {
+    const QR_ALPHANUMERIC: &str = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";
+    let carol = identity_key().verifying_key().to_bytes();
+    for seed in 0..32u8 {
+        let qr = friend_qr(&carol, &SigningKey::from_seed(&[seed; 32]).verifying_key().to_bytes());
+        assert_eq!(qr.len(), FRIEND_QR_LENGTH);
+        assert!(qr.chars().all(|c| QR_ALPHANUMERIC.contains(c)), "{qr}");
+    }
+}
+
+#[test]
+fn friend_qrs_refused() {
+    let carol = identity_key().verifying_key().to_bytes();
+    let f = SigningKey::from_seed(&[0x30; 32]).verifying_key().to_bytes();
+    let (prefix, payload) = FRIEND_QR.split_at(FRIEND_QR_PREFIX.len());
+    let with_last = |last: char| format!("{}{last}", &FRIEND_QR[..FRIEND_QR_LENGTH - 1]);
+    let with_at = |at: usize, c: char| format!("{}{c}{}", &FRIEND_QR[..at], &FRIEND_QR[at + 1..]);
+    assert!(FRIEND_QR.ends_with('A'));
+    assert_eq!(read_friend_qr(&with_last('B')), Err(Malformed::Padding));
+    assert_eq!(read_friend_qr(&with_last('H')), Err(Malformed::Padding));
+    assert!(read_friend_qr(&with_last('I')).is_ok());
+    let swapped = format!("{FRIEND_QR_PREFIX}{}", base32(&[friend_digest(&f), friend_digest(&carol)].concat()));
+    assert_eq!(read_friend_qr(&swapped), Err(Malformed::Order));
+    for text in [
+        FRIEND_QR.to_ascii_lowercase(),
+        format!("{}{payload}", prefix.to_ascii_lowercase()),
+        format!("{prefix}{}", payload.to_ascii_lowercase()),
+        with_at(20, 'c'),
+        with_at(20, '0'),
+        with_at(20, '1'),
+        with_at(20, '8'),
+        FRIEND_QR[..FRIEND_QR_LENGTH - 1].to_string(),
+        format!("{FRIEND_QR}A"),
+        format!("{FRIEND_QR}====="),
+        format!(" {FRIEND_QR}"),
+        format!("{FRIEND_QR}\n"),
+        format!("COUNTED-FC2:{payload}"),
+        format!("COUNTED-FC1{payload}"),
+        payload.to_string(),
+        String::new(),
+        "counted-fc1:EiAFh6CiKifOUd7Ymxi6x9PBhqiQLZ1-wjL5X0adXaCeaeQbXBpKyxhdJAZA4WH5kxeYWFJA2K1l2C6w5uFUFA".to_string(),
+    ] {
+        assert_eq!(read_friend_qr(&text), Err(Malformed::Form), "{text:?}");
+    }
 }
 
 fn flipped(bytes: &[u8], at: usize, bit: u8) -> Vec<u8> {
@@ -252,6 +302,15 @@ fn flipped(bytes: &[u8], at: usize, bit: u8) -> Vec<u8> {
 
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(64))]
+
+    #[test]
+    fn a_friend_qr_reads_back_any_sorted_pair_of_digests(a in any::<[u8; 32]>(), b in any::<[u8; 32]>()) {
+        let mut both = [a, b];
+        both.sort();
+        let qr = format!("{FRIEND_QR_PREFIX}{}", base32(&both.concat()));
+        prop_assert_eq!(qr.len(), FRIEND_QR_LENGTH);
+        prop_assert_eq!(read_friend_qr(&qr), Ok(both));
+    }
 
     #[test]
     fn a_certificate_with_any_one_bit_flipped_is_refused(at in any::<usize>(), bit in any::<u8>(), in_signature in any::<bool>()) {

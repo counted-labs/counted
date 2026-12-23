@@ -18,6 +18,9 @@ use crate::expenses::hooks::use_project_store::ProjectStore;
 use crate::expenses::tabs::expenses_tab::ExpenseMutation;
 use crate::expenses::move_expense::{can_move, destinations, typed_amount, MoveDraft, MoveExpenseSheet};
 use crate::expenses::EditExpenseModal;
+use crate::expenses::duplicate_expense::{adds_allowed, can_duplicate};
+use crate::expenses::tabs::project_tabs::Tab;
+use crate::common::offline_queue::{is_pending_expense, queued_edit_ids};
 use crate::icons::{RepeatIcon, RightArrowIcon, TransferIcon, ICON_HEADER, ICON_INLINE};
 use crate::expenses::project_actions_sheet::MoreButton;
 use super::expense_actions_sheet::ExpenseActionsSheet;
@@ -175,6 +178,15 @@ pub fn PaymentPage(project_id: Uuid, expense_id: i32) -> Element {
                             let debtors_sum: f64 = debtors.iter().map(|dp| dp.amount).sum();
                             let can_delete = can_delete_expense(&d.project_status, d.read_only);
                             let can_edit = can_edit_expense(&d.project_status, d.read_only, &expense_type);
+                            let queued = is_pending_expense(expense_id) || queued_edit_ids(&pending_ops.read(), project_id).contains(&expense_id);
+                            let choice = crate::common::queue_choice::badged_rows(&pending_ops.read(), project_id).contains_key(&expense_id);
+                            let duplicable = can_duplicate(
+                                expense,
+                                adds_allowed(&d.project_status, d.read_only, d.importing_since.is_some()),
+                                queued,
+                                choice,
+                                d.inconsistent.contains(&shown),
+                            );
                             let currency = d.currency.clone();
                             let name_of = |id: ParticipantId| {
                                 d.user_names.get(&id).cloned().unwrap_or_else(|| "?".to_string())
@@ -220,7 +232,7 @@ pub fn PaymentPage(project_id: Uuid, expense_id: i32) -> Element {
                                     private_title: true,
                                     back_button_route: Route::ExpensesPage { project_id },
                                     sub_title: format_date_str(&expense.date),
-                                    if can_edit || can_delete || movable {
+                                    if can_edit || can_delete || movable || duplicable {
                                         MoreButton { id: "expense-actions", label: tid!("expense-actions"), open: show_actions }
                                     }
                                 }
@@ -228,10 +240,24 @@ pub fn PaymentPage(project_id: Uuid, expense_id: i32) -> Element {
                                     ExpenseActionsSheet {
                                         title: exp_name.clone(),
                                         can_edit,
+                                        can_duplicate: duplicable,
                                         movable,
                                         can_delete,
                                         on_close: move |_| show_actions.set(false),
                                         on_edit: move |_| show_edit.set(true),
+                                        on_duplicate: move |_| {
+                                            // The form opens on the list (D4): back to it when the
+                                            // list opened this page, in its place otherwise, so the
+                                            // history never holds the list twice.
+                                            let (mut pending_duplicate, mut tab) = (store.pending_duplicate, store.tab);
+                                            pending_duplicate.set(Some((project_id, shown)));
+                                            tab.set(Some((project_id, Tab::Expenses)));
+                                            if *store.opened_from_list.peek() == Some((project_id, expense_id)) && nav.can_go_back() {
+                                                nav.go_back();
+                                            } else {
+                                                nav.replace(Route::ExpensesPage { project_id });
+                                            }
+                                        },
                                         on_move: move |_| show_move.set(true),
                                         on_delete: move |_| show_delete_confirm.set(true),
                                     }

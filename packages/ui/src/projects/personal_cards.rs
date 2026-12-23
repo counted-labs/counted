@@ -73,7 +73,7 @@ async fn create_personal_project(
             payload: encrypt_padded_json(key, &payload)?,
             claim_verifier: Some(claim_verifier(key).to_vec()),
             demo,
-            creator_verifier: None,
+            creator_verifier: None, claim_secret_hash: None,
         })
     };
     let resumed = *created.peek();
@@ -106,7 +106,7 @@ async fn create_personal_project(
     // Escrowed, so the account's other devices open it without a link. A failure here is retried by
     // the projects page's reconciliation, as for any project.
     let escrowed = upsert_account_project(Json(UpsertAccountProject {
-        claim_tag: None,
+        claim_tag: crate::common::claim_tags::in_store(project_id, user_id, crate::common::claim_tags::own_claim_tag),
         project_id,
         user_id,
         key: account_key.and_then(|ak| wrap_key(&ak, WrapUse::Escrow(project_id), &key)),

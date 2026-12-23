@@ -95,6 +95,8 @@ pub const FRIEND_REQUEST_NOT_FOUND: &str = "Friend request not found";
 pub const INVITATION_NOT_FOUND: &str = "Invitation not found";
 pub const TRICOUNT_NOT_FOUND: &str = "Tricount introuvable ou erreur API";
 pub const RECURRING_NOT_FOUND: &str = "Recurring expense not found";
+/// `REMINDER_HANDLE_KEY` unset: reminders without an account are off.
+pub const REMINDER_HANDLES_OFF: &str = "Reminders without an account are off";
 
 // -------- 409 --------
 pub const TOO_MANY_MEMBERS: &str = "Too many members for this project";
@@ -172,6 +174,10 @@ pub const ID_TAKEN: &str = "This id is already in use";
 pub const STALE_REV: &str = "This was changed elsewhere";
 /// A write without `expected_rev` once `MIN_APP_VERSION` reaches `EXPECTED_REV_FROM`.
 pub const REV_REQUIRED: &str = "A newer version of the app is needed to save this change";
+/// A v1 write of a listed slot, a key change or a claim change, from a build below F2b, in a
+/// project that has a manifest (SPEC 15.5 "A manifested project below F2b"). The bare code, as the
+/// v2 codes travel. The client holds the write (SPEC 15.9.5 Q4).
+pub const FORMAT_NEWER: &str = "FORMAT_NEWER";
 
 /// A key, roster or account-key change while an operator holds them after a recovery (SPEC 15.10.7,
 /// A4). Nothing was written; it goes through once the operator lifts the hold.

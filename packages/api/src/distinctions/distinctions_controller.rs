@@ -18,6 +18,6 @@ pub async fn sign_distinctions(Json(payload): Json<SignDistinctions>) -> Result<
 /// The holder's own copies, each encrypted under its project key. Every membership not listed is
 /// cleared, so an empty list takes the shown badge down everywhere.
 #[put("/api/v1/distinctions")]
-pub async fn publish_distinctions(Json(payload): Json<PublishDistinctions>) -> Result<(), ServerFnError> {
-    crate::server::distinctions::publish(payload).await
+pub async fn publish_distinctions(Json(payload): Json<PublishDistinctions>) -> Result<Option<shared::SaveAnswer>, ServerFnError> {
+    crate::server::distinctions::publish(payload).await.map(|()| None)
 }

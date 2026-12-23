@@ -251,7 +251,17 @@ pub fn open_recovery(rk_key: &[u8; 32], account: Uuid, wrapped: &EncryptedPair) 
 
 /// The account master key under the password-derived key (docs/plans/key-lifecycle.md §3).
 pub fn wrap_amk(pw_key: &[u8; 32], account: Uuid, epoch: i32, amk: &[u8; 32]) -> Option<EncryptedPair> {
-    let wrap = KeyWrap { use_: "amk".into(), project: None, account: Some(account), epoch: Some(epoch), key: key_to_fragment(amk) };
+    wrap_master("amk", pw_key, account, epoch, amk)
+}
+
+/// The master key a held compromise rotation is replacing, under the new password key (backlog
+/// 0.552 (b2)): marked `amh`, the length of `amk`, so [`open_amk`] never opens it.
+pub fn wrap_amh(pw_key: &[u8; 32], account: Uuid, epoch: i32, amk: &[u8; 32]) -> Option<EncryptedPair> {
+    wrap_master("amh", pw_key, account, epoch, amk)
+}
+
+fn wrap_master(use_: &str, pw_key: &[u8; 32], account: Uuid, epoch: i32, amk: &[u8; 32]) -> Option<EncryptedPair> {
+    let wrap = KeyWrap { use_: use_.into(), project: None, account: Some(account), epoch: Some(epoch), key: key_to_fragment(amk) };
     encrypt_json(pw_key, &wrap).ok()
 }
 
@@ -259,8 +269,18 @@ pub fn wrap_amk(pw_key: &[u8; 32], account: Uuid, epoch: i32, amk: &[u8; 32]) ->
 /// server serves. Otherwise a hostile server could serve an old untyped escrow blob, holding a key
 /// it knows, as the master key.
 pub fn open_amk(pw_key: &[u8; 32], account: Uuid, epoch: i32, wrapped: &EncryptedPair) -> Option<[u8; 32]> {
+    open_master("amk", pw_key, account, epoch, wrapped)
+}
+
+/// The key a marked wrap holds: never one to keep, only compared with the key a device already
+/// holds (backlog 0.552 (b2)).
+pub fn open_amh(pw_key: &[u8; 32], account: Uuid, epoch: i32, wrapped: &EncryptedPair) -> Option<[u8; 32]> {
+    open_master("amh", pw_key, account, epoch, wrapped)
+}
+
+fn open_master(use_: &str, pw_key: &[u8; 32], account: Uuid, epoch: i32, wrapped: &EncryptedPair) -> Option<[u8; 32]> {
     let wrap: KeyWrap = serde_json::from_str(&decrypt(pw_key, wrapped).ok()?).ok()?;
-    let matches = wrap.use_ == "amk" && wrap.project.is_none() && wrap.account == Some(account) && wrap.epoch == Some(epoch);
+    let matches = wrap.use_ == use_ && wrap.project.is_none() && wrap.account == Some(account) && wrap.epoch == Some(epoch);
     matches.then(|| key_from_fragment(&wrap.key).ok()).flatten()
 }
 
@@ -459,6 +479,27 @@ mod tests {
         for blob in [untyped, escrow, private] {
             assert_eq!(open_amk(&pw_key, account, 1, &blob), None);
         }
+    }
+
+    /// Backlog 0.552 (b2), 37.135: the old master key wrapped under the new password while a
+    /// compromise rotation is held is marked `amh` inside the ciphertext, the length of an `amk`
+    /// wrap, and never opens as the master key.
+    #[test]
+    fn a_marked_master_key_wrap_never_opens_as_the_master_key() {
+        let (pw_key, amk, account) = (generate_key(), generate_key(), Uuid::new_v4());
+        let marked = wrap_amh(&pw_key, account, 2, &amk).unwrap();
+        let unmarked = wrap_amk(&pw_key, account, 2, &amk).unwrap();
+
+        for epoch in [1, 2, 3] {
+            assert_eq!(open_amk(&pw_key, account, epoch, &marked), None, "{epoch}");
+        }
+        assert_eq!(open_wrap(&pw_key, WrapUse::PrivateKey, &marked), None);
+        assert_eq!(open_amh(&pw_key, account, 2, &marked), Some(amk));
+        assert_eq!(open_amh(&pw_key, account, 1, &marked), None, "another epoch");
+        assert_eq!(open_amh(&pw_key, Uuid::new_v4(), 2, &marked), None, "another account");
+        assert_eq!(open_amh(&generate_key(), account, 2, &marked), None, "another password");
+        assert_eq!(open_amh(&pw_key, account, 2, &unmarked), None, "an unmarked wrap");
+        assert_eq!(marked.ct.len(), unmarked.ct.len(), "the mark does not show in the length");
     }
 
     #[test]
@@ -853,6 +894,15 @@ mod tests {
         );
         assert_eq!(open_amk(&[7u8; 32], account, 1, &amk), Some([9u8; 32]));
         assert_eq!(open_amk(&[7u8; 32], account, 2, &amk), None, "another epoch");
+
+        let amh = pair(
+            "1FOI9UDLNDvAWB+TSGafj0MWI88oHaOXdwkaQ9zDroBoVTkqwVSrVO/F/DnP2yGHQ7trT5uoOtysvwCdigypak8KLAPCU+J5g1AFKl0JkRY8F3TOFt7pqTrPRnzcBkjfjGx3hiERzfyKamp/vhfAJNOlSSOXzCmbboExhuMgaPextcS6lPEt4i6opUk=",
+            "fGZvv6W+c1Vf/9bhAr/p+c9RWp+SS+Go",
+        );
+        assert_eq!(open_amh(&[7u8; 32], account, 1, &amh), Some([9u8; 32]));
+        assert_eq!(open_amk(&[7u8; 32], account, 1, &amh), None, "a marked wrap is no master key");
+        assert_eq!(open_amh(&[7u8; 32], account, 1, &amk), None);
+        assert_eq!(amh.ct.len(), amk.ct.len());
 
         let recovery = pair(
             "/K2Bfcg8Dm4DBQsep1jzC8TsTQkV+qRQydmDeU20SpjdSObcaNBqTlNrEFJ3jAlg7wBqUPDoDzKcu7fXYjYEYL3L+OTPKSVbpr+74vU1kYflNDcLjbgJLurDvlHakh4Bp6t4D7F0EtsDN3QmyjM6M0qnOWIkO/ua/npw8h1Fr5/wmkX7OeSI2Qukfg==",

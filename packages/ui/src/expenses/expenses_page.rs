@@ -7,7 +7,7 @@ use super::helpers::export;
 use crate::common::persist::is_demo;
 use crate::ids::ParticipantId;
 use crate::common::{
-    copy_text, is_mobile, key_offer_shown, leave_project_and_forget, pending, read_from_ls, InviteRetry,
+    copy_text, haptic, Haptic, is_mobile, key_offer_shown, leave_project_and_forget, pending, read_from_ls, InviteRetry,
     remove_project, scheme_link_for, share_link_for, share_message, share_note, update_project_fresh, write_to_ls, AppHeader, ConfirmModal, Flash,
     LocalStorageState, ProjectKey, PullToRefresh, Queue, LEAVE_CONFIRM_MESSAGE,
     LEAVE_CONFIRM_TITLE, LEAVE_UNSENT,
@@ -52,6 +52,7 @@ struct RotationTarget {
     k1: [u8; 32],
     users: Vec<User>,
     removee: Option<i32>,
+    reset: bool,
 }
 
 #[component]
@@ -101,6 +102,8 @@ pub fn ExpensesPage(project_id: Uuid) -> Element {
     let account_key_ctx = use_context::<Signal<Option<[u8; 32]>>>();
     let mut show_counted_groups = use_signal(|| false);
     let mut show_members = use_signal(|| false);
+    let mut show_add_members = use_signal(|| false);
+    let mut members_added = use_signal(|| 0u32);
     let json_import = crate::projects::import_flow::use_json_import();
 
     // "Mes dépenses" counts my share of every other project this device holds.
@@ -218,12 +221,18 @@ pub fn ExpensesPage(project_id: Uuid) -> Element {
             let access = security_access(project, &l.users, &key, auth_ctx.read().is_some(), stored_admin, stored_user_id())?;
             let prefill = recreate_prefill(&key, project, &l.users, stored_user_id());
             let users = l.users.clone();
+            let reset_users = l.users.clone();
             Some(GroupSecurity {
                 access,
                 on_rotate: Some(EventHandler::new(move |_| {
-                    rotation.set(Some(RotationTarget { k1: key, users: users.clone(), removee: None }));
+                    rotation.set(Some(RotationTarget { k1: key, users: users.clone(), removee: None, reset: false }));
                 })),
                 rotate_held: crate::held_writes::key_change_held(&ls_ctx.read(), project_id),
+                claims: crate::rotation_flow::cached_claims(&ls_ctx.read(), project_id, &key),
+                on_reset_claims: Some(EventHandler::new(move |_| {
+                    haptic(Haptic::Light);
+                    rotation.set(Some(RotationTarget { k1: key, users: reset_users.clone(), removee: None, reset: true }));
+                })),
                 on_remove: Some(EventHandler::new(move |_| show_edit_modal.set(true))),
                 on_hide: EventHandler::new(move |_| show_edit_modal.set(true)),
                 on_recreate: EventHandler::new(move |_| recreate.set(Some(prefill.clone()))),
@@ -258,19 +267,21 @@ pub fn ExpensesPage(project_id: Uuid) -> Element {
             }
         });
     }));
-    let invite = (auth_ctx().is_some() && !personal).then(|| EventHandler::new(move |_| show_invite_modal.set(true)));
+    let invite = (auth_ctx().is_some() && !personal).then(|| EventHandler::new(move |_| show_add_members.set(true)));
 
-    let (fault_since, to_redo, held_removals, landed) = {
+    let (fault_since, update_app, manifest_waiting, to_redo, held_removals, landed) = {
         let ls = ls_ctx.read();
         let entry = ls.projects.iter().find(|p| p.project_id == project_id);
         (
             entry.and_then(|e| e.fault_since),
+            entry.is_some_and(|e| e.manifest_floor.is_some()),
+            entry.and_then(|e| e.manifest_waiting),
             entry.map(|e| e.to_redo.clone()).unwrap_or_default(),
             crate::held_writes::held_removals(&ls, project_id),
             crate::held_writes::landed_change(&ls, project_id),
         )
     };
-    let asking = fault_since.is_some_and(|since| banner(since, shared::time::DateTime::now_utc().unix_secs()) == Banner::AskForLink);
+    let asking = !update_app && fault_since.is_some_and(|since| banner(since, shared::time::DateTime::now_utc().unix_secs()) == Banner::AskForLink);
     let fault_name = cached_project.as_ref().map(|p| project_name(&key, p)).unwrap_or_default();
     let ask_link = EventHandler::new(move |_| {
         let text = tid!("fault-ask-message", name: fault_name.clone());
@@ -365,6 +376,7 @@ pub fn ExpensesPage(project_id: Uuid) -> Element {
                     k1: target.k1,
                     users: target.users,
                     removee: target.removee,
+                    reset: target.reset,
                     my_user_id: stored_user_id(),
                     on_close: move |_| rotation.set(None),
                     on_switched: move |k2: [u8; 32]| {
@@ -397,6 +409,7 @@ pub fn ExpensesPage(project_id: Uuid) -> Element {
 
             // What the create or edit modal could not send. It closed anyway, so the offer to send
             // them again lives here.
+            crate::manifest_read::ManifestBanner { update: update_app, waiting: manifest_waiting }
             if fault_since.is_some() {
                 ServerFaultBanner { id: "project-fault", asking, on_ask: Some(ask_link) }
             }
@@ -407,7 +420,7 @@ pub fn ExpensesPage(project_id: Uuid) -> Element {
                         let removees: Vec<Option<i32>> = redo.iter().map(|(_, removee)| *removee).collect();
                         move |i: usize| {
                             let users = redo_users.clone();
-                            rotation.set(Some(RotationTarget { k1: key, users, removee: removees.get(i).copied().flatten() }));
+                            rotation.set(Some(RotationTarget { k1: key, users, removee: removees.get(i).copied().flatten(), reset: false }));
                         }
                     },
                 }
@@ -551,7 +564,25 @@ pub fn ExpensesPage(project_id: Uuid) -> Element {
                                     encryption_key: key,
                                     me: stored_user_id(),
                                     pending: held_removals.clone(),
+                                    added: members_added,
+                                    on_add: (!read_only).then(|| EventHandler::new(move |_| show_add_members.set(true))),
+                                    on_share: share_link,
                                     on_close: move |_| show_members.set(false),
+                                }
+                            }
+                            if show_add_members() && !read_only {
+                                crate::participants::AddMembersSheet {
+                                    project_id,
+                                    encryption_key: key,
+                                    project_name: project_dto.as_ref().map(|p| project_name(&key, p)).unwrap_or_default(),
+                                    taken: pickable.iter().map(|u| user_name(&key, u)).collect::<Vec<_>>(),
+                                    on_close: move |_| show_add_members.set(false),
+                                    on_added: move |count: usize| {
+                                        show_add_members.set(false);
+                                        *members_added.write() += 1;
+                                        flash.set(Some(Flash::ok(tid!("members-added", count: count as i64))));
+                                        sync.restart();
+                                    },
                                 }
                             }
                         }
@@ -680,7 +711,7 @@ pub fn ExpensesPage(project_id: Uuid) -> Element {
                                         let users = user_list.clone();
                                         EventHandler::new(move |user_id: i32| {
                                             show_edit_modal.set(false);
-                                            rotation.set(Some(RotationTarget { k1: key, users: users.clone(), removee: Some(user_id) }));
+                                            rotation.set(Some(RotationTarget { k1: key, users: users.clone(), removee: Some(user_id), reset: false }));
                                         })
                                     }),
                                 }

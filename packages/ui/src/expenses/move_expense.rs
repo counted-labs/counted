@@ -46,8 +46,7 @@ impl MoveDraft {
     /// The category as picked when the destination has it, its parent when it is a custom category
     /// of the source only.
     pub fn category_for(&self, destination: &ProjectCategories) -> Option<String> {
-        let picked = self.payload.category.as_deref()?;
-        Some(if destination.knows(picked) { picked.to_string() } else { self.category_parent.to_string() })
+        category_for(self.payload.category.as_deref(), self.category_parent, destination)
     }
 
     pub fn expense_type(&self) -> ExpenseType {
@@ -56,6 +55,13 @@ impl MoveDraft {
             _ => ExpenseType::Expense,
         }
     }
+}
+
+/// The category as picked when `destination` has it, its parent when it is a custom category
+/// `destination` does not know.
+pub fn category_for(picked: Option<&str>, parent: &'static str, destination: &ProjectCategories) -> Option<String> {
+    let picked = picked?;
+    Some(if destination.knows(picked) { picked.to_string() } else { parent.to_string() })
 }
 
 /// `(amount, currency)` to prefill: the original when the payload carries a usable conversion.
@@ -425,7 +431,9 @@ mod tests {
             category_parent: "Autres",
         };
         let add = Uuid::from_u128(0xadd);
-        let (old, new) = dom.in_scope(ScopeId::APP, || (move_delete(Build::V340, &draft, add), move_delete(Build::V341, &draft, add)));
+        let (old, new) = crate::common::test_fixtures::with_data_dir("move_delete", |_| {
+            dom.in_scope(ScopeId::APP, || (move_delete(Build::V340, &draft, add), move_delete(Build::V341, &draft, add)))
+        });
         let mut wrote = serde_json::to_value(&old).unwrap();
         let OpKind::DeleteExpense(req) = &old.op else { panic!("not the type 3.4.0 wrote") };
         let history: shared::HistoryPayload = crate::crypto::decrypt_json(&test_key(), &req.history.as_ref().unwrap().payload).unwrap();

@@ -58,6 +58,9 @@ pub struct DecryptedExpense {
     pub rate: Option<f64>,
     pub recurring_id: Option<Uuid>,
     pub estimate: bool,
+    /// The payload holds only fields this build writes and its split in its shares, so a copy
+    /// built from the form loses nothing the row says (backlog 16.38).
+    pub copyable: bool,
 }
 
 impl DecryptedExpense {
@@ -190,6 +193,8 @@ fn decrypt_expense_and_shares(
     let ep: ExpensePayload = decrypt_row(key, &e.payload)?;
     let expense_type =
         ExpenseType::parse(&ep.expense_type).ok_or_else(|| format!("invalid expense type: {}", ep.expense_type))?;
+    let copyable = ep.shares.as_ref().is_some_and(|shares| shares.iter().all(|s| s.extra.is_empty()))
+        && ep.extra.keys().all(|k| k == shared::entity::EID || k == shared::entity::SLOT);
     let share_amounts = ep.shares.iter().flatten().map(|s| s.amount);
     if !std::iter::once(ep.amount).chain(share_amounts).all(shared::is_valid_amount) {
         return Err("amount out of range".to_string());
@@ -223,6 +228,7 @@ fn decrypt_expense_and_shares(
         rate: ep.rate,
         recurring_id: ep.recurring_id,
         estimate: ep.estimate,
+        copyable,
     };
     Ok((expense, shares))
 }
@@ -577,6 +583,33 @@ mod tests {
             let e = make_expense(&key, 1, "x", amount, ExpenseType::Expense, "2025-01-01");
             assert!(decrypt_expense(&key, &Directory::build(), &e).is_err(), "{amount}");
         }
+    }
+
+    #[test]
+    fn only_a_payload_of_known_fields_with_its_shares_is_copyable() {
+        let key = test_key();
+        let read = |change: &dyn Fn(&mut ExpensePayload)| {
+            let mut e = make_expense(&key, 1, "x", 2.0, ExpenseType::Expense, "2025-01-01");
+            let mut ep: ExpensePayload = decrypt_json(&key, &e.payload).unwrap();
+            ep.shares = Some(vec![
+                shared::ExpenseShare { user_id: 1, amount: 2.0, is_debt: false, extra: Default::default() },
+                shared::ExpenseShare { user_id: 2, amount: 2.0, is_debt: true, extra: Default::default() },
+            ]);
+            shared::entity::bind(&mut ep.extra, shared::entity::Slot::Expense, Uuid::new_v4());
+            change(&mut ep);
+            e.payload = encrypt_json(&key, &ep).unwrap();
+            decrypt_expense(&key, &Directory::build(), &e).unwrap().copyable
+        };
+        assert!(read(&|_| {}));
+        assert!(read(&|ep| ep.extra.clear()), "a row written before 3.4.0 has no entity binding");
+        assert!(read(&|ep| (ep.description, ep.estimate) = (Some("Lidl".into()), true)), "known fields the copy drops");
+        assert!(!read(&|ep| ep.shares = None), "the split is in clear payments rows");
+        assert!(!read(&|ep| {
+            ep.extra.insert("later".into(), serde_json::json!(1));
+        }), "a field this build does not write");
+        assert!(!read(&|ep| {
+            ep.shares.as_mut().unwrap()[1].extra.insert("later".into(), serde_json::json!(1));
+        }), "a share field this build does not write");
     }
 
     #[test]

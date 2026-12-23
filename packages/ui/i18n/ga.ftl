@@ -213,6 +213,7 @@ erase-device-unreachable = Níorbh fhéidir a sheiceáil go bhfuil do thionscada
 erase-device-at-risk = Níl na tionscadail seo i do chuntas agus caillfear iad. Chun iad a choinneáil, cealaigh agus cóipeáil a nasc ar dtús:
 erase-device-unconfirmed = Níor dhearbhaigh an freastalaí tionscadal a cruthaíodh ar an ngléas seo. Má tá sé ann, is ag an ngléas seo amháin atá a eochair, agus caillfear go deo é má ghlanann tú an gléas.
 erase-device-unconfirmed-other-account = Cruthaíodh é le cuntas eile: chun é a choinneáil, sínigh isteach leis an gcuntas sin ar dtús.
+erase-device-unfinished = Níl an daingniú críochnaithe: tar éis an ghlanta, ní bheidh an gléas seo in ann é a chríochnú.
 erase-device-confirm = Glan agus logáil amach
 erase-device-confirm-anyway = Glan mar sin féin
 erase-device-erasing = Á ghlanadh…
@@ -297,6 +298,7 @@ add = Cuir leis
 create = Cruthaigh
 creating = Á chruthú…
 edit = Cuir in eagar
+duplicate = Dúbail
 leave = Fág
 close = Dún
 paste = Greamaigh
@@ -679,7 +681,8 @@ reimbursement-owes = Tá fiacha ag { $debtor } ar { $creditor }
 reimbursement-record = Socraigh
 settlement-recorded = Socrú taifeadta.
 reimbursement-pay-with = Íoc
-reimbursement-pay-shared-by = Comhroinnte ag { $name } - seiceáil ainm an fhaighteora a thaispeánann d'aip sula seolann tú.
+reimbursement-pay-shared-by-title = Comhroinnte ag { $name }
+reimbursement-pay-check-recipient = Seiceáil ainm an fhaighteora a thaispeánann d'aip sula seolann tú.
 reimbursement-pay-title = Íoc { $name }
 reimbursements-mine-title = Tá fiacha ort
 reimbursements-others-title = Aisíocaíochtaí eile
@@ -758,6 +761,7 @@ expenses-search-summary =
     } · { $total } · gach mí
 participants-shares-for = Scaireanna do { $name }
 participants-amount-for = Suim do { $name }
+participants-unfix = Díghlasáil an méid do { $name }
 reimbursement-add = Cuir socrú leis
 project-forget = Bain de mo liosta
 project-history-title = Stair
@@ -1024,13 +1028,12 @@ update-required-button = Nuashonraigh
 notifications-label = Fógraí
 notifications-title = Fógraí
 notifications-empty = Faic nua
-notifications-reminder = { $from }: tá { $amount } agat le híoc in { $project }
+notifications-reminder = Tá { $amount } agat le híoc in { $project }
 
 friends-title = Cairde
 friends-anonymous-body = Coinnítear cairde le do chuntas. Logáil isteach chun daoine a chur leis agus cuireadh a thabhairt dóibh chuig do thionscadail gan nasc a chomhroinnt.
 friends-add-title = Cuir cara leis
 friends-add-from-project = Cuir leis mar chara
-friends-add-short = Cuir leis
 friends-status-friend = Cairde
 friends-status-sent = Seolta
 friends-request-sent = Iarraidh seolta
@@ -1333,7 +1336,6 @@ error-recovery-key-held = Níl an eochair nua seo gníomhach fós.
 error-project-key-required = Teastaíonn a eochair ón tionscadal seo. Oscail arís é óna nasc comhroinnte.
 names-or = { $first } nó { $last }
 participants-admin-badge = Riarthóir
-edit-project-admins = Riarthóirí: { $count }
 edit-project-succession = Má fhágann an riarthóir deireanach an tionscadal, déantar riarthóir den bhall le cuntas is faide sa tionscadal.
 member-sheet-account = Ball le cuntas
 member-actions = Gníomhartha: { $name }
@@ -1411,6 +1413,12 @@ rotation-names-and = { $first } agus { $last }
 rotation-names-and-others = { $names } agus { $count } eile
 rotation-confirm-remove = Bain agus athraigh an eochair
 rotation-confirm-rotate = Athraigh an eochair
+claims-reset = Athshocraigh cé hé cé
+claims-reset-title = Athshocraigh cé hé cé?
+claims-reset-body = Deimhníonn gach ball a rannpháirtí arís.
+claims-reset-first = Athshocraigh cé hé cé ar dtús
+claims-unsynced = Ag fanacht le sioncrónú
+claims-readable = Is féidir cé hé cé a léamh arís
 rotation-sealed =
     { $count ->
        *[other] Míreanna criptithe arís: { $shown }
@@ -1430,6 +1438,9 @@ rotation-new-link =
     }
 rotation-link-renewed = Athnuadh an nasc.
 security-securing = Á dhaingniú…
+login-securing-finish = Críochnaigh é ar an ngléas a d’úsáid tú.
+login-securing-recovery = Úsáid eochair athshlánaithe
+login-securing-reset = Athshocraigh an pasfhocal
 security-recovery-check = Le seiceáil
 fault-title = Fadhb freastalaí
 fault-waiting = Ag fanacht
@@ -1438,6 +1449,8 @@ fault-replace-keys = Athraigh eochracha
 fault-ask-message = An féidir leat an nasc chuig “{ $name }” a sheoladh chugam arís?
 fault-to-redo = Le déanamh arís
 fault-redo-remove = Bain { $name }
+manifest-key-change = Eochair á hathrú
+manifest-member-check = Ag fanacht le ball
 history-key-changed = Athraíodh eochair an tionscadail
 history-member-removed = Níl { $name } páirteach sa tionscadal a thuilleadh
 project-rotated-row-hint = Athraíodh an eochair. Iarr an nasc nua.
@@ -1458,7 +1471,7 @@ settings-recovery-key-replacing = Athsholáthar ar feitheamh
 settings-password = Pasfhocal
 settings-recovery-key-footnote = Gan eochair athshlánaithe, scriosann pasfhocal dearmadta do shainroghanna, do shonraí íocaíochta agus cóid do chairde.
 erase-device-row = Glan an gléas seo
-erase-device-row-hint = Logálann sé amach thú agus ní choinníonn sé ach an teanga.
+erase-device-row-hint = Logálann sé amach thú agus scriosann sé na sonraí a shábháiltear ar an ngléas seo.
 account-delete-hint = Láithreach agus buan.
 settings-open-source = Foinse oscailte, AGPL-3.0
 settings-upsell-short = Gan chuntas, fanann do thionscadail ar an ngléas seo. Le cuntas, leanann siad thú i ngach áit, criptithe.
@@ -1487,11 +1500,10 @@ friends-pending = Ar feitheamh
 friends-from-project = Ó thionscadal
 friends-accept-label = Glac le hiarraidh { $email }
 friends-decline-label = Diúltaigh d'iarraidh { $email }
-friends-add-hint-short = Feicfidh an duine seo d'iarraidh má tá cuntas aige. Mura bhfuil, cuir in iúl dó é.
 friends-send = Seol
 friends-sent-hint = Gan chuntas fós? Cuir in iúl dó é: tugann an teachtaireacht cuireadh dó clárú leis an seoladh seo.
 friends-mail-checkbox = Seol cuireadh trí ríomhphost freisin
-friends-mail-helper = Níl ríomhphost criptithe ceann go ceann: téann do sheoladh agus seoladh an duine seo trínár soláthraí ríomhphoist, agus feicfidh an duine seo do sheoladh. Seiceáil an seoladh go cúramach.
+friends-mail-helper = Níl an ríomhphost criptithe ó cheann go ceann agus láimhseálfaidh ár soláthraí é. Beidh do sheoladh le feiceáil sa ríomhphost a sheoltar.
 friends-mail-learn-more = Tuilleadh eolais
 friends-sent-mail-hint = Seolann Counted ríomhphost chuig an seoladh seo, mura bhfuair sé cuireadh le déanaí nó mura ndearnadh é a dhíliostáil.
 friends-sent-private-hint = Níor fhág aon rud an criptiú.
@@ -1735,6 +1747,17 @@ badge-anniversaire-how = Blianta ar Counted: { $years }
 badge-shown-note = Ní deir sé aon rud faoi iontaofacht duine agus ní thugann sé aon chearta sa tionscadal.
 members-title = Baill
 members-hint = Tapáil suaitheantas chun na sonraí a fheiceáil.
+members-add = Cuir leis
+members-share-link = Comhroinn nasc
+members-add-confirm = Cuir { $count } leis
+members-added = { $count ->
+    [one] Ball curtha leis
+    [two] { $count } bhall curtha leis
+    [few] { $count } bhall curtha leis
+    [many] { $count } mball curtha leis
+   *[other] { $count } ball curtha leis
+}
+members-add-friend = Cara
 
 # First project (docs/plans/onboarding-ux.md)
 onboarding-question = Cá háit le tosú?

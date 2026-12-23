@@ -1,7 +1,7 @@
 use dioxus::prelude::*;
 use shared::time::Date;
 use crate::tid;
-use shared::{Expense, ExpenseType, ExpenseWithPayments, Payment, ProjectStatus};
+use shared::{Expense, ExpenseType, ExpenseWithPayments, Payment};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use uuid::Uuid;
@@ -19,6 +19,7 @@ use crate::categories::{ProjectCategories, ShownCategory};
 use crate::expenses::expense_search::{ExpenseSearchField, SearchToggle};
 use crate::common::offline_queue::BUILD;
 use crate::expenses::move_expense::move_ops;
+use crate::expenses::duplicate_expense::{adds_allowed, can_duplicate, duplicate_of, Duplicate};
 use crate::expenses::helpers::expense_query::{mark_segments_hit, ExpenseFilter, ExpenseQuery};
 use crate::expenses::budget_panel::{sheet_categories, BudgetPanel, BudgetSheet};
 use crate::expenses::helpers::budgets::{average_by_category, budget_lines, crossed, spent_by_category, Meter};
@@ -62,6 +63,7 @@ mod tests {
             rate: None,
             recurring_id: None,
             estimate: false,
+            copyable: true,
         }
     }
 
@@ -781,6 +783,32 @@ pub fn ExpensesTab(props: ExpensesTabProps) -> Element {
     // Delete carries the name so the confirmation can quote it - the expense may be gone by then.
     let mut confirming_delete: Signal<Option<(ExpenseId, String)>> = use_signal(|| None);
     let mut editing: Signal<Option<ExpenseId>> = use_signal(|| None);
+    // Resolved once, when asked for: the form needs nothing of the source once open, so a sync
+    // that removes it does not close the form under its user.
+    let mut duplicating: Signal<Option<Duplicate>> = use_signal(|| None);
+    let mut opened_from_list = store.opened_from_list;
+    let project_id = props.project_id;
+    use_effect(move || {
+        let Some((wanted_in, wanted)) = *store.pending_duplicate.read() else { return };
+        let d = props.data.read().clone();
+        if wanted_in != project_id || d.project_id != Some(project_id) {
+            return;
+        }
+        let mut pending_duplicate = store.pending_duplicate;
+        pending_duplicate.set(None);
+        let queue = pending_ops.peek();
+        let row = wanted.legacy_row().unwrap_or_default();
+        let held = queued_edit_ids(&queue, project_id).contains(&row)
+            || is_pending_expense(row)
+            || crate::common::queue_choice::badged_rows(&queue, project_id).contains_key(&row);
+        let copy = d
+            .expenses
+            .iter()
+            .find(|r| r.expense.id == wanted)
+            .filter(|r| can_duplicate(&r.expense, adds_allowed(&d.project_status, d.read_only, d.importing_since.is_some()), held, false, d.inconsistent.contains(&wanted)))
+            .map(|r| duplicate_of(r, &d.payments, &d.categories));
+        duplicating.set(copy);
+    });
     // How many rows are currently rendered. Grows as the sentinel scrolls into view.
     let mut shown = use_signal(|| PAGE);
 
@@ -820,6 +848,9 @@ pub fn ExpensesTab(props: ExpensesTabProps) -> Element {
         lines: lines.clone(),
         categories: data.categories.clone(),
     };
+    let copy_watch = budget_watch.clone();
+    let adds = adds_allowed(&project_status, read_only, data.importing_since.is_some());
+
 
     // Only the debt filter shows the second amount.
     let scope = query.read().scope;
@@ -1099,6 +1130,7 @@ pub fn ExpensesTab(props: ExpensesTabProps) -> Element {
                                                 can_edit: false,
                                                 can_delete: false,
                                                 on_open: move |_| {
+                                                    opened_from_list.set(None);
                                                     nav.push(Route::PaymentPage {
                                                         project_id: group_project,
                                                         expense_id: dom_row,
@@ -1137,6 +1169,13 @@ pub fn ExpensesTab(props: ExpensesTabProps) -> Element {
                                             choice: choice.is_some(),
                                             can_edit: !pending && can_edit_expense(&project_status, read_only, &etype),
                                             can_delete: !pending && can_delete_expense(&project_status, read_only),
+                                            can_duplicate: can_duplicate(
+                                                &row.expense,
+                                                adds,
+                                                pending || edit_queued.contains(&dom_row),
+                                                choice.is_some(),
+                                                data.inconsistent.contains(&expense_id),
+                                            ),
                                             on_open: move |_| {
                                                 if let Some(entry) = choice {
                                                     haptic(Haptic::Light);
@@ -1146,12 +1185,20 @@ pub fn ExpensesTab(props: ExpensesTabProps) -> Element {
                                                 if pending {
                                                     return;
                                                 }
+                                                opened_from_list.set(Some((project_id, dom_row)));
                                                 nav.push(Route::PaymentPage {
                                                     project_id,
                                                     expense_id: dom_row,
                                                 });
                                             },
                                             on_edit: move |_| editing.set(Some(expense_id)),
+                                            on_duplicate: {
+                                                let data = data.clone();
+                                                move |_| {
+                                                    let copy = data.expenses.iter().find(|r| r.expense.id == expense_id);
+                                                    duplicating.set(copy.map(|r| duplicate_of(r, &data.payments, &data.categories)));
+                                                }
+                                            },
                                             on_delete: move |_| {
                                                 confirming_delete.set(Some((expense_id, delete_name.clone())));
                                             },
@@ -1188,7 +1235,7 @@ pub fn ExpensesTab(props: ExpensesTabProps) -> Element {
                 }
             }
 
-            if !read_only && project_status != ProjectStatus::Archived && data.importing_since.is_none() {
+            if adds {
                 // Same offsets as `SpeedDialFab` - `safe-bottom-fab` is what clears the bottom dock
                 // (and the OS navigation bar on mobile, where the class adds `var(--sab)`).
                 // One FAB shell, not two buttons in a row: the gradient, the shadow and the pill
@@ -1361,6 +1408,26 @@ pub fn ExpensesTab(props: ExpensesTabProps) -> Element {
                     carried: Some(draft.payload.clone()),
                     personal: draft.to_personal,
                     move_banner: Some(tid!("move-banner", from: draft.from_name.clone(), to: draft.to_name.clone())),
+                }
+            }
+
+            // A copy (backlog 16.38), from the row's long press or from its page: a plain add,
+            // prefilled, so its save is the add's and nothing of the source's payload is sealed.
+            if let Some(copy) = duplicating() {
+                AddExpenseModal {
+                    on_close: move |_| duplicating.set(None),
+                    on_created: move |queued: Option<QueuedAdd>| {
+                        duplicating.set(None);
+                        if let (Some(q), Some(k)) = (queued.as_ref(), key_ctx()) {
+                            warn_on_budget(&k, &q.row, &copy_watch, flash);
+                        }
+                    },
+                    project_id: props.project_id,
+                    users: pickable_users(key_ctx().as_ref(), &data.users, &[]),
+                    stored_user_id: props.stored_user_id,
+                    currency: currency.clone(),
+                    personal: data.personal,
+                    duplicate: Some(copy),
                 }
             }
 

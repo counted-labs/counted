@@ -2,7 +2,7 @@
 //! a login proof - and into the account key, which never leaves the client at all.
 
 use api::auth::auth_controller::{
-    delete_account_with_proof, login, login_salt, me, register, rewrap_private_key, set_keypair, verify_email,
+    delete_account_with_proof, login, login_salt, logout, me, register, rewrap_private_key, set_keypair, verify_email,
     verify_email_salt,
 };
 use dioxus::fullstack::Json;
@@ -13,7 +13,8 @@ use shared::{
     LOGIN_SALT_LENGTH, MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH,
 };
 
-use crate::auth::account_key::{master_key, rewound, usable};
+use crate::auth::account_key::{held_at, is_securing, marked_key, master_key, rewound, securing_error_for, usable};
+use crate::held_writes::securing_at_sign_in;
 use crate::common::request_once;
 use crate::common::{flush_session, read_from_ls, write_to_ls, LocalStorageState};
 use crate::crypto::{
@@ -185,22 +186,45 @@ pub(crate) fn checked(salt: LoginSalt) -> Result<LoginSalt, ServerFnError> {
 }
 
 /// The account master key the password opens, checked against the served private key and this
-/// device's pinned epoch (docs/plans/key-lifecycle.md §3).
+/// device's pinned epoch (docs/plans/key-lifecycle.md §3). A marked wrap also ends the session it
+/// opened, so no session without a key stays on the device (backlog 0.552 (b2)).
 async fn account_key_of(account: &Account, password: &str) -> Result<[u8; 32], ServerFnError> {
     if account.kdf_salt.len() != LOGIN_SALT_LENGTH {
         return Err(ServerFnError::new(errors::INVALID_PAYLOAD));
     }
     let pw_key = account_key(password, account.kdf_salt.clone()).await?;
-    let pinned = read_from_ls().amk_epoch_pins.get(&account.id).copied();
-    sign_in_key(account, &pw_key, pinned)
+    let mut state = read_from_ls();
+    let pinned = state.amk_epoch_pins.get(&account.id).copied();
+    let key = sign_in_key(account, &pw_key, pinned, &held_at(&state, account.id, account.amk_epoch));
+    match &key {
+        Err(e) if is_securing(e) => {
+            let _ = logout().await;
+        }
+        Ok(_) => {
+            securing_at_sign_in(&mut state, account, pinned, marked_key(account, &pw_key).is_some());
+            write_to_ls(&state);
+        }
+        Err(_) => {}
+    }
+    key
 }
 
 /// `ACCOUNT_KEY_CHANGED` only when the password opens no master key at the served epoch; one that
 /// opens but opens no served private key is the server fault of SPEC 15.8.1, and so is an epoch
 /// below this device's pin (SPEC 15.10.7 A5).
-pub(crate) fn sign_in_key(account: &Account, pw_key: &[u8; 32], pinned: Option<i32>) -> Result<[u8; 32], ServerFnError> {
+/// A marked wrap answers "Securing...", no key kept (backlog 0.552 (b2)), but on a pinned device
+/// that already `held` its key at the served epoch, which signs in on it to finish (SPEC 7.5 "The held
+/// key", backlogs 37.137 (ii+), 37.140).
+pub(crate) fn sign_in_key(account: &Account, pw_key: &[u8; 32], pinned: Option<i32>, held: &[[u8; 32]]) -> Result<[u8; 32], ServerFnError> {
     if rewound(account.amk_epoch, pinned) {
         return Err(crate::server_fault::fault_error());
+    }
+    if let Some(old) = marked_key(account, pw_key) {
+        return match pinned.is_some() && held.contains(&old) {
+            true if usable(account, &old) => Ok(old),
+            true => Err(crate::server_fault::fault_error()),
+            false => Err(securing_error_for(account)),
+        };
     }
     let master = master_key(account, pw_key, pinned).ok_or_else(|| ServerFnError::new(errors::ACCOUNT_KEY_CHANGED))?;
     if !usable(account, &master) {
@@ -442,20 +466,116 @@ mod tests {
         account.id = uuid::Uuid::from_u128(7);
         account.amk_epoch = 2;
         account.amk_wrap = crate::crypto::wrap_amk(&pw, account.id, 2, &amk);
-        assert_eq!(sign_in_key(&account, &pw, Some(1)).ok(), Some(amk));
+        assert_eq!(sign_in_key(&account, &pw, Some(1), &[]).ok(), Some(amk));
 
         let healthy = account.clone();
         account.private_key = wrap_key(&generate_key(), WrapUse::PrivateKey, &generate_key());
-        let faulted = sign_in_key(&account, &pw, Some(1)).unwrap_err();
+        let faulted = sign_in_key(&account, &pw, Some(1), &[]).unwrap_err();
         assert!(crate::server_fault::is_server_fault(&faulted));
         assert_eq!(crate::common::error_key(&faulted), "fault-title");
 
-        let moved = sign_in_key(&healthy, &generate_key(), Some(1)).unwrap_err();
+        let moved = sign_in_key(&healthy, &generate_key(), Some(1), &[]).unwrap_err();
         assert!(crate::auth::account_key::is_account_key_changed(&moved));
 
         let mut epoch_zero = keyed(&pw);
         epoch_zero.private_key = wrap_key(&generate_key(), WrapUse::PrivateKey, &generate_key());
-        assert_eq!(sign_in_key(&epoch_zero, &pw, None).ok(), Some(pw), "epoch 0 unchanged");
+        assert_eq!(sign_in_key(&epoch_zero, &pw, None, &[]).ok(), Some(pw), "epoch 0 unchanged");
+    }
+
+    /// Backlog 0.552 (b2), 37.135: a wrap marked `amh` holds the master key a compromise rotation is
+    /// replacing. Signing in keeps no key from it and says "Securing...", pinned or not; a pin above
+    /// it stays the fault, and another password the changed key.
+    #[test]
+    fn signing_in_on_a_marked_wrap_keeps_no_key_and_says_securing() {
+        let (pw, amk) = (generate_key(), generate_key());
+        let mut account = keyed(&amk);
+        account.id = uuid::Uuid::from_u128(7);
+        account.amk_epoch = 2;
+        account.amk_wrap = crate::crypto::wrap_amh(&pw, account.id, 2, &amk);
+
+        for pinned in [None, Some(1), Some(2)] {
+            let securing = sign_in_key(&account, &pw, pinned, &[]).unwrap_err();
+            assert_eq!(crate::common::error_key(&securing), "security-securing", "{pinned:?}");
+            assert!(crate::common::answered(&securing));
+            assert!(crate::auth::account_key::is_securing(&securing));
+        }
+        assert!(crate::server_fault::is_server_fault(&sign_in_key(&account, &pw, Some(3), &[]).unwrap_err()));
+        let moved = sign_in_key(&account, &generate_key(), None, &[]).unwrap_err();
+        assert!(crate::auth::account_key::is_account_key_changed(&moved));
+    }
+
+    fn marked_at_2(pw: &[u8; 32], amk: &[u8; 32]) -> Account {
+        let mut account = keyed(amk);
+        account.id = uuid::Uuid::from_u128(7);
+        account.amk_epoch = 2;
+        account.amk_wrap = crate::crypto::wrap_amh(pw, account.id, 2, amk);
+        account
+    }
+
+    /// SPEC 7.5 "The held key" (backlogs 37.140, 37.137 (ii+)): a device that holds the marked
+    /// wrap's key at the served epoch signs in on it, its current key after its own session ended,
+    /// or the key a sign-out while securing set aside.
+    #[test]
+    fn a_device_holding_the_marked_key_at_the_served_epoch_signs_in_on_it() {
+        let (pw, amk) = (generate_key(), generate_key());
+        let account = marked_at_2(&pw, &amk);
+        let mut state = LocalStorageState::default();
+        state.remember_account_key(account.id, 2, key_to_fragment(&amk));
+        assert_eq!(sign_in_key(&account, &pw, Some(2), &held_at(&state, account.id, 2)).ok(), Some(amk), "its own session ended (37.140)");
+
+        state.securing.push(account.id);
+        crate::auth::account_key::drop_account_key(&mut state, true);
+        assert_eq!(state.account_key, None);
+        assert_eq!(sign_in_key(&account, &pw, Some(2), &held_at(&state, account.id, 2)).ok(), Some(amk), "set aside at a sign-out (37.137)");
+        let unpinned = sign_in_key(&account, &pw, None, &held_at(&state, account.id, 2)).unwrap_err();
+        assert!(crate::auth::account_key::is_securing(&unpinned), "no pin: an earlier gap could not be told apart (g34)");
+        state.remember_account_key(account.id, 2, key_to_fragment(&amk));
+        assert!(state.previous_account_keys[&account.id].is_empty(), "taken back, no longer set aside");
+    }
+
+    /// The same marked wrap to a key the device does not hold, or holds at another epoch, stays
+    /// "Securing...", keeping nothing; below the pin it stays the fault, and a held key that opens no
+    /// served private key is the keypair fault (ProVerif g31, g34 to g36).
+    #[test]
+    fn a_marked_wrap_to_another_key_or_epoch_stays_securing() {
+        let (pw, amk) = (generate_key(), generate_key());
+        let account = marked_at_2(&pw, &amk);
+        let securing = |held: &[[u8; 32]], pinned| sign_in_key(&account, &pw, pinned, held).is_err_and(|e| crate::auth::account_key::is_securing(&e));
+        assert!(securing(&[generate_key()], Some(2)), "another key");
+
+        let mut state = LocalStorageState::default();
+        state.remember_account_key(account.id, 1, key_to_fragment(&amk));
+        state.securing.push(account.id);
+        crate::auth::account_key::drop_account_key(&mut state, true);
+        assert!(held_at(&state, account.id, 2).is_empty());
+        assert!(securing(&held_at(&state, account.id, 2), Some(1)), "held at an older epoch");
+
+        let mut other = LocalStorageState::default();
+        other.remember_account_key(uuid::Uuid::from_u128(8), 2, key_to_fragment(&amk));
+        assert!(held_at(&other, account.id, 2).is_empty(), "another account's key");
+
+        let mut earlier = account.clone();
+        earlier.amk_epoch = 1;
+        earlier.amk_wrap = crate::crypto::wrap_amh(&pw, account.id, 1, &amk);
+        assert!(crate::server_fault::is_server_fault(&sign_in_key(&earlier, &pw, Some(2), &[amk]).unwrap_err()), "an earlier gap below the pin");
+
+        let mut broken = account.clone();
+        broken.private_key = wrap_key(&generate_key(), WrapUse::PrivateKey, &generate_key());
+        assert!(crate::server_fault::is_server_fault(&sign_in_key(&broken, &pw, Some(2), &[amk]).unwrap_err()));
+    }
+
+    /// Backlog 37.137 (iii): "Securing..." at a sign-in carries the served recovery-key flag the login
+    /// page picks its way out with.
+    #[test]
+    fn securing_at_sign_in_names_the_way_out() {
+        let (pw, amk) = (generate_key(), generate_key());
+        let mut account = marked_at_2(&pw, &amk);
+        for has in [false, true] {
+            account.has_recovery_key = has;
+            let e = sign_in_key(&account, &pw, Some(2), &[]).unwrap_err();
+            assert_eq!(crate::auth::account_key::securing_has_recovery_key(&e), Some(has));
+        }
+        assert_eq!(crate::auth::account_key::securing_has_recovery_key(&ServerFnError::new(errors::INVALID_CREDENTIALS)), None);
     }
 
     /// SPEC 15.10.7 A5 (backlog 0.116): an `amk_epoch` served below this device's pin is a rollback
@@ -471,20 +591,20 @@ mod tests {
         account.amk_wrap = crate::crypto::wrap_amk(&pw, account.id, 1, &amk);
 
         for key in [pw, generate_key()] {
-            let faulted = sign_in_key(&account, &key, Some(2)).unwrap_err();
+            let faulted = sign_in_key(&account, &key, Some(2), &[]).unwrap_err();
             assert!(crate::server_fault::is_server_fault(&faulted), "{faulted:?}");
             assert_eq!(crate::common::error_key(&faulted), "fault-title");
         }
         let mut epoch_zero = keyed(&pw);
         epoch_zero.id = account.id;
-        assert!(crate::server_fault::is_server_fault(&sign_in_key(&epoch_zero, &pw, Some(1)).unwrap_err()), "a pin above epoch 0");
+        assert!(crate::server_fault::is_server_fault(&sign_in_key(&epoch_zero, &pw, Some(1), &[]).unwrap_err()), "a pin above epoch 0");
 
-        assert_eq!(sign_in_key(&account, &pw, None).ok(), Some(amk), "a fresh device cannot tell");
-        let fresh_moved = sign_in_key(&account, &generate_key(), None).unwrap_err();
+        assert_eq!(sign_in_key(&account, &pw, None, &[]).ok(), Some(amk), "a fresh device cannot tell");
+        let fresh_moved = sign_in_key(&account, &generate_key(), None, &[]).unwrap_err();
         assert!(crate::auth::account_key::is_account_key_changed(&fresh_moved));
 
-        assert_eq!(sign_in_key(&account, &pw, Some(1)).ok(), Some(amk));
-        let moved = sign_in_key(&account, &generate_key(), Some(1)).unwrap_err();
+        assert_eq!(sign_in_key(&account, &pw, Some(1), &[]).ok(), Some(amk));
+        let moved = sign_in_key(&account, &generate_key(), Some(1), &[]).unwrap_err();
         assert!(crate::auth::account_key::is_account_key_changed(&moved));
     }
 

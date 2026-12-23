@@ -47,7 +47,7 @@ pub struct AcceptedInvite {
     pub project_id: Uuid,
     pub from_email: String,
     pub project_name: Option<String>,
-    pub user_id: Option<i32>,
+    pub preselection: crate::friends::invite_participant::Preselection,
 }
 
 /// The friend whose changed code the bell was tapped on, read once by the Friends page, which opens

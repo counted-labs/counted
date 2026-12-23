@@ -209,7 +209,9 @@ test.describe('B - project boundaries', () => {
     }
 
     const sync = await json<Record<string, unknown>>(await anon.get(`/api/v1/projects/${p.id}/sync/0`, p.withKey), 'sync');
-    expect(keysOf(sync)).toEqual(['claims', 'dataVersion', 'expenses', 'payments', 'project', 'recurring', 'serverDate', 'serverTime', 'users']);
+    expect(keysOf(sync)).toEqual(['claims', 'dataVersion', 'expenses', 'payments', 'project', 'recurring', 'reminderHandleKid', 'serverDate', 'serverTime', 'users']);
+    // The server's reminder handle key id (anonymous-reminders.md §3.1), the same byte for every project.
+    expect(Number.isInteger(sync.reminderHandleKid) && (sync.reminderHandleKid as number) >= 0 && (sync.reminderHandleKid as number) <= 255).toBe(true);
     for (const claim of sync.claims as Record<string, unknown>[]) {
       expect(keysOf(claim)).toEqual(['admin', 'claimTag', 'claimTagBy']);
     }

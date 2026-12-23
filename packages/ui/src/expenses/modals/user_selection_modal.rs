@@ -12,6 +12,7 @@ use crate::common::{
 };
 use crate::crypto::{claim_label, claim_token};
 use crate::decrypted::{decrypt_user, DecryptedUser};
+use crate::friends::invite_participant::invited_row;
 use crate::ids::{Directory, ParticipantId};
 use crate::icons::{LockIcon, ICON_ACTION};
 use crate::common::{initials, user_color_class, Avatar, SheetBar, SheetFooter, SizeClass, SHEET_TITLE};
@@ -59,12 +60,16 @@ pub fn UserSelectionModal(props: UserSelectionModalProps) -> Element {
     let project_id = props.project_id;
     let on_close = props.on_close;
 
-    // This device's current identity, so its own claim is never shown as locked against it.
-    let my_user_id = ls_ctx.read()
+    // This device's current identity, so its own claim is never shown as locked against it. With
+    // none, the participant a tag another account wrote on this account's row maps to is preselected
+    // and confirmed by a tap, never taken unasked (backlog 25.38).
+    let rows: Vec<i32> = props.users.iter().map(|u| u.id).collect();
+    let (my_user_id, from_row) = ls_ctx.read()
         .projects
         .iter()
         .find(|p| p.project_id == project_id)
-        .and_then(|p| p.user_id);
+        .map(|p| (p.user_id, p.user_id.is_none().then(|| crate::common::claim_tags::suggested(p, &rows)).flatten()))
+        .unwrap_or_default();
 
     // Decrypted once per render rather than per participant per branch: the claim label needs the
     // project key too, and `decrypt_user` reads both in one pass.
@@ -77,8 +82,12 @@ pub fn UserSelectionModal(props: UserSelectionModalProps) -> Element {
     // Reached by accepting an invitation: who sent it, and the participant they created for this
     // person, when it is still free.
     let accepted = accepted_ctx().filter(|a| a.project_id == project_id);
-    let my_participant = my_user_id.map(|id| directory.participant(id));
-    let suggested = accepted.as_ref().and_then(|a| a.user_id).map(|id| directory.participant(id)).filter(|id| {
+    let my_participant = my_user_id.or(from_row).map(|id| directory.participant(id));
+    let entry = ls_ctx.read().projects.iter().find(|p| p.project_id == project_id).cloned();
+    let invited = accepted.as_ref().zip(key_ctx()).and_then(|(a, k)| {
+        invited_row(&a.preselection, &k, &props.users, |row| entry.as_ref().and_then(|p| crate::common::claim_tags::tag_for(p, row)))
+    });
+    let suggested = invited.map(|id| directory.participant(id)).filter(|id| {
         participants.iter().any(|u| u.id == *id && !identity_locked(u, my_participant))
     });
     let mut selected_user_id: Signal<Option<ParticipantId>> = use_signal(|| suggested.or(my_participant));
@@ -129,16 +138,19 @@ pub fn UserSelectionModal(props: UserSelectionModalProps) -> Element {
             //
             // No key: `ensure_membership` escrows it on every project open, and this modal only ever
             // narrows *which participant* the device is.
-            let result = upsert_account_project(Json(UpsertAccountProject {
-                claim_tag: None,
-                project_id,
-                user_id: Some(user_id),
-                key: None,
-                claim_label: label,
-                claim_token: token,
-                amk_epoch: crate::auth::account_key::held_amk_epoch(),
-            }))
-            .await;
+            let tag = crate::common::claim_tags::in_store(project_id, Some(user_id), crate::common::claim_tags::own_claim_tag);
+            let send = |claim_tag| {
+                upsert_account_project(Json(UpsertAccountProject {
+                    claim_tag,
+                    project_id,
+                    user_id: Some(user_id),
+                    key: None,
+                    claim_label: label.clone(),
+                    claim_token: token.clone(),
+                    amk_epoch: crate::auth::account_key::held_amk_epoch(),
+                }))
+            };
+            let result = crate::common::write_claim(send, tag).await;
 
             saving.set(false);
             match result {

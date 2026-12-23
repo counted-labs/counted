@@ -23,7 +23,7 @@ pub enum Unsent {
     Unsaved,
     /// Nothing was sent: settling the pending records adopted this project, created earlier.
     Recovered(String),
-    /// Nothing was sent: an earlier creation this account could adopt may still commit.
+    /// Nothing was sent: an earlier creation this account could adopt may still commit, or is being settled.
     Confirming,
 }
 
@@ -105,6 +105,30 @@ pub async fn resolve_pending(ls_ctx: Signal<LocalStorageState>) {
     resolve(&Live { ls_ctx, account: RefCell::new(None) }).await;
 }
 
+const BUSY_POLL_MS: u32 = 100;
+const SETTLE_WAIT_MS: u32 = 30_000;
+
+fn held_here(id: Uuid) -> bool {
+    BUSY.lock().unwrap_or_else(|e| e.into_inner()).contains(&id)
+}
+
+fn settling_here(state: &LocalStorageState) -> bool {
+    state.pending_creations.iter().any(|p| held_here(p.project_id))
+}
+
+/// `resolve_pending` once no other settlement here holds a record: it would skip that record, and a
+/// caller reading the records next would take one still being settled for one left unconfirmed.
+/// A settlement stalled past `SETTLE_WAIT_MS` leaves its record read as unconfirmed, as before.
+pub async fn resolve_pending_settled(ls_ctx: Signal<LocalStorageState>) {
+    for _ in 0..SETTLE_WAIT_MS / BUSY_POLL_MS {
+        if !settling_here(&read_from_ls()) {
+            break;
+        }
+        super::sleep::sleep(BUSY_POLL_MS).await;
+    }
+    resolve_pending(ls_ctx).await;
+}
+
 fn left_unsent(before: Option<Uuid>, result: &Result<Created, Unsent>) -> Option<Uuid> {
     match result {
         Ok(_) => None,
@@ -154,13 +178,14 @@ async fn create<W: World>(
     }
 
     let id = Uuid::new_v4();
-    let creatable = seal(id, key).map_err(Unsent::Sealing)?;
+    let mut creatable = seal(id, key).map_err(Unsent::Sealing)?;
+    creatable.claim_secret_hash = named_hash(key, &creatable.payload);
     let kept = !creatable.demo;
     let _busy = Busy::take(id);
     if kept {
         let account = w.signed_in().await.map_err(Unsent::Refused)?;
         let now = w.now_ms();
-        if w.store().pending_creations.iter().any(|p| (p.account.is_none() || p.account == account) && still_confirming(p, now)) {
+        if w.store().pending_creations.iter().any(|p| (p.account.is_none() || p.account == account) && (still_confirming(p, now) || held_here(p.project_id))) {
             return Err(Unsent::Confirming);
         }
         let record = PendingCreation { project_id: id, key: key_to_fragment(key), creator_secret: creator_secret.clone(), account, sent_at: w.now_ms() };
@@ -252,10 +277,35 @@ fn settle(state: &mut LocalStorageState, id: Uuid, landed: Option<(&[u8; 32], Op
     }
 }
 
+fn sealed_secret(key: &[u8; 32], payload: &EncryptedPair) -> Option<[u8; 32]> {
+    crate::crypto::decrypt_json::<shared::ProjectPayload>(key, payload).ok()?.claim_tag_secret()
+}
+
+fn named_hash(key: &[u8; 32], payload: &EncryptedPair) -> Option<shared::claim_tag::Bytes32> {
+    sealed_secret(key, payload).map(|s| shared::claim_tag::Bytes32(shared::claim_tag::claim_secret_hash(&s)))
+}
+
+/// A second press reseals the landed row with the secret it landed with: the create pinned its hash.
+fn keeping_landed_secret(key: &[u8; 32], landed: &EncryptedPair, payload: EncryptedPair) -> Result<EncryptedPair, String> {
+    let Some(secret) = sealed_secret(key, landed) else { return Ok(payload) };
+    let mut resealed = crate::crypto::decrypt_json::<shared::ProjectPayload>(key, &payload).map_err(|e| e.to_string())?;
+    resealed.extra.remove(shared::CLAIM_TAG_SECRET);
+    resealed.take_claim_tag_secret(Some(secret));
+    crate::crypto::encrypt_padded_json(key, &resealed)
+}
+
+fn reseal_edit(key: &[u8; 32], id: Uuid, row: &ProjectDto, payload: EncryptedPair) -> Result<EditableProject, String> {
+    let payload = keeping_landed_secret(key, &row.payload, payload)?;
+    Ok(EditableProject { claim_secret_hash: named_hash(key, &payload), id, payload: Some(payload), status: None, history: None, expected_iv: None, notify_closed: false, expected_rev: None })
+}
+
 /// Backlog 25.30: the claim tag secret this device sealed into the project it created.
 fn pin_created(state: &mut LocalStorageState, id: Uuid, key: &[u8; 32], landed: &ProjectDto) {
     if let Some(secret) = crate::crypto::decrypt_json::<shared::ProjectPayload>(key, &landed.payload).ok().and_then(|p| p.claim_tag_secret()) {
         pin_claim_secret(state, id, key, &secret, true);
+    }
+    if let Some(entry) = state.projects.iter_mut().find(|p| p.project_id == id) {
+        crate::common::local_storage::take_claim_secret_hash(entry, named_hash(key, &landed.payload));
     }
 }
 
@@ -388,10 +438,7 @@ impl World for Live {
     }
 
     async fn reseal(&self, id: Uuid, key: [u8; 32], payload: EncryptedPair) -> Result<ProjectDto, ServerFnError> {
-        let edit = |_: &ProjectDto| {
-            Ok(EditableProject { claim_secret_hash: None, id, payload: Some(payload.clone()), status: None, history: None, expected_iv: None, notify_closed: false, expected_rev: None })
-        };
-        super::project_write::update_project_fresh_under(id, key, edit).await
+        super::project_write::update_project_fresh_under(id, key, |row: &ProjectDto| reseal_edit(&key, id, row, payload.clone())).await
     }
 
     async fn join(&self, id: Uuid) {
@@ -482,6 +529,7 @@ mod tests {
         reads_fail: Cell<usize>,
         reseal_fails: Cell<bool>,
         log: RefCell<Vec<String>>,
+        pinned: RefCell<HashMap<Uuid, shared::claim_tag::Bytes32>>,
     }
 
     impl Mock {
@@ -494,6 +542,7 @@ mod tests {
                 signed_in: RefCell::new(Ok(signed_in)),
                 rows: RefCell::new(HashMap::new()),
                 fates: RefCell::new(VecDeque::new()),
+                pinned: RefCell::new(HashMap::new()),
                 reads_fail: Cell::new(0),
                 reseal_fails: Cell::new(false),
                 log: RefCell::new(vec![]),
@@ -570,6 +619,9 @@ mod tests {
             }
             let row = ProjectDto { payload: creatable.payload.clone(), ..make_project(&[0; 32], id, "", "EUR") };
             self.rows.borrow_mut().insert(id, row.clone());
+            if let Some(hash) = creatable.claim_secret_hash {
+                self.pinned.borrow_mut().insert(id, hash);
+            }
             match fate {
                 Fate::Lose => Err(timeout()),
                 _ => Ok(row),
@@ -589,14 +641,22 @@ mod tests {
             }
         }
 
-        async fn reseal(&self, id: Uuid, _: [u8; 32], payload: EncryptedPair) -> Result<ProjectDto, ServerFnError> {
+        async fn reseal(&self, id: Uuid, key: [u8; 32], payload: EncryptedPair) -> Result<ProjectDto, ServerFnError> {
             self.log.borrow_mut().push(format!("reseal {id}"));
             if self.reseal_fails.get() {
                 return Err(server("x", 500));
             }
             let mut rows = self.rows.borrow_mut();
             let row = rows.get_mut(&id).ok_or_else(gone)?;
-            row.payload = payload;
+            let edit = reseal_edit(&key, id, row, payload).map_err(|_| server("x", 500))?;
+            match (self.pinned.borrow().get(&id), edit.claim_secret_hash) {
+                (Some(stored), Some(named)) if *stored != named => return Err(server(shared::errors::CLAIM_SECRET_PINNED, 409)),
+                (None, Some(named)) => {
+                    self.pinned.borrow_mut().insert(id, named);
+                }
+                _ => {}
+            }
+            row.payload = edit.payload.expect("a reseal writes the payload");
             Ok(row.clone())
         }
 
@@ -617,7 +677,7 @@ mod tests {
                 payload: encrypt_padded_json(key, &ProjectPayload { name: name.into(), currency: "EUR".into(), description: None, status: None, extra: Default::default() })?,
                 claim_verifier: None,
                 demo,
-                creator_verifier: None,
+                creator_verifier: None, claim_secret_hash: None,
             })
         }
     }
@@ -831,6 +891,41 @@ mod tests {
         assert!(Busy::take(id).is_some(), "released");
     }
 
+    /// Backlog 32.35: the erase check waits out a settlement already in flight instead of reading
+    /// its record as left unconfirmed.
+    #[test]
+    fn a_record_another_settlement_holds_is_still_settling() {
+        let id = Uuid::new_v4();
+        let record = PendingCreation { project_id: id, key: String::new(), creator_secret: None, account: None, sent_at: 0 };
+        let state = LocalStorageState { pending_creations: vec![record], ..Default::default() };
+        let busy = Busy::take(id).expect("free");
+        assert!(settling_here(&state));
+        drop(busy);
+        assert!(!settling_here(&state));
+    }
+
+    /// Backlog 16.37: the start's settlement reading an earlier creation holds a press back.
+    #[test]
+    fn a_press_while_another_settlement_holds_an_earlier_creation_creates_nothing() {
+        let w = Mock::new(None);
+        let id = landed_unknown(&w, &mut None, "Premier");
+        w.later(SETTLED_AFTER_MS);
+        let start = Busy::take(id).expect("free");
+
+        let mut same_form = Some(id);
+        assert_eq!(unknown_id(press(&w, &mut same_form, "Second")), id);
+        let mut reopened = None;
+        assert_eq!(is(&press(&w, &mut reopened, "Second")), "confirming");
+        assert_eq!((w.count("send"), w.count("read"), w.pending(), reopened), (2, 0, vec![id], None));
+
+        drop(start);
+        match press(&w, &mut reopened, "Second") {
+            Err(Unsent::Recovered(name)) => assert_eq!(name, "Premier"),
+            other => panic!("expected the recovery, got {}", is(&other)),
+        }
+        assert_eq!((w.count("send"), w.count("join"), w.held(id)), (2, 1, Some(KEY)));
+    }
+
     #[test]
     fn a_record_settled_since_the_list_was_read_is_not_joined_twice() {
         let w = Mock::new(None);
@@ -985,16 +1080,22 @@ mod tests {
                 payload: encrypt_padded_json(key, &ProjectPayload::new_project("Ski".into(), "EUR".into(), None))?,
                 claim_verifier: None,
                 demo: false,
-                creator_verifier: None,
+                creator_verifier: None, claim_secret_hash: None,
             })
         };
         let row_secret = |w: &Mock, id| crate::crypto::decrypt_json::<ProjectPayload>(&KEY, &w.rows.borrow()[&id].payload).unwrap().claim_tag_secret();
         let pin = |w: &Mock, id| w.store().projects.iter().find(|p| p.project_id == id).and_then(|p| super::super::local_storage::claim_secret_pin(p, &KEY));
 
+        let named = |w: &Mock, id| w.pinned.borrow().get(&id).map(|h| h.0);
+        let stored_hash = |w: &Mock, id| w.store().projects.iter().find(|p| p.project_id == id).and_then(|p| p.claim_secret_hash).map(|h| h.0);
+        let hash = |s: Option<[u8; 32]>| s.map(|s| shared::claim_tag::claim_secret_hash(&s));
+
         let w = Mock::new(None);
         let made = now(create(&w, None, &KEY, None, born)).ok().expect("landed");
         assert!(row_secret(&w, made.project.id).is_some());
         assert_eq!(pin(&w, made.project.id), row_secret(&w, made.project.id));
+        assert_eq!(named(&w, made.project.id), hash(row_secret(&w, made.project.id)), "the create names its hash");
+        assert_eq!(stored_hash(&w, made.project.id), named(&w, made.project.id), "and the store knows it before any sync");
 
         let w = Mock::new(None);
         w.fates(&[Fate::Lose, Fate::Lose]);
@@ -1003,8 +1104,10 @@ mod tests {
         let landed_first = row_secret(&w, id);
         let made = now(create(&w, Some(id), &KEY, None, born)).ok().expect("carried on");
         assert_eq!((made.project.id, w.count("reseal")), (id, 1));
-        assert_ne!(row_secret(&w, id), landed_first, "resealed with the secret drawn now");
+        assert_eq!(row_secret(&w, id), landed_first, "resealed with the secret it landed with");
         assert_eq!(pin(&w, id), row_secret(&w, id));
+        assert_eq!(named(&w, id), hash(landed_first));
+        assert_eq!(stored_hash(&w, id), hash(landed_first));
     }
 
     #[test]

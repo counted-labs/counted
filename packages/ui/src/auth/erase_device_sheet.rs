@@ -18,7 +18,7 @@ pub fn EraseDeviceSheet(props: EraseDeviceSheetProps) -> Element {
     let on_close = props.on_close;
     let on_confirm = props.on_confirm;
     let ready = match &props.check {
-        EraseCheck::Ready { at_risk, unconfirmed } => Some(!at_risk.is_empty() || unconfirmed.count > 0),
+        EraseCheck::Ready { at_risk, unconfirmed, securing } => Some(!at_risk.is_empty() || unconfirmed.count > 0 || *securing),
         _ => None,
     };
 
@@ -64,7 +64,12 @@ pub fn EraseDeviceSheet(props: EraseDeviceSheetProps) -> Element {
                                 {tid!("erase-device-unreachable")}
                             }
                         },
-                        EraseCheck::Ready { at_risk, unconfirmed } => rsx! {
+                        EraseCheck::Ready { at_risk, unconfirmed, securing } => rsx! {
+                            if *securing {
+                                div { id: "erase-device-unfinished", role: "alert", class: "alert alert-warning text-sm",
+                                    {tid!("erase-device-unfinished")}
+                                }
+                            }
                             if unconfirmed.count > 0 {
                                 UnconfirmedWarning { unconfirmed: unconfirmed.clone() }
                             }
@@ -147,7 +152,7 @@ mod tests {
     }
 
     fn ready(at_risk: Vec<String>, count: usize, other_account: bool) -> EraseCheck {
-        EraseCheck::Ready { at_risk, unconfirmed: Unconfirmed { count, other_account } }
+        EraseCheck::Ready { at_risk, unconfirmed: Unconfirmed { count, other_account }, securing: false }
     }
 
     #[test]
@@ -165,6 +170,16 @@ mod tests {
 
         let shown = render(ready(vec![], 1, true));
         assert!(shown.iter().any(|t| t.contains("another account")), "{shown:?}");
+    }
+
+    /// Backlog 37.137: while this device shows "Securing...", the erase names what it loses, the only
+    /// key that finishes here.
+    #[test]
+    fn an_unfinished_securing_is_named_and_the_button_says_so() {
+        let shown = render(EraseCheck::Ready { at_risk: vec![], unconfirmed: Unconfirmed::default(), securing: true });
+        assert!(shown.iter().any(|t| t.contains("can no longer finish it")), "{shown:?}");
+        assert!(shown.iter().any(|t| t == "Erase anyway"), "{shown:?}");
+        assert!(!render(ready(vec![], 0, false)).iter().any(|t| t.contains("can no longer finish it")));
     }
 
     #[test]

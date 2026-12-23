@@ -142,6 +142,12 @@ pub fn landed_participants(key: &[u8; 32], served: &[User], batch: &[CreatableUs
     (landed, rest)
 }
 
+/// The entity id `user` is bound to (SPEC 15.9.2): the one its payload seals and the server serves.
+pub fn bound_eid(key: &[u8; 32], user: &User) -> Option<Uuid> {
+    let served = user.eid?;
+    holds(key, &user.payload, Slot::Participant, served).then_some(served)
+}
+
 fn holds(key: &[u8; 32], pair: &EncryptedPair, slot: Slot, eid: Uuid) -> bool {
     decrypt(key, pair).is_ok_and(|plain| entity::read(&plain, slot) == Ok(Some(eid)))
 }
@@ -180,7 +186,11 @@ pub async fn add_rule(key: &[u8; 32], req: CreatableRecurringExpense) -> Result<
     match add_recurring_expense(Json(req)).await {
         Err(e) if is_id_taken_error(&e) => {
             crate::common::project_token::scope(project_id);
-            let served = sync_project_data(project_id, NO_CACHED_VERSION).await?.recurring.unwrap_or_default();
+            let sync = sync_project_data(project_id, NO_CACHED_VERSION, None).await?;
+            if !crate::manifest_read::unjudged_rows_usable(&crate::common::read_from_ls(), project_id, &sync) {
+                return Err(e);
+            }
+            let served = sync.recurring.unwrap_or_default();
             id.and_then(|id| landed_rule(key, &served, id)).ok_or(e)
         }
         sent => sent,
@@ -238,6 +248,18 @@ mod tests {
         let plain = decrypt(&TEST_KEY, &restored.payload).unwrap();
         assert_eq!(entity::read(&plain, Slot::Participant), Ok(Some(eid)));
         assert!(plain.contains(r#""later":{"a":1}"#) && !plain.contains("removed"));
+    }
+
+    #[test]
+    fn a_participant_is_bound_only_to_the_id_it_seals_and_is_served_with() {
+        let created = new_participant(&TEST_KEY, Uuid::nil(), "Ana".into()).unwrap();
+        let eid = created.eid.unwrap();
+        let row = User { eid: Some(eid), ..served(3, &created) };
+        assert_eq!(bound_eid(&TEST_KEY, &row), Some(eid));
+        assert_eq!(bound_eid(&TEST_KEY, &User { eid: Some(Uuid::new_v4()), ..row.clone() }), None, "R4: another clear id");
+        assert_eq!(bound_eid(&TEST_KEY, &User { eid: None, ..row.clone() }), None, "no clear id");
+        assert_eq!(bound_eid(&OTHER_KEY, &row), None);
+        assert_eq!(bound_eid(&TEST_KEY, &User { eid: Some(eid), ..make_user(&TEST_KEY, 3, "Ana") }), None, "created before 3.4.0");
     }
 
     #[test]

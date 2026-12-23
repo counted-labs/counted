@@ -453,6 +453,18 @@ mod tests {
         assert!(crate::auth::account_key::is_account_key_changed(&wrong), "{wrong:?}");
     }
 
+    /// Backlog 0.552 (b2), 37.135: the generation a compromise rotation retired may hold the marked
+    /// wrap of its gap, the old master key under the new password. Undoing to it would bring that
+    /// key back, so no undo is built.
+    #[test]
+    fn a_retired_marked_wrap_is_never_restored() {
+        let (pw, master) = (generate_key(), generate_key());
+        let mut retired = retired_at(2, &pw, &master);
+        retired.amk_wrap = crate::crypto::wrap_amh(&pw, retired.account_id, 1, &master);
+        let refused = undo_request("a@b.c".into(), vec![1; 32], &pw, &retired, None, None).unwrap_err();
+        assert!(crate::auth::account_key::is_account_key_changed(&refused), "{refused:?}");
+    }
+
     #[test]
     fn a_moved_membership_epoch_means_push_not_forget() {
         let account = Account { id: uuid::Uuid::from_u128(1), membership_epoch: 1, ..Default::default() };

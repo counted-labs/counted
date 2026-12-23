@@ -20,9 +20,10 @@ pub fn rotated_from_hash(key: &[u8; 32]) -> String {
     B64.encode(Sha256::new().chain_update(b"counted-rotated-from-v1").chain_update(key).finalize())
 }
 
-/// The new project payload: the old one, field for field, with `H(K1)` at the head of the chain.
-/// The one row a rotation does not re-seal byte for byte.
-pub fn chained_payload(k1: &[u8; 32], plaintext: &str) -> Result<String, String> {
+/// The new project payload: the old one, field for field, with `H(K1)` at the head of the chain,
+/// and the key change's new claim-tag secret in place of the old (backlog 25.18 S5, 25.60 (d)). The one row a
+/// rotation does not re-seal byte for byte.
+pub fn chained_payload(k1: &[u8; 32], plaintext: &str, claim_tag_secret: &[u8; 32]) -> Result<String, String> {
     let mut payload: Value = serde_json::from_str(plaintext).map_err(|e| e.to_string())?;
     let object = payload.as_object_mut().ok_or("project payload is not an object")?;
     let mut chain = vec![Value::String(rotated_from_hash(k1))];
@@ -30,6 +31,7 @@ pub fn chained_payload(k1: &[u8; 32], plaintext: &str) -> Result<String, String>
         chain.extend(earlier.iter().cloned());
     }
     object.insert(ROTATED_FROM.into(), Value::Array(chain));
+    object.insert(shared::CLAIM_TAG_SECRET.into(), Value::String(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(claim_tag_secret)));
     Ok(shared::pad_json(serde_json::to_string(&payload).map_err(|e| e.to_string())?))
 }
 
@@ -258,16 +260,32 @@ mod tests {
     fn a_chained_payload_keeps_every_field_and_prepends_the_old_key() {
         let (k0, k1) = (generate_key(), generate_key());
         let plain = serde_json::json!({"name": "Trip", "currency": "EUR", "futureField": [1, 2], ROTATED_FROM: [rotated_from_hash(&k0)]}).to_string();
-        let chained: Value = serde_json::from_str(&chained_payload(&k1, &plain).unwrap()).unwrap();
+        let chained: Value = serde_json::from_str(&chained_payload(&k1, &plain, &[7; 32]).unwrap()).unwrap();
         assert_eq!(chained["name"], "Trip");
         assert_eq!(chained["futureField"], serde_json::json!([1, 2]));
         assert_eq!(chained[ROTATED_FROM], serde_json::json!([rotated_from_hash(&k1), rotated_from_hash(&k0)]));
     }
 
+    /// Backlog 25.18 S5, 25.60 (d): a key change's payload carries the new claim-tag secret in place
+    /// of the old, every other field kept.
+    #[test]
+    fn a_key_changes_payload_carries_the_new_claim_tag_secret() {
+        let (k1, old, new) = (generate_key(), [0x50u8; 32], [0x6eu8; 32]);
+        let mut payload = shared::ProjectPayload { name: "Trip".into(), currency: "EUR".into(), description: None, status: None, extra: Default::default() };
+        payload.take_claim_tag_secret(Some(old));
+        let plain = serde_json::to_string(&payload).unwrap();
+        let read = |text: String| serde_json::from_str::<shared::ProjectPayload>(text.trim_end()).unwrap();
+
+        let removal = read(chained_payload(&k1, &plain, &new).unwrap());
+
+        assert_eq!((removal.claim_tag_secret(), removal.name.as_str()), (Some(new), "Trip"));
+        assert_eq!(removal.extra[ROTATED_FROM], serde_json::json!([rotated_from_hash(&k1)]));
+    }
+
     #[test]
     fn a_box_is_escrowed_only_over_the_key_it_replaces() {
         let (k1, k2, stranger) = (generate_key(), generate_key(), generate_key());
-        let served = project(&k2, &chained_payload(&k1, r#"{"name":"Trip"}"#).unwrap());
+        let served = project(&k2, &chained_payload(&k1, r#"{"name":"Trip"}"#, &[7; 32]).unwrap());
         assert!(may_escrow(Some(&k1), &k2, &served));
         assert!(may_escrow(Some(&k2), &k2, &served), "the key already held");
         assert!(!may_escrow(None, &k2, &served), "nothing to check it against");
@@ -279,7 +297,7 @@ mod tests {
     #[test]
     fn a_device_switches_only_to_a_key_whose_row_names_the_one_it_holds() {
         let (k1, k2, stranger) = (generate_key(), generate_key(), generate_key());
-        let good = project(&k2, &chained_payload(&k1, r#"{"name":"Trip"}"#).unwrap());
+        let good = project(&k2, &chained_payload(&k1, r#"{"name":"Trip"}"#, &[7; 32]).unwrap());
         assert!(may_switch(&k1, &k2, &good, 0));
         assert!(!may_switch(&stranger, &k2, &good, 0), "a chain missing the held key");
         let unchained = project(&k2, r#"{"name":"Trip"}"#);
@@ -294,9 +312,9 @@ mod tests {
     #[test]
     fn a_switch_only_moves_to_a_longer_chain_than_the_device_has_opened() {
         let (k0, k1, k2, k3) = (generate_key(), generate_key(), generate_key(), generate_key());
-        let epoch1 = chained_payload(&k0, r#"{"name":"Trip"}"#).unwrap();
-        let epoch2 = chained_payload(&k1, &epoch1).unwrap();
-        let epoch3 = chained_payload(&k2, &epoch2).unwrap();
+        let epoch1 = chained_payload(&k0, r#"{"name":"Trip"}"#, &[7; 32]).unwrap();
+        let epoch2 = chained_payload(&k1, &epoch1, &[7; 32]).unwrap();
+        let epoch3 = chained_payload(&k2, &epoch2, &[7; 32]).unwrap();
         let (row1, row2, row3) = (project(&k1, &epoch1), project(&k2, &epoch2), project(&k3, &epoch3));
         assert_eq!((chain_len(&k1, &row1), chain_len(&k2, &row2), chain_len(&k3, &row3)), (1, 2, 3));
         assert_eq!(chain_len(&k0, &project(&k0, r#"{"name":"Trip"}"#)), 0, "an epoch-0 row");

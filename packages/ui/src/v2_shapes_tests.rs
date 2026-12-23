@@ -52,6 +52,7 @@ fn trip() -> Project {
         categories: vec![],
         gains_debit_receiver: None,
         default_shares: vec![(ALICE, 2)],
+        removed: vec![],
         importing: false,
         rotated_from: vec![],
         claim_tag_secret: Some([0x1c; 32]),
@@ -220,12 +221,12 @@ fn the_row_payloads_match_their_known_answers() {
     assert_eq!((unpadded(&written), written.len()), (HISTORY_JSON, 256));
     assert_eq!(read_history(written.as_bytes()), Ok(renamed()));
 
-    for written in [write_expense(&Row::Deleted).unwrap(), write_rule(&Row::Deleted).unwrap()] {
+    for written in [write_expense(&Row::Deleted(vec![])).unwrap(), write_rule(&Row::Deleted(vec![])).unwrap()] {
         assert_eq!(written.as_bytes(), padded(TOMBSTONE_JSON));
     }
-    assert_eq!(read_expense(&padded(TOMBSTONE_JSON)), Ok(Row::Deleted));
-    assert_eq!(read_rule(&padded(TOMBSTONE_JSON)), Ok(Row::Deleted));
-    let alice = Participant { name: "Alice".into(), removed: false, ext: vec![] };
+    assert_eq!(read_expense(&padded(TOMBSTONE_JSON)), Ok(Row::Deleted(vec![])));
+    assert_eq!(read_rule(&padded(TOMBSTONE_JSON)), Ok(Row::Deleted(vec![])));
+    let alice = Participant { name: "Alice".into(), ext: vec![] };
     assert_eq!(write_participant(&alice).unwrap().as_bytes(), padded(r#"{"name":"Alice"}"#));
 }
 
@@ -294,9 +295,11 @@ fn sealed_and_opened(slot: &Slot, under_project_key: bool, plaintext: &[u8]) -> 
 
 fn through_a_pair(slot: &str, json: &str) -> Vec<u8> {
     let ids = [Field::Id(EXPENSE_ID)];
+    let copy_ids = [Field::Id(ALICE), Field::Id(ACCOUNT_C)];
     let (ids, rev): (&[Field], Option<u64>) = match slot {
         "project" => (&[], Some(1)),
         "history" => (&ids, None),
+        "payment-copy" => (&copy_ids, Some(1)),
         _ => (&ids, Some(1)),
     };
     sealed_and_opened(&Slot { name: slot, ids, rev }, true, &padded(json))
@@ -412,10 +415,14 @@ fn an_extension_inside_money_with_flags_2_hides_the_group_from_balances() {
 
 #[test]
 fn a_tombstone_is_terminal_and_only_an_expense_or_a_rule_has_one() {
-    assert_eq!(after_tombstone(3, &[0xa3; 32], 3, None), Ok(()));
-    assert_eq!(after_tombstone(3, &[0xa3; 32], 2, Some(&[0xa2; 32])), Ok(()));
-    assert_eq!(after_tombstone(3, &[0xa3; 32], 4, Some(&[0xb3; 32])), Err(Refused::AfterTombstone));
-    assert_eq!(after_tombstone(3, &[0xa3; 32], 3, Some(&[0xa3; 32])), Err(Refused::AfterTombstone));
+    assert_eq!(after_tombstone("expense", 3, &[0xa3; 32], 3, None), Ok(()));
+    assert_eq!(after_tombstone("expense", 3, &[0xa3; 32], 2, Some(&[0xa2; 32])), Ok(()));
+    assert_eq!(after_tombstone("expense", 3, &[0xa3; 32], 4, Some(&[0xb3; 32])), Err(Refused::AfterTombstone));
+    assert_eq!(after_tombstone("expense", 3, &[0xa3; 32], 3, Some(&[0xa3; 32])), Err(Refused::AfterTombstone));
+    assert_eq!(after_tombstone("rule", 3, &[0xa3; 32], 4, Some(&[0xa3; 32])), Err(Refused::AfterTombstone));
+    for slot in MEMBERSHIP_SLOTS {
+        assert_eq!(after_tombstone(slot, 3, &[0xa3; 32], 4, Some(&[0xa3; 32])), Ok(()), "{slot}");
+    }
 
     let tombstone = through_a_pair("expense", TOMBSTONE_JSON);
     assert_eq!(read_participant(&tombstone), Err(malformed(Malformed::UnknownKey)));
@@ -424,12 +431,47 @@ fn a_tombstone_is_terminal_and_only_an_expense_or_a_rule_has_one() {
     for (json, expected) in [
         (r#"{"deleted":false}"#, Malformed::Type),
         (r#"{"deleted":true,"at":1}"#, Malformed::UnknownKey),
-        (r#"{"deleted":true,"ext":[{"type":1,"flags":0,"value":""}]}"#, Malformed::UnknownKey),
+        (r#"{"ext":[{"type":1,"flags":0,"value":""}],"deleted":true}"#, Malformed::UnknownKey),
     ] {
         assert_eq!(read_expense(&padded(json)), Err(malformed(expected)), "{json}");
         assert_eq!(read_rule(&padded(json)), Err(malformed(expected)), "{json}");
     }
     assert_eq!(read_expense(TOMBSTONE_JSON.as_bytes()), Err(malformed(Malformed::Padding)));
+}
+
+#[test]
+fn a_tombstone_may_end_with_an_ext_of_flags_0_only() {
+    let with_flags = |flags: u8| format!(r#"{{"deleted":true,"ext":[{{"type":7,"flags":{flags},"value":"AQ"}}]}}"#);
+    let kept = String::from_utf8(padded(&with_flags(0))).unwrap();
+    assert_eq!(read_expense(kept.as_bytes()).and_then(|row| write_expense(&row)), Ok(kept.clone()));
+    assert_eq!(read_rule(kept.as_bytes()).and_then(|row| write_rule(&row)), Ok(kept.clone()));
+    assert_eq!(read_expense(kept.as_bytes()), Ok(Row::Deleted(vec![ExtEntry { ty: 7, flags: 0, value: vec![1] }])));
+    for flags in [1, 2] {
+        assert_eq!(write_expense(&Row::Deleted(vec![ExtEntry { ty: 7, flags, value: vec![1] }])), Err(malformed(Malformed::Range)), "flags {flags}");
+        assert_eq!(read_expense(&padded(&with_flags(flags))), Err(malformed(Malformed::Range)), "flags {flags}");
+        assert_eq!(read_rule(&padded(&with_flags(flags))), Err(malformed(Malformed::Range)), "flags {flags}");
+    }
+}
+
+#[test]
+fn the_tombstone_with_an_ext_matches_its_known_answer() {
+    const WITH_EXT: &str = r#"{"deleted":true,"ext":[{"type":1,"flags":0,"value":"AQ"}]}"#;
+    let ext = || vec![ExtEntry { ty: 1, flags: 0, value: vec![1] }];
+    for written in [write_expense(&Row::Deleted(ext())).unwrap(), write_rule(&Row::Deleted(ext())).unwrap()] {
+        assert_eq!((unpadded(&written), written.len(), sha256(written.as_bytes()).as_str()), (WITH_EXT, 256, "af45afebf907970034407fe30e88c5fefaa776acb35abd674657c8004a516a82"));
+    }
+    let sealed = through_a_pair("expense", WITH_EXT);
+    assert_eq!(read_expense(&sealed), Ok(Row::Deleted(ext())));
+    assert_eq!(read_rule(&sealed), Ok(Row::Deleted(ext())));
+    assert_eq!(read_participant(&sealed), Err(malformed(Malformed::UnknownKey)));
+    let first = r#"{"ext":[{"type":1,"flags":0,"value":"AQ"}],"deleted":true}"#;
+    assert_eq!(read_expense(&padded(first)), Err(malformed(Malformed::UnknownKey)));
+    assert_eq!(read_rule(&padded(first)), Err(malformed(Malformed::UnknownKey)));
+    for flags in ["1", "2"] {
+        let refused = through_a_pair("expense", &WITH_EXT.replacen(r#""flags":0"#, &format!(r#""flags":{flags}"#), 1));
+        assert_eq!(read_expense(&refused), Err(malformed(Malformed::Range)), "flags {flags}");
+        assert_eq!(read_rule(&refused), Err(malformed(Malformed::Range)), "flags {flags}");
+    }
 }
 
 #[test]
@@ -527,6 +569,156 @@ fn project_keys_take_their_forms() {
     assert_eq!(write_project(&project).unwrap().as_bytes(), padded(&everything));
     let created = insert(r#""gainsDebitReceiver":"created""#);
     assert_eq!(read(&created).unwrap().gains_debit_receiver, Some(GainsDebitReceiver::Created));
+}
+
+const REMOVED_SET: &str = r#""removed":["00000000-0000-0000-0000-00000000000b","00000000-0000-0000-0000-00000000000d"]"#;
+
+fn with_removed(set: &str) -> String {
+    PROJECT_JSON.replacen(r#","claimTagSecret""#, &format!(r#",{set},"claimTagSecret""#), 1)
+}
+
+#[test]
+fn the_removed_set_is_a_strictly_ascending_list_after_default_shares() {
+    let set = with_removed(REMOVED_SET);
+    let written = read_project(&padded(&set)).and_then(|project| write_project(&project));
+    assert_eq!(written.map(String::into_bytes), Ok(padded(&set)));
+    let b = r#""00000000-0000-0000-0000-00000000000b""#;
+    let d = r#""00000000-0000-0000-0000-00000000000d""#;
+    let project = read_project(&padded(&set)).unwrap();
+    assert_eq!(project.removed, vec![ALICE, BOB]);
+    assert_eq!(PROJECT_GROUPS[9..11], ["defaultShares", "removed"]);
+    let (mut hidden, mut restored) = (trip(), trip());
+    hidden.set_removed(BOB, true);
+    hidden.set_removed(ALICE, true);
+    hidden.set_removed(ALICE, true);
+    assert_eq!(hidden, project);
+    restored.set_removed(BOB, false);
+    assert_eq!(write_project(&restored).unwrap().as_bytes(), padded(PROJECT_JSON));
+    hidden.set_removed(BOB, false);
+    hidden.set_removed(ALICE, false);
+    assert_eq!(hidden, trip());
+    for (json, expected) in [
+        (with_removed(&format!(r#""removed":[{d},{b}]"#)), Malformed::Order),
+        (with_removed(&format!(r#""removed":[{b},{b}]"#)), Malformed::Order),
+        (with_removed(r#""removed":[]"#), Malformed::Empty),
+        (with_removed(r#""removed":["00000000-0000-0000-0000-00000000000B"]"#), Malformed::Form),
+        (with_removed(r#""removed":true"#), Malformed::Type),
+        (PROJECT_JSON.replacen(r#""defaultShares""#, &format!(r#"{REMOVED_SET},"defaultShares""#), 1), Malformed::KeyOrder),
+    ] {
+        assert_eq!(read_project(&padded(&json)), Err(malformed(expected)), "{json}");
+    }
+}
+
+#[test]
+fn a_v1_removed_moves_into_the_project_payloads_set() {
+    let v1 = |json: &str| serde_json::from_str::<shared::UserPayload>(json).unwrap();
+    let rows = [
+        (BOB, v1(r#"{"name":"Bob","removed":true,"eid":"00000000-0000-0000-0000-00000000000d","slot":"participant","later":1}"#)),
+        (Uuid::from_u128(0xe), v1(r#"{"name":"Erin"}"#)),
+        (ALICE, v1(r#"{"name":"Alice","removed":true}"#)),
+    ];
+    let (participants, removed) = convert_participants(&rows);
+    assert_eq!(removed, vec![ALICE, BOB]);
+    let written: Vec<(Uuid, Vec<u8>)> = participants.iter().map(|(eid, participant)| (*eid, write_participant(participant).unwrap().into_bytes())).collect();
+    let expected = vec![(BOB, padded(r#"{"name":"Bob"}"#)), (Uuid::from_u128(0xe), padded(r#"{"name":"Erin"}"#)), (ALICE, padded(r#"{"name":"Alice"}"#))];
+    assert_eq!(written, expected);
+
+    let project = Project { removed, ..trip() };
+    let written = write_project(&project).unwrap();
+    assert_eq!((unpadded(&written), written.len(), sha256(written.as_bytes()).as_str()), (with_removed(REMOVED_SET).as_str(), 512, "16a306abf6efb8e17ce9e432535df9a0b72f2b0897ad81428444a76765913de4"));
+    assert_eq!(convert_participants(&rows[1..2]).1, Vec::<Uuid>::new());
+    assert_eq!(write_project(&Project { removed: convert_participants(&rows[1..2]).1, ..trip() }).unwrap().as_bytes(), padded(PROJECT_JSON));
+}
+
+const COPY_JSON: &str = r#"{"methods":[{"kind":"iban","value":"FR7630006000011234567890189","label":"Main"},{"kind":"paypal","value":"alice@example.org"}],"sourceRev":3}"#;
+
+fn v1_method(kind: &str, value: &str, label: Option<&str>, shared: bool) -> shared::PaymentMethod {
+    shared::PaymentMethod { kind: kind.into(), value: value.into(), label: label.map(str::to_string), shared }
+}
+
+fn alice_copy() -> PaymentCopy {
+    let method = |kind: &str, value: &str, label: Option<&str>| PaymentMethod { kind: kind.into(), value: value.into(), label: label.map(str::to_string), ext: vec![] };
+    PaymentCopy { methods: vec![method("iban", "FR7630006000011234567890189", Some("Main")), method("paypal", "alice@example.org", None)], source_rev: 3, ext: vec![] }
+}
+
+#[test]
+fn a_payment_copy_names_its_source_rev_and_carries_no_shared_flag() {
+    let written = write_payment_copy(&Row::Live(alice_copy())).unwrap();
+    assert_eq!((unpadded(&written), written.len(), sha256(written.as_bytes()).as_str()), (COPY_JSON, 256, "c6025edec06969a498ef7dde433511b37f7960bfccede2fa07408401fc6a0a09"));
+    assert_eq!(read_payment_copy(&through_a_pair("payment-copy", COPY_JSON)), Ok(Row::Live(alice_copy())));
+    let account = shared::PaymentMethods {
+        methods: vec![
+            v1_method("iban", "FR7630006000011234567890189", Some("Main"), true),
+            v1_method("iban", "FR7610107001011234567890129", Some("Savings"), false),
+            v1_method("paypal", "alice@example.org", Some(""), true),
+        ],
+    };
+    for over_live in [false, true] {
+        assert_eq!(derive_payment_copy(&account, 3, over_live), Some(Row::Live(alice_copy())));
+    }
+    let unshared = shared::PaymentMethods { methods: vec![v1_method("iban", "FR7610107001011234567890129", None, false)] };
+    assert_eq!(derive_payment_copy(&unshared, 4, true), Some(Row::Deleted(vec![])));
+    assert_eq!(derive_payment_copy(&unshared, 4, false), None, "no tombstone for a project that holds no live copy");
+    assert_eq!(clear_source_rev(&Row::Live(alice_copy())), Some(3));
+    assert_eq!(clear_source_rev(&Row::Deleted(vec![])), None);
+
+    let with = |from: &str, to: &str| COPY_JSON.replacen(from, to, 1);
+    let rev = |n: u64| with(r#""sourceRev":3"#, &format!(r#""sourceRev":{n}"#));
+    for n in [1, MAX_JSON_INT] {
+        assert_eq!(read_payment_copy(&padded(&rev(n))).map(|row| clear_source_rev(&row)), Ok(Some(n)), "{n}");
+    }
+    for (json, expected) in [
+        (rev(0), Malformed::Range),
+        (rev(MAX_JSON_INT + 1), Malformed::Range),
+        (with(r#","sourceRev":3"#, ""), Malformed::MissingKey),
+        (with(r#""label":"Main""#, r#""label":"Main","shared":true"#), Malformed::UnknownKey),
+        (with(r#""label":"Main""#, r#""label":"""#), Malformed::Empty),
+        (with(r#""sourceRev":3"#, r#""sourceRev":3,"rev":3"#), Malformed::UnknownKey),
+        (with(r#""sourceRev":3"#, r#""sourceRev":"3""#), Malformed::Type),
+        (r#"{"deleted":true,"sourceRev":3}"#.to_string(), Malformed::UnknownKey),
+    ] {
+        assert_eq!(read_payment_copy(&padded(&json)), Err(malformed(expected)), "{json}");
+    }
+    let empty = r#"{"methods":[],"sourceRev":1}"#;
+    assert_eq!(read_payment_copy(&padded(empty)).and_then(|row| write_payment_copy(&row)).map(String::into_bytes), Ok(padded(empty)));
+    assert_eq!(read_payment_copy(&through_a_pair("payment-copy", TOMBSTONE_JSON)), Ok(Row::Deleted(vec![])));
+    assert_eq!(write_payment_copy(&Row::Deleted(vec![])).map(String::into_bytes), Ok(padded(TOMBSTONE_JSON)));
+}
+
+#[test]
+fn a_payment_copy_is_padded_within_the_cap() {
+    assert_eq!(PAYMENT_COPY_LARGEST, 24_560);
+    let long = |len: usize| PaymentCopy { methods: vec![PaymentMethod { kind: "other".into(), value: "x".repeat(len), label: Some("Big".into()), ext: vec![] }], ..alice_copy() };
+    let overhead = write_payment_copy(&Row::Live(long(0))).unwrap().trim_end().len();
+    for (json_len, padded_len) in [(256, 256), (257, 512), (16_384, 16_384), (16_385, 24_560), (24_560, 24_560), (24_561, 24_561)] {
+        let copy = long(json_len - overhead);
+        let written = write_payment_copy(&Row::Live(copy.clone())).unwrap();
+        assert_eq!((written.trim_end().len(), written.len()), (json_len, padded_len));
+        assert_eq!(read_payment_copy(written.as_bytes()), Ok(Row::Live(copy)));
+        let json = written.trim_end();
+        for wrong in [json_len.max(256).next_power_of_two(), padded_len + 1, padded_len - 1] {
+            if wrong != padded_len && wrong >= json_len {
+                let bytes = format!("{json}{}", " ".repeat(wrong - json_len));
+                assert_eq!(read_payment_copy(bytes.as_bytes()), Err(malformed(Malformed::Padding)), "{json_len} at {wrong}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_participant_carries_no_removed_key() {
+    for (json, expected) in [
+        (r#"{"name":"Alice","removed":true}"#, Malformed::UnknownKey),
+        (r#"{"removed":true,"name":"Alice"}"#, Malformed::UnknownKey),
+        (r#"{"name":"Alice","ext":[{"type":7,"flags":0,"value":"AQ"}],"removed":true}"#, Malformed::UnknownKey),
+        (r#"{"name":"Alice","eid":"00000000-0000-0000-0000-00000000000b"}"#, Malformed::UnknownKey),
+        (r#"{"ext":[{"type":7,"flags":0,"value":"AQ"}],"name":"Alice"}"#, Malformed::KeyOrder),
+        (r#"{"ext":[{"type":7,"flags":0,"value":"AQ"}]}"#, Malformed::MissingKey),
+    ] {
+        assert_eq!(read_participant(&padded(json)), Err(malformed(expected)), "{json}");
+    }
+    let with_ext = r#"{"name":"Alice","ext":[{"type":7,"flags":0,"value":"AQ"}]}"#;
+    assert_eq!(read_participant(&padded(with_ext)).and_then(|participant| write_participant(&participant)).map(String::into_bytes), Ok(padded(with_ext)));
 }
 
 #[test]
@@ -911,6 +1103,7 @@ fn arb_project() -> impl Strategy<Value = Project> {
         prop::collection::vec(arb_category(), 0..4),
         prop::option::of(prop_oneof![Just(GainsDebitReceiver::Created), Just(GainsDebitReceiver::True)]),
         prop::collection::btree_map(arb_id(), 2..=99u8, 0..3),
+        prop::collection::btree_set(arb_id(), 0..3),
         any::<bool>(),
         prop::collection::vec(any::<[u8; 32]>(), 0..3),
         prop::option::of(any::<[u8; 32]>()),
@@ -919,7 +1112,7 @@ fn arb_project() -> impl Strategy<Value = Project> {
     (first, second).prop_map(
         |(
             (name, description, name_ext, currency, status, emoji, personal, budgets),
-            (budgets_custom, categories, gains_debit_receiver, default_shares, importing, rotated_from, claim_tag_secret, ext),
+            (budgets_custom, categories, gains_debit_receiver, default_shares, removed, importing, rotated_from, claim_tag_secret, ext),
         )| Project {
             name,
             description,
@@ -933,6 +1126,7 @@ fn arb_project() -> impl Strategy<Value = Project> {
             categories,
             gains_debit_receiver,
             default_shares: default_shares.into_iter().collect(),
+            removed: removed.into_iter().collect(),
             importing,
             rotated_from,
             claim_tag_secret,
@@ -949,7 +1143,7 @@ fn arb_history() -> impl Strategy<Value = History> {
         arb_id().prop_map(Described::Rule),
     ];
     let target = (row, prop::option::of(1..=MAX_JSON_INT), arb_ext()).prop_map(|(row, rev, ext)| Target { row, rev, ext });
-    let action = (target, 0..3u8, prop::collection::vec(any::<bool>(), 14)).prop_map(|(target, kind, picks)| {
+    let action = (target, 0..3u8, prop::collection::vec(any::<bool>(), PROJECT_GROUPS.len())).prop_map(|(target, kind, picks)| {
         let groups = target.row.groups();
         let mut changed: Vec<String> = groups.iter().zip(&picks).filter(|(_, pick)| **pick).map(|(group, _)| group.to_string()).collect();
         if changed.is_empty() {
@@ -1013,10 +1207,24 @@ proptest! {
     }
 
     #[test]
-    fn a_written_participant_reads_back(name in arb_text(), removed in any::<bool>(), ext in arb_ext()) {
-        let participant = Participant { name, removed, ext };
+    fn a_written_participant_reads_back(name in arb_text(), ext in arb_ext()) {
+        let participant = Participant { name, ext };
         let written = write_participant(&participant).unwrap();
         prop_assert_eq!(read_participant(written.as_bytes()), Ok(participant));
+    }
+
+    #[test]
+    fn a_written_payment_copy_reads_back(
+        methods in prop::collection::vec((arb_text(), arb_text(), prop::option::of(arb_filled()), arb_ext()), 0..4),
+        source_rev in SOURCE_REVS,
+        ext in arb_ext(),
+        edits in arb_edits(),
+    ) {
+        let methods = methods.into_iter().map(|(kind, value, label, ext)| PaymentMethod { kind, value, label, ext }).collect();
+        let copy = Row::Live(PaymentCopy { methods, source_rev, ext });
+        let written = write_payment_copy(&copy).unwrap();
+        prop_assert_eq!(read_payment_copy(written.as_bytes()), Ok(copy));
+        one_encoding(&mutated(written.into_bytes(), &edits), read_payment_copy, write_payment_copy)?;
     }
 
     #[test]

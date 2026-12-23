@@ -1,12 +1,12 @@
 use api::friends::invitations_controller::get_sent_invitations;
 use dioxus::prelude::*;
 use crate::tid;
-use shared::{Account, EditableProject, HistoryAction, HistoryEntity, HistoryPayload, ProjectDto, ProjectPayload, User, UserPayload};
-use crate::entity_ids::{add_participants, decrypt_row, new_participants, sealed_history_once, DrawnIds};
+use shared::{Account, EditableProject, HistoryAction, HistoryEntity, HistoryPayload, ProjectDto, ProjectPayload, User};
+use crate::entity_ids::{add_participants, new_participants, sealed_history_once, DrawnIds};
 use uuid::Uuid;
 
 use crate::common::{
-    error_message, haptic, identity_locked, project_initial, update_ls, update_project_fresh, enqueue, Queue,
+    error_message, haptic, identity_locked, emoji_choice_label, tile_text, update_ls, update_project_fresh, enqueue, Queue,
     Avatar, DiscardConfirm, EmojiGrid, Flash, Haptic, SheetBar, SheetFooter, SHEET_TITLE, InviteRetry, LocalStorageState, ProjectEdit, ProjectKey, ProjectTile,
     QueuedOp, SizeClass,
 };
@@ -16,11 +16,13 @@ use std::collections::HashSet;
 use crate::crypto::{decrypt_json, encrypt_json, encrypt_padded_json};
 use crate::decrypted::{decrypt_user, DecryptedUser};
 use crate::ids::{Directory, ParticipantId};
-use crate::friends::friends_service::{invite_each, sender, Invitee};
+use crate::friends::friends_service::{invite_each, sender};
+use crate::friends::invite_participant::sent_row;
 use crate::icons::{CloseIcon, LockIcon, MoreIcon, UserPlusIcon, ICON_INLINE};
-use crate::participants::participants_service::{invite_count, same_name, DraftParticipant};
+use crate::participants::participants_service::{invite_count, DraftParticipant};
 use crate::participants::{use_friend_list, ParticipantsEditor};
 use crate::participants::participants_service::initial;
+use crate::participants::participant_add::{invitees, touch};
 use crate::participants::participant_write::{placement, reloaded, save_participants, Change, Saved};
 use crate::expenses::hooks::use_project_store::ProjectStore;
 use crate::expenses::group_security::{
@@ -286,16 +288,7 @@ pub fn EditProjectModal(props: EditProjectModalProps) -> Element {
                         ProjectWrite::Lay(change) => Some(edited_project_payload(&key, stored, change)?),
                         _ => None,
                     };
-                    Ok(EditableProject {
-                        claim_secret_hash: None,
-                        id: project_id,
-                        payload,
-                        status: None,
-                        history: history.clone(),
-                        expected_iv: None,
-                        notify_closed: false,
-                        expected_rev: None,
-                    })
+                    Ok(EditableProject { payload, ..touch(project_id, history.clone()) })
                 };
                 match update_project_fresh(project_id, edit).await {
                     Ok(landed) => saved.set(saved_now.after(&write, landed)),
@@ -339,21 +332,7 @@ pub fn EditProjectModal(props: EditProjectModalProps) -> Element {
 
             // Sent before the removals, which can fail and keep the modal open: the new
             // participants already exist, so their invitations must not wait on a re-submit.
-            let invitees: Vec<Invitee> = current_new
-                .iter()
-                .filter_map(|d| {
-                    let friend = d.friend.clone()?;
-                    let user_id = created_users
-                        .iter()
-                        .find(|u| {
-                            decrypt_row::<UserPayload>(&key, &u.payload)
-                                .map(|p| same_name(&p.name, &d.name))
-                                .unwrap_or(false)
-                        })
-                        .map(|u| u.id);
-                    Some(Invitee { friend, user_id })
-                })
-                .collect();
+            let invitees = invitees(&key, &current_new, &created_users);
             if !invitees.is_empty() {
                 let from = account.as_ref().zip(account_key).and_then(|(a, ak)| sender(a, &ak, &ls_ctx.peek()));
                 let unsent = invite_each(project_id, &invitees, from, &key).await;
@@ -399,16 +378,15 @@ pub fn EditProjectModal(props: EditProjectModalProps) -> Element {
     let others: Vec<DecryptedUser> =
         existing_users().into_iter().filter(|u| Some(u.id) != my_participant).collect();
     let saved_names: Vec<String> = existing_users().iter().map(|u| u.name.clone()).collect();
-    let sent_list = sent.read().clone().unwrap_or_default();
+    let marked = use_memo(move || -> Vec<(i32, Uuid)> {
+        let (Some(k), Some(sent)) = (key_ctx(), sent.read().clone()) else { return Vec::new() };
+        let master = account_key_ctx();
+        let users = served_users.read();
+        sent.iter().filter_map(|s| Some((sent_row(s, master.as_ref(), project_id, &k, &users)?, s.to_account_id))).collect()
+    });
     let invited_email = |user_id: ParticipantId| -> Option<Option<String>> {
-        let s = sent_list.iter().find(|s| directory.participant(s.user_id) == user_id)?;
-        Some(
-            friend_list
-                .friends
-                .iter()
-                .find(|f| f.account_id == s.to_account_id)
-                .map(|f| f.email.clone()),
-        )
+        let (_, to) = marked.read().iter().find(|(row, _)| directory.participant(*row) == user_id).copied()?;
+        Some(friend_list.friends.iter().find(|f| f.account_id == to).map(|f| f.email.clone()))
     };
     let invites = invite_count(&drafts.read());
     let other_count = others.len() + drafts.read().len();
@@ -417,7 +395,6 @@ pub fn EditProjectModal(props: EditProjectModalProps) -> Element {
     let stored_admin = ls_ctx.read().projects.iter().any(|p| p.project_id == project_id && p.admin);
     let i_am_admin =
         roles_shown && auth_ctx.read().is_some() && !stepped_down() && me_admin(stored_admin, &props.users, my_id);
-    let admin_count = existing_users().iter().filter(|u| u.claimed && u.admin).count();
     let mut hide = move |user_id: ParticipantId| {
         let gone = existing_users.read().iter().find(|u| u.id == user_id).cloned();
         existing_users.write().retain(|u| u.id != user_id);
@@ -516,7 +493,7 @@ pub fn EditProjectModal(props: EditProjectModalProps) -> Element {
                                     id: "edit-project-emoji",
                                     r#type: "button",
                                     class: if emoji_open() { "size-11 flex items-center justify-center rounded-2xl ring-2 ring-primary" } else { "size-11 flex items-center justify-center rounded-2xl" },
-                                    aria_label: format!("{}, {}", tid!("emoji-picker-label"), emoji().unwrap_or_else(|| tid!("emoji-none"))),
+                                    aria_label: format!("{}, {}", tid!("emoji-picker-label"), emoji_choice_label(&name(), emoji().as_deref())),
                                     aria_expanded: emoji_open(),
                                     aria_controls: "edit-project-emoji-grid",
                                     onclick: move |_| {
@@ -547,7 +524,7 @@ pub fn EditProjectModal(props: EditProjectModalProps) -> Element {
                             EmojiGrid {
                                 id: "edit-project-emoji-grid",
                                 selected: emoji(),
-                                none_preview: Some(project_initial(&name())),
+                                none_preview: Some(tile_text(&name(), None).0),
                                 onpick: move |picked| {
                                     emoji.set(picked);
                                     emoji_open.set(false);
@@ -680,9 +657,6 @@ pub fn EditProjectModal(props: EditProjectModalProps) -> Element {
                         div { class: "flex items-center justify-between",
                             h4 { class: "text-xs font-bold uppercase tracking-wide text-base-content/70", {tid!("participants-others")} }
                             span { class: "flex items-center gap-1.5",
-                                if roles_shown && admin_count > 0 {
-                                    span { id: "edit-project-admin-count", class: "badge badge-soft badge-primary badge-sm", {tid!("edit-project-admins", count: admin_count)} }
-                                }
                                 span { class: "badge badge-ghost badge-sm", "{other_count}" }
                             }
                         }
@@ -756,6 +730,7 @@ pub fn EditProjectModal(props: EditProjectModalProps) -> Element {
                             signed_in: friend_list.signed_in,
                             id_prefix: "edit-project",
                             mark_new: true,
+                            present: member_friends.friend_accounts().into_iter().chain(marked.read().iter().map(|(_, to)| *to)).collect(),
                         }
                     }
 

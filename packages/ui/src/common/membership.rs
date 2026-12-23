@@ -8,19 +8,20 @@
 //! See docs/project-membership.md.
 
 use api::account_projects::account_projects_controller::upsert_account_project;
-use api::projects::projects_controller::{get_project, join_project, leave_project};
+use api::projects::projects_controller::{get_project, leave_project};
 use dioxus::fullstack::Json;
 use dioxus::prelude::*;
-use shared::{Account, JoinProject, LeaveProject, ProjectDto, UpsertAccountProject};
+use shared::claim_tag::Bytes32;
+use shared::{Account, LeaveProject, ProjectDto, UpsertAccountProject};
 use uuid::Uuid;
 
 use super::error_utils::{
-    error_message, is_claim_proof_error, is_identity_taken_error, is_participant_gone_error,
+    error_message, is_claim_proof_error, is_identity_restaged_error, is_identity_taken_error, is_participant_gone_error,
     is_project_gone_error,
 };
 use super::local_storage::{
-    cached_project_row, clear_user_id, key_of, read_from_ls, remove_project, set_anon_member_id,
-    update_ls, update_ls_if_changed, upsert_project, upsert_project_key, LocalStorageState,
+    cached_project_row, clear_user_id, key_of, read_from_ls, remove_project, update_ls,
+    update_ls_if_changed, upsert_project, upsert_project_key, LocalStorageState,
 };
 use crate::crypto::{claim_label, claim_token, key_to_fragment, wrap_key, WrapUse};
 use crate::decrypted::{decrypt_project, DecryptedUser};
@@ -280,7 +281,7 @@ pub async fn ensure_membership(
 ) -> ClaimOutcome {
     // Without an account the identity lives only in localStorage: nothing for the server to refuse.
     let Some(account) = account else {
-        ensure_anonymous_membership(ls_ctx, project_id).await;
+        super::member_rotation::on_sync(ls_ctx, project_id).await;
         return ClaimOutcome::Ok;
     };
 
@@ -295,47 +296,73 @@ pub async fn ensure_membership(
         (Some(ak), Some(pk)) => (wrap_key(&ak, WrapUse::Escrow(project_id), &pk), claim_label(&account, &ak, &pk)),
         _ => (None, None),
     };
-    let result = upsert_account_project(Json(UpsertAccountProject {
-        claim_tag: None,
-        project_id,
-        user_id,
-        key,
-        claim_label: label,
-        // Sent with or without a claim: it also seeds the verifier of a project that predates it.
-        claim_token: project_key.map(|pk| claim_token(&pk).to_vec()),
-        amk_epoch: crate::auth::account_key::held_amk_epoch(),
-    }))
-    .await;
-    crate::auth::account_key::note(&result);
+    // §2.6 and §3: every open repairs the claim's tag, written beside the `user_id` it is computed from.
+    let tag = user_id.and_then(|row| entry.and_then(|e| super::claim_tags::own_claim_tag(e, row)));
+    let send = |claim_tag| {
+        let write = UpsertAccountProject {
+            claim_tag,
+            project_id,
+            user_id,
+            key: key.clone(),
+            claim_label: label.clone(),
+            // Sent with or without a claim: it also seeds the verifier of a project that predates it.
+            claim_token: project_key.map(|pk| claim_token(&pk).to_vec()),
+            amk_epoch: crate::auth::account_key::held_amk_epoch(),
+        };
+        async move {
+            let result = upsert_account_project(Json(write)).await;
+            crate::auth::account_key::note(&result);
+            result
+        }
+    };
 
-    match result {
-        Err(e) if is_identity_taken_error(&e) => {
-            update_ls(ls_ctx, |state| clear_user_id(state, project_id));
-            ClaimOutcome::IdentityTaken
+    let outcome = claim_with_tag(send, tag).await;
+    if matches!(outcome, ClaimOutcome::IdentityTaken | ClaimOutcome::ParticipantGone) {
+        update_ls(ls_ctx, |state| clear_user_id(state, project_id));
+    }
+    outcome
+}
+
+/// Backlog 25.18 S4: the claims a sync showed still held by `user_id` alone go up as tags. Best
+/// effort: a refusal changes nothing, and the next sync shows what landed or sends it again.
+pub async fn convert_legacy_claims(convert: Option<shared::ConvertLegacyClaims>) {
+    if let Some(convert) = convert.and_then(super::claim_tags::unsent) {
+        if api::account_projects::account_projects_controller::convert_legacy_claims(Json(convert.clone())).await.is_err() {
+            super::claim_tags::unsend(&convert);
         }
-        Err(e) if is_participant_gone_error(&e) => {
-            update_ls(ls_ctx, |state| clear_user_id(state, project_id));
-            ClaimOutcome::ParticipantGone
-        }
-        Err(e) if is_claim_proof_error(&e) => ClaimOutcome::ProofRejected,
-        _ => ClaimOutcome::Ok,
     }
 }
 
-async fn ensure_anonymous_membership(ls_ctx: Signal<LocalStorageState>, project_id: Uuid) {
-    if read_from_ls()
-        .projects
-        .iter()
-        .any(|p| p.project_id == project_id && p.anon_member_id.is_some())
-    {
-        return;
+/// The claim write with its tag; refused over the tag alone, it goes again without it, so the
+/// escrow and the label land and the identity stays (§2.6, 25.39 (a), review of S2 High A (c)): a
+/// `user_id` the server takes again is this account's own, whoever holds the tag.
+pub async fn write_claim<F, Fut>(send: F, tag: Option<Bytes32>) -> Result<(), ServerFnError>
+where
+    F: Fn(Option<Bytes32>) -> Fut,
+    Fut: std::future::Future<Output = Result<(), ServerFnError>>,
+{
+    let first = send(tag).await;
+    let over_the_tag = |e: &ServerFnError| is_identity_restaged_error(e) || is_identity_taken_error(e);
+    match first {
+        Err(e) if tag.is_some() && over_the_tag(&e) => send(None).await,
+        first => first,
     }
-    // Persist only once the server has the id: the other order leaves a membership the server
-    // never recorded, so leaving would delete nothing and the project could never be cleaned up.
-    let member_id = Uuid::new_v4();
-    crate::common::project_token::scope(project_id);
-    if join_project(Json(JoinProject { project_id, member_id })).await.is_ok() {
-        update_ls(ls_ctx, |state| set_anon_member_id(state, project_id, member_id));
+}
+
+async fn claim_with_tag<F, Fut>(send: F, tag: Option<Bytes32>) -> ClaimOutcome
+where
+    F: Fn(Option<Bytes32>) -> Fut,
+    Fut: std::future::Future<Output = Result<(), ServerFnError>>,
+{
+    outcome(&write_claim(send, tag).await)
+}
+
+fn outcome(result: &Result<(), ServerFnError>) -> ClaimOutcome {
+    match result {
+        Err(e) if is_identity_taken_error(e) => ClaimOutcome::IdentityTaken,
+        Err(e) if is_participant_gone_error(e) => ClaimOutcome::ParticipantGone,
+        Err(e) if is_claim_proof_error(e) => ClaimOutcome::ProofRejected,
+        _ => ClaimOutcome::Ok,
     }
 }
 
@@ -355,25 +382,51 @@ pub async fn leave_project_and_forget(
     pending_ops: Signal<super::Queue>,
     project_id: Uuid,
 ) -> Result<(), String> {
-    let member_id = read_from_ls()
-        .projects
-        .iter()
-        .find(|p| p.project_id == project_id)
-        .and_then(|p| p.anon_member_id);
-
-    crate::common::project_token::scope(project_id);
-    match leave_project(Json(LeaveProject { project_id, member_id })).await {
-        Ok(()) => {}
-        // Already gone - someone else was the last one out. Nothing to leave, so treat it as a
-        // success and let the local entry go, otherwise a dangling project would be unremovable.
-        Err(e) if is_project_gone_error(&e) => {}
-        Err(e) => return Err(error_message(&e)),
+    let state = read_from_ls();
+    let member_only = member_only(&state, super::member_rotation::signed_out());
+    let mut left: Vec<Uuid> = Vec::new();
+    let mut leaves = first_leaves(&state, project_id, member_only);
+    // Twice at most: a rotation join answered meanwhile may have recorded an id the first round did
+    // not name, and nothing would leave with it once the entry is forgotten.
+    for _ in 0..2 {
+        for leave in leaves {
+            left.extend(leave.member_id);
+            crate::common::project_token::scope(project_id);
+            match leave_project(Json(leave)).await {
+                Ok(()) => {}
+                // Already gone - someone else was the last one out. Nothing to leave, so treat it as a
+                // success and let the local entry go, otherwise a dangling project would be unremovable.
+                Err(e) if is_project_gone_error(&e) => {}
+                Err(e) => return Err(error_message(&e)),
+            }
+        }
+        let now = read_from_ls();
+        let held = now.projects.iter().find(|p| p.project_id == project_id).map(|p| [p.anon_member_id, p.member_rotation.pending()]);
+        leaves = held.into_iter().flatten().flatten().filter(|id| !left.contains(id)).map(|id| LeaveProject { project_id, member_id: Some(id), handle: None, member_only }).collect();
+        if leaves.is_empty() {
+            break;
+        }
     }
 
     update_ls(ls_ctx, |state| remove_project(state, project_id));
     super::offline_queue::forget_project(pending_ops, project_id);
 
     Ok(())
+}
+
+/// Known signed out, by `me()` and by the store, a leave removes only the anonymous membership it
+/// names: a session cookie this tab never saw would otherwise end that account's membership too (0.738).
+fn member_only(state: &LocalStorageState, signed_out: bool) -> bool {
+    signed_out && state.account_key.is_none()
+}
+
+fn first_leaves(state: &LocalStorageState, project_id: Uuid, member_only: bool) -> Vec<LeaveProject> {
+    let entry = state.projects.iter().find(|p| p.project_id == project_id);
+    let member_id = entry.and_then(|p| p.anon_member_id);
+    let handle = entry.and_then(|p| p.reminder_handle.as_ref()).map(|h| h.row());
+    // A rotation's other id goes first: once the entry is forgotten nothing could leave with it.
+    let rotating = entry.and_then(|p| p.member_rotation.pending()).map(|id| LeaveProject { project_id, member_id: Some(id), handle: None, member_only });
+    rotating.into_iter().chain([LeaveProject { project_id, member_id, handle, member_only }]).collect()
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -468,6 +521,26 @@ mod tests {
         assert_eq!(adoption(Some(WRONG), &SERVERS, false, Some(&project_under(&GOOD)), Some(&project_under(&SERVERS))), Adoption::Keep);
     }
 
+    #[test]
+    fn a_leave_made_signed_out_names_only_its_anonymous_memberships() {
+        let (project_id, old, new) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        let entry = crate::common::LocalStorageProject {
+            project_id,
+            anon_member_id: Some(new),
+            member_rotation: crate::common::member_rotation::MemberRotation::Leaving { old, after: 0 },
+            ..Default::default()
+        };
+        let mut state = LocalStorageState { projects: vec![entry], ..Default::default() };
+        assert!(member_only(&state, true));
+        let leaves = first_leaves(&state, project_id, member_only(&state, true));
+        assert_eq!(leaves.iter().map(|l| (l.member_id, l.member_only)).collect::<Vec<_>>(), vec![(Some(old), true), (Some(new), true)]);
+
+        assert!(!member_only(&state, false));
+        state.account_key = Some("key".into());
+        assert!(!member_only(&state, true));
+        assert!(first_leaves(&state, project_id, member_only(&state, true)).iter().all(|l| !l.member_only));
+    }
+
     fn holding(key: &[u8; 32], opened: bool) -> (LocalStorageState, KeyOffer) {
         let project_id = Uuid::new_v4();
         let entry = crate::common::LocalStorageProject {
@@ -555,6 +628,62 @@ mod tests {
         assert!(declined_since(declined, 3).is_none());
         assert!(declined_since(declined, 4).is_none());
         assert!(declined_since(None, 0).is_none());
+    }
+
+    fn refused(message: &str) -> ServerFnError {
+        ServerFnError::ServerError { message: message.into(), code: 409, details: None }
+    }
+
+    type Sent = std::rc::Rc<std::cell::RefCell<Vec<Option<Bytes32>>>>;
+
+    /// Each answer in turn, and the tag each write named.
+    fn answering(answers: Vec<Result<(), ServerFnError>>) -> (impl Fn(Option<Bytes32>) -> std::future::Ready<Result<(), ServerFnError>>, Sent) {
+
+        let sent = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let answers = std::cell::RefCell::new(std::collections::VecDeque::from(answers));
+        let log = sent.clone();
+        (move |tag| {
+            log.borrow_mut().push(tag);
+            std::future::ready(answers.borrow_mut().pop_front().expect("no more answers"))
+        }, sent)
+    }
+
+    fn settle(send: impl Fn(Option<Bytes32>) -> std::future::Ready<Result<(), ServerFnError>>, tag: Option<Bytes32>) -> ClaimOutcome {
+        use std::future::Future;
+        match std::pin::pin!(claim_with_tag(send, tag)).poll(&mut std::task::Context::from_waker(std::task::Waker::noop())) {
+            std::task::Poll::Ready(outcome) => outcome,
+            std::task::Poll::Pending => panic!("the fake answers at once"),
+        }
+    }
+
+    /// 25.39 (a): a tag another account holds restaged keeps the identity, and the membership goes up
+    /// without the tag so its escrow lands; the next sync retries.
+    #[test]
+    fn a_restaged_tag_keeps_the_identity_and_lands_the_rest() {
+        let tag = Some(Bytes32([1; 32]));
+        let (send, sent) = answering(vec![Err(refused(shared::errors::IDENTITY_RESTAGED)), Ok(())]);
+        assert_eq!(settle(send, tag), ClaimOutcome::Ok);
+        assert_eq!(*sent.borrow(), vec![tag, None]);
+    }
+
+    /// Review of S2 High A (c), 25.29: a tag another account holds as its own while this account
+    /// holds the participant by `user_id` keeps the identity; only a refusal of the `user_id` itself
+    /// drops it.
+    #[test]
+    fn identity_taken_on_the_tag_alone_keeps_the_identity() {
+        let tag = Some(Bytes32([1; 32]));
+        let (send, sent) = answering(vec![Err(refused(shared::errors::IDENTITY_TAKEN)), Ok(())]);
+        assert_eq!(settle(send, tag), ClaimOutcome::Ok);
+        assert_eq!(*sent.borrow(), vec![tag, None]);
+
+        let (send, _) = answering(vec![Err(refused(shared::errors::IDENTITY_TAKEN)), Err(refused(shared::errors::IDENTITY_TAKEN))]);
+        assert_eq!(settle(send, tag), ClaimOutcome::IdentityTaken);
+        let (send, sent) = answering(vec![Err(refused(shared::errors::IDENTITY_TAKEN))]);
+        assert_eq!(settle(send, None), ClaimOutcome::IdentityTaken);
+        assert_eq!(sent.borrow().len(), 1);
+        let (send, sent) = answering(vec![Ok(())]);
+        assert_eq!(settle(send, tag), ClaimOutcome::Ok);
+        assert_eq!(*sent.borrow(), vec![tag]);
     }
 
     fn user(id: i32, claimed: bool) -> DecryptedUser {

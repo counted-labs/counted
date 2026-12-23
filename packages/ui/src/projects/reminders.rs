@@ -1,11 +1,11 @@
 //! The debt reminder (backlog 14.6) on the device. The sender seals who, how much and the project's
 //! name under the project key, which the server never holds; the recipient's device opens it into
-//! its own sentence. A person who claimed no participant, or a sender with no account, gets the
-//! share sheet as before.
-use api::reminders::reminders_controller::{get_reminders, reminders_seen, send_reminder};
+//! its own sentence. A participant claimed by no account and with no published handle
+//! (reminder_handles.rs) gets the share sheet as before.
+use api::reminders::reminders_controller::{get_reminders, reminders_seen, send_reminder, tag_reminders, tag_reminders_seen};
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
-use shared::{EncryptedPair, Reminder, ReminderOutcome, RemindersSeen, SendReminder};
+use shared::{EncryptedPair, Reminder, TagInboxItem, ReminderOutcome, RemindersSeen, SendReminder, TagRemindersSeen};
 use uuid::Uuid;
 
 use crate::common::local_storage::previous_keys_of;
@@ -29,10 +29,18 @@ struct Sealed {
     name: String,
 }
 
+/// Where a reminder waits: on the account, or on the participant's tag of a device without one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Origin {
+    Account,
+    Tag,
+}
+
 /// One reminder this device opened: `from` reminds me that I owe `amount` in `project`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct OpenReminder {
     pub id: Uuid,
+    pub origin: Origin,
     pub project_id: Uuid,
     pub from: String,
     pub amount: f64,
@@ -72,6 +80,7 @@ pub fn open(reminder: &Reminder, keys: &[[u8; 32]], me: Option<i32>) -> Option<O
     }
     Some(OpenReminder {
         id: reminder.id,
+        origin: Origin::Account,
         project_id: reminder.project_id,
         from: sealed.from,
         amount: sealed.amount,
@@ -112,22 +121,33 @@ pub fn lock_screen_sentence(data_dir: &std::path::Path, store_key: &[u8; 32], la
     let opened = open_all(std::slice::from_ref(&reminder), &state).pop()?;
     let lang = crate::i18n::SUPPORTED.iter().map(|(code, _)| *code).find(|code| *code == lang).unwrap_or(crate::i18n::FALLBACK);
     let mut args = crate::i18n::FluentArgs::new();
-    args.set("from", opened.from);
     args.set("amount", crate::common::amount_in(opened.amount, &opened.currency, lang));
     args.set("project", opened.project);
     crate::i18n::translate_in(lang, "notifications-reminder", Some(&args))
 }
 
+/// Rings the participant's account, or the devices without one that published a handle there
+/// (anonymous-reminders.md §3.3). A device without an account sends as its anonymous membership.
 pub async fn remind(debt: &Debt, signed_in: bool) -> Reminded {
     let entry = read_from_ls().projects.into_iter().find(|p| p.project_id == debt.project_id);
-    let (Some(key), Some(to)) = (entry.as_ref().and_then(key_of), debt.person_id.legacy_row()) else {
+    let (Some(entry), Some(to)) = (entry, debt.person_id.legacy_row()) else {
         return Reminded::Share;
     };
-    if !signed_in {
+    let Some(key) = key_of(&entry) else { return Reminded::Share };
+    let member_id = if signed_in { None } else { entry.anon_member_id };
+    if !signed_in && member_id.is_none() {
         return Reminded::Share;
     }
     let Ok(payload) = seal(&key, debt, to) else { return Reminded::Share };
-    match send_reminder(dioxus::fullstack::Json(SendReminder { claim_tag: None, project_id: debt.project_id, user_id: Some(to), payload })).await {
+    let handles = match crate::common::claim_tags::tag_for(&entry, to) {
+        Some(tag) => crate::projects::reminder_handles::handles_for(&key, debt.project_id, tag).await,
+        None => Vec::new(),
+    };
+    let claim_tag = if handles.is_empty() { crate::common::claim_tags::held_tag(&entry, to) } else { crate::common::claim_tags::tag_for(&entry, to) };
+    if !handles.is_empty() || member_id.is_some() {
+        crate::common::project_token::scope_key(Some(&key));
+    }
+    match send_reminder(dioxus::fullstack::Json(SendReminder { claim_tag, project_id: debt.project_id, user_id: Some(to), payload, handles, member_id })).await {
         Ok(ReminderOutcome::Sent) => Reminded::Sent,
         Err(_) => Reminded::Share,
     }
@@ -157,6 +177,30 @@ pub fn load(mut list: Signal<Vec<OpenReminder>>) {
     });
 }
 
+/// A device without an account: the reminders waiting on its tag, in each project where it
+/// published a handle, one project per request at nginx's pace (DOCUMENTATION.md §8).
+pub fn load_tagged(mut list: Signal<Vec<OpenReminder>>) {
+    spawn(async move {
+        let state = read_from_ls();
+        let items: Vec<TagInboxItem> = state
+            .projects
+            .iter()
+            .filter(|p| p.anon_member_id.is_some())
+            .filter_map(|entry| {
+                let (held, key) = (entry.reminder_handle.as_ref()?, key_of(entry)?);
+                Some(TagInboxItem { project_id: entry.project_id, claim_tag: held.tag, token: Some(crate::crypto::claim_token(&key).to_vec()) })
+            })
+            .take(shared::MAX_TAG_INBOX_ITEMS)
+            .collect();
+        if items.is_empty() {
+            return;
+        }
+        if let Ok(found) = tag_reminders(dioxus::fullstack::Json(items)).await {
+            list.set(open_all(&found, &state).into_iter().map(|r| OpenReminder { origin: Origin::Tag, ..r }).collect());
+        }
+    });
+}
+
 /// Shown in the open sheet is opened: the server forgets them, and they leave the list once the
 /// sheet closes.
 pub fn mark_seen(list: Signal<Vec<OpenReminder>>, mut posted: Signal<Vec<Uuid>>) {
@@ -165,8 +209,23 @@ pub fn mark_seen(list: Signal<Vec<OpenReminder>>, mut posted: Signal<Vec<Uuid>>)
         return;
     }
     posted.write().extend(ids.iter().copied());
+    let fresh: Vec<OpenReminder> = list.read().iter().filter(|r| ids.contains(&r.id)).cloned().collect();
     spawn(async move {
-        let _ = reminders_seen(dioxus::fullstack::Json(RemindersSeen { ids })).await;
+        let on_account: Vec<Uuid> = fresh.iter().filter(|r| r.origin == Origin::Account).map(|r| r.id).collect();
+        if !on_account.is_empty() {
+            let _ = reminders_seen(dioxus::fullstack::Json(RemindersSeen { ids: on_account })).await;
+        }
+        let mut projects: Vec<Uuid> = fresh.iter().filter(|r| r.origin == Origin::Tag).map(|r| r.project_id).collect();
+        projects.sort();
+        projects.dedup();
+        for (i, project_id) in projects.into_iter().enumerate() {
+            if i > 0 {
+                crate::common::sleep(crate::common::REQUEST_PACE_MS).await;
+            }
+            let ids = fresh.iter().filter(|r| r.origin == Origin::Tag && r.project_id == project_id).map(|r| r.id).collect();
+            crate::common::project_token::scope(project_id);
+            let _ = tag_reminders_seen(dioxus::fullstack::Json(TagRemindersSeen { project_id, ids })).await;
+        }
     });
 }
 
@@ -289,8 +348,8 @@ mod tests {
         let phone = Phone::new("opens");
         let record = phone.pushed(seal(&phone.project_key, &debt(phone.project), 7).unwrap());
 
-        assert_eq!(phone.sentence("en", &record).as_deref(), Some("Alex: you owe €12.50 in Trip to Lisbon"));
-        assert_eq!(phone.sentence("fr", &record).as_deref(), Some("Alex : vous devez 12,50\u{a0}€ dans Trip to Lisbon"));
+        assert_eq!(phone.sentence("en", &record).as_deref(), Some("You owe €12.50 in Trip to Lisbon"));
+        assert_eq!(phone.sentence("fr", &record).as_deref(), Some("Vous devez 12,50\u{a0}€ dans Trip to Lisbon"));
         assert_eq!(phone.sentence("xx", &record), phone.sentence("en", &record));
     }
 

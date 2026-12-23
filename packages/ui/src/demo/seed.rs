@@ -24,7 +24,7 @@ pub async fn seed_demo(ls_ctx: Signal<LocalStorageState>, data: &'static Dataset
             payload: encrypt_padded_json(key, &ProjectPayload::new_project(data.project.to_string(), "EUR".to_string(), None))?,
             claim_verifier: Some(claim_verifier(key).to_vec()),
             demo: true,
-            creator_verifier: None,
+            creator_verifier: None, claim_secret_hash: None,
         })
     };
     let project = add_project_fresh(ls_ctx, None, &key, None, seal).await.map_err(|e| e.message())?.project;

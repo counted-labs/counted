@@ -5,8 +5,9 @@
 
 use crate::v2_json::{
     amount, amount_value, array, b64, b64_value, b64url, b64url_value, boolean, date, ext_bytes, ext_value, group_effect, id,
-    id_value, keyed, object, one_of, only_true, present, rate, rate_value, read_ext, read_padded, string, strictly_ascending, uint,
-    uint_value, write_padded, Effect, ExtEntry, Key, Malformed, Value, EXT, INTERVALS, NEXTS, OCCURRENCES, TARGET_REVS, TIMES,
+    id_value, keyed, object, one_of, only_true, present, rate, rate_value, read_ext, read_padded, read_padded_within, string,
+    strictly_ascending, uint, uint_value, write_padded, write_padded_within, Effect, ExtEntry, Key, Malformed, Value, EXT, INTERVALS,
+    NEXTS, OCCURRENCES, SOURCE_REVS, TARGET_REVS, TIMES,
 };
 use hkdf::Hkdf;
 use sha2::{Digest, Sha256};
@@ -110,7 +111,10 @@ fn u32_of(value: &Value, range: std::ops::RangeInclusive<u64>) -> Read<u32> {
 
 /// Writes `value` padded and returns the bytes only if `read` gives back `expected`.
 fn checked_write<T: PartialEq>(value: Read<Value>, read: impl Fn(&[u8]) -> Result<T, Refused>, expected: &T) -> Result<String, Refused> {
-    let written = write_padded(&value?);
+    checked_bytes(write_padded(&value?), read, expected)
+}
+
+fn checked_bytes<T: PartialEq>(written: String, read: impl Fn(&[u8]) -> Result<T, Refused>, expected: &T) -> Result<String, Refused> {
     match read(written.as_bytes()) {
         Ok(back) if &back == expected => Ok(written),
         Ok(_) => Err(Malformed::NotCanonical.into()),
@@ -120,7 +124,7 @@ fn checked_write<T: PartialEq>(value: Read<Value>, read: impl Fn(&[u8]) -> Resul
 
 /// The merge groups of each row slot, in layout order: what a history entry's `changed` names
 /// (SPEC §15.2.1). The top-level `ext` is a group of its own.
-pub const PROJECT_GROUPS: [&str; 14] = [
+pub const PROJECT_GROUPS: [&str; 15] = [
     "name",
     "currency",
     "status",
@@ -131,6 +135,7 @@ pub const PROJECT_GROUPS: [&str; 14] = [
     "categories",
     "gainsDebitReceiver",
     "defaultShares",
+    "removed",
     "importing",
     "rotatedFrom",
     "claimTagSecret",
@@ -196,13 +201,15 @@ pub struct Project {
     pub categories: Vec<Category>,
     pub gains_debit_receiver: Option<GainsDebitReceiver>,
     pub default_shares: Vec<(Uuid, u8)>,
+    /// SPEC §15.2.1, backlog 0.175 (d).
+    pub removed: Vec<Uuid>,
     pub importing: bool,
     pub rotated_from: Vec<[u8; 32]>,
     pub claim_tag_secret: Option<[u8; 32]>,
     pub ext: Vec<ExtEntry>,
 }
 
-const PROJECT: [Key; 14] = [
+const PROJECT: [Key; 15] = [
     Key::required("name"),
     Key::required("currency"),
     Key::required("status"),
@@ -213,6 +220,7 @@ const PROJECT: [Key; 14] = [
     Key::optional("categories"),
     Key::optional("gainsDebitReceiver"),
     Key::optional("defaultShares"),
+    Key::optional("removed"),
     Key::optional("importing"),
     Key::optional("rotatedFrom"),
     Key::optional("claimTagSecret"),
@@ -292,7 +300,7 @@ fn amounts_value(entries: &[(String, i64)]) -> Read<Option<Value>> {
 
 pub fn read_project(bytes: &[u8]) -> Result<Project, Refused> {
     let value = read_padded(bytes)?;
-    let [name, currency, status, emoji, kind, budgets, budgets_custom, categories, gains, default_shares, importing, rotated_from, claim_tag_secret, ext] =
+    let [name, currency, status, emoji, kind, budgets, budgets_custom, categories, gains, default_shares, removed, importing, rotated_from, claim_tag_secret, ext] =
         object(&value, &PROJECT)?;
     let [title, description, name_ext] = object(present(name)?, &PROJECT_NAME)?;
     let status = one_of(present(status)?, &STATUSES.map(|(name, _)| name))?;
@@ -335,6 +343,8 @@ pub fn read_project(bytes: &[u8]) -> Result<Project, Refused> {
         })
         .transpose()?
         .unwrap_or_default();
+    let removed = removed.map(|value| filled_list(value)?.iter().map(id).collect::<Read<Vec<_>>>()).transpose()?.unwrap_or_default();
+    strictly_ascending(&removed, |participant| *participant.as_bytes())?;
     let rotated_from = rotated_from
         .map(|value| {
             filled_list(value)?.iter().map(|hash| b64(hash)?.try_into().map_err(|_| Malformed::Form)).collect::<Read<Vec<[u8; 32]>>>()
@@ -354,6 +364,7 @@ pub fn read_project(bytes: &[u8]) -> Result<Project, Refused> {
         categories,
         gains_debit_receiver: gains,
         default_shares,
+        removed,
         importing: flag(importing)?,
         rotated_from,
         claim_tag_secret: claim_tag_secret.map(bytes32).transpose()?,
@@ -399,6 +410,7 @@ fn project_value(project: &Project) -> Read<Value> {
             }),
         ),
         ("defaultShares", keyed_value(default_shares)),
+        ("removed", list_value(project.removed.iter().map(|participant| id_value(*participant)).collect::<Read<_>>()?)),
         ("importing", true_value(project.importing)),
         ("rotatedFrom", list_value(project.rotated_from.iter().map(|hash| b64_value(hash)).collect())),
         ("claimTagSecret", project.claim_tag_secret.map(|secret| b64url_value(&secret))),
@@ -418,6 +430,18 @@ impl Project {
         };
         group_effect(&self.ext, &own, understood)
     }
+
+    /// A hide or a restore: in v2 a write of the project row's set, of no participant row (SPEC
+    /// §15.2.1, backlog 0.175 (d)).
+    pub fn set_removed(&mut self, participant: Uuid, removed: bool) {
+        match (self.removed.binary_search(&participant), removed) {
+            (Err(at), true) => self.removed.insert(at, participant),
+            (Ok(at), false) => {
+                self.removed.remove(at);
+            }
+            _ => {}
+        }
+    }
 }
 
 pub fn write_project(project: &Project) -> Result<String, Refused> {
@@ -427,23 +451,31 @@ pub fn write_project(project: &Project) -> Result<String, Refused> {
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub struct Participant {
     pub name: String,
-    pub removed: bool,
     pub ext: Vec<ExtEntry>,
 }
 
-const PARTICIPANT: [Key; 3] = [Key::required("name"), Key::optional("removed"), EXT];
+const PARTICIPANT: [Key; 2] = [Key::required("name"), EXT];
 
 pub fn read_participant(bytes: &[u8]) -> Result<Participant, Refused> {
     let value = read_padded(bytes)?;
-    let [name, removed, ext] = object(&value, &PARTICIPANT)?;
-    Ok(Participant { name: string(present(name)?)?.to_string(), removed: flag(removed)?, ext: ext_of(ext)? })
+    let [name, ext] = object(&value, &PARTICIPANT)?;
+    Ok(Participant { name: string(present(name)?)?.to_string(), ext: ext_of(ext)? })
 }
 
 pub fn write_participant(participant: &Participant) -> Result<String, Refused> {
-    let value = ext_value(&participant.ext).map(|ext| {
-        entries(vec![("name", Some(text(&participant.name))), ("removed", true_value(participant.removed)), ("ext", ext)])
-    });
+    let value = ext_value(&participant.ext).map(|ext| entries(vec![("name", Some(text(&participant.name))), ("ext", ext)]));
     checked_write(value, read_participant, participant)
+}
+
+/// A project's v1 participant rows converted (SPEC §15.2.1, backlog 0.175 (d)): each keeps its
+/// name, every other v1 key dropped, and each one v1 marks `removed` goes into the project
+/// payload's set, returned strictly ascending.
+pub fn convert_participants(rows: &[(Uuid, shared::UserPayload)]) -> (Vec<(Uuid, Participant)>, Vec<Uuid>) {
+    let participants = rows.iter().map(|(eid, v1)| (*eid, Participant { name: v1.name.clone(), ext: vec![] })).collect();
+    let mut removed: Vec<Uuid> = rows.iter().filter(|(_, v1)| v1.removed).map(|(eid, _)| *eid).collect();
+    removed.sort();
+    removed.dedup();
+    (participants, removed)
 }
 
 /// A payer or a debtor of an expense: a participant's entity id and its amount.
@@ -494,11 +526,12 @@ impl Expense {
     }
 }
 
-/// A live row, or the tombstone of a deleted expense or rule (SPEC §15.2.1).
+/// A live row, or the tombstone of a deleted expense or rule (SPEC §15.2.1), whose `ext` holds
+/// flags-0 entries only (backlog 37.54 (b)).
 #[derive(Debug, PartialEq, Clone)]
 pub enum Row<T> {
     Live(T),
-    Deleted,
+    Deleted(Vec<ExtEntry>),
 }
 
 const MONEY: [Key; 9] = [
@@ -524,7 +557,7 @@ const EXPENSE: [Key; 9] = [
     Key::required("at"),
     EXT,
 ];
-const TOMBSTONE: [Key; 1] = [Key::required("deleted")];
+const TOMBSTONE: [Key; 2] = [Key::required("deleted"), EXT];
 pub const TOMBSTONE_JSON: &str = r#"{"deleted":true}"#;
 
 /// v1's three values, and no other: a later kind of expense comes with a flags-2 entry in the
@@ -554,23 +587,33 @@ fn shares_value(shares: &[Share]) -> Read<Value> {
 }
 
 fn read_row<T>(bytes: &[u8], live: impl Fn(&Value) -> Read<T>) -> Result<Row<T>, Refused> {
-    let value = read_padded(bytes)?;
+    row_of(read_padded(bytes)?, live)
+}
+
+fn row_of<T>(value: Value, live: impl Fn(&Value) -> Read<T>) -> Result<Row<T>, Refused> {
     if let Value::Object(pairs) = &value {
         if pairs.first().is_some_and(|(key, _)| key == "deleted") {
-            let [deleted] = object(&value, &TOMBSTONE)?;
+            let [deleted, ext] = object(&value, &TOMBSTONE)?;
             only_true(present(deleted)?)?;
-            return Ok(Row::Deleted);
+            let ext = ext_of(ext)?;
+            if ext.iter().any(|entry| entry.flags != 0) {
+                return Err(Malformed::Range.into());
+            }
+            return Ok(Row::Deleted(ext));
         }
     }
     Ok(Row::Live(live(&value)?))
 }
 
 fn write_row<T: PartialEq>(row: &Row<T>, value: impl Fn(&T) -> Read<Value>, read: impl Fn(&[u8]) -> Result<Row<T>, Refused>) -> Result<String, Refused> {
-    let written = match row {
+    checked_write(row_value(row, value), read, row)
+}
+
+fn row_value<T>(row: &Row<T>, value: impl Fn(&T) -> Read<Value>) -> Read<Value> {
+    match row {
         Row::Live(live) => value(live),
-        Row::Deleted => Ok(entries(vec![("deleted", Some(Value::Bool(true)))])),
-    };
-    checked_write(written, read, row)
+        Row::Deleted(ext) => ext_value(ext).map(|ext| entries(vec![("deleted", Some(Value::Bool(true))), ("ext", ext)])),
+    }
 }
 
 fn expense(value: &Value) -> Read<Expense> {
@@ -863,10 +906,106 @@ pub fn write_rule(row: &Row<Rule>) -> Result<String, Refused> {
     write_row(row, rule_value, read_rule)
 }
 
+/// SPEC §15.2.1, backlog 0.176 (d).
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct PaymentMethod {
+    pub kind: String,
+    pub value: String,
+    pub label: Option<String>,
+    pub ext: Vec<ExtEntry>,
+}
+
+/// A payment-method copy (SPEC §15.2.1, backlog 0.176 (d)): the shared methods, and the `rev` of
+/// the account's `payment-methods` blob they were derived from. One group, never merged.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct PaymentCopy {
+    pub methods: Vec<PaymentMethod>,
+    pub source_rev: u64,
+    pub ext: Vec<ExtEntry>,
+}
+
+/// The largest plaintext whose ciphertext fits `MAX_PAYMENT_METHODS_LENGTH` (SPEC §5.3), the v2
+/// overhead being the server's (§15.1).
+pub const PAYMENT_COPY_LARGEST: usize = shared::MAX_PAYMENT_METHODS_LENGTH / 4 * 3 - 16;
+
+const PAYMENT_COPY: [Key; 3] = [Key::required("methods"), Key::required("sourceRev"), EXT];
+const PAYMENT_METHOD: [Key; 4] = [Key::required("kind"), Key::required("value"), Key::optional("label"), EXT];
+
+fn payment_copy(value: &Value) -> Read<PaymentCopy> {
+    let [methods, source_rev, ext] = object(value, &PAYMENT_COPY)?;
+    let methods = array(present(methods)?)?
+        .iter()
+        .map(|method| {
+            let [kind, value, label, ext] = object(method, &PAYMENT_METHOD)?;
+            Ok(PaymentMethod { kind: string(present(kind)?)?.to_string(), value: string(present(value)?)?.to_string(), label: optional_text(label)?, ext: ext_of(ext)? })
+        })
+        .collect::<Read<Vec<_>>>()?;
+    Ok(PaymentCopy { methods, source_rev: uint(present(source_rev)?, SOURCE_REVS)?, ext: ext_of(ext)? })
+}
+
+fn payment_copy_value(copy: &PaymentCopy) -> Read<Value> {
+    let methods = copy
+        .methods
+        .iter()
+        .map(|method| {
+            Ok(entries(vec![
+                ("kind", Some(text(&method.kind))),
+                ("value", Some(text(&method.value))),
+                ("label", optional_text_value(&method.label)),
+                ("ext", ext_value(&method.ext)?),
+            ]))
+        })
+        .collect::<Read<Vec<_>>>()?;
+    Ok(entries(vec![("methods", Some(Value::Array(methods))), ("sourceRev", Some(uint_value(copy.source_rev, SOURCE_REVS)?)), ("ext", ext_value(&copy.ext)?)]))
+}
+
+pub fn read_payment_copy(bytes: &[u8]) -> Result<Row<PaymentCopy>, Refused> {
+    row_of(read_padded_within(bytes, PAYMENT_COPY_LARGEST)?, payment_copy)
+}
+
+pub fn write_payment_copy(row: &Row<PaymentCopy>) -> Result<String, Refused> {
+    let value = row_value(row, payment_copy_value)?;
+    checked_bytes(write_padded_within(&value, PAYMENT_COPY_LARGEST), read_payment_copy, row)
+}
+
+/// The copy to write from the account's `payment-methods` blob at `rev` `source_rev`: its shared
+/// methods, the flag dropped, an empty label left out (backlog 37.45 (a)); with none shared, the
+/// tombstone an unsharing writes over a live copy row (`over_live`), and nothing without one
+/// (SPEC §15.8.2, backlog 0.166 (a)).
+pub fn derive_payment_copy(account: &shared::PaymentMethods, source_rev: u64, over_live: bool) -> Option<Row<PaymentCopy>> {
+    let methods: Vec<PaymentMethod> = account
+        .methods
+        .iter()
+        .filter(|method| method.shared)
+        .map(|method| PaymentMethod { kind: method.kind.clone(), value: method.value.clone(), label: method.label.clone().filter(|label| !label.is_empty()), ext: vec![] })
+        .collect();
+    if methods.is_empty() {
+        return over_live.then(|| Row::Deleted(vec![]));
+    }
+    Some(Row::Live(PaymentCopy { methods, source_rev, ext: vec![] }))
+}
+
+/// The `sourceRev` a copy's write sends in clear for the server to check against the stored
+/// `payment-methods` `rev`, the same as the sealed one; a tombstone's write sends none (SPEC
+/// §15.2.1, backlog 0.176 (d)).
+pub fn clear_source_rev(row: &Row<PaymentCopy>) -> Option<u64> {
+    match row {
+        Row::Live(copy) => Some(copy.source_rev),
+        Row::Deleted(_) => None,
+    }
+}
+
+/// The slots kept apart from the membership row, whose tombstone is not terminal (SPEC §15.2).
+pub const MEMBERSHIP_SLOTS: [&str; 3] = ["claim-label", "payment-copy", "badge-copy"];
+
 /// A device that holds a verified tombstone of a row, at `rev` `tombstone_rev` with version hash
 /// `tombstone_hash`, reads as unreadable any version at a higher `rev` and any whose `parent` is
-/// the tombstone (SPEC §15.2.1).
-pub fn after_tombstone(tombstone_rev: u64, tombstone_hash: &[u8; 32], served_rev: u64, served_parent: Option<&[u8; 32]>) -> Result<(), Refused> {
+/// the tombstone (SPEC §15.2.1), but in [`MEMBERSHIP_SLOTS`], where a later version follows it and
+/// counts by whose it is (backlog 0.151 (b), `v2_sig::membership_writer`).
+pub fn after_tombstone(slot: &str, tombstone_rev: u64, tombstone_hash: &[u8; 32], served_rev: u64, served_parent: Option<&[u8; 32]>) -> Result<(), Refused> {
+    if MEMBERSHIP_SLOTS.contains(&slot) {
+        return Ok(());
+    }
     if served_rev > tombstone_rev || served_parent == Some(tombstone_hash) {
         return Err(Refused::AfterTombstone);
     }

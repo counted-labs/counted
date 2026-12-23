@@ -212,6 +212,7 @@ erase-device-unreachable = Nie udało się sprawdzić, czy Twoje projekty są na
 erase-device-at-risk = Tych projektów nie ma na Twoim koncie i zostaną utracone. Aby je zachować, anuluj i najpierw skopiuj ich link:
 erase-device-unconfirmed = Projekt utworzony na tym urządzeniu nie został potwierdzony przez serwer. Jeśli istnieje, tylko to urządzenie ma jego klucz, a po wyczyszczeniu przepadnie na zawsze.
 erase-device-unconfirmed-other-account = Utworzono go na innym koncie: aby go zachować, najpierw zaloguj się na to konto.
+erase-device-unfinished = Zabezpieczanie nie zostało ukończone: po wyczyszczeniu to urządzenie nie będzie już mogło go dokończyć.
 erase-device-confirm = Wyczyść i wyloguj
 erase-device-confirm-anyway = Wyczyść mimo to
 erase-device-erasing = Czyszczenie…
@@ -296,6 +297,7 @@ add = Dodaj
 create = Utwórz
 creating = Tworzenie…
 edit = Edytuj
+duplicate = Duplikuj
 leave = Opuść
 close = Zamknij
 paste = Wklej
@@ -668,7 +670,8 @@ reimbursement-owes = { $debtor } jest dłużny { $creditor }
 reimbursement-record = Rozlicz
 settlement-recorded = Rozliczenie zapisane.
 reimbursement-pay-with = Zapłać
-reimbursement-pay-shared-by = Udostępnione przez { $name } - przed wysłaniem sprawdź nazwę odbiorcy pokazywaną przez Twoją aplikację.
+reimbursement-pay-shared-by-title = Udostępnione przez { $name }
+reimbursement-pay-check-recipient = Przed wysłaniem sprawdź nazwę odbiorcy pokazywaną przez Twoją aplikację.
 reimbursement-pay-title = Zapłać { $name }
 reimbursements-mine-title = Jesteś dłużny
 reimbursements-others-title = Pozostałe zwroty
@@ -745,6 +748,7 @@ expenses-search-summary =
     } · { $total } · wszystkie miesiące
 participants-shares-for = Udziały: { $name }
 participants-amount-for = Kwota: { $name }
+participants-unfix = Odblokuj kwotę dla { $name }
 reimbursement-add = Dodaj rozliczenie
 project-forget = Usuń z mojej listy
 project-history-title = Historia
@@ -1007,13 +1011,12 @@ update-required-button = Aktualizuj
 notifications-label = Powiadomienia
 notifications-title = Powiadomienia
 notifications-empty = Nic nowego
-notifications-reminder = { $from }: masz do oddania { $amount } w { $project }
+notifications-reminder = Masz do oddania { $amount } w { $project }
 
 friends-title = Znajomi
 friends-anonymous-body = Znajomi są powiązani z Twoim kontem. Zaloguj się, aby dodawać osoby i zapraszać je do projektów bez udostępniania linku.
 friends-add-title = Dodaj znajomego
 friends-add-from-project = Dodaj do znajomych
-friends-add-short = Dodaj
 friends-status-friend = Znajomi
 friends-status-sent = Wysłane
 friends-request-sent = Zaproszenie wysłane
@@ -1314,7 +1317,6 @@ error-recovery-key-held = Ten nowy klucz nie jest jeszcze aktywny.
 error-project-key-required = Ten projekt wymaga swojego klucza. Otwórz go ponownie z linku udostępniania.
 names-or = { $first } lub { $last }
 participants-admin-badge = Admin
-edit-project-admins = Admini: { $count }
 edit-project-succession = Jeśli projekt zostanie bez admina, rolę przejmuje osoba z kontem, która należy do niego najdłużej.
 member-sheet-account = Członek z kontem
 member-actions = Działania: { $name }
@@ -1401,6 +1403,12 @@ rotation-names-and-others =
     }
 rotation-confirm-remove = Usuń i zmień klucz
 rotation-confirm-rotate = Zmień klucz
+claims-reset = Resetuj, kto jest kim
+claims-reset-title = Zresetować, kto jest kim?
+claims-reset-body = Każdy członek ponownie potwierdza swojego uczestnika.
+claims-reset-first = Najpierw zresetuj, kto jest kim
+claims-unsynced = Oczekiwanie na synchronizację
+claims-readable = Kto jest kim znów jest czytelne
 rotation-sealed =
     { $count ->
         [one] { $shown } element ponownie zaszyfrowany
@@ -1429,6 +1437,9 @@ rotation-new-link =
     }
 rotation-link-renewed = Link został odnowiony.
 security-securing = Zabezpieczanie…
+login-securing-finish = Dokończ na użytym urządzeniu.
+login-securing-recovery = Użyj klucza odzyskiwania
+login-securing-reset = Zresetuj hasło
 security-recovery-check = Do sprawdzenia
 fault-title = Problem z serwerem
 fault-waiting = Oczekiwanie
@@ -1437,6 +1448,8 @@ fault-replace-keys = Zastąp klucze
 fault-ask-message = Możesz mi jeszcze raz wysłać link do „{ $name }”?
 fault-to-redo = Do powtórzenia
 fault-redo-remove = Usuń: { $name }
+manifest-key-change = Zmiana klucza
+manifest-member-check = Czekamy na członka
 history-key-changed = Zmieniono klucz projektu
 history-member-removed = { $name } nie należy już do projektu
 project-rotated-row-hint = Klucz został zmieniony. Poproś o nowy link.
@@ -1456,7 +1469,7 @@ settings-recovery-key-replacing = Wymiana oczekuje
 settings-password = Hasło
 settings-recovery-key-footnote = Bez klucza odzyskiwania zapomniane hasło usuwa Twoje preferencje, dane do płatności i kody znajomych.
 erase-device-row = Wyczyść to urządzenie
-erase-device-row-hint = Wylogowuje Cię i zachowuje tylko język.
+erase-device-row-hint = Wylogowuje Cię i usuwa dane zapisane na tym urządzeniu.
 account-delete-hint = Natychmiastowe i nieodwracalne.
 settings-open-source = Otwarty kod źródłowy, AGPL-3.0
 settings-upsell-short = Bez konta Twoje projekty zostają na tym urządzeniu. Z kontem są z Tobą wszędzie, zaszyfrowane.
@@ -1485,11 +1498,10 @@ friends-pending = Oczekujące
 friends-from-project = Z projektu
 friends-accept-label = Przyjmij zaproszenie od { $email }
 friends-decline-label = Odrzuć zaproszenie od { $email }
-friends-add-hint-short = Ta osoba zobaczy Twoje zaproszenie, jeśli ma konto. Jeśli nie, daj jej znać.
 friends-send = Wyślij
 friends-sent-hint = Nie ma jeszcze konta? Daj jej znać: wiadomość zaprasza ją do rejestracji na ten adres.
 friends-mail-checkbox = Wyślij też zaproszenie e-mailem
-friends-mail-helper = E-mail nie jest szyfrowany end-to-end: Twój adres i adres tej osoby przechodzą przez naszego dostawcę poczty, a ta osoba zobaczy Twój adres. Sprawdź go dokładnie.
+friends-mail-helper = E-mail nie jest szyfrowany end-to-end i zostanie przetworzony przez naszego dostawcę. Twój adres pojawi się w wysłanym e-mailu.
 friends-mail-learn-more = Dowiedz się więcej
 friends-sent-mail-hint = Counted wyśle e-mail na ten adres, chyba że niedawno dostał zaproszenie lub zrezygnował z zaproszeń.
 friends-sent-private-hint = Nic nie opuściło szyfrowania.
@@ -1733,6 +1745,16 @@ badge-anniversaire-how = Lata w Counted: { $years }
 badge-shown-note = Nie mówi nic o tym, czy ktoś jest godny zaufania, i nie daje żadnych praw w projekcie.
 members-title = Członkowie
 members-hint = Dotknij odznaki, aby zobaczyć szczegóły.
+members-add = Dodaj
+members-share-link = Udostępnij link
+members-add-confirm = Dodaj { $count }
+members-added = { $count ->
+    [one] Dodano członka
+    [few] Dodano { $count } członków
+    [many] Dodano { $count } członków
+   *[other] Dodano { $count } członka
+}
+members-add-friend = Znajomy
 
 # First project (docs/plans/onboarding-ux.md)
 onboarding-question = Od czego zacząć?

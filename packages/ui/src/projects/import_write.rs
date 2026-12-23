@@ -266,7 +266,7 @@ pub async fn create_from_plan(
             payload: encrypt_padded_json(key, &payload)?,
             claim_verifier: Some(claim_verifier(key).to_vec()),
             demo,
-            creator_verifier: creator_verifier.clone(),
+            creator_verifier: creator_verifier.clone(), claim_secret_hash: None,
         })
     };
     let made = add_project_fresh(ls_ctx, Some(unsent), &generate_key(), creator_secret, seal)
@@ -290,8 +290,8 @@ pub async fn prime_cache(ls_ctx: Signal<LocalStorageState>, project_id: Uuid, ke
         return;
     }
     crate::common::project_token::scope_key(Some(&key));
-    let Some(Ok(sync)) = within(PRIME_MS, sync_project_data(project_id, NO_CACHED_VERSION)).await else { return };
-    if sync.project.as_ref().is_some_and(|p| p.id == project_id) {
+    let Some(Ok(sync)) = within(PRIME_MS, sync_project_data(project_id, NO_CACHED_VERSION, None)).await else { return };
+    if sync.project.as_ref().is_some_and(|p| p.id == project_id) && crate::manifest_read::unjudged_rows_usable(&crate::common::read_from_ls(), project_id, &sync) {
         update_ls(ls_ctx, |state| cache_sync(state, &sync));
     }
 }

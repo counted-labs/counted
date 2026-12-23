@@ -57,6 +57,11 @@ impl MemberFriends {
         })
     }
 
+    pub fn friend_accounts(&self) -> Vec<Uuid> {
+        let statuses = self.statuses.read();
+        statuses.as_ref().and_then(|s| s.as_ref()).map(|s| s.iter().filter_map(|m| m.account_id).collect()).unwrap_or_default()
+    }
+
     pub fn add(self, user_id: i32, name: String) {
         let Some(account_key) = (self.account_key)() else { return };
         let (project_id, mut statuses, mut flash) = (self.project_id, self.statuses, self.flash);

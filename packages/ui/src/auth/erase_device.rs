@@ -24,8 +24,9 @@ pub enum EraseCheck {
     Confirming,
     Unreachable,
     /// `at_risk` names the projects whose key the account's escrow cannot give back: erasing loses
-    /// them, as it loses any creation still unconfirmed.
-    Ready { at_risk: Vec<String>, unconfirmed: Unconfirmed },
+    /// them, as it loses any creation still unconfirmed. `securing`: this device shows
+    /// "Securing..." for the account, and the erase drops the key that finishes it (backlog 37.137).
+    Ready { at_risk: Vec<String>, unconfirmed: Unconfirmed, securing: bool },
 }
 
 /// Creations the server never confirmed, left after settling: if one landed, only this device holds
@@ -106,7 +107,7 @@ pub fn held_back(queued: Option<EraseCheck>, state: &LocalStorageState, account:
 /// not pushed back.
 pub async fn check_erase(ls_ctx: Signal<LocalStorageState>, account: Account, account_key: Option<[u8; 32]>, queued: Option<EraseCheck>) -> EraseCheck {
     if queued.is_none() {
-        crate::common::resolve_pending(ls_ctx).await;
+        crate::common::resolve_pending_settled(ls_ctx).await;
     }
     let unconfirmed = match held_back(queued, &read_from_ls(), account.id, crate::common::project_create::now_ms()) {
         Ok(unconfirmed) => unconfirmed,
@@ -135,7 +136,8 @@ pub async fn check_erase(ls_ctx: Signal<LocalStorageState>, account: Account, ac
         };
         server
     };
-    EraseCheck::Ready { at_risk: project_names(&state, &unescrowed(&state, &server, account_key.as_ref())), unconfirmed }
+    let securing = state.securing.contains(&account.id);
+    EraseCheck::Ready { at_risk: project_names(&state, &unescrowed(&state, &server, account_key.as_ref())), unconfirmed, securing }
 }
 
 /// The device state without its project keys goes first (SPEC §15.9.5 Q3): a tab that has not seen
@@ -147,6 +149,7 @@ pub fn erase_device_stores() {
     remove_quarantined_ls();
     crate::badges::clear_store();
     clear_fx();
+    crate::v2_owed::OwedSet::erase();
     crate::common::request_once::forget_all();
     crate::common::store_seal::erase();
     write_to_ls(&kept);
@@ -290,6 +293,7 @@ mod tests {
             invite_mail_off: true,
             show_archived: true,
             personal_after_sign_in: true,
+            push_asked: true,
             cached_projects_list: Some(vec![]),
             account_key: Some("k".into()),
             language: Some("fr".into()),
@@ -304,7 +308,7 @@ mod tests {
             previous_account_keys: [(account, vec![crate::common::local_storage::PreviousAccountKey { key: "k0".into(), epoch: 0 }])].into(),
             membership_epochs: [(account, 1)].into(),
             pending_creations: vec![crate::common::PendingCreation { project_id: Uuid::new_v4(), key: "k".into(), creator_secret: None, account: None, sent_at: 0 }],
-            held_rotations: vec![crate::held_writes::HeldRotation { project_id: Uuid::new_v4(), removee: None }],
+            held_rotations: vec![crate::held_writes::HeldRotation { project_id: Uuid::new_v4(), removee: None, reset: false }],
             securing: vec![account],
             password_held: vec![account],
             recovery_held: vec![account],

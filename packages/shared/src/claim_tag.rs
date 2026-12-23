@@ -68,7 +68,7 @@ impl Bytes32 {
 
 /// Who wrote a claim tag (docs/plans/participant-tag.md §2.6, backlog 25.29, 25.39), set by the
 /// server from the session: `own`, the account itself; `converted`, a member converting a legacy
-/// claim; `restaged`, an admin's removal commit.
+/// claim; `restaged`, an admin's key-change commit.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum ClaimTagBy {
@@ -94,6 +94,44 @@ impl ClaimTagBy {
             _ => None,
         }
     }
+}
+
+/// The tag of participant row `row`; none for a row id that is not a positive `SERIAL`.
+pub fn tag_of(secret: &[u8; SECRET_LENGTH], project_id: Uuid, row: i32) -> Option<Bytes32> {
+    let row = u32::try_from(row).ok().filter(|r| *r > 0)?;
+    Some(Bytes32(claim_tag(secret, project_id, row)))
+}
+
+/// The accounts a removal of participant `row` takes out (participant-tag.md §2.6, R2.F2): until
+/// S6, every one whose own tag is `tag` or whose `user_id` is `row`, both written only by the
+/// account itself; never one holding a tag another account wrote.
+pub fn removed_accounts(members: &[crate::RotationMember], row: i32, tag: Option<Bytes32>) -> Vec<Uuid> {
+    let own = |m: &crate::RotationMember| tag.is_some() && m.claim_tag == tag && m.claim_tag_by == Some(ClaimTagBy::Own);
+    members.iter().filter(|m| own(m) || m.user_id == Some(row)).map(|m| m.account_id).collect()
+}
+
+/// A key change's staging of the claim tags (§2.2): for each member who stays and holds an own or
+/// restaged tag that maps to a participant under `old`, the tag read and that participant's under
+/// `new`. A converted tag (review of S4, F7), one that maps to no participant and a leaver's are
+/// not staged; the commit clears every tagged row it was not staged for, and stores the rotater's
+/// own entry as its own write.
+pub fn restaged(
+    old: &[u8; SECRET_LENGTH],
+    new: &[u8; SECRET_LENGTH],
+    project_id: Uuid,
+    rows: &[i32],
+    members: &[crate::RotationMember],
+    leaving: &[Uuid],
+) -> Vec<crate::RestagedClaimTag> {
+    members
+        .iter()
+        .filter(|m| !leaving.contains(&m.account_id) && matches!(m.claim_tag_by, Some(ClaimTagBy::Own | ClaimTagBy::Restaged)))
+        .filter_map(|m| {
+            let read = m.claim_tag?;
+            let row = rows.iter().copied().find(|r| tag_of(old, project_id, *r) == Some(read))?;
+            Some(crate::RestagedClaimTag { account_id: m.account_id, read, staged: tag_of(new, project_id, row)? })
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -133,6 +171,77 @@ mod tests {
         for refused in ["\"+/v7+/v7+/v7+/v7+/v7+/v7+/v7+/v7+/v7+/v7+/s\"", "\"-_v7-_v7-_v7-_v7-_v7-_v7-_v7-_v7-_v7-_v7-_s=\"", "\"+/v7+/v7+/v7+/v7+/v7+/v7+/v7+/v7+/v7+/v7+/t=\"", "\"AAAA\"", "[1,2]"] {
             assert!(serde_json::from_str::<Bytes32>(refused).is_err(), "{refused}");
         }
+    }
+
+    fn member(account: u128, user_id: Option<i32>, claim: Option<(Bytes32, ClaimTagBy)>) -> crate::RotationMember {
+        crate::RotationMember {
+            account_id: Uuid::from_u128(account),
+            user_id,
+            public_key: None,
+            kem_public_key: None,
+            member_key: None,
+            claim_tag: claim.map(|c| c.0),
+            claim_tag_by: claim.map(|c| c.1),
+        }
+    }
+
+    fn t(secret: &[u8; 32], row: i32) -> Bytes32 {
+        tag_of(secret, PROJECT, row).unwrap()
+    }
+
+    /// R2.F2: a member-written tag on C's row naming H's participant does not make "remove H" remove
+    /// C; only an own tag resolves, else, until S6, the `user_id` the account wrote itself.
+    #[test]
+    fn a_removal_resolves_its_account_only_through_an_own_tag() {
+        let (c, h) = (10, 11);
+        let (u_c, u_h) = (3, 4);
+        let named = Some(t(&SECRET, u_h));
+        let converted_on_c = member(c, Some(u_c), Some((t(&SECRET, u_h), ClaimTagBy::Converted)));
+        let restaged_on_c = member(c, Some(u_c), Some((t(&SECRET, u_h), ClaimTagBy::Restaged)));
+        let legacy_h = member(h, Some(u_h), None);
+        let own_h = member(h, Some(u_h), Some((t(&SECRET, u_h), ClaimTagBy::Own)));
+        let tag_only_h = member(h, None, Some((t(&SECRET, u_h), ClaimTagBy::Own)));
+
+        assert_eq!(removed_accounts(&[converted_on_c.clone(), legacy_h.clone()], u_h, named), vec![Uuid::from_u128(h)]);
+        assert_eq!(removed_accounts(&[restaged_on_c.clone(), legacy_h], u_h, named), vec![Uuid::from_u128(h)]);
+        assert_eq!(removed_accounts(std::slice::from_ref(&converted_on_c), u_h, named), Vec::<Uuid>::new(), "a tag another account wrote resolves nobody");
+        assert_eq!(removed_accounts(&[restaged_on_c], u_h, named), Vec::<Uuid>::new());
+        assert_eq!(removed_accounts(&[converted_on_c.clone(), own_h], u_h, named), vec![Uuid::from_u128(h)]);
+        assert_eq!(removed_accounts(&[converted_on_c, tag_only_h], u_h, named), vec![Uuid::from_u128(h)]);
+        assert_eq!(removed_accounts(&[member(h, Some(u_h), None)], u_h, None), vec![Uuid::from_u128(h)], "no usable secret: by user_id");
+    }
+
+    /// Until S6 a removal takes out every account that claims the participant by its own tag or by
+    /// the `user_id` it wrote: Y, whose tag a `userId`-only write cleared, and Y2, whose own tag
+    /// names H over another `user_id`, both leave.
+    #[test]
+    fn a_removal_takes_out_every_account_claiming_the_participant_by_own_tag_or_user_id() {
+        let (u_h, u_p2) = (4, 5);
+        let y = member(20, Some(u_h), None);
+        let y2 = member(21, Some(u_p2), Some((t(&SECRET, u_h), ClaimTagBy::Own)));
+        let mut leaving = removed_accounts(&[y2.clone(), y.clone()], u_h, Some(t(&SECRET, u_h)));
+        leaving.sort();
+        assert_eq!(leaving, vec![y.account_id, y2.account_id]);
+    }
+
+    /// §2.2: each member who stays and holds an own or restaged tag that maps to a participant
+    /// under the old secret is staged that participant's tag under the new one; a converted tag
+    /// (review of S4, F7), a tag that maps to none and a leaver are not, and the commit clears them.
+    #[test]
+    fn a_removal_stages_the_new_tag_of_every_mappable_claim_it_may_restage() {
+        let new = [0x2e; 32];
+        let members = [
+            member(1, Some(1), Some((t(&SECRET, 1), ClaimTagBy::Own))),
+            member(2, Some(2), Some((t(&SECRET, 2), ClaimTagBy::Restaged))),
+            member(3, Some(3), Some((t(&SECRET, 3), ClaimTagBy::Converted))),
+            member(4, Some(4), Some((Bytes32([9; 32]), ClaimTagBy::Own))),
+            member(5, Some(5), Some((t(&SECRET, 5), ClaimTagBy::Own))),
+            member(6, Some(6), None),
+        ];
+        let rows = [1, 2, 3, 4, 5];
+        let staged = restaged(&SECRET, &new, PROJECT, &rows, &members, &[Uuid::from_u128(5)]);
+        let expected = |account: u128, row: i32| crate::RestagedClaimTag { account_id: Uuid::from_u128(account), read: t(&SECRET, row), staged: t(&new, row) };
+        assert_eq!(staged, vec![expected(1, 1), expected(2, 2)]);
     }
 
     #[test]

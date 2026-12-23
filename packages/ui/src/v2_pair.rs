@@ -38,7 +38,7 @@ const PROJECT_KEY_SLOTS: [&str; 13] = [
     "keyring-fill",
 ];
 
-const OTHER_KEY_SLOTS: [&str; 13] = [
+const OTHER_KEY_SLOTS: [&str; 14] = [
     "escrow",
     "account-sk",
     "account-kem",
@@ -48,13 +48,14 @@ const OTHER_KEY_SLOTS: [&str; 13] = [
     "payment-methods",
     "friend-label",
     "friend-pins",
+    "invite-copy",
     "recovery-record",
     "device-list",
     "amk",
     "amk-recovery",
 ];
 
-const V2_ONLY_SLOTS: [&str; 7] = ["sig", "roster-sealed", "keyring", "keyring-fill", "identity-key", "recovery-record", "device-list"];
+const V2_ONLY_SLOTS: [&str; 8] = ["sig", "roster-sealed", "keyring", "keyring-fill", "identity-key", "invite-copy", "recovery-record", "device-list"];
 
 /// One id of a slot's AAD, after the prefix (SPEC §15.2).
 #[derive(Clone, Copy)]
@@ -150,7 +151,7 @@ pub fn commitment(key: &[u8; 32], nonce: &[u8; 24]) -> [u8; 32] {
 }
 
 fn checked(slot: &Slot, project: Option<Uuid>) -> Result<(), Refused> {
-    let table = if project.is_some() { &PROJECT_KEY_SLOTS } else { &OTHER_KEY_SLOTS };
+    let table: &[&str] = if project.is_some() { &PROJECT_KEY_SLOTS } else { &OTHER_KEY_SLOTS };
     let nil_id = slot.ids.iter().any(|id| matches!(id, Field::Id(id) if id.is_nil()));
     if !table.contains(&slot.name) || nil_id || project.is_some_and(|p| p.is_nil()) || slot.rev.is_some_and(|rev| rev == 0 || rev > MAX_REV) {
         return Err(Refused::Slot);
@@ -447,6 +448,7 @@ mod tests {
             ("payment-methods", None, vec![], Some(1), "0000001a636f756e7465642f76322f7061796d656e742d6d6574686f6473000000080000000000000001"),
             ("friend-label", None, vec![Field::Id(FRIEND_REQUEST)], None, "00000017636f756e7465642f76322f667269656e642d6c6162656c0000001000000000000000000000000000000012"),
             ("friend-pins", None, vec![], Some(1), "00000016636f756e7465642f76322f667269656e642d70696e73000000080000000000000001"),
+            ("invite-copy", None, vec![Field::Id(PROJECT), Field::Id(ACCOUNT_C)], None, "00000016636f756e7465642f76322f696e766974652d636f70790000001000000000000000000000000000000001000000100000000000000000000000000000000c"),
             ("recovery-record", None, vec![], Some(1), "0000001a636f756e7465642f76322f7265636f766572792d7265636f7264000000080000000000000001"),
             ("device-list", None, vec![], Some(1), "00000016636f756e7465642f76322f6465766963652d6c697374000000080000000000000001"),
             ("amk", None, vec![Field::Id(ACCOUNT_C), Field::U32(1)], None, "0000000e636f756e7465642f76322f616d6b000000100000000000000000000000000000000c0000000400000001"),

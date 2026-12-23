@@ -7,6 +7,7 @@ use crate::v2_json::{ext_bytes, read_ext_bytes, ExtEntry, Malformed};
 pub use crate::v2_manifest::version_hash;
 use crate::v2_pair::{open_slot, push_ids_and_rev, seal_slot, Field, Keys, Opened, Slot, Under};
 use crate::v2_roster::{account_ref, member_ref_of, MemberRef, Roster, SignerKey};
+use crate::v2_shapes::MEMBERSHIP_SLOTS;
 use shared::composite_sig::{SigningKey, SIGNATURE_LENGTH};
 use shared::EncryptedPair;
 use uuid::Uuid;
@@ -54,8 +55,38 @@ pub enum Refused {
     Signer,
     /// A kind 2 whose `parent` is not zero.
     Parent,
+    /// A kind 2 over a row the device knows as v2: it holds a pin of an earlier version of the row,
+    /// or the row's entry, at an earlier `rev`, in the last manifest it accepted shows a `fmt`
+    /// other than 1 (backlog 37.60 (a)).
+    NotV1,
     /// A counting format entry at or before `roster_head` has a `min` above 2.
     Format,
+    /// A version of a membership slot neither signed by the account its AAD names nor a tombstone
+    /// signed by the signer of the rotation entry that ended that account's latest ended instance,
+    /// naming that entry's `prev` (SPEC §15.2, backlog 0.164 (a), 0.193 (b)).
+    Writer,
+    /// Such a tombstone while its account holds a live instance in the reader's verified roster:
+    /// the account's device writes the row back or ends it with its own tombstone (backlog 0.181 (d)).
+    Rejoined,
+    /// An account's own version of these slots, not a tombstone, once the instance live for it at
+    /// `roster_head` is no longer live in the reader's verified roster, a re-join included: the row
+    /// reads as ended, never as a fault (backlog 0.194 (b), 0.217).
+    Ended,
+    /// A third-party tombstone whose `addr` does not map to (E, A) under the secret that formed it,
+    /// or a listed row the closer maps to another account: the server fault of SPEC §15.10.7
+    /// (backlog 0.234 (c)).
+    Address,
+    /// A third-party tombstone that passes `Writer` and not `Rejoined`, read without the secret S
+    /// that formed its `addr`: neither counted nor a server fault (SPEC §15.2, backlog 0.280 (a)).
+    /// The caller keeps the row and runs [`membership_writer`] again with that S once a fill or a
+    /// later key gives it.
+    Unmapped,
+    /// An owed closing tombstone carried in a write of another project than the one it closes in.
+    Project,
+    /// The server dropped an owed closing tombstone over a row whose account holds no live instance
+    /// in the device's verified roster, so no re-joined account wrote it again: the server fault of
+    /// SPEC §15.10.7; the tombstone stays owed.
+    Dropped,
 }
 
 impl From<Malformed> for Refused {
@@ -104,9 +135,14 @@ fn context(kind: Kind) -> &'static [u8] {
 
 pub fn message(blob: &Blob, plain: &SigPlain) -> Result<Vec<u8>, Refused> {
     let fits = SIGNED_SLOTS.iter().any(|(slot, ids, rev)| {
+        let addressed = |at: usize| at == 0 && MEMBERSHIP_SLOTS.contains(slot);
         *slot == blob.slot
             && *ids == blob.ids.len()
-            && blob.ids.iter().all(|id| matches!(id, Field::Id(id) if !id.is_nil()))
+            && blob.ids.iter().enumerate().all(|(at, id)| match id {
+                Field::Id(id) => !id.is_nil(),
+                Field::Bytes(addr) => addr.len() == 32 && addressed(at),
+                Field::U32(_) => false,
+            })
             && *rev == blob.rev.is_some()
             && blob.rev.is_none_or(|rev| (1..=MAX_REV).contains(&rev))
     });
@@ -187,8 +223,9 @@ pub fn sig_ids<'a>(blob: &'a Blob) -> Vec<Field<'a>> {
 
 /// Signs `plain` over the blob with the device key, hedged.
 pub fn sign(blob: &Blob, plain: SigPlain, key: &SigningKey) -> Result<SigPlain, Refused> {
+    let plain = SigPlain { signer: signer(&key.verifying_key().to_bytes()), ..plain };
     let signature = key.sign(context(plain.kind), &message(blob, &plain)?).ok_or(Refused::Signature)?.to_bytes();
-    Ok(SigPlain { signer: signer(&key.verifying_key().to_bytes()), signature, ..plain })
+    Ok(SigPlain { signature, ..plain })
 }
 
 pub fn seal(blob: &Blob, epoch: u32, key: &[u8; 32], plain: &SigPlain) -> Result<EncryptedPair, Refused> {
@@ -198,11 +235,14 @@ pub fn seal(blob: &Blob, epoch: u32, key: &[u8; 32], plain: &SigPlain) -> Result
 }
 
 /// The reader of SPEC §15.4.1 after the pair opened: `sig_plain` parses, the signature verifies
-/// under a key that counts at `roster_head` and speaks for `author`, a kind 2 has a zero parent,
-/// and no counting format entry at or before `roster_head` is above format 2. A kind 2 counts
-/// only through the manifest anchor once the reader's verified roster holds a counting
-/// `format {2}`, whatever head it names (backlog 37.51 (b)).
-pub fn verify(blob: &Blob, sig_plain: &[u8], roster: &Roster) -> Result<Checked, Refused> {
+/// under a key that counts at `roster_head` and speaks for `author`, a kind 2 has a zero parent
+/// and is over a row that was v1 as far as the device knows (`pinned_rev`: the `rev` of its pin of
+/// the row; `listed`: the `rev` and `fmt` of the row's entry in the last manifest it accepted,
+/// each refusing only at a `rev` below the blob's, so the conversion read again counts), and no
+/// counting format entry at or before `roster_head` is above format 2. A kind 2 counts only
+/// through the manifest anchor once the reader's verified roster holds a counting `format {2}`,
+/// whatever head it names (backlog 37.51 (b)).
+pub fn verify(blob: &Blob, sig_plain: &[u8], roster: &Roster, pinned_rev: Option<u64>, listed: Option<(u64, u16)>) -> Result<Checked, Refused> {
     let plain = read_sig_plain(sig_plain)?;
     let message = message(blob, &plain)?;
     let head = roster.position(&plain.roster_head).ok_or(Refused::Head)?;
@@ -219,6 +259,10 @@ pub fn verify(blob: &Blob, sig_plain: &[u8], roster: &Roster) -> Result<Checked,
     if plain.kind == Kind::Convert && plain.parent != ZERO {
         return Err(Refused::Parent);
     }
+    let earlier = |rev: u64| blob.rev.is_some_and(|at| rev < at);
+    if plain.kind == Kind::Convert && (pinned_rev.is_some_and(earlier) || listed.is_some_and(|(rev, fmt)| earlier(rev) && fmt != 1)) {
+        return Err(Refused::NotV1);
+    }
     let min = roster.min_at(head);
     if min > 2 {
         return Err(Refused::Format);
@@ -231,15 +275,94 @@ pub fn verify(blob: &Blob, sig_plain: &[u8], roster: &Roster) -> Result<Checked,
     Ok(Checked { version_hash: version_hash(&message), standing, plain })
 }
 
-pub fn open(blob: &Blob, keys: &Keys, pair: &EncryptedPair, roster: &Roster) -> Result<Checked, Refused> {
+pub fn open(blob: &Blob, keys: &Keys, pair: &EncryptedPair, roster: &Roster, pinned_rev: Option<u64>, listed: Option<(u64, u16)>) -> Result<Checked, Refused> {
     let ids = sig_ids(blob);
     let slot = Slot { name: "sig", ids: &ids, rev: blob.rev };
     match open_slot(&slot, keys, true, pair).map_err(Refused::Pair)? {
-        Opened::V2(plaintext) => verify(blob, &plaintext, roster),
+        Opened::V2(plaintext) => verify(blob, &plaintext, roster, pinned_rev, listed),
         _ => Err(Refused::Pair(crate::v2_pair::Refused::Epoch)),
     }
 }
 
+/// Whose version counts in `claim-label`, `payment-copy` and `badge-copy` (SPEC §15.2), once
+/// [`verify`] took `plain` over `blob`, `deleted` being the slot reader's verdict on its payload:
+/// one signed by the account its AAD names, a version after its tombstone included (backlog 0.151
+/// (b)), a live one only while the instance live for the account at its `roster_head` is still
+/// live in the reader's verified roster (backlog 0.194 (b), 0.217); or a kind 1 tombstone in the address
+/// form, `addr` in E's place, signed by the signer of [`Roster::latest_ender`], naming that entry's
+/// `prev` as its `roster_head`, while the account holds no live instance (backlog 0.164 (a), 0.181
+/// (d), 0.193 (b), 0.234 (c)), its `addr` mapping to (E, A) under `formed`, the secret S that
+/// formed it and E, or `None` while the reader lacks that S (`Unmapped`, backlog 0.280 (a)).
+pub fn membership_writer(blob: &Blob, plain: &SigPlain, deleted: bool, roster: &Roster, formed: Option<(&[u8; 32], Uuid)>) -> Result<(), Refused> {
+    let (true, [by, Field::Id(account_id)]) = (MEMBERSHIP_SLOTS.contains(&blob.slot), blob.ids) else {
+        return Err(Refused::Slot);
+    };
+    let account = account_ref(*account_id);
+    let head = roster.position(&plain.roster_head);
+    if plain.author == account {
+        if matches!(by, Field::Bytes(_)) {
+            return Err(Refused::Slot);
+        }
+        if !deleted && !head.is_some_and(|s| roster.still_live(s, &account)) {
+            return Err(Refused::Ended);
+        }
+        return Ok(());
+    }
+    let ended_by_signer = roster.latest_ender(&account).is_some_and(|(s, rotation)| rotation.signer == plain.signer && head.is_some() && head == s.checked_sub(1));
+    let Field::Bytes(addr) = by else {
+        return Err(Refused::Writer);
+    };
+    if plain.kind != Kind::Row || !deleted || !ended_by_signer {
+        return Err(Refused::Writer);
+    }
+    if roster.live(&account) {
+        return Err(Refused::Rejoined);
+    }
+    let Some((secret, participant)) = formed else {
+        return Err(Refused::Unmapped);
+    };
+    if membership_addr(secret, blob.project, participant, *account_id)[..] != addr[..] {
+        return Err(Refused::Address);
+    }
+    Ok(())
+}
+
+/// `addr` of SPEC §15.8.2: the address of account A's rows about participant E in the three
+/// membership slots, under the manifest secret S that formed it.
+pub fn membership_addr(secret: &[u8; 32], project: Uuid, participant: Uuid, account: Uuid) -> [u8; 32] {
+    crate::v2_claims::Claims { secret: *secret }.addr(project, participant, account)
+}
+
+/// A row of a membership slot the server lists for an account whose instance a commit closes or ends.
+pub struct ListedRow<'a> {
+    pub slot: &'a str,
+    pub addr: [u8; 32],
+    pub account: Uuid,
+    pub stored_rev: u64,
+}
+
+/// The closing commit's writer: its device key, `seq` and account, the closing entry's `prev`, and
+/// the new epoch m with K_m.
+pub struct Closer<'a> {
+    pub project: Uuid,
+    pub author: MemberRef,
+    pub seq: u64,
+    pub closing_prev: [u8; 32],
+    pub key: &'a SigningKey,
+    pub epoch: u32,
+    pub k_m: &'a [u8; 32],
+}
+
+/// A closer's tombstone, written unread (SPEC §15.8.3, backlog 0.234 (c)): the row named by slot,
+/// `addr` and account at the stored `rev` + 1, `parent` zero, the fixed tombstone sealed under K_m,
+/// signed at the closing entry's `prev`; returns the blob's pair, then its `sig` pair. `maps_to`:
+/// the account the closer's own claims map `addr` to, when it can compute it; another account than
+/// the listed one is skipped as the server fault (`Address`).
+pub fn close(closer: &Closer, row: &ListedRow, maps_to: Option<Uuid>) -> Result<(EncryptedPair, EncryptedPair), Refused> {
+    let owed = crate::v2_owed::owe(closer, row, maps_to)?;
+    crate::v2_owed::carry(&owed, closer.project, closer.epoch, closer.k_m)
+}
+
 #[cfg(test)]
 #[path = "v2_sig_tests.rs"]
-mod tests;
+pub(crate) mod tests;

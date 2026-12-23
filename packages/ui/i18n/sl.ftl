@@ -212,6 +212,7 @@ erase-device-unreachable = Ni bilo mogoče preveriti, ali so tvoji projekti v tv
 erase-device-at-risk = Ti projekti niso v tvojem računu in bodo izgubljeni. Če jih želiš obdržati, prekliči in najprej kopiraj njihovo povezavo:
 erase-device-unconfirmed = Projekta, ustvarjenega v tej napravi, strežnik ni potrdil. Če obstaja, ima njegov ključ samo ta naprava, z izbrisom pa ga trajno izgubiš.
 erase-device-unconfirmed-other-account = Ustvarjen je bil z drugim računom: če ga želiš obdržati, se najprej prijavi s tem računom.
+erase-device-unfinished = Zavarovanje ni dokončano: po izbrisu ga ta naprava ne bo več mogla dokončati.
 erase-device-confirm = Izbriši in se odjavi
 erase-device-confirm-anyway = Vseeno izbriši
 erase-device-erasing = Brisanje…
@@ -296,6 +297,7 @@ add = Dodaj
 create = Ustvari
 creating = Ustvarjanje…
 edit = Uredi
+duplicate = Podvoji
 leave = Zapusti
 close = Zapri
 paste = Prilepi
@@ -668,7 +670,8 @@ reimbursement-owes = { $debtor } dolguje { $creditor }
 reimbursement-record = Poravnaj
 settlement-recorded = Poravnava zabeležena.
 reimbursement-pay-with = Plačaj
-reimbursement-pay-shared-by = Delil { $name } - pred pošiljanjem preveri ime prejemnika, ki ga prikaže tvoja aplikacija.
+reimbursement-pay-shared-by-title = Delil { $name }
+reimbursement-pay-check-recipient = Pred pošiljanjem preveri ime prejemnika, ki ga prikaže tvoja aplikacija.
 reimbursement-pay-title = Plačaj { $name }
 reimbursements-mine-title = Dolguješ
 reimbursements-others-title = Druga povračila
@@ -745,6 +748,7 @@ expenses-search-summary =
     } · { $total } · vsi meseci
 participants-shares-for = Deleži za { $name }
 participants-amount-for = Znesek za { $name }
+participants-unfix = Odkleni znesek za { $name }
 reimbursement-add = Dodaj poravnavo
 project-forget = Odstrani z mojega seznama
 project-history-title = Zgodovina
@@ -1007,13 +1011,12 @@ update-required-button = Posodobi
 notifications-label = Obvestila
 notifications-title = Obvestila
 notifications-empty = Nič novega
-notifications-reminder = { $from }: dolguješ { $amount } v { $project }
+notifications-reminder = Dolguješ { $amount } v { $project }
 
 friends-title = Prijatelji
 friends-anonymous-body = Prijatelji so vezani na tvoj račun. Prijavi se, da dodaš osebe in jih povabiš v svoje projekte brez deljenja povezave.
 friends-add-title = Dodaj prijatelja
 friends-add-from-project = Dodaj kot prijatelja
-friends-add-short = Dodaj
 friends-status-friend = Prijatelja
 friends-status-sent = Poslano
 friends-request-sent = Prošnja poslana
@@ -1314,7 +1317,6 @@ error-recovery-key-held = Ta novi ključ še ni aktiven.
 error-project-key-required = Ta projekt potrebuje svoj ključ. Znova ga odpri prek povezave za deljenje.
 names-or = { $first } ali { $last }
 participants-admin-badge = Skrbnik
-edit-project-admins = Skrbniki: { $count }
 edit-project-succession = Če v projektu ne ostane noben skrbnik, vlogo prevzame oseba z računom, ki je v projektu najdlje.
 member-sheet-account = Član z računom
 member-actions = Dejanja: { $name }
@@ -1395,6 +1397,12 @@ rotation-names-and = { $first } in { $last }
 rotation-names-and-others = { $names } in še { $count }
 rotation-confirm-remove = Odstrani in spremeni ključ
 rotation-confirm-rotate = Spremeni ključ
+claims-reset = Ponastavi, kdo je kdo
+claims-reset-title = Ponastaviti, kdo je kdo?
+claims-reset-body = Vsak član znova potrdi svojega udeleženca.
+claims-reset-first = Najprej ponastavi, kdo je kdo
+claims-unsynced = Čakanje na sinhronizacijo
+claims-readable = Kdo je kdo je spet berljivo
 rotation-sealed =
     { $count ->
         [one] { $shown } element ponovno šifriran
@@ -1423,6 +1431,9 @@ rotation-new-link =
     }
 rotation-link-renewed = Povezava je bila uspešno obnovljena.
 security-securing = Zavarovanje…
+login-securing-finish = Dokončaj na uporabljeni napravi.
+login-securing-recovery = Uporabi obnovitveni ključ
+login-securing-reset = Ponastavi geslo
 security-recovery-check = Za preverjanje
 fault-title = Težava s strežnikom
 fault-waiting = Čakanje
@@ -1431,6 +1442,8 @@ fault-replace-keys = Zamenjaj ključe
 fault-ask-message = Mi lahko še enkrat pošlješ povezavo do »{ $name }«?
 fault-to-redo = Za ponovitev
 fault-redo-remove = Odstrani: { $name }
+manifest-key-change = Ključ se menja
+manifest-member-check = Čakanje na člana
 history-key-changed = Ključ projekta spremenjen
 history-member-removed = { $name } ni več del projekta
 project-rotated-row-hint = Ključ je bil spremenjen. Prosi za novo povezavo.
@@ -1450,7 +1463,7 @@ settings-recovery-key-replacing = Zamenjava v teku
 settings-password = Geslo
 settings-recovery-key-footnote = Brez obnovitvenega ključa pozabljeno geslo izbriše tvoje nastavitve, plačilne podatke in kode prijateljev.
 erase-device-row = Izbriši to napravo
-erase-device-row-hint = Odjavi te in ohrani samo jezik.
+erase-device-row-hint = Odjavi te in izbriše podatke, shranjene na tej napravi.
 account-delete-hint = Takoj in trajno.
 settings-open-source = Odprta koda, AGPL-3.0
 settings-upsell-short = Brez računa tvoji projekti ostanejo na tej napravi. Z računom ti sledijo povsod, šifrirani.
@@ -1479,11 +1492,10 @@ friends-pending = V čakanju
 friends-from-project = Iz projekta
 friends-accept-label = Sprejmi prošnjo od { $email }
 friends-decline-label = Zavrni prošnjo od { $email }
-friends-add-hint-short = Ta oseba bo videla tvojo prošnjo, če ima račun. Če ne, ji sporoči.
 friends-send = Pošlji
 friends-sent-hint = Še nima računa? Sporoči ji: sporočilo jo povabi, da se registrira s tem naslovom.
 friends-mail-checkbox = Pošlji tudi povabilo po e-pošti
-friends-mail-helper = E-pošta ni šifrirana od konca do konca: tvoj naslov in naslov te osebe gresta prek našega ponudnika e-pošte, in ta oseba bo videla tvoj naslov. Natančno preveri naslov.
+friends-mail-helper = E-pošta ni šifrirana od konca do konca in jo bo obdelal naš ponudnik. Tvoj naslov bo naveden v poslanem sporočilu.
 friends-mail-learn-more = Več o tem
 friends-sent-mail-hint = Counted pošlje e-pošto na ta naslov, razen če je nedavno prejel povabilo ali se je odjavil.
 friends-sent-private-hint = Nič ni zapustilo šifriranja.
@@ -1727,6 +1739,16 @@ badge-anniversaire-how = Leta na Countedu: { $years }
 badge-shown-note = Ne pove ničesar o zanesljivosti osebe in ne daje nobenih pravic v projektu.
 members-title = Člani
 members-hint = Tapni značko za podrobnosti.
+members-add = Dodaj
+members-share-link = Deli povezavo
+members-add-confirm = Dodaj { $count }
+members-added = { $count ->
+    [one] Član dodan
+    [two] { $count } člana dodana
+    [few] { $count } člani dodani
+   *[other] { $count } članov dodanih
+}
+members-add-friend = Prijatelj
 
 # First project (docs/plans/onboarding-ux.md)
 onboarding-question = Kje začeti?

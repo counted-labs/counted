@@ -1116,6 +1116,17 @@ pub fn CopyIcon(#[props(default = ICON_ACTION)] size: u32) -> Element {
 }
 
 #[component]
+pub fn DuplicateIcon(#[props(default = ICON_ACTION)] size: u32) -> Element {
+    rsx! {
+        svg { xmlns: "http://www.w3.org/2000/svg", "aria-hidden": "true", width: rem(size), height: rem(size), view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "1.75", stroke_linecap: "round", stroke_linejoin: "round",
+            rect { x: "8", y: "8", width: "14", height: "14", rx: "2" }
+            path { d: "M4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2" }
+            path { d: "M15 12v6M12 15h6" }
+        }
+    }
+}
+
+#[component]
 pub fn RefreshIcon(#[props(default = ICON_ACTION)] size: u32) -> Element {
     rsx! {
         svg { xmlns: "http://www.w3.org/2000/svg", "aria-hidden": "true", width: rem(size), height: rem(size), view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "1.75", stroke_linecap: "round", stroke_linejoin: "round",

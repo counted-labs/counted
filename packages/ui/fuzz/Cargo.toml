@@ -56,6 +56,41 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "v2_plaintext"
+path = "fuzz_targets/v2_plaintext.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "v2_fields"
+path = "fuzz_targets/v2_fields.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "v2_manifest"
+path = "fuzz_targets/v2_manifest.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "v2_keyring"
+path = "fuzz_targets/v2_keyring.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "v2_verify"
+path = "fuzz_targets/v2_verify.rs"
+test = false
+doc = false
+bench = false
+
 [workspace]
 
 [patch.crates-io]

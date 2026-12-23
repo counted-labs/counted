@@ -1,0 +1,2 @@
+• Répartition : quand vous saisissez le montant d’une personne, il ne bouge plus, et le reste est partagé entre les autres. Touchez le cadenas pour déverrouiller le montant
+• Petites corrections et améliorations

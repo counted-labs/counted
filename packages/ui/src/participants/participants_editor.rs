@@ -1,6 +1,7 @@
 use dioxus::prelude::*;
 use crate::tid;
 use shared::Friend;
+use uuid::Uuid;
 
 use super::participants_service::{
     added_friend_ids, apply_pick, email_local_part, initial, picks, quick_add, rename,
@@ -23,6 +24,9 @@ pub struct ParticipantsEditorProps {
     /// Drafts are marked "new" in the edit modal, next to the saved participants.
     #[props(default)]
     pub mark_new: bool,
+    /// Friends already in the project, claimed or invited: never offered again.
+    #[props(default)]
+    pub present: Vec<Uuid>,
 }
 
 /// The unsaved participants and the one field that adds them: typed names become guests, friends
@@ -56,7 +60,8 @@ pub fn ParticipantsEditor(props: ParticipantsEditorProps) -> Element {
     };
 
     let friends = props.friends.clone();
-    let added = added_friend_ids(&drafts.read());
+    let mut added = added_friend_ids(&drafts.read());
+    added.extend(props.present.iter().copied());
     let found = if props.signed_in { suggestions(&query(), &friends, &added) } else { vec![] };
     let options = if props.signed_in { picks(&query(), &found) } else { vec![] };
     let list_open = props.signed_in && !dismissed() && !query().trim().is_empty();

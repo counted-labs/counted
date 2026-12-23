@@ -37,6 +37,7 @@ fn LoginForm() -> Element {
     let mut undoable = use_signal(|| false);
     let mut undoing = use_signal(|| false);
     let mut undo_held = use_signal(|| false);
+    let mut securing_recovery: Signal<Option<bool>> = use_signal(|| None);
     let mut flash = use_context::<Signal<Option<crate::common::Flash>>>();
 
     let nav = use_navigator();
@@ -56,6 +57,7 @@ fn LoginForm() -> Element {
             rejected.set(false);
             unverified.set(false);
             undoable.set(false);
+            securing_recovery.set(None);
             resend_done.set(false);
             // Two Argon2id derivations run before the request now; without a paint in between
             // the spinner never shows.
@@ -81,6 +83,7 @@ fn LoginForm() -> Element {
                         error_msg.set(None);
                     } else {
                         rejected.set(error_key(&e) == "error-invalid-credentials");
+                        securing_recovery.set(crate::auth::account_key::securing_has_recovery_key(&e));
                         error_msg.set(Some(error_message(&e)));
                     }
                     loading.set(false);
@@ -131,7 +134,19 @@ fn LoginForm() -> Element {
             AppHeader { title: tid!("login-title"), back_button_route: Route::ProjectsPage {} }
 
             if let Some(err) = error_msg() {
-                div { id: "login-error", role: "alert", class: "alert alert-error", "{err}" }
+                div { id: "login-error", role: "alert", class: "alert alert-error flex flex-col items-start gap-2",
+                    span { "{err}" }
+                    if let Some(recovery) = securing_recovery() {
+                        span { id: "login-securing-finish", class: "text-sm", {tid!("login-securing-finish")} }
+                        Link { id: "login-securing-way-out", class: "btn btn-sm", to: Route::ForgotPasswordPage {},
+                            if recovery {
+                                {tid!("login-securing-recovery")}
+                            } else {
+                                {tid!("login-securing-reset")}
+                            }
+                        }
+                    }
+                }
             }
 
             // An unverified address now fails like a wrong password (audit 2026-10-19 M6), so a

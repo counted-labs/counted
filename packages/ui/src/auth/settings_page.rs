@@ -26,16 +26,16 @@ const SOURCE_URL: &str = "https://github.com/counted-labs/counted";
 /// the account is gone leaves a key that decrypts nothing and a UI that thinks it is signed in.
 ///
 /// The language is deliberately *not* cleared. It belongs to the device as much as to the account,
-/// and flipping the UI back to English at logout would read as a bug.
+/// and flipping the UI back to English at logout would read as a bug. A plain sign-out keeps the key
+/// set aside while the account shows "Securing..." here (`drop_account_key`).
 fn clear_local_session(
     mut ls_ctx: Signal<LocalStorageState>,
     mut account_enc_key_ctx: Signal<Option<[u8; 32]>>,
     mut auth_ctx: Signal<Option<Account>>,
+    plain_sign_out: bool,
 ) {
     let mut state = read_from_ls();
-    state.account_key = None;
-    state.account_key_owner = None;
-    state.account_key_epoch = None;
+    crate::auth::account_key::drop_account_key(&mut state, plain_sign_out);
     write_to_ls(&state);
     ls_ctx.set(state);
     remove_quarantined_ls();
@@ -97,7 +97,7 @@ pub fn SettingsPage() -> Element {
             match logout().await {
                 Ok(_) => {
                     flush_session();
-                    clear_local_session(ls_ctx, account_enc_key_ctx, auth_ctx);
+                    clear_local_session(ls_ctx, account_enc_key_ctx, auth_ctx, true);
                     nav.replace(Route::ProjectsPage {});
                 }
                 Err(e) => {
@@ -134,7 +134,7 @@ pub fn SettingsPage() -> Element {
                     flush_session();
                     erase_device_stores();
                     pending_ops.set(read_queue());
-                    clear_local_session(ls_ctx, account_enc_key_ctx, auth_ctx);
+                    clear_local_session(ls_ctx, account_enc_key_ctx, auth_ctx, false);
                     erase_check.set(None);
                     nav.replace(Route::ProjectsPage {});
                 }
@@ -149,7 +149,7 @@ pub fn SettingsPage() -> Element {
 
     let on_deleted = move |_| {
         show_delete_confirm.set(false);
-        clear_local_session(ls_ctx, account_enc_key_ctx, auth_ctx);
+        clear_local_session(ls_ctx, account_enc_key_ctx, auth_ctx, false);
         nav.replace(Route::ProjectsPage {});
     };
 

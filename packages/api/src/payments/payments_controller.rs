@@ -24,11 +24,16 @@ pub async fn get_payments_by_project_id(project_id: Uuid) -> Result<Vec<Payment>
 /// and the code was only correct because the version happened to be read first: reordering the
 /// reads would have let a client cache version N+1 against N's rows and be told "unchanged"
 /// forever. Why only the rows are conditional: `docs/plans/expenses-tab-performance.md` §5.
-#[get("/api/v1/projects/{project_id}/sync/{known_version}")]
+///
+/// `listSince` is the `mepoch` of the entry list the device keeps (SPEC 15.8.2 "The read on the
+/// wire"), absent from every build before F2b; this server stores no manifest and ignores it.
+#[get("/api/v1/projects/{project_id}/sync/{known_version}?listSince=list_since")]
 pub async fn sync_project_data(
     project_id: Uuid,
     known_version: i64,
+    list_since: Option<u64>,
 ) -> Result<ProjectSync, ServerFnError> {
+    let _ = list_since;
     crate::server::payments::sync_project_data(project_id, known_version).await
 }
 

@@ -5598,6 +5598,29 @@
     }
   }
 }
+@layer utilities {
+  .alert:not(.alert-outline, .alert-dash) {
+    border-radius: 1rem;
+    border-width: 0;
+    gap: 0.75rem;
+  }
+  .alert.alert-info, .alert.alert-soft.alert-info {
+    background: var(--color-tile-blue);
+    color: var(--color-tile-blue-content);
+  }
+  .alert.alert-success, .alert.alert-soft.alert-success {
+    background: var(--color-tile-green);
+    color: var(--color-tile-green-content);
+  }
+  .alert.alert-warning, .alert.alert-soft.alert-warning {
+    background: var(--color-tile-amber);
+    color: var(--color-tile-amber-content);
+  }
+  .alert.alert-error, .alert.alert-soft.alert-error {
+    background: var(--color-tile-red);
+    color: var(--color-tile-red-content);
+  }
+}
 @layer base {
   :where(:root),:root:has(input.theme-controller[value=light]:checked),[data-theme=light] {
     color-scheme: light;

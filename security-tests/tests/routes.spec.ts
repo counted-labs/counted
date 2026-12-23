@@ -13,6 +13,7 @@ const coverage: Record<string, Coverage> = {
   'GET /api/v1/account/projects': { tested: ['A1', 'A6'] },
   'POST /api/v1/account/projects': { tested: ['A1', 'B3'] },
   'POST /api/v1/account/projects/batch': { pending: 'cross-account claim through the batch' },
+  'POST /api/v1/account/projects/convert': { pending: 'A1, and refused without the project token and a membership (api test participant_tag)' },
 
   'POST /api/v1/auth/register': { tested: ['A5'] },
   'POST /api/v1/auth/login-salt': { publicByDesign: 'answers an unknown address like a known one (auth_controller.rs)' },
@@ -111,6 +112,12 @@ const coverage: Record<string, Coverage> = {
   'POST /api/v1/reminders': { tested: ['A1'] },
   'GET /api/v1/reminders': { tested: ['A1'] },
   'POST /api/v1/reminders/seen': { tested: ['A1'] },
+  'POST /api/v1/reminders/handle': { pending: '14.17: project token, live anonymous member, Android endpoint proved (api tests reminder_handles)' },
+  'PUT /api/v1/reminders/handle/slot': { pending: '14.17: project token, live anonymous member (api tests reminder_handles)' },
+  'POST /api/v1/reminders/handle/slot/delete': { pending: '14.17: only with the row secret (api tests reminder_handles)' },
+  'POST /api/v1/reminders/slots': { pending: '14.17: project token (api tests reminder_handles)' },
+  'POST /api/v1/reminders/by-tag': { pending: '14.17: project token (api tests reminder_handles)' },
+  'POST /api/v1/reminders/by-tag/seen': { pending: '14.17: project token (api tests reminder_handles)' },
   'POST /api/v1/requests/ack': { publicByDesign: 'deletes only the outcome kept under the random UUID v4 its sender drew, same empty answer for any id (docs/auth.md)' },
 
   'POST /api/v1/fetch/tricount': { pending: 'D2: only the Tricount host is ever called' },
@@ -133,7 +140,7 @@ function controllerFiles(dir: string): string[] {
 function publicRoutes(): string[] {
   const routes = controllerFiles(join(__dirname, '..', '..', 'packages', 'api', 'src')).flatMap((file) =>
     [...readFileSync(file, 'utf8').matchAll(/#\[(get|post|put|delete|patch)\("([^"]+)"\)\]/g)].map(
-      ([, method, path]) => `${method.toUpperCase()} ${path}`,
+      ([, method, path]) => `${method.toUpperCase()} ${path.split('?')[0]}`,
     ),
   );
   return routes.sort();

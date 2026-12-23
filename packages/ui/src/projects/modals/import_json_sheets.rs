@@ -1,7 +1,7 @@
 use dioxus::prelude::*;
 use shared::ExpenseType;
 
-use crate::common::{amount, format_date_str, project_initial, signed_amount, SheetBar, SheetFooter, SHEET_TITLE};
+use crate::common::{amount, format_date_str, signed_amount, tile_class, tile_text, SheetBar, SheetFooter, SHEET_TITLE};
 use crate::expenses::project_actions_sheet::{MenuSheet, Row, GROUP_CLASS, ROW_CLASS};
 use crate::icons::{CopyIcon, FileTextIcon, HelpIcon, ImportIcon, ICON_HEADER};
 use crate::projects::import_flow::{JsonImport, Stage};
@@ -101,6 +101,7 @@ fn CheckSheet(import: JsonImport) -> Element {
     };
     let s = summary(plan);
     let currency = plan.currency.clone();
+    let plan_tile = tile_text(&plan.name, None);
     let money = |cents: i64| amount(cents as f64 / 100.0, &currency);
     let total_entries = plan.entries.len();
     let origin = match plan.dialect {
@@ -153,8 +154,8 @@ fn CheckSheet(import: JsonImport) -> Element {
                 }
                 div { class: "flex-1 overflow-y-auto flex flex-col gap-4 px-5 pt-1 pb-4",
                     div { class: "flex items-center gap-3",
-                        div { class: "size-[2.625rem] shrink-0 rounded-[13px] bg-primary text-primary-content font-display font-bold flex items-center justify-center",
-                            "{project_initial(&plan.name)}"
+                        div { class: "{tile_class(plan_tile.1)} bg-primary text-primary-content",
+                            "{plan_tile.0}"
                         }
                         div { class: "min-w-0",
                             p { class: "font-semibold break-words", dir: "auto", "{plan.name}" }

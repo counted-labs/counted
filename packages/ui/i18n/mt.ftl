@@ -212,6 +212,7 @@ erase-device-unreachable = Ma stajtx niċċekkja li l-proġetti tiegħek jinsabu
 erase-device-at-risk = Dawn il-proġetti mhumiex fil-kont tiegħek u se jintilfu. Biex iżżommhom, ikkanċella u l-ewwel ikkopja l-link tagħhom:
 erase-device-unconfirmed = Proġett maħluq fuq dan l-apparat ma ġiex ikkonfermat mis-server. Jekk jeżisti, dan l-apparat biss għandu ċ-ċavetta tiegħu, u jekk tħassar jintilef għal dejjem.
 erase-device-unconfirmed-other-account = Inħoloq b'kont ieħor: biex iżżommu, idħol l-ewwel b'dak il-kont.
+erase-device-unfinished = L-iżgurar mhux lest: wara t-tħassir, dan l-apparat ma jkunx jista' jlestih aktar.
 erase-device-confirm = Ħassar u oħroġ
 erase-device-confirm-anyway = Ħassar xorta waħda
 erase-device-erasing = Qed jitħassar…
@@ -296,6 +297,7 @@ add = Żid
 create = Oħloq
 creating = Qed jinħoloq…
 edit = Editja
+duplicate = Duplika
 leave = Itlaq
 close = Agħlaq
 paste = Waħħal
@@ -677,7 +679,8 @@ reimbursement-owes = { $debtor } għandu jagħti lil { $creditor }
 reimbursement-record = Salda
 settlement-recorded = Ħlas irreġistrat.
 reimbursement-pay-with = Ħallas
-reimbursement-pay-shared-by = Maqsum minn { $name } - iċċekkja l-isem tar-riċevitur li turi l-app tiegħek qabel tibgħat.
+reimbursement-pay-shared-by-title = Maqsum minn { $name }
+reimbursement-pay-check-recipient = Iċċekkja l-isem tar-riċevitur li turi l-app tiegħek qabel tibgħat.
 reimbursement-pay-title = Ħallas lil { $name }
 reimbursements-mine-title = Int għandek tagħti
 reimbursements-others-title = Rimborżi oħra
@@ -754,6 +757,7 @@ expenses-search-summary =
     } · { $total } · ix-xhur kollha
 participants-shares-for = Ishma għal { $name }
 participants-amount-for = Ammont għal { $name }
+participants-unfix = Iftaħ l-ammont għal { $name }
 reimbursement-add = Żid saldu
 project-forget = Neħħi mil-lista tiegħi
 project-history-title = Storja
@@ -1016,13 +1020,12 @@ update-required-button = Aġġorna
 notifications-label = Notifiki
 notifications-title = Notifiki
 notifications-empty = Xejn ġdid
-notifications-reminder = { $from }: għandek { $amount } x’tħallas f’{ $project }
+notifications-reminder = Għandek { $amount } x’tħallas f’{ $project }
 
 friends-title = Ħbieb
 friends-anonymous-body = Il-ħbieb jinżammu mal-kont tiegħek. Idħol biex iżżid nies u tistedinhom fil-proġetti tiegħek mingħajr ma taqsam link.
 friends-add-title = Żid ħabib
 friends-add-from-project = Żid bħala ħabib
-friends-add-short = Żid
 friends-status-friend = Ħbieb
 friends-status-sent = Mibgħuta
 friends-request-sent = Talba mibgħuta
@@ -1323,7 +1326,6 @@ error-recovery-key-held = Din iċ-ċavetta l-ġdida għadha mhix attiva.
 error-project-key-required = Dan il-proġett jeħtieġ iċ-ċavetta tiegħu. Erġa' iftħu mil-link tal-qsim.
 names-or = { $first } jew { $last }
 participants-admin-badge = Admin
-edit-project-admins = Admins: { $count }
 edit-project-succession = Jekk il-proġett jibqa' mingħajr admin, ir-rwol jgħaddi lill-membru b'kont li ilu l-aktar fil-proġett.
 member-sheet-account = Membru b'kont
 member-actions = Azzjonijiet: { $name }
@@ -1404,6 +1406,12 @@ rotation-names-and = { $first } u { $last }
 rotation-names-and-others = { $names } u { $count } oħra
 rotation-confirm-remove = Neħħi u ibdel iċ-ċavetta
 rotation-confirm-rotate = Ibdel iċ-ċavetta
+claims-reset = Irrisettja min hu min
+claims-reset-title = Tirrisettja min hu min?
+claims-reset-body = Kull membru jerġa’ jikkonferma l-parteċipant tiegħu.
+claims-reset-first = L-ewwel irrisettja min hu min
+claims-unsynced = Qed nistennew sinkronizzazzjoni
+claims-readable = Min hu min jinqara mill-ġdid
 rotation-sealed =
     { $count ->
         [one] { $shown } element ikkriptat mill-ġdid
@@ -1433,6 +1441,9 @@ rotation-new-link =
     }
 rotation-link-renewed = Il-link ġie mġedded b’suċċess.
 security-securing = Qed jiġi żgurat…
+login-securing-finish = Lestih fuq l-apparat li użajt.
+login-securing-recovery = Uża ċ-ċavetta ta' rkupru
+login-securing-reset = Irrisettja l-password
 security-recovery-check = Biex tiċċekkja
 fault-title = Problema fis-server
 fault-waiting = Qed jistenna
@@ -1441,6 +1452,8 @@ fault-replace-keys = Ibdel iċ-ċwievet
 fault-ask-message = Tista' terġa' tibgħatli l-link ta' “{ $name }”?
 fault-to-redo = Biex terġa' ssir
 fault-redo-remove = Neħħi lil { $name }
+manifest-key-change = Iċ-ċavetta qed tinbidel
+manifest-member-check = Qed nistennew membru
 history-key-changed = Iċ-ċavetta tal-proġett inbidlet
 history-member-removed = { $name } mhux aktar parti mill-proġett
 project-rotated-row-hint = Iċ-ċavetta inbidlet. Itlob il-link il-ġdid.
@@ -1461,7 +1474,7 @@ settings-recovery-key-replacing = Sostituzzjoni pendenti
 settings-password = Password
 settings-recovery-key-footnote = Mingħajr ċavetta ta' rkupru, password minsija tħassar il-preferenzi, id-dettalji tal-ħlas u l-kodiċijiet tal-ħbieb tiegħek.
 erase-device-row = Ħassar dan l-apparat
-erase-device-row-hint = Joħorġek u jżomm il-lingwa biss.
+erase-device-row-hint = Joħorġek u jħassar id-data salvata fuq dan l-apparat.
 account-delete-hint = Immedjat u permanenti.
 settings-open-source = Sors miftuħ, AGPL-3.0
 settings-upsell-short = Mingħajr kont, il-proġetti tiegħek jibqgħu fuq dan l-apparat. B'kont, isegwuk kullimkien, kriptati.
@@ -1490,11 +1503,10 @@ friends-pending = Pendenti
 friends-from-project = Minn proġett
 friends-accept-label = Aċċetta t-talba ta' { $email }
 friends-decline-label = Irrifjuta t-talba ta' { $email }
-friends-add-hint-short = Din il-persuna se tara t-talba tiegħek jekk għandha kont. Jekk le, għarrafha.
 friends-send = Ibgħat
 friends-sent-hint = Għad m'għandhiex kont? Għarrafha: il-messaġġ jistedinha tirreġistra b'dan l-indirizz.
 friends-mail-checkbox = Ibgħat ukoll stedina bl-email
-friends-mail-helper = L-email mhijiex kriptata minn tarf sa tarf: l-indirizz tiegħek u dak ta' din il-persuna jgħaddu mill-fornitur tal-email tagħna, u din il-persuna tara l-indirizz tiegħek. Iċċekkja sew l-indirizz.
+friends-mail-helper = L-email mhuwiex ikkriptat minn tarf sa tarf u se jiġi pproċessat mill-fornitur tagħna. L-indirizz tiegħek se jidher fl-email mibgħut.
 friends-mail-learn-more = Kun af aktar
 friends-sent-mail-hint = Counted jibgħat email lil dan l-indirizz, sakemm ma rċeviex stedina dan l-aħħar jew ma ħariġx mil-lista.
 friends-sent-private-hint = Xejn ma ħareġ mill-kriptaġġ.
@@ -1738,6 +1750,17 @@ badge-anniversaire-how = Snin fuq Counted: { $years }
 badge-shown-note = Ma jgħid xejn dwar kemm xi ħadd huwa affidabbli u ma jagħti l-ebda dritt fil-proġett.
 members-title = Membri
 members-hint = Agħfas fuq badge biex tara d-dettalji.
+members-add = Żid
+members-share-link = Aqsam il-link
+members-add-confirm = Żid { $count }
+members-added = { $count ->
+    [one] Membru miżjud
+    [two] { $count } membri miżjuda
+    [few] { $count } membri miżjuda
+    [many] { $count } membru miżjud
+   *[other] { $count } membru miżjud
+}
+members-add-friend = Ħabib
 
 # First project (docs/plans/onboarding-ux.md)
 onboarding-question = Minn fejn tibda?

@@ -3,14 +3,14 @@ use dioxus::fullstack::Json;
 use dioxus::prelude::*;
 use crate::tid;
 use shared::{
-    Account as AccountData, CreatableProject, ProjectPayload, UpsertAccountProject, UserPayload,
+    Account as AccountData, CreatableProject, ProjectDto, ProjectPayload, UpsertAccountProject, UserPayload,
 };
 
 use crate::entity_ids::{add_participants, decrypt_row, new_participants, DrawnIds};
 
 use crate::common::creator_proof::new_creator_proof;
 use crate::common::{
-    add_project_fresh, error_message, haptic, project_initial, tile_class, tile_text, update_ls, CurrencyPicker, DiscardConfirm, EmojiGrid, Haptic, SheetBar, SheetFooter, SHEET_TITLE,
+    add_project_fresh, emoji_choice_label, error_message, haptic, tile_class, tile_text, update_ls, CurrencyPicker, DiscardConfirm, EmojiGrid, Haptic, SheetBar, SheetFooter, SHEET_TITLE,
     upsert_project, InviteRetry, LocalStorageState,
 };
 use crate::crypto::{
@@ -67,7 +67,7 @@ pub fn AddProjectModal(props: AddProjectModalProps) -> Element {
     let mut loading = use_signal(|| false);
     // Set once the project row exists, so a retry after a failed participants step finishes this
     // project instead of creating a second one.
-    let mut created: Signal<Option<(Uuid, [u8; 32])>> = use_signal(|| None);
+    let mut created: Signal<Option<(ProjectDto, [u8; 32])>> = use_signal(|| None);
     // The creation a press left unknown, which the next press settles before anything else.
     let unsent: Signal<Option<Uuid>> = use_signal(|| None);
     let mut participant_ids = use_signal(DrawnIds::default);
@@ -136,7 +136,7 @@ pub fn AddProjectModal(props: AddProjectModalProps) -> Element {
             // Born with its verifier, so no one holding only the UUID can ever seed one.
             // The key is stored the moment the project exists (`add_project_fresh`): it used to
             // wait for the participants, and a failure there left a project nobody could decrypt.
-            let (project_id, key) = match resumed {
+            let (landed, key) = match resumed {
                 Some(made) => made,
                 None => {
                     let demo = crate::common::persist::is_demo();
@@ -147,7 +147,7 @@ pub fn AddProjectModal(props: AddProjectModalProps) -> Element {
                             payload: encrypt_padded_json(key, &new_project_payload(&name_val, &currency_val, emoji_val.as_deref()))?,
                             claim_verifier: Some(claim_verifier(key).to_vec()),
                             demo,
-                            creator_verifier: creator_verifier.clone(),
+                            creator_verifier: creator_verifier.clone(), claim_secret_hash: None,
                         })
                     };
                     let made = match add_project_fresh(ls_ctx, Some(unsent), &key, creator_secret, seal).await {
@@ -158,10 +158,12 @@ pub fn AddProjectModal(props: AddProjectModalProps) -> Element {
                             return;
                         }
                     };
-                    created.set(Some((made.project.id, made.key)));
-                    (made.project.id, made.key)
+                    created.set(Some((made.project.clone(), made.key)));
+                    (made.project, made.key)
                 }
             };
+
+            let project_id = landed.id;
 
             // Step B - create encrypted users, you first
             let names: Vec<String> =
@@ -183,17 +185,14 @@ pub fn AddProjectModal(props: AddProjectModalProps) -> Element {
 
             // Step C - the returned order is not guaranteed, so ids are matched back by name; the
             // names were refused unless unique.
-            let id_of = |name: &str| {
-                created_users
-                    .iter()
-                    .find(|u| {
-                        decrypt_row::<UserPayload>(&key, &u.payload)
-                            .map(|p| same_name(&p.name, name))
-                            .unwrap_or(false)
-                    })
-                    .map(|u| u.id)
+            let created_as = |name: &str| {
+                created_users.iter().find(|u| {
+                    decrypt_row::<UserPayload>(&key, &u.payload)
+                        .map(|p| same_name(&p.name, name))
+                        .unwrap_or(false)
+                })
             };
-            let user_id = id_of(&me_val);
+            let user_id = created_as(&me_val).map(|u| u.id);
 
             // Step D - persist which participant this device is
             update_ls(ls_ctx, |state| upsert_project(state, project_id, user_id));
@@ -205,7 +204,7 @@ pub fn AddProjectModal(props: AddProjectModalProps) -> Element {
                 // can be holding one, and `ensure_membership` attaches the label on the project
                 // page this navigates to a line below.
                 let escrowed = upsert_account_project(Json(UpsertAccountProject {
-                    claim_tag: None,
+                    claim_tag: crate::common::claim_tags::landed_in_store(project_id, user_id, &landed),
                     project_id,
                     user_id,
                     key: account_key.and_then(|ak| wrap_key(&ak, WrapUse::Escrow(project_id), &key)),
@@ -221,7 +220,7 @@ pub fn AddProjectModal(props: AddProjectModalProps) -> Element {
                 let invitees: Vec<Invitee> = others
                     .iter()
                     .filter_map(|d| {
-                        d.friend.clone().map(|friend| Invitee { friend, user_id: id_of(&d.name) })
+                        d.friend.clone().map(|friend| Invitee::of(friend, &key, created_as(&d.name)))
                     })
                     .collect();
                 if !invitees.is_empty() {
@@ -307,7 +306,7 @@ pub fn AddProjectModal(props: AddProjectModalProps) -> Element {
                                     id: "add-project-emoji",
                                     r#type: "button",
                                     class: if emoji_open() { "size-11 flex items-center justify-center rounded-2xl ring-2 ring-primary" } else { "size-11 flex items-center justify-center rounded-2xl" },
-                                    aria_label: format!("{}, {}", tid!("emoji-picker-label"), emoji().unwrap_or_else(|| tid!("emoji-none"))),
+                                    aria_label: format!("{}, {}", tid!("emoji-picker-label"), emoji_choice_label(&project_name(), emoji().as_deref())),
                                     aria_expanded: emoji_open(),
                                     aria_controls: "add-project-emoji-grid",
                                     onclick: move |_| {
@@ -340,7 +339,7 @@ pub fn AddProjectModal(props: AddProjectModalProps) -> Element {
                             EmojiGrid {
                                 id: "add-project-emoji-grid",
                                 selected: emoji(),
-                                none_preview: Some(project_initial(&project_name())),
+                                none_preview: Some(tile_text(&project_name(), None).0),
                                 onpick: move |picked| {
                                     emoji.set(picked);
                                     emoji_open.set(false);
@@ -546,7 +545,7 @@ mod tests {
             })?,
             claim_verifier: Some(claim_verifier(key).to_vec()),
             demo: false,
-            creator_verifier: None,
+            creator_verifier: None, claim_secret_hash: None,
         })
     }
 

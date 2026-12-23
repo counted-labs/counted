@@ -32,7 +32,7 @@ use crate::tid;
 use crate::common::{haptic, Haptic, RowActionsEntry, RowActionsSheet};
 use crate::expenses::expense_search::Marked;
 use crate::expenses::project_actions_sheet::Row;
-use crate::icons::{PencilIcon, RepeatIcon, TrashIcon, ICON_ACTION, ICON_HEADER};
+use crate::icons::{DuplicateIcon, PencilIcon, RepeatIcon, TrashIcon, ICON_ACTION, ICON_HEADER};
 
 const EDIT_PANEL_CLASS: &str = "absolute inset-y-0 left-0 w-20 bg-info text-info-content flex items-center justify-center";
 const DELETE_PANEL_CLASS: &str = "absolute inset-y-0 right-0 w-20 bg-error text-error-content flex items-center justify-center";
@@ -168,10 +168,15 @@ pub struct ExpenseRowProps {
     pub choice: bool,
     pub can_edit: bool,
     pub can_delete: bool,
+    /// Offered in the long press's sheet only: no swipe direction is left for it.
+    #[props(default)]
+    pub can_duplicate: bool,
     /// A tap or Enter/Space - navigation is the parent's job, so this row needs no router.
     pub on_open: EventHandler<()>,
     pub on_edit: EventHandler<()>,
     pub on_delete: EventHandler<()>,
+    #[props(default)]
+    pub on_duplicate: EventHandler<()>,
 }
 
 const FOREGROUND_CLASS: &str = "relative flex items-center gap-3 p-3 bg-base-100 select-none cursor-pointer hover:bg-base-200 row-press";
@@ -250,8 +255,8 @@ pub fn ExpenseRow(props: ExpenseRowProps) -> Element {
     };
 
     let mut actions_open = use_signal(|| false);
-    let (on_edit, on_delete) = (props.on_edit, props.on_delete);
-    let long_press = (props.can_edit || props.can_delete).then(|| format!("long-press-expense-{}", props.expense_id));
+    let (on_edit, on_delete, on_duplicate) = (props.on_edit, props.on_delete, props.on_duplicate);
+    let long_press = (props.can_edit || props.can_delete || props.can_duplicate).then(|| format!("long-press-expense-{}", props.expense_id));
     let actions = rsx! {
         if let Some(id) = long_press.clone() {
             RowActionsEntry {
@@ -272,6 +277,17 @@ pub fn ExpenseRow(props: ExpenseRowProps) -> Element {
                             on_edit.call(());
                         },
                         PencilIcon { size: ICON_HEADER }
+                    }
+                }
+                if props.can_duplicate {
+                    Row {
+                        id: "row-action-duplicate",
+                        label: tid!("duplicate"),
+                        onclick: move |_| {
+                            actions_open.set(false);
+                            on_duplicate.call(());
+                        },
+                        DuplicateIcon { size: ICON_HEADER }
                     }
                 }
                 if props.can_delete {
@@ -824,11 +840,11 @@ mod tests {
         assert!(boot.contains("window._countedLongPressed = true"));
     }
 
-    fn row_with_actions(can_edit: bool, can_delete: bool) -> (VirtualDom, Log, ElementId, Vec<ElementId>) {
+    fn row_with_actions(can_edit: bool, can_delete: bool, can_duplicate: bool) -> (VirtualDom, Log, ElementId, Vec<ElementId>) {
         let log: Log = Rc::new(RefCell::new(Vec::new()));
         let mut dom = VirtualDom::new_with_props(
             Harness,
-            HarnessProps { log: log.clone(), can_edit, can_delete, my_debt: None },
+            HarnessProps { log: log.clone(), can_edit, can_delete, can_duplicate, my_debt: None },
         );
         let m = dom.rebuild_to_vec();
         let fg = listener_ids(&m, "pointerdown")[0];
@@ -840,37 +856,38 @@ mod tests {
     /// allows, so the actions are reachable without a swipe.
     #[test]
     fn the_actions_sheet_holds_what_the_swipe_allows() {
-        for (can_edit, can_delete) in [(true, true), (false, true), (true, false)] {
-            let (_, _, _, openers) = row_with_actions(can_edit, can_delete);
+        for (can_edit, can_delete, can_duplicate) in [(true, true, true), (true, true, false), (false, true, false), (true, false, false), (false, false, true)] {
+            let (_, _, _, openers) = row_with_actions(can_edit, can_delete, can_duplicate);
             assert_eq!(openers.len(), 2, "the long press's button and the actions entry");
             for opener in openers {
-                let (mut dom, _, _, _) = row_with_actions(can_edit, can_delete);
+                let (mut dom, _, _, _) = row_with_actions(can_edit, can_delete, can_duplicate);
                 dom.runtime().handle_event("click", click(), opener);
                 let shown = texts(&dom.render_immediate_to_vec());
                 assert_eq!(shown.iter().any(|t| t == "Edit"), can_edit, "{shown:?}");
                 assert_eq!(shown.iter().any(|t| t == "Delete"), can_delete, "{shown:?}");
+                assert_eq!(shown.iter().any(|t| t == "Duplicate"), can_duplicate, "{shown:?}");
             }
         }
     }
 
     #[test]
     fn a_row_with_nothing_allowed_has_no_actions_entry() {
-        let (_, _, _, openers) = row_with_actions(false, false);
+        let (_, _, _, openers) = row_with_actions(false, false, false);
         assert!(openers.is_empty(), "{openers:?}");
     }
 
-    /// Each of the sheet's targets, pressed on a fresh row: edit and delete run once each, the close
+    /// Each of the sheet's targets, pressed on a fresh row: edit, duplicate and delete run once each, the close
     /// button and the backdrop run nothing, and nothing navigates.
     #[test]
     fn each_action_in_the_sheet_runs_its_handler() {
         let open_sheet = || {
-            let (mut dom, log, _, openers) = row_with_actions(true, true);
+            let (mut dom, log, _, openers) = row_with_actions(true, true, true);
             dom.runtime().handle_event("click", click(), openers[0]);
             let targets = listener_ids(&dom.render_immediate_to_vec(), "click");
             (dom, log, targets)
         };
         let (_, _, targets) = open_sheet();
-        assert_eq!(targets.len(), 4, "close, edit, delete, backdrop");
+        assert_eq!(targets.len(), 5, "close, edit, duplicate, delete, backdrop");
         let mut fired = Vec::new();
         for i in 0..targets.len() {
             let (mut dom, log, targets) = open_sheet();
@@ -879,7 +896,7 @@ mod tests {
             fired.extend(log.borrow().iter().copied());
         }
         fired.sort_by_key(|f| *f as u8);
-        assert_eq!(fired, vec![Fired::Edit, Fired::Delete]);
+        assert_eq!(fired, vec![Fired::Edit, Fired::Delete, Fired::Duplicate]);
     }
 
     #[test]
@@ -934,6 +951,7 @@ mod tests {
         Open,
         Edit,
         Delete,
+        Duplicate,
     }
 
     type Log = Rc<RefCell<Vec<Fired>>>;
@@ -943,6 +961,7 @@ mod tests {
         log: Log,
         can_edit: bool,
         can_delete: bool,
+        can_duplicate: bool,
         my_debt: Option<f64>,
     }
 
@@ -950,7 +969,7 @@ mod tests {
     fn Harness(props: HarnessProps) -> Element {
         // The row translates its labels, and `tid!` panics with no provider above it.
         crate::i18n::use_test_i18n();
-        let (open, edit, del) = (props.log.clone(), props.log.clone(), props.log.clone());
+        let (open, edit, del, dup) = (props.log.clone(), props.log.clone(), props.log.clone(), props.log.clone());
         rsx! {
             ExpenseRow {
                 expense_id: 1,
@@ -963,9 +982,11 @@ mod tests {
                 my_debt: props.my_debt,
                 can_edit: props.can_edit,
                 can_delete: props.can_delete,
+                can_duplicate: props.can_duplicate,
                 on_open: move |_| open.borrow_mut().push(Fired::Open),
                 on_edit: move |_| edit.borrow_mut().push(Fired::Edit),
                 on_delete: move |_| del.borrow_mut().push(Fired::Delete),
+                on_duplicate: move |_| dup.borrow_mut().push(Fired::Duplicate),
             }
         }
     }
@@ -982,7 +1003,7 @@ mod tests {
             let log: Log = Rc::new(RefCell::new(Vec::new()));
             let mut dom = VirtualDom::new_with_props(
                 Harness,
-                HarnessProps { log: log.clone(), can_edit, can_delete, my_debt: None },
+                HarnessProps { log: log.clone(), can_edit, can_delete, can_duplicate: false, my_debt: None },
             );
             let m = dom.rebuild_to_vec();
             let ids = listener_ids(&m, "pointerdown");
@@ -1204,6 +1225,7 @@ mod tests {
                 log: Rc::new(RefCell::new(Vec::new())),
                 can_edit: true,
                 can_delete: true,
+                can_duplicate: false,
                 my_debt,
             },
         );

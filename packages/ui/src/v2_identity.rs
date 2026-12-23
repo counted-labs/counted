@@ -16,6 +16,9 @@ pub const PROJECT_IDENTITY_CONTEXT: &[u8] = b"project-identity";
 pub const ACCOUNT_KEYS_CONTEXT: &[u8] = b"account-keys";
 pub const FORMAT_CONTEXT: &[u8] = b"format";
 pub const FRIEND_CODE_LENGTH: usize = 26;
+pub const FRIEND_QR_PREFIX: &str = "COUNTED-FC1:";
+pub const FRIEND_QR_LENGTH: usize = 115;
+const BASE32: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Refused {
@@ -290,18 +293,67 @@ fn friend_digest(identity_key: &[u8]) -> [u8; 32] {
     Sha256::digest([field(b"counted/v2/friend-code"), field(identity_key)].concat()).into()
 }
 
-/// The QR on a friend's row (SPEC §9.2, backlog 37.49 (b)): both parties' full digests, sorted, so
-/// one scan checks both pins; never offered for sharing.
+fn base32(bytes: &[u8]) -> String {
+    let mut text = String::with_capacity((bytes.len() * 8).div_ceil(5));
+    let (mut held, mut bits) = (0u16, 0u32);
+    for byte in bytes {
+        held = (held << 8) | u16::from(*byte);
+        bits += 8;
+        while bits >= 5 {
+            bits -= 5;
+            text.push(BASE32[usize::from((held >> bits) & 31)] as char);
+        }
+    }
+    if bits > 0 {
+        text.push(BASE32[usize::from((held << (5 - bits)) & 31)] as char);
+    }
+    text
+}
+
+/// The QR on a friend's row (SPEC §9.2, backlog 37.49 (b), 37.56 (b)): both parties' full digests,
+/// sorted, so one scan checks both pins; never offered for sharing.
 pub fn friend_qr(own_identity_key: &[u8], friend_identity_key: &[u8]) -> String {
     let mut both = [friend_digest(own_identity_key), friend_digest(friend_identity_key)];
     both.sort();
-    format!("counted-fc1:{}", base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, both.concat()))
+    friend_qr_text(&both)
+}
+
+pub(crate) fn friend_qr_text(both: &[[u8; 32]; 2]) -> String {
+    format!("{FRIEND_QR_PREFIX}{}", base32(&both.concat()))
+}
+
+/// The two digests of a friend QR's text, read strictly so that one QR has one text (SPEC §9.2):
+/// upper case only, 103 base32 characters, the 3 pad bits zero, the digests in order.
+pub fn read_friend_qr(text: &str) -> Read<[[u8; 32]; 2]> {
+    let symbols = text.strip_prefix(FRIEND_QR_PREFIX).ok_or(Malformed::Form)?.as_bytes();
+    if symbols.len() != FRIEND_QR_LENGTH - FRIEND_QR_PREFIX.len() {
+        return Err(Malformed::Form);
+    }
+    let mut bytes = [0u8; 64];
+    let (mut held, mut bits, mut at) = (0u16, 0u32, 0usize);
+    for symbol in symbols {
+        let value = BASE32.iter().position(|c| c == symbol).ok_or(Malformed::Form)?;
+        held = (held << 5) | value as u16;
+        bits += 5;
+        if bits >= 8 {
+            bits -= 8;
+            bytes[at] = (held >> bits) as u8;
+            at += 1;
+        }
+    }
+    if held & ((1 << bits) - 1) != 0 {
+        return Err(Malformed::Padding);
+    }
+    let both = [bytes[..32].try_into().expect("32 bytes"), bytes[32..].try_into().expect("32 bytes")];
+    if both[0] > both[1] {
+        return Err(Malformed::Order);
+    }
+    Ok(both)
 }
 
 /// The 128-bit friend code of SPEC §9.2: 26 base32 characters grouped 5-5-5-5-6 with hyphens
 /// (backlog 37.49 (b)).
 pub fn friend_code(identity_key: &[u8]) -> String {
-    const ALPHABET: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
     let digest = friend_digest(identity_key);
     let bits = u128::from_be_bytes(digest[..16].try_into().expect("16 bytes"));
     let mut code = String::with_capacity(FRIEND_CODE_LENGTH + 4);
@@ -311,7 +363,7 @@ pub fn friend_code(identity_key: &[u8]) -> String {
         }
         let shift = 128 - 5 * (i as i32 + 1);
         let chunk = if shift >= 0 { bits >> shift } else { bits << -shift };
-        code.push(ALPHABET[(chunk & 31) as usize] as char);
+        code.push(BASE32[(chunk & 31) as usize] as char);
     }
     code
 }

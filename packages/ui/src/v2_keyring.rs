@@ -1,5 +1,6 @@
 //! Forward key epochs of SPEC §15.10: the keyring page (its plaintext, pair and `keyring_hash`),
-//! the chain a device opens and the checks of §15.10.2, the key that opens a row (§15.10.3), the
+//! the chain a device opens and the checks of §15.10.2, the key that opens a row (§15.10.3) and a
+//! set-aside row's exception, what a removal reseals or sets aside (§15.10.6), the
 //! switch rule with its repair and fork cases and the signed rotation entries that bind a chain
 //! from the F2b floor (§15.10.4), the heads a switch and a self-heal write, the gap fill, the
 //! rotation box with its device recipient, and the sealed `kep` of a v1 payload (§15.10.1).
@@ -7,7 +8,8 @@
 
 use crate::crypto::claim_verifier;
 use crate::v2_json::{array, b64, b64_value, b64url, b64url_value, ext_value, id, id_value, object, one_of, only_true, present, read, read_ext, string, uint, uint_value, write, ExtEntry, Key, Malformed, Value, EPOCHS, EXT, U16S};
-use crate::v2_pair::{open_slot, seal_with, Field, Keys, Opened, Pick, Slot, Under};
+use crate::v2_manifest::{check_carried, Carried, Entry, Link, Owner, Row, Stored};
+use crate::v2_pair::{open_slot, seal_slot, seal_with, Field, Keys, Opened, Pick, Slot, Under};
 use crate::v2_roster::{Refused as Walk, Roster, SELF_HEAL};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use sha2::{Digest, Sha256};
@@ -89,6 +91,15 @@ impl Page {
 
     pub fn listed(&self, epoch: u32) -> Option<Listed> {
         self.keys.iter().copied().find(|listed| (listed.first()..=listed.last()).contains(&epoch))
+    }
+
+    /// Whether the page lists `epoch` as a key, its own epoch, whose key opens it, counted as one;
+    /// `None` below its first epoch (SPEC §15.8.2 "The report", backlog 0.223 (b)).
+    pub fn lists_key(&self, epoch: u32) -> Option<bool> {
+        if epoch >= self.epoch {
+            return Some(epoch == self.epoch);
+        }
+        self.listed(epoch).map(|listed| matches!(listed, Listed::Key(..)))
     }
 
     /// The plaintext, read back before it is returned.
@@ -309,6 +320,53 @@ pub struct Keyring {
 /// What a device does with a row stored at an epoch (SPEC §15.10.3).
 pub type Opens<'a> = &'a dyn Fn(u32, &[u8; 32]) -> bool;
 
+/// Why a removal sets a row aside at its stored epoch, its entry carried (SPEC §15.10.6, backlog
+/// 0.232 (b)): it does not open under its epoch's key, its epoch is one the removal's own head
+/// marks as a gap, or it is below the previous `live`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Aside {
+    Junk,
+    Gap,
+    BelowLive,
+}
+
+/// A served row as a removal reads it: a v2 pair in its slot, or a v1 pair with the epoch the
+/// server stores, if any, and whether its slot carries `kep` (SPEC §15.10.1).
+pub enum Form<'a> {
+    V2 { slot: &'a Slot<'a>, sig: Option<&'a EncryptedPair> },
+    V1 { stored: Option<u32>, kep: bool },
+}
+
+/// What a removal's staged rewrite does with a served row (SPEC §15.10.6). `Ended`: the removed
+/// member's own row in a membership slot, which the commit's closing tombstone ends unread
+/// (backlog 0.234 (c)). `Follow`: an epoch above the device's, whose key it follows first.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Staged {
+    Resealed(EncryptedPair, Option<EncryptedPair>),
+    Aside(Aside),
+    Ended,
+    Follow(u32),
+}
+
+/// A set-aside row opened through its carried entry (SPEC §15.10.2 "The one exception"), shown
+/// marked as set aside: its plaintext and the carries its chain verified.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetAside {
+    pub plaintext: Vec<u8>,
+    pub carried: Carried,
+}
+
+/// The carried entry a set-aside row opens through: the entry the verified manifest at secret `s`
+/// lists for its key, the chain served with the row, and the row's slot, ids, `rev` and `fmt`.
+pub struct Through<'a> {
+    pub listed: &'a Entry,
+    pub s: u32,
+    pub chain: &'a [Link],
+    pub owner: Option<Owner<'a>>,
+    pub row: Row<'a>,
+    pub stored: Stored<'a>,
+}
+
 impl Keyring {
     /// A project whose key the device holds at `epoch` and that has no keyring: the one-key keyring.
     pub fn held(project: Uuid, epoch: u32, key: [u8; 32]) -> Keyring {
@@ -355,6 +413,23 @@ impl Keyring {
         self.heads.get(&epoch).copied()
     }
 
+    /// The head of `epoch` this device opened, if it followed that epoch.
+    pub fn head(&self, epoch: u32) -> Option<&Page> {
+        self.heads.get(&epoch).and_then(|hash| self.pages.get(hash))
+    }
+
+    /// [`Page::lists_key`] through the head of `c` this device opened and the older pages it opened;
+    /// `None` when it lacks one it needs.
+    pub fn lists_key(&self, c: u32, epoch: u32) -> Option<bool> {
+        let mut page = self.head(c)?;
+        loop {
+            if let Some(listed) = page.lists_key(epoch) {
+                return Some(listed);
+            }
+            page = self.pages.get(&page.prev?)?;
+        }
+    }
+
     pub fn key(&self, epoch: u32) -> Option<[u8; 32]> {
         self.keys.get(&epoch).map(|known| known.key).or_else(|| self.fills.get(&epoch).copied())
     }
@@ -380,6 +455,97 @@ impl Keyring {
             return Pick::Follow;
         }
         self.key(epoch).map_or(Pick::Unreadable, Pick::Key)
+    }
+
+    /// The `live` of the head of `epoch` this device opened.
+    pub fn live_at(&self, epoch: u32) -> Option<u32> {
+        self.head(epoch).map(|page| page.live)
+    }
+
+    /// SPEC §15.10.2 "The one exception" (backlog 0.231 (b)): a served row at `epoch` below `live`
+    /// opens only if `epoch` is at or above the `live` that the first removal whose head's `live`
+    /// is above it moved from, as `live_at` gives that head's and the one before it (the heads this
+    /// device opened, [`Keyring::live_at`], or the counted rotation entries binding them), the
+    /// device holds that epoch's key or a fill, `open` opens the row with it and gives its
+    /// plaintext and version hash (§15.4.1, a v1 row after its `kep` check), and the carried chain
+    /// of `through` holds against them ([`check_carried`]). That removal is sought up to `live`
+    /// only, so a row at or above `live` is no exception. `None` otherwise: unreadable.
+    pub fn open_set_aside(&self, epoch: u32, live_at: impl Fn(u32) -> Option<u32>, through: &Through, k_entry: impl Fn(u32) -> Option<[u8; 32]>, open: impl FnOnce(&[u8; 32]) -> Option<(Vec<u8>, [u8; 32])>) -> Option<SetAside> {
+        let removal = (epoch + 1..=self.live).find(|h| live_at(*h) == Some(*h))?;
+        if live_at(removal - 1)? > epoch {
+            return None;
+        }
+        let (plaintext, hash) = open(&self.key(epoch)?)?;
+        let carried = check_carried(through.listed, through.s, through.chain, k_entry, through.owner.as_ref(), &through.row, &hash, &through.stored).ok()?;
+        Some(SetAside { plaintext, carried })
+    }
+
+    /// SPEC §15.10.6 (backlog 0.232 (b)): what a removal at the next epoch m, under `k_m`, stages
+    /// for a served row other than the project row and the removed participant's (8.5), the
+    /// project's served `key_epoch` read as [`Keyring::served`]. `Ended` when `ends`, unread; above
+    /// the pin `Follow` when `key_epoch` is above it too, else junk, a server fault (§15.10.7) that
+    /// stalls no removal; set aside below this device's `live`, the previous one, at an epoch its
+    /// chain marks as a gap with no key or fill held, which its head at m marks too
+    /// ([`next_head`]), and as junk when the row, or a v2 blob's `sig` pair at its epoch
+    /// (§15.4.1), does not open under its epoch's key, a v1 payload fails its `kep` check, or one
+    /// of a slot that carries no `kep` names it, which every reader would refuse at m; else
+    /// resealed at m: a v2 pair's plaintext in its slot with its `sig` pair's, a v1 payload with
+    /// `kep` written as m when its slot carries it and it is a JSON object, else byte for byte.
+    pub fn stage(&self, form: Form, pair: &EncryptedPair, ends: bool, key_epoch: u32, k_m: &[u8; 32]) -> Result<Staged, Refused> {
+        let moved = self.served(key_epoch)?;
+        if ends {
+            return Ok(Staged::Ended);
+        }
+        let junk = Ok(Staged::Aside(Aside::Junk));
+        let epoch = match form {
+            Form::V2 { .. } => match pair_epoch(pair) {
+                Some(epoch) => epoch,
+                None => return junk,
+            },
+            Form::V1 { stored, .. } => self.v1_epoch(stored),
+        };
+        if epoch > self.pin {
+            return if moved { Ok(Staged::Follow(epoch)) } else { junk };
+        }
+        if epoch < self.live {
+            return Ok(Staged::Aside(Aside::BelowLive));
+        }
+        let Some(key) = self.key(epoch) else {
+            return Ok(Staged::Aside(if self.marked(epoch) { Aside::Gap } else { Aside::Junk }));
+        };
+        let m = self.pin + 1;
+        match form {
+            Form::V2 { slot, sig } => {
+                let pick = |at: u32| if at == epoch { Pick::Key(key) } else { Pick::Unreadable };
+                let keys = Keys::Project { project: self.project, pick: &pick };
+                let under = Under::Project { project: self.project, epoch: m, key: k_m };
+                let sig_ids: Vec<Field> = [Field::Bytes(slot.name.as_bytes())].into_iter().chain(slot.ids.iter().copied()).collect();
+                let sig_slot = Slot { name: "sig", ids: &sig_ids, rev: slot.rev };
+                let Ok(Opened::V2(plaintext)) = open_slot(slot, &keys, true, pair) else {
+                    return junk;
+                };
+                let sig_plain = match sig.map(|sig| open_slot(&sig_slot, &keys, true, sig)) {
+                    None => None,
+                    Some(Ok(Opened::V2(sig_plain))) => Some(sig_plain),
+                    Some(_) => return junk,
+                };
+                let resealed = seal_slot(slot, under, &plaintext).map_err(Refused::Pair)?;
+                let sig = sig_plain.map(|sig_plain| seal_slot(&sig_slot, under, &sig_plain)).transpose().map_err(Refused::Pair)?;
+                Ok(Staged::Resealed(resealed, sig))
+            }
+            Form::V1 { stored, kep } => {
+                let Ok(plaintext) = crate::crypto::decrypt_bytes(&key, pair) else {
+                    return junk;
+                };
+                let text = std::str::from_utf8(&plaintext).ok();
+                let names_kep = |text: &str| top_level(text).is_some_and(|(keys, _)| keys.iter().any(|(name, _)| name == "kep"));
+                if text.is_some_and(|text| check_kep(text, epoch, kep, stored.is_some()).is_err() || (!kep && names_kep(text))) {
+                    return junk;
+                }
+                let written = text.filter(|_| kep).and_then(|text| with_kep(text, m)).map_or(plaintext, String::into_bytes);
+                crate::crypto::encrypt_bytes(k_m, &written).map(|pair| Staged::Resealed(pair, None)).map_err(|_| Refused::Pair(crate::v2_pair::Refused::Aead))
+            }
+        }
     }
 
     /// The epoch of a v1 row: the one the server stores, else f, else the held key's.
@@ -582,7 +748,7 @@ impl Keyring {
                 return Err(chain(Walk::Gap));
             }
         }
-        roster.anchored(|epoch| if epoch == m { Some(*k_m) } else { self.keys.get(&epoch).map(|known| known.key) }).map_err(chain)?;
+        roster.anchored_in(|epoch| if epoch == m { Some(*k_m) } else { self.keys.get(&epoch).map(|known| known.key) }, m).map_err(chain)?;
         Ok((verifiers, heals))
     }
 

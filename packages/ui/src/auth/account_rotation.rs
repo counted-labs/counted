@@ -13,14 +13,14 @@ use shared::{
 use std::collections::HashMap;
 use uuid::Uuid;
 
-use crate::auth::account_key::{master_key, rewound, usable};
+use crate::auth::account_key::{marked_key, master_key, rewound, securing_error, usable};
 use crate::auth::credentials::{account_key, checked, login_proof, nfc, password_forms};
 use crate::common::local_storage::{key_of, LocalStorageState};
 use crate::common::{answered, is_pinned_hold, read_from_ls, refused, write_to_ls, CONFIRM_WAITS_MS};
 use crate::rotation::member_key_entry;
 use crate::rotation_flow::{drain_boxes, Drained};
 use crate::crypto::{
-    decrypt, encrypt, generate_kdf_salt, generate_key, generate_keypair, open_amk, open_kem_seed, public_key_of, unwrap_key, wrap_amk, wrap_kem_seed, wrap_key,
+    decrypt, encrypt, generate_kdf_salt, generate_key, generate_keypair, open_amk, open_kem_seed, public_key_of, unwrap_key, wrap_amh, wrap_amk, wrap_kem_seed, wrap_key,
     wrap_recovery, WrapUse,
 };
 use crate::auth::{held_rpk, recovery_key};
@@ -130,10 +130,12 @@ pub(crate) struct Opened {
 /// The master key the current password opens, the password-derived key, and the form of the
 /// password it was set as. `fresh_keypair` for the compromise rotation, which replaces the keypair.
 pub(crate) async fn open_with(account: &Account, current: &str, fresh_keypair: bool) -> Result<Opened, ServerFnError> {
-    let pinned = read_from_ls().amk_epoch_pins.get(&account.id).copied();
+    let state = read_from_ls();
+    let pinned = state.amk_epoch_pins.get(&account.id).copied();
+    let held = held_rpk::held_master(&state, account.id);
     for form in password_forms(current) {
         let pw_key = account_key(&form, account.kdf_salt.clone()).await?;
-        if let Some(master) = change_key(account, &pw_key, pinned, fresh_keypair)? {
+        if let Some(master) = change_key(account, &pw_key, pinned, fresh_keypair, held)? {
             return Ok(Opened { form, pw_key, master });
         }
     }
@@ -142,14 +144,35 @@ pub(crate) async fn open_with(account: &Account, current: &str, fresh_keypair: b
 
 /// The master key `pw_key` opens for a change, `None` for another password, or a server fault:
 /// below this device's pin (SPEC 15.10.7 A5), or a keypair fault (SPEC 15.8.1, backlog 0.117),
-/// which only a change that writes a fresh keypair goes through.
-fn change_key(account: &Account, pw_key: &[u8; 32], pinned: Option<i32>, fresh_keypair: bool) -> Result<Option<[u8; 32]>, ServerFnError> {
+/// which only a change that writes a fresh keypair goes through. A marked wrap is "Securing..."
+/// (backlog 0.552 (b2)), but for the compromise rotation of a device that already `held` its key.
+fn change_key(account: &Account, pw_key: &[u8; 32], pinned: Option<i32>, fresh_keypair: bool, held: Option<[u8; 32]>) -> Result<Option<[u8; 32]>, ServerFnError> {
     if rewound(account.amk_epoch, pinned) {
         return Err(crate::server_fault::fault_error());
+    }
+    if let Some(old) = marked_key(account, pw_key) {
+        return if fresh_keypair && held == Some(old) { Ok(Some(old)) } else { Err(securing_error()) };
     }
     match master_key(account, pw_key, pinned).filter(|k| opens_account(account, k)) {
         Some(k) if !fresh_keypair && !usable(account, &k) => Err(crate::server_fault::fault_error()),
         opened => Ok(opened),
+    }
+}
+
+/// `Securing` is the routine change a held compromise rotation falls back to (SPEC 7.5).
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Change {
+    Routine,
+    Compromise,
+    Securing,
+}
+
+/// The master key under the new password key, marked when it is the old key a held compromise
+/// rotation is replacing (backlog 0.552 (b2)): `moved` when the change drew a fresh one.
+fn new_wrap(change: Change, pw_key: &[u8; 32], account: Uuid, epoch: i32, master: &[u8; 32], moved: bool) -> Option<shared::EncryptedPair> {
+    match change {
+        Change::Securing if !moved => wrap_amh(pw_key, account, epoch, master),
+        _ => wrap_amk(pw_key, account, epoch, master),
     }
 }
 
@@ -166,7 +189,7 @@ pub struct Rotated {
 /// at epoch 0, the change held by the server (SPEC 7.5, 15.10.7 A1, A4, backlog 0.60).
 pub async fn change_password(current: &str, new: &str) -> Result<Changed<Rotated, (Option<Rotated>, HeldPassword)>, ServerFnError> {
     let derived = derive(current, new, false).await?;
-    or_hold(send(&derived, false), || (None, derived.held(false))).await
+    or_hold(send(&derived, Change::Routine), || (None, derived.held(false))).await
 }
 
 /// What a password change came to: done, or held by the server (SPEC 15.10.7 A1, A4), left to
@@ -215,16 +238,17 @@ async fn or_hold<T, U>(sent: impl std::future::Future<Output = Result<T, ServerF
 /// are dropped. The thief keeps the project keys they already opened.
 /// A recovery key in place is replaced too: the old one may sit where the thief looked. The new one
 /// takes effect 72 hours later (plan §6.1), at once from a trusted session (key-replacement.md §4.2).
-/// During a freeze the password changes at once and the rest waits (SPEC 7.5), but at epoch 0, where
-/// the move to epoch 1 is a pinned fact itself and the whole change waits (A4, backlog 0.48): handed
-/// back held with no routine change made.
+/// During a freeze the password changes at once, its wrap of the old master key marked so no device
+/// keeps that key from the new password (backlog 0.552 (b2)), and the rest waits (SPEC 7.5), but at
+/// epoch 0, where the move to epoch 1 is a pinned fact itself and the whole change waits (A4,
+/// backlog 0.48): handed back held with no routine change made.
 pub async fn compromise_rotation(current: &str, new: &str) -> Result<Changed<Rotated, (Option<Rotated>, HeldPassword)>, ServerFnError> {
     let derived = derive(current, new, true).await?;
     compromise_or_hold(
         derived.account.amk_epoch == 0,
-        || send(&derived, true),
+        || send(&derived, Change::Compromise),
         || async {
-            let rotated = send(&derived, false).await?;
+            let rotated = send(&derived, Change::Securing).await?;
             let kdf_salt = generate_kdf_salt().to_vec();
             let pw_key = account_key(&nfc(new), kdf_salt.clone()).await?;
             let held = HeldPassword { current_proof: derived.new_proof.clone(), kdf_salt, pw_key, ..derived.held(true) };
@@ -258,7 +282,7 @@ pub async fn finish_held(held: &HeldPassword, master: [u8; 32]) -> Result<Rotate
         new_kdf_salt: held.kdf_salt.clone(),
         new_pw_key: held.pw_key,
     };
-    send(&derived, held.compromise).await
+    send(&derived, if held.compromise { Change::Compromise } else { Change::Routine }).await
 }
 
 /// The account a held write is sent again for: still signed in, and still under the master key
@@ -315,8 +339,9 @@ async fn derive(current: &str, new: &str, fresh_keypair: bool) -> Result<Derived
     Ok(Derived { account, amk, current_proof, new_proof, new_kdf_salt, new_pw_key })
 }
 
-async fn send(derived: &Derived, compromise: bool) -> Result<Rotated, ServerFnError> {
+async fn send(derived: &Derived, change: Change) -> Result<Rotated, ServerFnError> {
     let Derived { account, amk, current_proof, new_proof, new_kdf_salt, new_pw_key } = derived;
+    let compromise = change == Change::Compromise;
     let mut attempt = 0;
     loop {
         attempt += 1;
@@ -335,7 +360,7 @@ async fn send(derived: &Derived, compromise: bool) -> Result<Rotated, ServerFnEr
         } else {
             (None, *amk, account.amk_epoch)
         };
-        let amk_wrap = wrap_amk(new_pw_key, account.id, epoch, &master).ok_or_else(|| refused(errors::INVALID_PAYLOAD, 400))?;
+        let amk_wrap = new_wrap(change, new_pw_key, account.id, epoch, &master, rotation.is_some()).ok_or_else(|| refused(errors::INVALID_PAYLOAD, 400))?;
         let fresh_recovery = (compromise && (account.has_recovery_key || account.recovery_pending_at.is_some())).then(recovery_key::generate);
         let recovery = match fresh_recovery {
             Some(key) => Some(recovery_setup(&key, account.id, &master)?),
@@ -849,16 +874,16 @@ mod tests {
         let (pw, amk) = (generate_key(), generate_key());
         let served = at_epoch(1, &pw, &amk);
         for key in [pw, generate_key()] {
-            let faulted = change_key(&served, &key, Some(2), false).unwrap_err();
+            let faulted = change_key(&served, &key, Some(2), false, None).unwrap_err();
             assert!(crate::server_fault::is_server_fault(&faulted), "{faulted:?}");
             assert_eq!(crate::common::error_key(&faulted), "fault-title");
         }
 
-        assert_eq!(change_key(&served, &pw, None, false).ok(), Some(Some(amk)), "a fresh device cannot tell");
-        assert_eq!(change_key(&served, &generate_key(), None, false).ok(), Some(None), "a wrong password on a fresh device stays INVALID_CREDENTIALS");
-        assert_eq!(change_key(&served, &pw, Some(1), false).ok(), Some(Some(amk)));
-        assert_eq!(change_key(&at_epoch(3, &pw, &amk), &pw, Some(1), false).ok(), Some(Some(amk)));
-        assert_eq!(change_key(&served, &generate_key(), Some(1), false).ok(), Some(None));
+        assert_eq!(change_key(&served, &pw, None, false, None).ok(), Some(Some(amk)), "a fresh device cannot tell");
+        assert_eq!(change_key(&served, &generate_key(), None, false, None).ok(), Some(None), "a wrong password on a fresh device stays INVALID_CREDENTIALS");
+        assert_eq!(change_key(&served, &pw, Some(1), false, None).ok(), Some(Some(amk)));
+        assert_eq!(change_key(&at_epoch(3, &pw, &amk), &pw, Some(1), false, None).ok(), Some(Some(amk)));
+        assert_eq!(change_key(&served, &generate_key(), Some(1), false, None).ok(), Some(None));
     }
     /// Backlog 0.117: under a keypair fault (0.74) the amk wrap opens but no served private key
     /// does. The compromise rotation writes a fresh keypair and needs no old one, so it goes
@@ -870,13 +895,13 @@ mod tests {
         let mut served = at_epoch(1, &pw, &amk);
         served.private_key = wrap_key(&generate_key(), WrapUse::PrivateKey, &generate_key());
 
-        let routine = change_key(&served, &pw, Some(1), false).unwrap_err();
+        let routine = change_key(&served, &pw, Some(1), false, None).unwrap_err();
         assert!(crate::server_fault::is_server_fault(&routine), "{routine:?}");
-        assert_eq!(change_key(&served, &pw, Some(1), true).ok(), Some(Some(amk)));
-        assert_eq!(change_key(&served, &pw, None, true).ok(), Some(Some(amk)));
+        assert_eq!(change_key(&served, &pw, Some(1), true, None).ok(), Some(Some(amk)));
+        assert_eq!(change_key(&served, &pw, None, true, None).ok(), Some(Some(amk)));
         for fresh_keypair in [false, true] {
-            assert_eq!(change_key(&served, &generate_key(), Some(1), fresh_keypair).ok(), Some(None));
-            assert!(change_key(&served, &pw, Some(2), fresh_keypair).is_err_and(|e| crate::server_fault::is_server_fault(&e)));
+            assert_eq!(change_key(&served, &generate_key(), Some(1), fresh_keypair, None).ok(), Some(None));
+            assert!(change_key(&served, &pw, Some(2), fresh_keypair, None).is_err_and(|e| crate::server_fault::is_server_fault(&e)));
         }
 
         let mut rotation = build(&served, &amk, &generate_key(), &RotationSet::default(), false).unwrap();
@@ -885,5 +910,40 @@ mod tests {
         new_keypair(&mut rotation, &fresh).unwrap();
         let sk = unwrap_key(&fresh, WrapUse::PrivateKey, rotation.private_key.as_ref().unwrap(), false).unwrap();
         assert_eq!(public_key_of(&sk), rotation.new_keypair.unwrap().public_key);
+    }
+
+    /// Backlog 0.552 (b2), 37.135: the routine change a held compromise rotation falls back to wraps
+    /// the old master key marked, so no device keeps it from the new password. A routine change, and
+    /// every wrap of a fresh master key, stay unmarked.
+    #[test]
+    fn only_the_routine_change_of_a_held_compromise_rotation_marks_its_wrap() {
+        let (pw, amk, id) = (generate_key(), generate_key(), Uuid::from_u128(1));
+        let securing = new_wrap(Change::Securing, &pw, id, 3, &amk, false).unwrap();
+        assert_eq!(open_amk(&pw, id, 3, &securing), None);
+        assert_eq!(crate::crypto::open_amh(&pw, id, 3, &securing), Some(amk));
+        for (change, moved) in [(Change::Routine, false), (Change::Routine, true), (Change::Compromise, true), (Change::Securing, true)] {
+            let wrap = new_wrap(change, &pw, id, 3, &amk, moved).unwrap();
+            assert_eq!(open_amk(&pw, id, 3, &wrap), Some(amk), "{change:?} {moved}");
+        }
+    }
+
+    /// Backlog 0.552 (b2): on a marked wrap a routine change or a recovery-key save would wrap the
+    /// old master key again unmarked, so it sends nothing; only the compromise rotation, which moves
+    /// to a fresh key, goes through, and only on the device already holding that old key.
+    #[test]
+    fn on_a_marked_wrap_only_the_device_holding_its_key_rotates_away_from_it() {
+        let (pw, amk) = (generate_key(), generate_key());
+        let mut served = at_epoch(2, &pw, &amk);
+        served.amk_wrap = crate::crypto::wrap_amh(&pw, served.id, 2, &amk);
+        let securing = |r: Result<Option<[u8; 32]>, ServerFnError>| r.is_err_and(|e| crate::common::error_key(&e) == "security-securing");
+
+        for held in [None, Some(amk), Some(generate_key())] {
+            assert!(securing(change_key(&served, &pw, Some(2), false, held)), "{held:?}");
+        }
+        assert!(securing(change_key(&served, &pw, Some(2), true, None)));
+        assert!(securing(change_key(&served, &pw, None, true, Some(generate_key()))));
+        assert_eq!(change_key(&served, &pw, Some(2), true, Some(amk)).ok(), Some(Some(amk)));
+        assert_eq!(change_key(&served, &generate_key(), Some(2), true, Some(amk)).ok(), Some(None), "another password");
+        assert!(change_key(&served, &pw, Some(3), true, Some(amk)).is_err_and(|e| crate::server_fault::is_server_fault(&e)));
     }
 }

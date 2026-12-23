@@ -6,8 +6,9 @@ use crate::common::creator_proof::holds_creator_secret;
 use crate::common::{LocalStorageState, SheetBar};
 use crate::crypto::decrypt_json;
 use crate::decrypted::user_name;
-use crate::icons::{ClockIcon, EyeOffIcon, KeyIcon, LockIcon, ShieldIcon, UserMinusIcon, ICON_HEADER, ICON_INLINE};
+use crate::icons::{ClockIcon, EyeOffIcon, KeyIcon, LockIcon, ShieldIcon, UserMinusIcon, UsersIcon, ICON_HEADER, ICON_INLINE};
 use crate::projects::GroupPrefill;
+use crate::rotation_flow::ClaimsAtKeyChange;
 
 /// What the group's admin actions say to this device (docs/plans/key-lifecycle.md §8.7). They are
 /// never hidden: each state says what it takes to use them.
@@ -146,6 +147,10 @@ pub struct GroupSecurity {
     pub on_rotate: Option<EventHandler<()>>,
     /// A key change the server held back, queued (SPEC 15.10.7): pending, not offered again.
     pub rotate_held: bool,
+    /// What a key change may do with the claims here (SPEC 8.5 "No silent wipe"): an ordinary one
+    /// is refused where it would clear them, and the reset is offered where the device sees why.
+    pub claims: ClaimsAtKeyChange,
+    pub on_reset_claims: Option<EventHandler<()>>,
     pub on_remove: Option<EventHandler<()>>,
     /// Opens the group editor, where a participant is hidden (D8).
     pub on_hide: EventHandler<()>,
@@ -170,6 +175,13 @@ pub fn GroupSecuritySection(security: GroupSecurity, on_close: EventHandler<()>)
             action.call(());
         }
     };
+    let rotate_refused = match security.claims {
+        ClaimsAtKeyChange::ResetOnly => Some(tid!("claims-reset-first")),
+        ClaimsAtKeyChange::Refused => Some(tid!("fault-title")),
+        ClaimsAtKeyChange::Unsynced => Some(tid!("claims-unsynced")),
+        ClaimsAtKeyChange::Restage(_) | ClaimsAtKeyChange::CarryPin(_) | ClaimsAtKeyChange::Fresh => None,
+    };
+    let offer_reset = security.claims == ClaimsAtKeyChange::ResetOnly;
 
     rsx! {
         div { id: "group-security", class: "flex flex-col gap-1",
@@ -186,6 +198,16 @@ pub fn GroupSecuritySection(security: GroupSecurity, on_close: EventHandler<()>)
                             onclick: None,
                             ClockIcon { size: ICON_HEADER }
                         }
+                        if offer_reset {
+                            ActionRow {
+                                id: "group-reset-claims",
+                                title: tid!("claims-reset"),
+                                hint: tid!("claims-reset-body"),
+                                danger: true,
+                                onclick: security.on_reset_claims.map(|h| EventHandler::new(pick(h))),
+                                UsersIcon { size: ICON_HEADER }
+                            }
+                        }
                         ActionRow {
                             id: "group-remove",
                             title: tid!("group-remove"),
@@ -199,9 +221,19 @@ pub fn GroupSecuritySection(security: GroupSecurity, on_close: EventHandler<()>)
                         ActionRow {
                             id: "group-rotate",
                             title: tid!("group-rotate"),
-                            hint: tid!("group-rotate-hint"),
-                            onclick: security.on_rotate.map(|h| EventHandler::new(pick(h))),
+                            hint: rotate_refused.clone().unwrap_or_else(|| tid!("group-rotate-hint")),
+                            onclick: security.on_rotate.filter(|_| rotate_refused.is_none()).map(|h| EventHandler::new(pick(h))),
                             KeyIcon { size: ICON_HEADER }
+                        }
+                        if offer_reset {
+                            ActionRow {
+                                id: "group-reset-claims",
+                                title: tid!("claims-reset"),
+                                hint: tid!("claims-reset-body"),
+                                danger: true,
+                                onclick: security.on_reset_claims.map(|h| EventHandler::new(pick(h))),
+                                UsersIcon { size: ICON_HEADER }
+                            }
                         }
                         ActionRow {
                             id: "group-remove",
@@ -332,14 +364,16 @@ fn ActionRow(
 /// account's claimed participant.
 pub async fn grant_admin(project_id: uuid::Uuid, user_id: i32) -> Result<(), ServerFnError> {
     crate::common::project_token::scope(project_id);
-    api::projects::projects_controller::grant_admin(dioxus::fullstack::Json(shared::GrantAdmin { claim_tag: None, project_id, user_id: Some(user_id) })).await
+    let claim_tag = crate::common::claim_tags::in_store(project_id, Some(user_id), crate::common::claim_tags::held_tag);
+    api::projects::projects_controller::grant_admin(dioxus::fullstack::Json(shared::GrantAdmin { claim_tag, project_id, user_id: Some(user_id) })).await
 }
 
 /// `POST /projects/admins/revoke` (D18): an admin takes the role from the account that claimed
 /// `user_id`. Succession runs as for a departure.
 pub async fn revoke_admin(project_id: uuid::Uuid, user_id: i32) -> Result<(), ServerFnError> {
     crate::common::project_token::scope(project_id);
-    let revoked = shared::RevokeAdmin { claim_tag: None, project_id, user_id: Some(user_id) };
+    let claim_tag = crate::common::claim_tags::in_store(project_id, Some(user_id), crate::common::claim_tags::held_tag);
+    let revoked = shared::RevokeAdmin { claim_tag, project_id, user_id: Some(user_id) };
     crate::common::request_once::send_same("revoke_admin", revoked, |r| api::projects::projects_controller::revoke_admin(dioxus::fullstack::Json(r))).await
 }
 
@@ -515,6 +549,9 @@ mod tests {
     #[derive(Props, Clone, PartialEq)]
     struct HarnessProps {
         access: AdminAccess,
+        claims: ClaimsAtKeyChange,
+        #[props(default)]
+        held: bool,
         calls: Rc<RefCell<Vec<&'static str>>>,
     }
 
@@ -530,7 +567,9 @@ mod tests {
                 security: GroupSecurity {
                     access: props.access.clone(),
                     on_rotate: Some(log("rotate")),
-                    rotate_held: false,
+                    rotate_held: props.held,
+                    claims: props.claims,
+                    on_reset_claims: Some(log("reset-claims")),
                     on_remove: Some(log("remove")),
                     on_hide: log("hide"),
                     on_recreate: log("recreate"),
@@ -542,16 +581,26 @@ mod tests {
         }
     }
 
+    const READABLE: ClaimsAtKeyChange = ClaimsAtKeyChange::Restage([1; 32]);
+
     fn shown(access: AdminAccess) -> Vec<String> {
+        shown_with(access, READABLE)
+    }
+
+    fn shown_with(access: AdminAccess, claims: ClaimsAtKeyChange) -> Vec<String> {
         let calls = Rc::new(RefCell::new(Vec::new()));
-        let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { access, calls });
+        let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { access, claims, held: false, calls });
         // Fluent wraps interpolated values in bidi isolates.
         texts(&dom.rebuild_to_vec()).into_iter().map(|t| t.replace(['\u{2068}', '\u{2069}'], "")).collect()
     }
 
     fn clicked(access: AdminAccess) -> Vec<Vec<&'static str>> {
+        clicked_with(access, READABLE)
+    }
+
+    fn clicked_with(access: AdminAccess, claims: ClaimsAtKeyChange) -> Vec<Vec<&'static str>> {
         let calls = Rc::new(RefCell::new(Vec::new()));
-        let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { access, calls: calls.clone() });
+        let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { access, claims, held: false, calls: calls.clone() });
         let mut runs = Vec::new();
         for id in listener_ids(&dom.rebuild_to_vec(), "click") {
             calls.borrow_mut().clear();
@@ -585,6 +634,41 @@ mod tests {
         let runs = clicked(AdminAccess::Admin);
         assert!(runs.contains(&vec!["close", "rotate"]));
         assert!(runs.contains(&vec!["close", "remove"]));
+        assert!(runs.iter().all(|run| !run.contains(&"reset-claims")), "no reset where the claims can be read: {runs:?}");
+        assert!(clicked_with(AdminAccess::Admin, ClaimsAtKeyChange::CarryPin([1; 32])).contains(&vec!["close", "rotate"]));
+    }
+
+    /// SPEC 8.5 "No silent wipe" (backlog 25.65 (d)): where the claims cannot be read, the key change
+    /// is locked with its reason and the reset of the claims is its own row; in the server-fault
+    /// state with no pin, neither.
+    #[test]
+    fn where_the_claims_cannot_be_read_the_key_change_is_locked_and_the_reset_offered() {
+        let runs = clicked_with(AdminAccess::Admin, ClaimsAtKeyChange::ResetOnly);
+        assert!(runs.iter().all(|run| !run.contains(&"rotate")), "{runs:?}");
+        assert!(runs.contains(&vec!["close", "reset-claims"]), "{runs:?}");
+        let text = shown_with(AdminAccess::Admin, ClaimsAtKeyChange::ResetOnly);
+        for line in ["Reset who’s who first", "Reset who’s who", "Every member confirms their participant again."] {
+            assert!(text.iter().any(|t| t == line), "{line:?} in {text:?}");
+        }
+
+        let runs = clicked_with(AdminAccess::Admin, ClaimsAtKeyChange::Refused);
+        assert!(runs.iter().all(|run| !run.contains(&"rotate") && !run.contains(&"reset-claims")), "{runs:?}");
+        assert!(shown_with(AdminAccess::Admin, ClaimsAtKeyChange::Refused).iter().any(|t| t == "Server problem"));
+    }
+
+    /// Review of 25.65 (d), Medium 2: beside a held key change, the reset still shows where the claims
+    /// cannot be read.
+    #[test]
+    fn a_held_key_change_still_offers_the_reset_where_the_claims_cannot_be_read() {
+        let calls = Rc::new(RefCell::new(Vec::new()));
+        let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { access: AdminAccess::Admin, claims: ClaimsAtKeyChange::ResetOnly, held: true, calls: calls.clone() });
+        let mut runs = Vec::new();
+        for id in listener_ids(&dom.rebuild_to_vec(), "click") {
+            calls.borrow_mut().clear();
+            dom.runtime().handle_event("click", click(), id);
+            runs.push(calls.borrow().clone());
+        }
+        assert!(runs.contains(&vec!["close", "reset-claims"]), "{runs:?}");
     }
 
     #[test]

@@ -3,6 +3,7 @@ pub mod balances;
 pub mod claim_tag;
 pub mod composite_sig;
 pub mod recovery_sign;
+pub mod reminder_handle;
 pub mod emoji;
 pub mod entity;
 pub mod merge;
@@ -656,6 +657,33 @@ pub struct ProjectSync {
     /// `projects.claim_secret_hash` (backlog 25.30), what the payload's `claimTagSecret` is checked against.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claim_secret_hash: Option<claim_tag::Bytes32>,
+    /// The reminder handle key's id while reminders without an account are on: a device whose
+    /// handle names another asks again (anonymous-reminders.md §3.1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reminder_handle_kid: Option<u8>,
+    /// The project's manifest (SPEC 15.8.2 "The read on the wire", backlog 0.568), present exactly
+    /// when the server stores one; with it exactly one of `list` and `delta`, each element the b64
+    /// of one entry. Kept as served: the reader decodes and checks them (`manifest_read`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manifest: Option<ServedManifest>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub list: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delta: Option<Vec<String>>,
+}
+
+/// A manifest's values as served, with no project id: the reader builds its bytes from them and
+/// the id it asked for (SPEC 15.8.2). `root`, `ext` and `mac` are canonical b64.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct ServedManifest {
+    pub e: u64,
+    pub s: u64,
+    pub mepoch: u64,
+    pub count: u64,
+    pub root: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ext: Option<String>,
+    pub mac: String,
 }
 
 /// One claim of [`ProjectSync::claims`], keyed by its tag, and who wrote the tag. The claim label,
@@ -1252,7 +1280,7 @@ pub struct FriendRequestFromProject {
     pub project_id: Uuid,
     #[serde(default)]
     pub user_id: Option<i32>,
-    /// The claimant's claim tag (backlog 25.18), preferred to `user_id` when both come.
+    /// The claimant's claim tag (backlog 25.18); with `user_id` the row must hold both.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claim_tag: Option<claim_tag::Bytes32>,
     pub label: EncryptedPair,
@@ -1274,6 +1302,9 @@ pub struct MemberFriendship {
     pub status: FriendshipStatus,
     /// The request to accept, for `Incoming` only.
     pub request_id: Option<Uuid>,
+    /// The friend's account, for `Friend` only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<Uuid>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
@@ -1294,11 +1325,119 @@ pub struct SendReminder {
     pub project_id: Uuid,
     #[serde(default)]
     pub user_id: Option<i32>,
-    /// The recipient's claim tag (backlog 25.18), preferred to `user_id` when both come.
+    /// The recipient's claim tag (backlog 25.18); with `user_id` the row must hold both.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claim_tag: Option<claim_tag::Bytes32>,
     pub payload: EncryptedPair,
+    /// The recipient tag's handles, read at the press (docs/plans/anonymous-reminders.md §3.3).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub handles: Vec<SentHandle>,
+    /// A sender without an account: its anonymous membership of the project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub member_id: Option<Uuid>,
 }
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SentHandle {
+    pub id: Uuid,
+    /// Base64 of the handle the server issued.
+    pub handle: String,
+}
+
+/// `POST /reminders/handle`: a handle for this device's push token, for one project and tag
+/// (anonymous-reminders.md §3.1). Android: without `proof` the server sends the verification push,
+/// paid by `pow`; with it, the handle comes back.
+#[derive(Serialize, Deserialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct IssueReminderHandle {
+    pub project_id: Uuid,
+    pub member_id: Uuid,
+    pub claim_tag: claim_tag::Bytes32,
+    pub row_id: Uuid,
+    pub platform: PushPlatform,
+    pub token: String,
+    #[serde(default)]
+    pub keys: Option<WebPushKeys>,
+    #[serde(default)]
+    pub proof: Option<String>,
+    #[serde(default)]
+    pub pow: Option<u64>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct IssuedReminderHandle {
+    /// `None` when the answer is the verification push.
+    pub handle: Option<String>,
+    pub kid: u8,
+}
+
+/// A handle row's id and the secret whose SHA-256 the server keeps: what replaces or deletes it.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct HandleRow {
+    pub id: Uuid,
+    pub secret: claim_tag::Bytes32,
+}
+
+/// `PUT /reminders/handle/slot`: one row of one project, `slot` sealed under the project key.
+#[derive(Serialize, Deserialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct PutHandleSlot {
+    pub project_id: Uuid,
+    pub member_id: Uuid,
+    pub claim_tag: claim_tag::Bytes32,
+    pub row: HandleRow,
+    pub slot: EncryptedPair,
+    #[serde(default)]
+    pub replaces: Option<HandleRow>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct DeleteHandleSlot {
+    pub project_id: Uuid,
+    pub row: HandleRow,
+}
+
+/// `POST /reminders/slots`: one project, one tag.
+#[derive(Serialize, Deserialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectTag {
+    pub project_id: Uuid,
+    pub claim_tag: claim_tag::Bytes32,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct HandleSlot {
+    pub id: Uuid,
+    pub slot: EncryptedPair,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct TagInboxItem {
+    pub project_id: Uuid,
+    pub claim_tag: claim_tag::Bytes32,
+    #[serde(default)]
+    pub token: Option<Vec<u8>>,
+}
+
+/// `POST /reminders/by-tag`: every project this device holds a handle in, read in one request.
+/// A read takes no row lock, so it stamps nothing on the projects it names.
+pub const MAX_TAG_INBOX_ITEMS: usize = 500;
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct TagRemindersSeen {
+    pub project_id: Uuid,
+    pub ids: Vec<Uuid>,
+}
+
+/// Decoded ciphertext bytes of a handle slot.
+pub const MAX_HANDLE_SLOT_LENGTH: usize = 2048;
 
 /// One answer whether the reminder rang, refreshed a pending one or changed nothing, so the sender
 /// never learns whether the recipient opened the last one (backlog 14.11).
@@ -1387,9 +1526,15 @@ pub struct CreatableProjectInvitation {
     #[serde(default)]
     pub user_id: Option<i32>,
     /// The same participant as a claim tag (backlog 25.18 D4 (a)); no participant check, a tag that
-    /// maps to none preselects nothing.
+    /// maps to none preselects nothing. Builds from backlog 25.64 send none: the participant is
+    /// sealed in the box and in `sender_copy`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claim_tag: Option<claim_tag::Bytes32>,
+    /// The preselected participant for the sender's own devices: the `invite-copy` slot (SPEC 15.2)
+    /// under its master key, bound to the project and `to_account_id`, as nonce, commitment and
+    /// ciphertext.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sender_copy: Option<Vec<u8>>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -1419,7 +1564,13 @@ pub struct SentInvitation {
     pub user_id: i32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claim_tag: Option<claim_tag::Bytes32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sender_copy: Option<Vec<u8>>,
 }
+
+/// The sender's copy of an invitation's preselected participant: a 24-byte nonce, the 32-byte key
+/// commitment and the sealed `{"participant":..}` with its tag (SPEC 15.2, `invite-copy`).
+pub const INVITE_COPY_LENGTHS: std::ops::RangeInclusive<usize> = 72..=256;
 
 /// Every locale the app ships, by code - the same set as `ui::i18n::SUPPORTED`, which pairs them
 /// with endonyms and is asserted equal to this list in its tests. Lives here because `api` cannot
@@ -1606,6 +1757,26 @@ pub struct UpdatePaymentMethods {
     /// value reads as 0, so an older client is refused once the account has left epoch 0.
     #[serde(default)]
     pub amk_epoch: Option<i32>,
+    /// SPEC 15.8.2 "A save's answer per project": 1 from a build below F2b, absent before F2a.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub per_project: Option<u8>,
+}
+
+/// What `PUT /auth/payment-methods` and `PUT /distinctions` answer a request carrying `perProject`:
+/// each project whose copy did not land, `[]` when every one did (SPEC 15.8.2).
+#[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
+pub struct SaveAnswer {
+    pub projects: Vec<ProjectAnswer>,
+}
+
+#[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectAnswer {
+    pub project_id: Uuid,
+    pub code: u16,
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub details: Option<serde_json::Value>,
 }
 
 /// `PUT /friends/pins`: the account's friend-pin record, written only while `expected_iv` is still
@@ -1785,6 +1956,10 @@ pub struct CreatableProject {
     /// for a demo or a signed-in creator, who is admin already.
     #[serde(default)]
     pub creator_verifier: Option<String>,
+    /// `claim_secret_hash` of the `claimTagSecret` the payload carries (backlog 25.30), stored with
+    /// the row so no later edit has to name it. Builds before it send none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claim_secret_hash: Option<claim_tag::Bytes32>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -1836,6 +2011,10 @@ pub struct KnownProject {
     /// The project's claim token, as in `BatchProject`.
     #[serde(default)]
     pub token: Option<Vec<u8>>,
+    /// The `mepoch` of the manifest whose entry list the device keeps; absent when it keeps none,
+    /// which asks for the whole list (SPEC 15.8.2 "The read on the wire").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub list_since: Option<u64>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -1915,10 +2094,29 @@ pub struct UpsertAccountProject {
     /// value reads as 0, so an older client is refused once the account has left epoch 0.
     #[serde(default)]
     pub amk_epoch: Option<i32>,
-    /// The claim as a tag (backlog 25.18), written as the account's own and preferred to `user_id`;
-    /// needs the token as `user_id` does. A `user_id` that changes without one clears the stored tag.
+    /// The claim as a tag (backlog 25.18), written as the account's own; needs the token as `user_id`
+    /// does, and until S6 the `user_id` it was computed for (400 without). A `user_id` that changes
+    /// without one clears the stored tag.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claim_tag: Option<claim_tag::Bytes32>,
+}
+
+/// A member's conversion of the project's claims still in `user_id` form (backlog 25.18 S4, D6 (b)):
+/// each tag is written once, only on another account's row holding that `user_id` and no tag, and
+/// stored `converted`, so the claimant's own write later replaces it. Needs the project token.
+#[derive(Serialize, Deserialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ConvertLegacyClaims {
+    pub project_id: Uuid,
+    pub claim_token: Vec<u8>,
+    pub claims: Vec<LegacyClaimTag>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LegacyClaimTag {
+    pub user_id: i32,
+    pub claim_tag: claim_tag::Bytes32,
 }
 
 /// What the login-time reconciliation actually managed to write.
@@ -1959,7 +2157,8 @@ pub struct GrantAdmin {
     pub project_id: Uuid,
     #[serde(default)]
     pub user_id: Option<i32>,
-    /// The account's claim tag (backlog 25.18), preferred to `user_id` when both come.
+    /// The account's claim tag (backlog 25.18); with `user_id` the row must hold both.
+
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claim_tag: Option<claim_tag::Bytes32>,
 }
@@ -1994,6 +2193,14 @@ pub struct ClaimCreator {
 pub struct LeaveProject {
     pub project_id: Uuid,
     pub member_id: Option<Uuid>,
+    /// This device's reminder handle row there, deleted in the leave's transaction.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handle: Option<HandleRow>,
+    /// Sent by every leave a device makes known signed out (backlog 0.738): the server then
+    /// removes only the anonymous membership `member_id` names, never the account membership of
+    /// a session cookie the device never saw. Absent before 3.8.0, which keeps the old meaning.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub member_only: bool,
 }
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone, Default)]
@@ -3335,9 +3542,19 @@ mod tests {
 
 /// The sets of ciphertext a project rotation re-encrypts (docs/plans/key-lifecycle.md §8.3), in the
 /// order a rotation reads them. `claim_labels` and `payment_methods` are the members' own rows of
-/// `account_projects`, under the project key.
-pub const ROTATION_TABLES: [&str; 8] =
-    ["projects", "users", "expenses", "payments", "recurring_expenses", "project_history", "claim_labels", "payment_methods"];
+/// `account_projects`, under the project key; `distinctions` the badge copies on them, which the
+/// rotater restages for every member (SPEC 15.10.6).
+pub const ROTATION_TABLES: [&str; 9] = [
+    "projects",
+    "users",
+    "expenses",
+    "payments",
+    "recurring_expenses",
+    "project_history",
+    "claim_labels",
+    "payment_methods",
+    "distinctions",
+];
 
 /// Rows per page of `POST /projects/rotation/rows`, and per staged batch.
 pub const ROTATION_PAGE: usize = 200;
@@ -3453,6 +3670,22 @@ pub struct CommitRotation {
     /// none, and only the project row's moves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hidden_user_id: Option<i32>,
+    /// A removal's new claim-tag secret, by its hash, which the commit stores (backlog 25.18 S5,
+    /// participant-tag.md §2.2). Builds before S5 name none and keep the secret.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claim_secret_hash: Option<claim_tag::Bytes32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub claim_tags: Vec<RestagedClaimTag>,
+}
+
+/// A removal's restaging of one member's claim tag: the tag the rotater read on the row and the
+/// one it stages under the new secret, swapped only while the row still holds the first.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RestagedClaimTag {
+    pub account_id: Uuid,
+    pub read: claim_tag::Bytes32,
+    pub staged: claim_tag::Bytes32,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -3590,6 +3823,9 @@ pub struct SignedDistinction {
 #[serde(rename_all = "camelCase")]
 pub struct PublishDistinctions {
     pub copies: Vec<DistinctionCopy>,
+    /// As on [`UpdatePaymentMethods`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub per_project: Option<u8>,
 }
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]

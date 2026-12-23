@@ -108,10 +108,10 @@ struct Sizes {
 }
 
 fn fake_entry(rng: &mut Rng, slot: &str) -> Entry {
-    let id = (slot != "project").then(|| rng.id());
+    let id = (slot != "project").then(|| rng.id().into());
     let rev = (slot != "history").then_some(1);
     let hash: [u8; 32] = Sha256::digest(rng.next().to_be_bytes()).into();
-    Entry::new(&k_manifest(&EPOCH_KEY), slot, id, rev, &hash, 2).expect("a well-formed entry")
+    Entry::new(&k_entry(&manifest_secret(&EPOCH_KEY)), slot, id, rev, &hash, 2).expect("a well-formed entry")
 }
 
 fn project_entries(rng: &mut Rng, count: u64) -> Vec<Entry> {
@@ -145,7 +145,7 @@ fn siblings_of(way: &[u8]) -> usize {
 }
 
 fn manifest_of(entries: &[Entry], mepoch: u64) -> Manifest {
-    Manifest { project: PROJECT, epoch: 1, mepoch, count: entries.len() as u64, root: root(entries).expect("ascending"), ext: vec![] }
+    Manifest { project: PROJECT, epoch: 1, s: 1, mepoch, count: entries.len() as u64, root: root(entries).expect("ascending"), ext: vec![] }
 }
 
 fn sizes(count: u64) -> Sizes {
@@ -190,12 +190,12 @@ fn sizes(count: u64) -> Sizes {
     let served = manifest_of(&next, 8);
     let sent: Vec<Vec<u8>> = delta.iter().map(Entry::bytes).collect();
     let started = Instant::now();
-    let applied = apply_delta(&entries, &sent, &served).expect("the delta holds");
+    let applied = apply_delta(&entries, super::Answer::Delta(&sent), &served).expect("the delta holds");
     let delta_ms = started.elapsed().as_secs_f64() * 1e3;
     assert_eq!(applied, next);
     let mut cached = super::Tree::new(&entries).expect("ascending");
     let before = HASHES.with(|hashes| hashes.get());
-    cached.apply_delta(&sent, &served).expect("the delta holds");
+    cached.apply_delta(super::Answer::Delta(&sent), &served).expect("the delta holds");
     let change_hashes = (HASHES.with(|hashes| hashes.get()) - before) as f64 / sent.len() as f64;
     assert_eq!(cached.entries(), next);
 

@@ -6,8 +6,8 @@ use crate::ids::{Directory, ParticipantId};
 
 use crate::{
     common::{
-        copy_text, haptic, initials, user_color_class, Avatar, Flash, Haptic, Mascot, MascotPose,
-        ProjectKey, SheetBar, SHEET_TITLE,
+        copy_text, haptic, initials, user_color_class, Avatar, Callout, Flash, Haptic, Mascot, MascotPose,
+        ProjectKey, SheetBar, Tone, SHEET_TITLE,
     },
     decrypted::{decrypt_user, DecryptedUser},
     icons::RightArrowIcon,
@@ -206,8 +206,8 @@ fn PayMethodsSheet(pay: PayButtonProps, on_close: EventHandler<()>) -> Element {
                     }
                     div { class: "flex-1 overflow-y-auto px-5 pt-1 pb-6 flex flex-col gap-3",
                         p { class: "text-2xl font-bold text-primary", "{pay.amount}" }
-                        div { role: "alert", class: "alert alert-warning alert-soft text-sm",
-                            {tid!("reimbursement-pay-shared-by", name: pay.shared_by.clone())}
+                        Callout { tone: Tone::Warning, title: tid!("reimbursement-pay-shared-by-title", name: pay.shared_by.clone()),
+                            {tid!("reimbursement-pay-check-recipient")}
                         }
                         ul { class: "list bg-base-200 rounded-box",
                             for method in pay.methods.iter() {

@@ -63,7 +63,10 @@ pub async fn convert(key: [u8; 32], project_id: Uuid) -> Result<(), ServerFnErro
 
 async fn convert_once(key: &[u8; 32], project_id: Uuid) -> Result<(), ServerFnError> {
     crate::common::project_token::scope(project_id);
-    let sync = sync_project_data(project_id, NO_CACHED_VERSION).await?;
+    let sync = sync_project_data(project_id, NO_CACHED_VERSION, None).await?;
+    if !crate::manifest_read::unjudged_rows_usable(&crate::common::read_from_ls(), project_id, &sync) {
+        return Ok(());
+    }
     let Some(project) = sync.project else { return Ok(()) };
     // A key that does not open the project would rewrite nothing and still clear the history actors.
     if project.read_only || decrypt_json::<ProjectPayload>(key, &project.payload).is_err() {
@@ -521,6 +524,10 @@ mod tests {
         let (expenses, payments) = rows.map_or((None, None), |(e, p)| (Some(e), Some(p)));
         ProjectSync {
             claim_secret_hash: None,
+            reminder_handle_kid: None,
+            manifest: None,
+            list: None,
+            delta: None,
             claims: None,
             data_version: version,
             project: Some(project),

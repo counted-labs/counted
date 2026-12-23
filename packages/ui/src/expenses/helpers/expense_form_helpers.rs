@@ -12,6 +12,9 @@ pub struct UserEntry {
     pub checked: bool,
     pub amount: f64,
     pub shares: f64,
+    /// A typed amount: `distribute` leaves it and splits what remains over the other ticked rows
+    /// (backlog 16.35). Never set in shares mode.
+    pub fixed: bool,
 }
 
 /// `preselected` is checked with `init_amount`, everyone else zero. With no preselection
@@ -35,6 +38,7 @@ pub fn init_entries(
                 checked,
                 amount: if is_pre { init_amount } else { 0.0 },
                 shares: if checked { 1.0 } else { 0.0 },
+                fixed: false,
             }
         })
         .collect()
@@ -113,6 +117,7 @@ fn share_on_tick(defaults: &BTreeMap<i32, u32>, user_id: i32) -> f64 {
 pub fn toggle_entry(entries: &mut [UserEntry], i: usize, total: f64, share_mode: bool, defaults: &BTreeMap<i32, u32>) {
     if let Some(entry) = entries.get_mut(i) {
         entry.checked = !entry.checked;
+        entry.fixed &= entry.checked;
         if share_mode {
             if entry.checked && entry.shares == 0.0 {
                 entry.shares = share_on_tick(defaults, entry.user.id);
@@ -131,6 +136,7 @@ pub fn toggle_all(entries: &mut [UserEntry], total: f64, share_mode: bool, defau
         if !checked {
             entry.amount = 0.0;
             entry.shares = 0.0;
+            entry.fixed = false;
         } else if share_mode && entry.shares == 0.0 {
             entry.shares = share_on_tick(defaults, entry.user.id);
         }
@@ -141,6 +147,9 @@ pub fn toggle_all(entries: &mut [UserEntry], total: f64, share_mode: bool, defau
 }
 
 pub fn switch_share_mode(entries: &mut [UserEntry], total: f64, share_mode: bool, defaults: &BTreeMap<i32, u32>) {
+    for entry in entries.iter_mut() {
+        entry.fixed = false;
+    }
     if share_mode {
         for entry in entries.iter_mut() {
             if entry.checked && entry.shares == 0.0 {
@@ -149,6 +158,24 @@ pub fn switch_share_mode(entries: &mut [UserEntry], total: f64, share_mode: bool
         }
     }
     redistribute(total, entries, share_mode);
+}
+
+/// An amount typed in row `i`: 0 unticks the row, anything else fixes it, and the other ticked rows
+/// share what is left (backlog 16.35).
+pub fn type_amount(entries: &mut [UserEntry], i: usize, amount: f64, total: f64) {
+    if let Some(entry) = entries.get_mut(i) {
+        entry.amount = amount;
+        entry.checked = amount > 0.0;
+        entry.fixed = amount > 0.0;
+    }
+    distribute(total, entries);
+}
+
+pub fn unfix(entries: &mut [UserEntry], i: usize, total: f64) {
+    if let Some(entry) = entries.get_mut(i) {
+        entry.fixed = false;
+    }
+    distribute(total, entries);
 }
 
 /// Checked with the recorded amount when the user has a payment on the matching side.
@@ -170,6 +197,7 @@ pub fn init_entries_from_payments(
                 checked: payment.is_some(),
                 amount: payment.map(|p| p.amount).unwrap_or(0.0),
                 shares: if payment.is_some() { 1.0 } else { 0.0 },
+                fixed: false,
             }
         })
         .collect()
@@ -285,25 +313,32 @@ fn clear_unchecked(entries: &mut [UserEntry]) {
     for entry in entries.iter_mut() {
         if !entry.checked {
             entry.amount = 0.0;
+            entry.fixed = false;
         }
     }
 }
 
+/// The ticked rows not fixed share the total less the fixed ones, never below 0: fixed rows over
+/// the total leave the side unbalanced, which the counter shows and the save refuses.
 pub fn distribute(total: f64, entries: &mut [UserEntry]) {
+    if !entries.iter().any(|e| e.checked) {
+        return;
+    }
+    clear_unchecked(entries);
     let checked_indices: Vec<usize> =
-        entries.iter().enumerate().filter(|(_, e)| e.checked).map(|(i, _)| i).collect();
+        entries.iter().enumerate().filter(|(_, e)| e.checked && !e.fixed).map(|(i, _)| i).collect();
     let n = checked_indices.len();
     if n == 0 {
         return;
     }
-    let total_cents = to_cents(total);
+    let fixed_cents: i64 = entries.iter().filter(|e| e.checked && e.fixed).map(|e| to_cents(e.amount)).sum();
+    let total_cents = (to_cents(total) - fixed_cents).max(0);
     let base_cents = total_cents / n as i64;
     let remainder = (total_cents % n as i64) as usize;
     for (pos, &idx) in checked_indices.iter().enumerate() {
         let cents = if pos < remainder { base_cents + 1 } else { base_cents };
         entries[idx].amount = cents as f64 / 100.0;
     }
-    clear_unchecked(entries);
 }
 
 pub fn distribute_by_shares(total: f64, entries: &mut [UserEntry]) {
@@ -411,6 +446,7 @@ mod tests {
                 checked: c,
                 amount: a,
                 shares: s,
+                fixed: false,
             })
             .collect()
     }
@@ -909,6 +945,125 @@ mod tests {
         assert!((e[1].amount - 5.0).abs() < 0.001);
     }
 
+    fn cents(entries: &[UserEntry]) -> Vec<i64> {
+        entries.iter().map(|e| to_cents(e.amount)).collect()
+    }
+
+    #[test]
+    fn a_typed_amount_keeps_its_row_and_the_rest_spreads() {
+        let mut e = make_entries(&[true; 12], &[0.0; 12], &[1.0; 12]);
+        distribute(140.0, &mut e);
+        type_amount(&mut e, 0, 12.73, 140.0);
+        assert_eq!(cents(&e)[0], 1273);
+        assert!(cents(&e)[1..].iter().all(|&c| c == 1157), "{:?}", cents(&e));
+        assert!(shared::sums_to_total(140.0, e.iter().map(|x| x.amount)));
+    }
+
+    #[test]
+    fn a_second_typed_row_moves_only_the_free_ones() {
+        let mut e = make_entries(&[true; 3], &[0.0; 3], &[1.0; 3]);
+        type_amount(&mut e, 0, 10.0, 60.0);
+        type_amount(&mut e, 1, 20.0, 60.0);
+        assert_eq!(cents(&e), vec![1000, 2000, 3000]);
+    }
+
+    #[test]
+    fn fixed_rows_over_the_total_leave_the_free_ones_at_zero() {
+        let mut e = make_entries(&[true; 3], &[0.0; 3], &[1.0; 3]);
+        type_amount(&mut e, 0, 40.0, 30.0);
+        assert_eq!(cents(&e), vec![4000, 0, 0]);
+        assert!(!shared::sums_to_total(30.0, e.iter().map(|x| x.amount)));
+    }
+
+    #[test]
+    fn with_every_ticked_row_fixed_nothing_absorbs() {
+        let mut e = make_entries(&[true, true], &[0.0; 2], &[1.0; 2]);
+        type_amount(&mut e, 0, 10.0, 30.0);
+        assert_eq!(cents(&e), vec![1000, 2000], "the last free row takes the remainder");
+        type_amount(&mut e, 1, 10.0, 30.0);
+        assert_eq!(cents(&e), vec![1000, 1000]);
+    }
+
+    #[test]
+    fn a_new_total_keeps_the_fixed_rows() {
+        let mut e = make_entries(&[true; 3], &[0.0; 3], &[1.0; 3]);
+        type_amount(&mut e, 0, 10.0, 30.0);
+        redistribute(60.0, &mut e, false);
+        assert_eq!(cents(&e), vec![1000, 2500, 2500]);
+    }
+
+    #[test]
+    fn a_typed_zero_unticks_and_frees_the_row() {
+        let mut e = make_entries(&[true; 3], &[0.0; 3], &[1.0; 3]);
+        type_amount(&mut e, 0, 10.0, 30.0);
+        type_amount(&mut e, 0, 0.0, 30.0);
+        assert!(!e[0].checked && !e[0].fixed);
+        assert_eq!(cents(&e), vec![0, 1500, 1500]);
+    }
+
+    #[test]
+    fn unfixing_a_row_gives_it_its_share_again() {
+        let mut e = make_entries(&[true; 3], &[0.0; 3], &[1.0; 3]);
+        type_amount(&mut e, 0, 12.0, 30.0);
+        unfix(&mut e, 0, 30.0);
+        assert!(!e[0].fixed);
+        assert_eq!(cents(&e), vec![1000, 1000, 1000]);
+    }
+
+    #[test]
+    fn unticking_a_fixed_row_drops_its_fix() {
+        let defaults = BTreeMap::new();
+        let mut e = make_entries(&[true; 3], &[0.0; 3], &[1.0; 3]);
+        type_amount(&mut e, 0, 12.0, 30.0);
+        toggle_entry(&mut e, 0, 30.0, false, &defaults);
+        toggle_entry(&mut e, 0, 30.0, false, &defaults);
+        assert!(!e[0].fixed);
+        assert_eq!(cents(&e), vec![1000, 1000, 1000]);
+    }
+
+    #[test]
+    fn unticking_everyone_drops_every_fix() {
+        let defaults = BTreeMap::new();
+        let mut e = make_entries(&[true; 2], &[0.0; 2], &[1.0; 2]);
+        type_amount(&mut e, 0, 12.0, 30.0);
+        toggle_all(&mut e, 30.0, false, &defaults);
+        assert!(e.iter().all(|x| !x.fixed));
+    }
+
+    #[test]
+    fn a_mode_switch_drops_every_fix() {
+        let defaults = BTreeMap::new();
+        let mut e = make_entries(&[true; 2], &[0.0; 2], &[1.0; 2]);
+        type_amount(&mut e, 0, 12.0, 30.0);
+        switch_share_mode(&mut e, 30.0, true, &defaults);
+        assert!(e.iter().all(|x| !x.fixed));
+        switch_share_mode(&mut e, 30.0, false, &defaults);
+        assert_eq!(cents(&e), vec![1500, 1500]);
+    }
+
+    /// Fixed rows within the total and one free row: the side always adds up, at every row count,
+    /// fixed count and total, sub-cent digits included.
+    #[test]
+    fn fixed_rows_within_the_total_always_satisfy_the_form_validation() {
+        for total in [0.03, 10.0, 33.33, 100.005, 140.0, 99999.99] {
+            for n in 2..=12usize {
+                for fixed in 1..n {
+                    let mut e = make_entries(&vec![true; n], &vec![0.0; n], &vec![1.0; n]);
+                    let each = (total / n as f64 * 0.7 * 100.0).floor() / 100.0 + 0.001;
+                    for i in 0..fixed {
+                        type_amount(&mut e, i, each, total);
+                    }
+                    assert!(
+                        shared::sums_to_total(total, e.iter().map(|x| x.amount)),
+                        "{fixed} of {n} fixed at {each} over {total}: {:?}",
+                        cents(&e)
+                    );
+                    assert!(e.iter().all(|x| x.amount >= 0.0));
+                }
+            }
+        }
+    }
+
     #[test]
     fn typing_the_total_keeps_the_split_consistent_at_every_keystroke() {
         let mut e = make_entries(&[true, true, true], &[0.0; 3], &[1.0; 3]);
@@ -934,18 +1089,16 @@ mod tests {
     fn typing_a_leading_zero_unchecks_then_rechecks() {
         // The intermediate "0" unchecks the row; the last keystroke checks it back.
         let mut e = make_entries(&[true], &[0.0], &[1.0]);
-        let states: Vec<(f64, bool)> = ["0", "0.", "0.5"]
+        let states: Vec<(f64, bool, bool)> = ["0", "0.", "0.5"]
             .iter()
             .map(|k| {
-                let v = parse_amount(k).unwrap();
-                e[0].amount = v;
-                e[0].checked = v > 0.0;
-                (e[0].amount, e[0].checked)
+                type_amount(&mut e, 0, parse_amount(k).unwrap(), 1.0);
+                (e[0].amount, e[0].checked, e[0].fixed)
             })
             .collect();
-        assert_eq!(states[0], (0.0, false));
-        assert_eq!(states[1], (0.0, false), "\"0.\" parses to 0.0 - same as \"0\"");
-        assert_eq!(states[2], (0.5, true));
+        assert_eq!(states[0], (0.0, false, false));
+        assert_eq!(states[1], (0.0, false, false), "\"0.\" parses to 0.0 - same as \"0\"");
+        assert_eq!(states[2], (0.5, true, true));
     }
 
     fn named(names: &[&str], checked: &[bool]) -> Vec<UserEntry> {
@@ -958,6 +1111,7 @@ mod tests {
                 checked: c,
                 amount: 0.0,
                 shares: 0.0,
+                fixed: false,
             })
             .collect()
     }

@@ -145,10 +145,12 @@ fn gain_rule_due_among(before: &LocalStorageState, syncs: &[shared::ProjectSync]
     syncs
         .iter()
         .rev()
-        .filter_map(|s| s.project.as_ref())
-        .filter_map(|p| {
-            let key = before.projects.iter().find(|e| e.project_id == p.id).and_then(key_of)?;
-            crate::expenses::helpers::gain_rule::due(&key, p).then_some((p.id, key))
+        .filter_map(|s| Some((s.project.as_ref()?, s.claim_secret_hash.map(|h| h.0))))
+        .filter_map(|(p, stored)| {
+            let entry = before.projects.iter().find(|e| e.project_id == p.id)?;
+            let key = key_of(entry)?;
+            let pin = crate::common::local_storage::claim_secret_pin(entry, &key);
+            crate::expenses::helpers::gain_rule::due(&key, p, pin, stored).then_some((p.id, key))
         })
         .collect()
 }
@@ -362,6 +364,12 @@ pub fn ProjectsPage() -> Element {
     let is_online = use_context::<Signal<bool>>();
     use_reconnect(is_online, move || projects.restart());
 
+    use_effect(move || {
+        if synced() && auth_answered().0 && auth_ctx.read().is_none() {
+            spawn(crate::common::member_rotation::on_list_sync(ls_ctx));
+        }
+    });
+
     // The leak docs/plans/participant-links-encryption.md closes ties these expenses to this
     // account's email, so its devices convert every project they hold, opened or not - decided from
     // what the list and the account already answered (`conversion_plan`), so a project with nothing
@@ -478,6 +486,8 @@ pub fn ProjectsPage() -> Element {
         let loaded = matches!(&*projects.read(), Some(Ok(_)));
         if loaded && account_id().is_some() {
             reminders::load(reminders);
+        } else if loaded && auth_answered().0 {
+            reminders::load_tagged(reminders);
         }
     });
 
@@ -1102,13 +1112,17 @@ mod tests {
         }
     }
 
-    /// The home writes the key into every synced project lacking it that this device holds a key for,
-    /// under the key it held at the sync.
+    /// The home writes the key into every synced project lacking it, or the stored hash of its claim
+    /// tag secret, that this device holds a key for, under the key it held at the sync.
     #[test]
     fn the_gain_rule_is_due_on_the_synced_projects_without_it_this_device_holds_a_key_for() {
         let key = test_fixtures::TEST_KEY;
         let sync = |project: ProjectDto| shared::ProjectSync {
             claim_secret_hash: None,
+            reminder_handle_kid: None,
+            manifest: None,
+            list: None,
+            delta: None,
             claims: None,
             data_version: 1,
             project: Some(project),
@@ -1129,7 +1143,7 @@ mod tests {
         }
         let syncs = vec![
             sync(project(1, ProjectStatus::Ongoing)),
-            sync(with_key),
+            shared::ProjectSync { claim_secret_hash: written.claim_tag_secret().map(|s| shared::claim_tag::Bytes32(shared::claim_tag::claim_secret_hash(&s))), ..sync(with_key) },
             sync(project(3, ProjectStatus::Ongoing)),
             sync(project(4, ProjectStatus::Ongoing)),
             shared::ProjectSync { project: None, rotated: Some(id(5)), ..sync(project(5, ProjectStatus::Ongoing)) },

@@ -5,14 +5,15 @@
 //! decides *what* is valid and *what* is stored lives here; the card only calls in.
 
 use api::auth::auth_controller::update_payment_methods;
-use dioxus::fullstack::Json;
+use dioxus::fullstack::{Json, ServerFnError};
 use shared::{
     Account, EncryptedPair, PaymentMethod, PaymentMethods, ProjectPaymentMethods,
     UpdatePaymentMethods,
 };
 
 use crate::{
-    common::{key_of, read_from_ls, request_once, LocalStorageProject},
+    common::{key_of, read_from_ls, request_once, LocalStorageProject, LocalStorageState},
+    common::save_answer::{not_landed_message, send_save, SaveRead, PER_PROJECT},
     crypto::{decrypt_json, encrypt_padded_json_within},
 };
 
@@ -178,6 +179,8 @@ pub fn validate_methods(methods: &[PaymentMethod]) -> Result<Vec<PaymentMethod>,
 pub enum SaveFailure {
     /// Another device saved since the list this one edited was loaded. Reload, then retry.
     Stale,
+    /// The account's list landed, a project's copy did not (SPEC 15.8.2 "A save's answer per project").
+    NotEverywhere(EncryptedPair, String),
     Other(String),
 }
 
@@ -206,7 +209,7 @@ pub async fn save_payment_methods(
         None => {
             let shared = project_copies(&methods, &read_from_ls().projects);
             let pair = encrypt_padded_json_within(&key, &PaymentMethods { methods }, shared::MAX_PAYMENT_METHODS_LENGTH).map_err(SaveFailure::Other)?;
-            (uuid::Uuid::new_v4(), UpdatePaymentMethods { account: pair, shared, expected_iv, amk_epoch: crate::auth::account_key::held_amk_epoch() })
+            (uuid::Uuid::new_v4(), UpdatePaymentMethods { account: pair, shared, expected_iv, amk_epoch: crate::auth::account_key::held_amk_epoch(), per_project: PER_PROJECT })
         }
     };
     let pair = update.account.clone();
@@ -230,26 +233,40 @@ pub async fn refill_project_copies(fresh: &Account, account_key: &[u8; 32]) -> R
         return Ok(());
     }
     let expected_iv = Some(pair.iv.clone());
-    match put(UpdatePaymentMethods { account: pair, shared, expected_iv, amk_epoch: crate::auth::account_key::held_amk_epoch() }, None).await {
+    match put(UpdatePaymentMethods { account: pair, shared, expected_iv, amk_epoch: crate::auth::account_key::held_amk_epoch(), per_project: PER_PROJECT }, None).await {
         Ok(()) | Err(SaveFailure::Stale) => Ok(()),
-        Err(SaveFailure::Other(e)) => Err(e),
+        Err(SaveFailure::NotEverywhere(_, e) | SaveFailure::Other(e)) => Err(e),
     }
 }
 
 /// `sent` keeps a save the user asked for under its request id until answered (backlog 33.36).
 async fn put(payload: UpdatePaymentMethods, sent: Option<(request_once::Action, uuid::Uuid)>) -> Result<(), SaveFailure> {
-    let written = match sent {
-        Some((action, id)) => request_once::send(action, id, payload, |p| update_payment_methods(Json(p))).await,
-        None => update_payment_methods(Json(payload)).await,
-    };
-    crate::auth::account_key::note(&written);
-    written.map_err(|e| {
-        if crate::common::is_payment_methods_stale_error(&e) {
-            SaveFailure::Stale
-        } else {
-            SaveFailure::Other(crate::common::error_message(&e))
+    let ls = read_from_ls();
+    let held: Vec<uuid::Uuid> = ls.projects.iter().map(|p| p.project_id).collect();
+    let pair = payload.account.clone();
+    let written = send_save(&held, || {
+        let payload = payload.clone();
+        async move {
+            let written = match sent {
+                Some((action, id)) => request_once::send(action, id, payload, |p| update_payment_methods(Json(p))).await,
+                None => update_payment_methods(Json(payload)).await,
+            };
+            crate::auth::account_key::note(&written);
+            written
         }
     })
+    .await;
+    put_outcome(written, pair, &ls)
+}
+
+fn put_outcome(written: Result<SaveRead, ServerFnError>, pair: EncryptedPair, ls: &LocalStorageState) -> Result<(), SaveFailure> {
+    match written {
+        Ok(SaveRead::Landed) => Ok(()),
+        Ok(SaveRead::NotLanded(not_landed)) => Err(SaveFailure::NotEverywhere(pair, not_landed_message(&not_landed, ls).unwrap_or_default())),
+        Ok(SaveRead::Malformed) => Err(SaveFailure::NotEverywhere(pair, crate::tid!("error-generic"))),
+        Err(e) if crate::common::is_payment_methods_stale_error(&e) => Err(SaveFailure::Stale),
+        Err(e) => Err(SaveFailure::Other(crate::common::error_message(&e))),
+    }
 }
 
 /// The rail a debtor pays through - brand for a known kind, raw id for one this build does not
@@ -337,6 +354,45 @@ mod tests {
     use shared::time::Date;
     use super::*;
     use crate::crypto::encrypt_json;
+
+    fn in_i18n<T>(test: impl FnOnce() -> T) -> T {
+        use dioxus::dioxus_core::{ScopeId, VirtualDom};
+        use dioxus::prelude::*;
+        let mut dom = VirtualDom::new(|| {
+            crate::i18n::use_test_i18n();
+            rsx! {}
+        });
+        dom.rebuild_in_place();
+        dom.in_scope(ScopeId::APP, test)
+    }
+
+    /// SPEC 15.8.2 "A save's answer per project": any answer per project follows a 2xx, so the
+    /// account's list landed and is kept, a malformed one included; only a refusal of the request
+    /// keeps it out.
+    #[test]
+    fn a_save_answered_per_project_keeps_the_landed_list() {
+        in_i18n(|| {
+            let pair = EncryptedPair { ct: "ct".into(), iv: "iv".into() };
+            let ls = LocalStorageState::default();
+            let project = uuid::Uuid::from_u128(0x0562);
+            let rotated = crate::common::refused(shared::errors::PROJECT_KEY_ROTATED, 403);
+            assert_eq!(put_outcome(Ok(SaveRead::Landed), pair.clone(), &ls), Ok(()));
+            assert_eq!(
+                put_outcome(Ok(SaveRead::NotLanded(vec![(project, rotated.clone())])), pair.clone(), &ls),
+                Err(SaveFailure::NotEverywhere(pair.clone(), crate::common::error_message(&rotated)))
+            );
+            let newer = crate::common::refused(shared::errors::FORMAT_NEWER, 409);
+            assert_eq!(
+                put_outcome(Ok(SaveRead::NotLanded(vec![(project, newer)])), pair.clone(), &ls),
+                Err(SaveFailure::NotEverywhere(pair.clone(), crate::tid!("error-generic"))),
+                "no update state on the server's answer alone"
+            );
+            assert_eq!(put_outcome(Ok(SaveRead::Malformed), pair.clone(), &ls), Err(SaveFailure::NotEverywhere(pair.clone(), crate::tid!("error-generic"))));
+            let stale = crate::common::refused(shared::errors::PAYMENT_METHODS_STALE, 409);
+            assert_eq!(put_outcome(Err(stale), pair.clone(), &ls), Err(SaveFailure::Stale));
+            assert_eq!(put_outcome(Err(rotated.clone()), pair, &ls), Err(SaveFailure::Other(crate::common::error_message(&rotated))));
+        });
+    }
 
     #[test]
     fn an_edit_replaces_its_original_by_value_wherever_it_moved() {

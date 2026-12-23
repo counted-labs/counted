@@ -236,7 +236,6 @@ pub fn AddFriendSheet(friends: Friends, on_close: EventHandler<()>) -> Element {
                         if let Some(err) = (friends.error)() {
                             p { role: "alert", class: "text-sm text-error", "{err}" }
                         }
-                        p { class: "text-sm text-base-content/70", {tid!("friends-add-hint-short")} }
                         }
                         SheetFooter {
                             on_cancel: move |_| close(),
