@@ -5,7 +5,7 @@ use super::labels::{anchor_label, ends_label, frequency_label, lands_on_month_en
 use super::model::{Ends, Freq};
 use super::schedule::last_date;
 use super::view::{backfill_count, Repeat};
-use crate::common::{format_date, SheetBar, SheetFooter, SHEET_TITLE};
+use crate::common::{format_date, haptic, Haptic, SegmentThumb, SheetBar, SheetFooter, SHEET_TITLE};
 use crate::icons::{CheckIcon, RepeatIcon, RightArrowIcon, ICON_INLINE};
 use crate::tid;
 
@@ -213,7 +213,8 @@ pub fn RepeatPicker(
                             p { class: "text-xs text-base-content/70 px-5 pt-2", {tid!("repeat-month-end")} }
                         }
                         p { class: "text-xs font-bold uppercase tracking-wide text-base-content/70 px-5 pt-4 pb-2", {tid!("repeat-ends")} }
-                        div { role: "tablist", class: "tabs tabs-box mx-5 grid grid-flow-col auto-cols-fr",
+                        div { role: "tablist", class: "segmented tabs tabs-box mx-5 grid grid-flow-col auto-cols-fr",
+                            SegmentThumb { index: match ends() { Ends::Never => 0, Ends::On(_) => 1, Ends::After(_) => 2 }, count: 3 }
                             EndsTab { label: tid!("repeat-ends-never"), active: matches!(ends(), Ends::Never), onselect: move |_| ends.set(Ends::Never) }
                             EndsTab { label: tid!("repeat-ends-on"), active: matches!(ends(), Ends::On(_)), onselect: move |_| ends.set(Ends::On(until())) }
                             EndsTab { label: tid!("repeat-ends-after"), active: matches!(ends(), Ends::After(_)), onselect: move |_| ends.set(Ends::After(count())) }
@@ -244,7 +245,7 @@ pub fn RepeatPicker(
                                             r#type: "button",
                                             class: "btn btn-sm join-item",
                                             aria_label: tid!("repeat-fewer"),
-                                            onclick: move |_| { let v = count().saturating_sub(1).max(1); count.set(v); ends.set(Ends::After(v)); },
+                                            onclick: move |_| { let v = count().saturating_sub(1).max(1); if v != count() { haptic(Haptic::Selection); } count.set(v); ends.set(Ends::After(v)); },
                                             "−"
                                         }
                                         span { id: "repeat-count", class: "btn btn-sm join-item pointer-events-none tabular-nums", "{n}" }
@@ -252,7 +253,7 @@ pub fn RepeatPicker(
                                             r#type: "button",
                                             class: "btn btn-sm join-item",
                                             aria_label: tid!("repeat-more"),
-                                            onclick: move |_| { let v = (count() + 1).min(999); count.set(v); ends.set(Ends::After(v)); },
+                                            onclick: move |_| { let v = (count() + 1).min(999); if v != count() { haptic(Haptic::Selection); } count.set(v); ends.set(Ends::After(v)); },
                                             "+"
                                         }
                                     }
@@ -274,7 +275,10 @@ pub fn RepeatPicker(
                                 role: "switch",
                                 class: "toggle toggle-primary mt-1",
                                 checked: variable(),
-                                onchange: move |e| variable.set(e.checked()),
+                                onchange: move |e| {
+                                    haptic(Haptic::Toggle(e.checked()));
+                                    variable.set(e.checked());
+                                },
                             }
                         }
                     }
@@ -315,7 +319,10 @@ fn RepeatOption(
                     name: "repeat-option",
                     class: "sr-only",
                     checked: selected,
-                    onchange: move |_| onselect.call(()),
+                    onchange: move |_| {
+                        haptic(Haptic::Selection);
+                        onselect.call(());
+                    },
                 }
                 span { class: "flex-1 min-w-0",
                     span { class: "block text-sm", "{label}" }
@@ -341,7 +348,12 @@ fn EndsTab(label: String, active: bool, onselect: EventHandler<()>) -> Element {
             role: "tab",
             aria_selected: "{active}",
             class: if active { "tab tab-active text-sm font-semibold" } else { "tab text-sm" },
-            onclick: move |_| onselect.call(()),
+            onclick: move |_| {
+                if !active {
+                    haptic(Haptic::Selection);
+                }
+                onselect.call(());
+            },
             "{label}"
         }
     }

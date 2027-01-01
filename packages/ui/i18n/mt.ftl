@@ -26,6 +26,27 @@ nav-main = Navigazzjoni prinċipali
 nav-projects = Proġetti
 nav-charts = Statistika
 nav-settings = Settings
+nav-personal = Personali
+nav-friends-requests = { $count ->
+    [one] { $count } talba
+    [two] { $count } talbiet
+    [few] { $count } talbiet
+    [many] { $count }-il talba
+   *[other] { $count } talba
+}
+nav-friends-codes = { $count ->
+    [one] { $count } kodiċi biex tiċċekkja
+    [two] { $count } kodiċijiet biex tiċċekkja
+    [few] { $count } kodiċijiet biex tiċċekkja
+    [many] { $count }-il kodiċi biex tiċċekkja
+   *[other] { $count } kodiċi biex tiċċekkja
+}
+settings-waiting = biex tlesti
+dock-notice-title = Il-barra ta' isfel qed tinbidel
+dock-notice-personal = Tab Personali
+dock-notice-friends = Tab Ħbieb
+dock-notice-charts = Fil-quċċata ta' Proġetti u ta' kull proġett
+dock-notice-settings = Fil-quċċata fuq il-lemin ta' Proġetti
 
 ### Connectivity
 
@@ -145,6 +166,7 @@ error-invalid-kdf-salt = Is-settings tal-encryption mhumiex validi. Aġġorna l-
 error-mixed-project-batch = Dawn il-parteċipanti mhumiex kollha fl-istess proġett.
 error-invalid-payload = Din il-verżjoni tal-app bagħtet data li s-server ma jaċċettax. Aġġornaha u erġa' pprova.
 error-invalid-public-key = Iċ-ċavetta tal-encryption tiegħek mhijiex valida. Aġġorna l-app u erġa' pprova.
+error-display-name-stale = Ismek inbidel fuq apparat ieħor. Erġa' pprova.
 error-payment-methods-stale = Id-dettalji tal-ħlas tiegħek inbidlu fuq apparat ieħor. Erġa' llowdja u pprova mill-ġdid.
 
 ### Auth
@@ -331,14 +353,10 @@ projects-add = Żid proġett
 projects-create = Oħloq proġett
 projects-personal-expense = Nefqa personali
 personal-expense-banner = Miżjuda ma' L-infiq tiegħi
-personal-create-action = Oħloq
 personal-create-signup = Oħloq kont
-personal-sheet-title = Il-proġett personali tiegħek
-personal-sheet-intro = Biex tniżżel x’tonfoq waħdek. Jidher mal-gruppi tiegħek fl-Istatistika.
-personal-sheet-point-alone = Membru wieħed: int, bl-isem tal-kont tiegħek. L-ebda link biex taqsam.
-personal-sheet-point-encrypted = Ikkriptat fuq it-tagħmir tiegħek, bħall-proġetti l-oħra.
-personal-sheet-point-stats = Is-sehem tiegħek fil-gruppi jiżdied ma’ dan l-infiq fl-Istatistika.
 personal-default-name = L-infiq tiegħi
+personal-start-line = Kriptat fuq l-apparati tiegħek.
+personal-start-action = Oħloq L-infiq tiegħi
 my-spending-prev-month = Ix-xahar ta’ qabel
 my-spending-next-month = Ix-xahar li jmiss
 my-spending-spent = Nfaqt
@@ -361,17 +379,31 @@ counted-groups-converted = { $from }, maqlub għal { $to }
 counted-groups-encrypted = Din l-għażla hija kriptata bil-kont tiegħek u ssegwik fuq it-tagħmir tiegħek.
 counted-groups-empty = Għad m’hemm l-ebda grupp fuq dan it-tagħmir.
 counted-save-failed = Din l-għażla ma setgħetx tiġi ssejvjata. Erġa’ pprova.
-tab-budget = Baġit
-budget-title = Baġits
-budget-manage = Immaniġġja
 budget-left = Fadal { $amount }
 budget-over = Maqbuż b’{ $amount }
 budget-empty = L-ebda baġit
-budget-empty-hint = Issettja limitu għal kull kategorija. Is-sehem tiegħek fil-gruppi jgħodd ukoll.
 budget-define = Issettja baġit
-budget-sheet-title = Baġits ta’ kull xahar
-budget-sheet-intro = Fuq is-sehem tiegħek: personali u gruppi. Ħalli vojt biex ma ssegwix kategorija.
+budget-sheet-title = Baġit
 budget-average = Medja tal-aħħar 3 xhur: { $amount }
+budget-month = Baġit tax-xahar
+budget-per-day = madwar { $amount } kuljum
+budget-month-start = Ix-xahar jibda fil-jum
+off-budget = Barra mill-baġit
+off-budget-undo = Lura fil-baġit
+budget-rollover = Għaddi l-bqija għax-xahar ta' wara
+carry-spent = { $amount } magħdud
+month-day = { $day } { $month }
+budget-upcoming = Li ġej
+budget-by-category = Skont il-kategorija
+budget-ceilings =
+    { $count ->
+        [0] L-ebda limitu
+        [one] { $count } limitu
+        [few] { $count } limiti
+        [many] { $count } limitu
+       *[other] { $count } limiti
+    }
+my-spending-groups-read = { $read } minn { $total } gruppi inklużi
 budget-for = Baġit { $category }
 budget-alert = Avżani meta nilħaq 80 %
 budget-alert-hint = Ikkalkulat fuq dan it-tagħmir
@@ -379,6 +411,8 @@ budget-invalid = Ammont mhux validu għal { $category }.
 budget-offline = Il-baġits jiġu ssejvjati biss online. Erġa’ qabbad u pprova mill-ġdid.
 budget-alert-near = { $category }: { $percent } % tal-baġit tax-xahar
 budget-alert-over = { $category }: il-baġit tax-xahar inqabeż
+budget-total-near = { $percent } % tal-baġit tax-xahar
+budget-total-over = Il-baġit tax-xahar inqabeż
 my-spending-search-summary =
     { $count ->
         [one] { $count } riżultat
@@ -644,6 +678,7 @@ expense-sent-by = mibgħut minn
 
 expense-name-required = Isem huwa meħtieġ.
 expense-amount-not-positive = L-ammont irid ikun akbar minn 0.
+expense-amount-unclear = Ammont mhux ċar. Iċċekkja dak bl-aħmar.
 expense-no-payer = Agħżel tal-anqas persuna waħda li ħallset.
 expense-no-debtor = Agħżel tal-anqas persuna waħda li għandha tagħti.
 expense-invalid-date = Dik id-data mhix valida.
@@ -733,6 +768,7 @@ history-description-changed = Deskrizzjoni: “{ $from }” → “{ $to }”
 
 field-amount = Ammont
 expense-name-placeholder = Restorant, groceries…
+name-suggestions = Suġġerimenti
 expense-actions = Azzjonijiet tal-ispiża
 expense-your-share = Is-sehem tiegħek
 expense-your-share-value = Is-sehem tiegħek: { $amount } { $currency }
@@ -768,6 +804,8 @@ export = Esporta
 export-json = Esporta JSON
 export-csv = Esporta CSV
 share-link = Aqsam
+copy-link = Ikkopja l-link
+in-app-browser = Kompli fil-browser tiegħek: din l-app tista’ titlef il-proġett.
 copy-link-failed = Il-link ma setgħetx tiġi kkupjata
 open-in-app = Iftaħ fl-app
 not-found-title = Paġna ma nstabitx
@@ -1023,7 +1061,7 @@ notifications-empty = Xejn ġdid
 notifications-reminder = Għandek { $amount } x’tħallas f’{ $project }
 
 friends-title = Ħbieb
-friends-anonymous-body = Il-ħbieb jinżammu mal-kont tiegħek. Idħol biex iżżid nies u tistedinhom fil-proġetti tiegħek mingħajr ma taqsam link.
+friends-signedout-title = Stieden lil ħbiebek mingħajr link
 friends-add-title = Żid ħabib
 friends-add-from-project = Żid bħala ħabib
 friends-status-friend = Ħbieb
@@ -1200,6 +1238,35 @@ occurrence-auto-next = Miżjuda awtomatikament minn spiża rikorrenti. Li jmiss 
 occurrence-auto-stopped = Miżjuda awtomatikament minn spiża rikorrenti li minn dak iż-żmien twaqqfet.
 occurrence-manage = Immaniġġja
 estimate-badge = Biex tiġi kkonfermata
+planned-badge = Ippjanat
+catch-up-add = Żid: { $day }
+evening-reminder-offer = Tfakkira fil-{ $time }?
+evening-reminder-no = Le, grazzi
+evening-reminder-yes = Iva
+evening-reminder-title = Tfakkira ta’ filgħaxija
+evening-reminder-time = Ħin tat-tfakkira
+evening-reminder-text = Xi nefqa llum?
+category-parts-title = Diversi kategoriji
+category-parts-single = Waħda biss
+category-parts-add = Kategorija
+category-parts-too-much = Il-kategoriji flimkien jilħqu l-ammont kollu jew aktar.
+category-parts-row = { $category } · { $count } kategoriji
+wallets-title = Kards u kontijiet
+wallets-unspecified = Mhux speċifikat
+wallets-groups = Gruppi
+wallets-error-too-many = L-aktar tmienja: l-ewwel arkivja wieħed.
+wallet-sheet-title = Kard jew kont
+wallet-deferred = Debitu differit
+wallet-debit-day = Jum tat-tnaqqis
+wallet-debit-on = Jitnaqqas fil-{ $day } ta’ { $month }
+wallet-paid-with = Imħallas minn
+wallet-archive = Arkivja
+wallets-offline = Il-kards u l-kontijiet jiġu mmaniġġjati biss online. Erġa’ qabbad u pprova mill-ġdid.
+wallets-error-name = Agħtih isem.
+wallets-error-missing = Dan inbidel sadanittant. Agħlaq u erġa’ pprova.
+history-wallet-added = Kard jew kont miżjud: { $name }
+history-wallet-edited = Kard jew kont editjat: { $name }
+history-wallet-archived = Kard jew kont arkivjat: { $name }
 expense-pending = Pendenti
 estimate-title = Ammont biex jiġi kkonfermat.
 estimate-body = Miżjuda bl-ammont ta’ qabel. Daħħal l-ammont veru meta jasal.
@@ -1314,6 +1381,7 @@ reset-submit-request = Irrisettja l-kont tiegħi
 reset-requested = Lest. Il-password il-ġdida taħdem minn { $when }. Sa dakinhar il-password attwali għadha taħdem u tista' tikkanċellah.
 reset-pending-already = Diġà hemm reset pendenti sa { $when }. Talba ġdida terġa' tibda t-72 siegħa.
 recovered-done = Il-kont tiegħek reġa' lura. L-apparati l-oħra ħarġu mill-kont.
+session-ended = Is-sessjoni ntemmet. Erġa’ idħol: il-proġetti tiegħek għadhom hawn.
 login-reset-undoable = Din il-password ġiet mibdula b'reset fl-aħħar 30 jum. Jekk ma tlabtux, ħassru: il-kont jerġa' lura kif kien.
 login-undo-reset = Ħassar ir-reset
 reset-undone = Ir-reset tħassar. Il-kont huwa kif kien.
@@ -1387,6 +1455,11 @@ store-retry = Erġa’ pprova
 store-reset = Irrisettja dan it-telefon
 store-reset-warning = Il-proġetti li mhumiex issejvjati f’kont jintilfu għal dejjem.
 store-reset-confirm = Irrisettja u itlifhom
+store-memory-title = Dan it-telefown ma jistax jipproteġi d-data tiegħek
+store-memory-body = Counted ma jsejvja xejn fuqu. Idħol fil-kont kull darba li tiftaħ l-app u ssib il-proġetti tiegħek.
+set-aside-title = Proġetti neqsin li nstabu: { $count }
+set-aside-delete-title = Tħassar dawn il-proġetti?
+set-aside-delete-message = Dan l-apparat jitlifhom għal dejjem.
 project-rotated-open-link = Iftaħ link
 rotation-remove-title = Tneħħi lil { $name } mill-proġett?
 rotation-rotate-title = Tibdel iċ-ċavetta tal-proġett?
@@ -1456,18 +1529,12 @@ manifest-key-change = Iċ-ċavetta qed tinbidel
 manifest-member-check = Qed nistennew membru
 history-key-changed = Iċ-ċavetta tal-proġett inbidlet
 history-member-removed = { $name } mhux aktar parti mill-proġett
+history-claim-converted = Rabta mal-kont aġġornata: { $name }
 project-rotated-row-hint = Iċ-ċavetta inbidlet. Itlob il-link il-ġdid.
 
 ## Settings and Friends redesign (docs/plans/friends-settings-redesign.md)
 settings-group-sharing = Qsim
 settings-group-help = Għajnuna u informazzjoni
-settings-friends-changed = { $count ->
-    [one] Kodiċi wieħed inbidel
-    [two] { $count } kodiċijiet inbidlu
-    [few] { $count } kodiċijiet inbidlu
-    [many] { $count } kodiċi nbidlu
-   *[other] { $count } kodiċi nbidlu
-}
 settings-recovery-key-created = Maħluqa
 settings-recovery-key-missing = Trid tinħoloq
 settings-recovery-key-replacing = Sostituzzjoni pendenti
@@ -1479,7 +1546,6 @@ account-delete-hint = Immedjat u permanenti.
 settings-open-source = Sors miftuħ, AGPL-3.0
 settings-upsell-short = Mingħajr kont, il-proġetti tiegħek jibqgħu fuq dan l-apparat. B'kont, isegwuk kullimkien, kriptati.
 settings-locked-group = B'kont
-settings-locked-friends-short = Stieden mingħajr link
 settings-locked-payment-short = Jarawh dawk li għandhom jagħtuk
 payment-methods-title = Metodi tal-ħlas
 payment-methods-row-hint = Maqsuma mal-ħbieb tiegħek
@@ -1496,7 +1562,7 @@ payment-method-masked = { $kind } li jispiċċa b'{ $last }
 friends-to-check = Biex tiċċekkja
 friends-code-changed-row = Il-kodiċi tiegħu nbidel
 friends-own-code = Il-kodiċi ta' sigurtà tiegħek
-friends-own-code-hint = Il-ħbieb tiegħek jaraw dan il-kodiċi ħdejn l-indirizz tiegħek. Jekk jaqbel ma' tagħhom, qed jistednu lilek u lil ħadd ieħor.
+friends-own-code-hint = Il-ħbieb tiegħek jaraw dan il-kodiċi meta jiftħu l-paġna tiegħek. Jekk huwa l-istess fuq tagħhom, tassew qed jistednu lilek.
 friends-received = Riċevuti
 friends-received-on = Riċevuta fil-{ $date }
 friends-pending = Pendenti
@@ -1505,6 +1571,20 @@ friends-accept-label = Aċċetta t-talba ta' { $email }
 friends-decline-label = Irrifjuta t-talba ta' { $email }
 friends-send = Ibgħat
 friends-sent-hint = Għad m'għandhiex kont? Għarrafha: il-messaġġ jistedinha tirreġistra b'dan l-indirizz.
+friends-add-shares = Din il-persuna se tara ismek u l-indirizz tiegħek: { $name }, { $email }
+friends-shared-projects = Proġetti komuni
+friends-shared-count = { $count ->
+    [one] { $count } proġett komuni
+    [two] { $count } proġetti komuni
+    [few] { $count } proġetti komuni
+    [many] { $count } proġett komuni
+   *[other] { $count } proġett komuni
+}
+friends-shared-all = Uri kollox
+friends-name-pending = Għad m'hemmx isem
+settings-name-title = Ismek
+name-shared-hint = Il-ħbieb jaraw dan l-isem
+name-not-shown = Dan l-isem ma jistax jintwera. Ibdlu.
 friends-mail-checkbox = Ibgħat ukoll stedina bl-email
 friends-mail-helper = L-email mhuwiex ikkriptat minn tarf sa tarf u se jiġi pproċessat mill-fornitur tagħna. L-indirizz tiegħek se jidher fl-email mibgħut.
 friends-mail-learn-more = Kun af aktar
@@ -1525,6 +1605,16 @@ friends-key-changed-hint-short = Iċċekkjaw dan il-kodiċi flimkien, barra minn
 friends-kem-changed-title = Iċ-ċavetta tiegħu ġiet sostitwita
 friends-kem-changed-body = Il-parti post-kwantistika taċ-ċavetta tiegħu nbidlet, iżda l-kodiċi tiegħu le. Il-protezzjoni ta' kont tbiddel it-tnejn, allura forsi xi ħadd issostitwixxa din iċ-ċavetta. L-istediniet miegħu jibqgħu mblukkati.
 friends-kem-changed-hint = Tista' tneħħih, imbagħad tibgħat talba ġdida: iċ-ċavetta tiegħu terġa' titwaħħal.
+friends-key-unsigned-body = Iċ-ċwievet tiegħu ma jaqblux mal-kodiċi tiegħu. L-istediniet miegħu jibqgħu mblukkati.
+friends-compare-again = Erġa’ qabbel
+friends-verified = Ivverifikat
+friends-verified-hint = Kull bidla fiċ-ċavetta titolbok terġa’ tqabbel.
+friends-qr = Kodiċi QR
+friends-qr-scan = Skennja l-QR tiegħu
+friends-qr-match = Il-kodiċijiet jaqblu
+friends-qr-mark = Immarka bħala vverifikat
+friends-qr-mismatch = Il-kodiċijiet jiddiffru
+friends-qr-none = Ma nstab ebda kodiċi
 friends-pending-sheet = Talba mibgħuta, pendenti.
 friends-withdraw-row = Ikkanċella t-talba
 friends-empty-title = L-ebda ħabib għadu
@@ -1533,8 +1623,6 @@ friends-requests-empty-title = L-ebda talba
 friends-requests-empty-body = It-talbiet li tirċievi u tibgħat jidhru hawn.
 friends-code-hidden = Il-kodiċi tiegħek huwa moħbi.
 friends-code-hidden-body = Ċavetta mibgħuta għall-kont tiegħek ma taqbilx ma' dan l-apparat. L-istediniet huma mitfija hawn.
-notifications-manage-friends = Immaniġġja l-ħbieb tiegħi
-notifications-friend-request-on = Talba ta' ħbiberija · { $date }
 
 ### Link preview
 
@@ -1769,7 +1857,9 @@ onboarding-track = Segwi l-ispejjeż tiegħi
 personal-signedout-title = L-ispejjeż tiegħek, għalik biss
 personal-signedout-line = F’kont b’xejn u kkriptat.
 personal-signedout-login = Diġà għandi kont
-projects-create-personal = Oħloq il-proġett personali tiegħi
+me-sign-in-title = Erġa' idħol
+me-sign-in-line = Biex tiftaħ l-infiq tiegħek fuq dan l-apparat.
+me-restart = Ibda mill-ġdid
 add-project-currency-fixed = Tiġi ffissata mal-ħolqien.
 add-project-next = Li jmiss
 add-project-people-title = Parteċipanti
@@ -1884,3 +1974,84 @@ santa-nav-help = Għajnuna
 santa-open-app = Iftaħ l-app
 santa-copied-mark = Ikkupjat
 santa-copy-short = Ikkopja
+widget-pick = Agħżel proġett
+widget-pick-action = Agħżel
+widget-gone = Il-proġett mhux disponibbli
+widget-new-month = Xahar ġdid
+widget-open = Iftaħ
+widget-sheet-title = Widget
+widget-hide-amounts = Aħbi l-ammonti
+widget-amounts-hidden = Ammonti moħbija
+widget-you = Int
+widget-pays-next = iħallas
+widget-more =
+    { $count ->
+        [one] +{ $count } oħra
+        [two] +{ $count } oħrajn
+        [few] +{ $count } oħrajn
+        [many] +{ $count } oħra
+       *[other] +{ $count } oħra
+    }
+widget-owes-you = Għandek tieħu mingħand { $name }
+widget-you-owe = Għandek tagħti lil { $name }
+widget-list-empty = L-ebda proġett
+widget-label-balance = Bilanċ tal-proġett
+widget-label-list = Il-proġetti tiegħi
+app-fault-title = Counted ma għadux jirrispondi
+app-fault-reload = Erġa' ħabbi
+boot-old-title = Dan il-browser huwa antik wisq għal Counted
+boot-old-continue = Kompli xorta waħda
+engine-old-title = Aġġorna Android System WebView biex tuża Counted
+error-certificate = Ma tistax issir konnessjoni sigura. Iċċekkja d-data u l-ħin tat-telefon, jew ipprova netwerk ieħor.
+undo = Annulla
+category-group-with = Iggruppa ma’…
+category-group-title = Iggruppa “{ $name }”
+category-group-confirm = Iggruppa
+category-group-joined = “{ $name }” magħduda ma’ “{ $parent }”
+category-group-count =
+    { $count ->
+        [one] { $count } kategorija
+        [two] { $count } kategoriji
+        [few] { $count } kategoriji
+        [many] { $count } kategorija
+       *[other] { $count } kategorija
+    }
+category-group-head = ewlenija
+category-group-about = Dwar l-iggruppar
+category-group-about-body = Il-kategoriji huma ggruppati fl-istatistika biss. Il-proġetti jżommu l-ismijiet.
+category-group-separate = Ifred
+category-group-separate-name = Ifred “{ $name }”
+category-group-separate-all = Ifred kollox
+category-group-separated = “{ $name }” mifruda
+category-group-separated-all =
+    { $count ->
+        [one] { $count } kategorija mifruda
+        [two] { $count } kategoriji mifruda
+        [few] { $count } kategoriji mifruda
+        [many] { $count } kategorija mifruda
+       *[other] { $count } kategorija mifruda
+    }
+category-group-counted = magħduda ma’ “{ $name }”
+category-group-counted-title = Fi Il-proġetti kollha, magħduda ma’
+category-group-only-you = Tarah int biss
+charts-own-projects =
+    { $count ->
+        [one] { $count } proġett
+        [two] { $count } proġetti
+        [few] { $count } proġetti
+        [many] { $count } proġett
+       *[other] { $count } proġett
+    }
+bulk-select = Agħżel
+bulk-selected = Magħżula: { $count }
+bulk-all = Kollox
+bulk-none = Xejn
+bulk-category-title = Kategorija · { $count }
+bulk-category-done =
+    { $count ->
+        [one] { $count } spiża · { $category }
+        [two] { $count } spejjeż · { $category }
+        [few] { $count } spejjeż · { $category }
+        [many] { $count } spiża · { $category }
+       *[other] { $count } spiża · { $category }
+    }

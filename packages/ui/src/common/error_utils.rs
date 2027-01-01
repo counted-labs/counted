@@ -1,4 +1,4 @@
-use dioxus::fullstack::ServerFnError;
+use dioxus::fullstack::{RequestError, ServerFnError};
 use crate::tid;
 
 /// Every error the API can return, mapped to the message shown for it.
@@ -37,6 +37,7 @@ const KEYS: &[(&str, &str)] = &[
     (shared::errors::IDENTITY_TAKEN, "error-identity-taken"),
     (shared::errors::USER_HAS_PAYMENTS, "error-user-has-payments"),
     (shared::errors::PAYMENT_METHODS_STALE, "error-payment-methods-stale"),
+    (shared::errors::DISPLAY_NAME_STALE, "error-display-name-stale"),
     (shared::errors::RESEND_COOLDOWN, "error-resend-cooldown"),
     (shared::errors::SELF_FRIEND_REQUEST, "error-self-friend-request"),
     (shared::errors::NOT_A_FRIEND, "error-not-a-friend"),
@@ -110,6 +111,7 @@ pub fn error_key(e: &ServerFnError) -> &'static str {
             .find(|(sent, _)| sent == message)
             .map(|(_, key)| *key)
             .unwrap_or("error-generic"),
+        ServerFnError::Request(_) if is_certificate_error(e) => "error-certificate",
         ServerFnError::Request(_) => "error-network",
         _ => "error-generic",
     }
@@ -289,6 +291,18 @@ pub fn is_offline_error(e: &ServerFnError) -> bool {
     matches!(e, ServerFnError::Request(_)) || is_network_error(&e.to_string())
 }
 
+/// A deploy or an outage in front of the app: no reason to drop what the device has saved.
+pub fn is_server_down(e: &ServerFnError) -> bool {
+    matches!(e, ServerFnError::ServerError { code: 502..=504, .. })
+}
+
+/// The server's certificate was refused: the phone's date is wrong, or something between the phone and
+/// the server presents its own. Also offline ([`is_offline_error`]), and phones only: a browser does
+/// not say why a request failed. The text is rustls's, put in `Connect` by `vendor/dioxus-fullstack`.
+pub fn is_certificate_error(e: &ServerFnError) -> bool {
+    matches!(e, ServerFnError::Request(RequestError::Connect(cause)) if cause.starts_with("invalid peer certificate"))
+}
+
 /// Whether the server answered: a refusal is an answer, a failed request, a 5xx, a timeout or a
 /// rate limit is not.
 pub fn answered(e: &ServerFnError) -> bool {
@@ -302,7 +316,7 @@ pub fn refused(message: &str, code: u16) -> ServerFnError {
 }
 
 /// A key change the server holds back, nothing written (SPEC 15.10.7 A1, A4): shown as queued, never
-/// as an error, and sent again on its own.
+/// as an error, and sent again on its own, but a routine password change past epoch 0 (backlog 0.801 (b)).
 pub fn is_pinned_hold(e: &ServerFnError) -> bool {
     matches!(e, ServerFnError::ServerError { message, code: 503, .. } if message == shared::errors::NOT_DURABLE)
         || matches!(e, ServerFnError::ServerError { message, code: 409, .. } if message == shared::errors::PINNED_WRITES_FROZEN)
@@ -354,6 +368,7 @@ mod tests {
 
     /// A key queued after an untrusted compromise rotation emptied the live slot has no previous
     /// key to fall back on (docs/plans/key-lifecycle.md), so the message must not send anyone to one.
+    #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn test_the_held_recovery_key_message_never_points_to_a_previous_key() {
         let en = crate::i18n::translate_in("en", "error-recovery-key-held", None).unwrap();
@@ -478,6 +493,14 @@ mod tests {
         assert!(!is_claim_proof_error(&with_code(refused, 400)));
         assert!(!is_claim_proof_error(&with_code(shared::errors::EMAIL_NOT_VERIFIED, 403)));
         assert_eq!(error_key(&with_code(refused, 403)), "error-claim-proof-invalid");
+    }
+
+    #[test]
+    fn a_refused_certificate_names_the_date_and_stays_offline() {
+        let e = ServerFnError::Request(RequestError::Connect("invalid peer certificate: NotValidYet".into()));
+        assert_eq!(error_key(&e), "error-certificate");
+        assert!(is_offline_error(&e));
+        assert_eq!(error_key(&ServerFnError::Request(RequestError::Connect("refused".into()))), "error-network");
     }
 
     #[test]

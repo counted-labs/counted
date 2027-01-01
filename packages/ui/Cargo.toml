@@ -20,7 +20,7 @@ uuid = { version = "1.17.0", features = ["v4", "serde"] }
 # src/i18n.rs - see DOCUMENTATION.md §11.
 fluent = "0.17"
 unic-langid = { version = "0.9", features = ["macros"] }
-web-sys = { version = "0.3.77", features = ["Window", "Storage", "Location", "History", "Element", "Navigator", "Document", "HtmlDocument", "HtmlElement", "HtmlAnchorElement", "HtmlInputElement", "Blob", "BlobPropertyBag", "File", "FileList", "EventTarget", "Url", "Clipboard", "ShareData", "KeyboardEvent", "NodeList", "Response", "FocusOptions", "MediaQueryList", "MutationObserver", "MutationObserverInit"] }
+web-sys = { version = "0.3.77", features = ["Window", "Storage", "Location", "History", "Element", "Navigator", "Document", "HtmlDocument", "HtmlElement", "HtmlAnchorElement", "HtmlInputElement", "Blob", "BlobPropertyBag", "File", "FileList", "EventTarget", "Url", "Clipboard", "ShareData", "KeyboardEvent", "NodeList", "Response", "FocusOptions", "MediaQueryList", "MutationObserver", "MutationObserverInit", "HtmlCanvasElement", "CanvasRenderingContext2d", "ImageBitmap", "ImageData", "Worker", "MessageEvent"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
@@ -47,6 +47,8 @@ ed25519-dalek = { version = "2.2", default-features = false }
 ml-dsa = { version = "=0.1.2", default-features = false, features = ["alloc"] }
 # Constant-time comparison of the v2 key commitment (SPEC §15.1, step 6).
 subtle = { version = "2.6", default-features = false }
+# The friend QR (SPEC 9.2, backlog 0.810): Nayuki's reference encoder, no dependency, forbid(unsafe_code).
+qrcodegen = "1.8"
 
 # Web only. dioxus-web implements document::eval with `new Function(...)`, which the app's CSP
 # forbids (script-src has 'wasm-unsafe-eval', not 'unsafe-eval' - see nginx/nginx.conf), and the
@@ -60,6 +62,9 @@ js-sys = "0.3"
 gloo-timers = { version = "0.3", features = ["futures"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# Reads a photo of a friend's QR on the device (SPEC 9.2, backlog 0.840): `rqrr`, quirc's port, no
+# unsafe. The web runs the same crate as its own wasm in a Web Worker (backlog 0.970).
+qr-decode = { workspace = true }
 jiff = "0.2.39"
 iana-time-zone = "0.1.65"
 
@@ -68,6 +73,8 @@ iana-time-zone = "0.1.65"
 # binary for the host, and a feature would drag wry/GTK (glib-sys) into that x86_64-linux pass.
 [target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
 dioxus = { workspace = true, features = ["mobile"] }
+# The receipt capture's JPEG to brightness for the friend QR: ocr's exact spec, so nothing new links.
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
 
 # Tests only: `dioxus` and `dioxus-fullstack` both declare dioxus-html with
 # default-features = false, so SerializedMouseData (needed to synthesise click events
@@ -79,6 +86,13 @@ dioxus-html = { version = "0.7.10", features = ["serialize"] }
 intl_pluralrules = "7"
 proptest = { version = "1", default-features = false, features = ["std"] }
 shared = { workspace = true, features = ["vectors"] }
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+rqrr = { version = "0.11", default-features = false }
+
+# proptest's rand 0.10 needs getrandom 0.4's browser backend for the wasm test targets to build
+# (backlog 32.37). The app's own wasm draws from getrandom 0.2 and never links 0.4.
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+getrandom_04 = { package = "getrandom", version = "0.4", features = ["wasm_js"] }
 
 # cargo-fuzz sets `--cfg fuzzing`: the entry points in src/fuzz.rs (see packages/ui/fuzz).
 [lints.rust]

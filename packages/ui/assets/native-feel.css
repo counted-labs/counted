@@ -1,3 +1,7 @@
+/* No dvh before Chrome 108: a rule that holds it is dropped whole, and a tall sheet had no limit. */
+:root { --screen-h: 100vh; }
+@supports (height: 100dvh) { :root { --screen-h: 100dvh; } }
+
 /* Native-feel rules the web and mobile builds share (docs/styling.md, "Shared stylesheet").
    Both link it after tailwind.css and before their own main.css: unlayered, so it beats every
    utility, and main.css still wins at equal specificity. Platform rules key on `html[data-plat]`. */
@@ -19,30 +23,47 @@
 :root {
   --motion-quick: 150ms;
   --motion-swipe: 180ms;
+  --motion-swipe-settle: 260ms;
   --motion-fade: 200ms;
+  --motion-tick: 220ms;
   --motion-move: 250ms;
-  --motion-thumb: 250ms;
+  --motion-thumb: 500ms;
   --motion-settle: 300ms;
   --motion-push: 350ms;
   --motion-banner: 400ms;
   --motion-sheet-in: 500ms;
   --motion-sheet-out: 300ms;
+  --motion-tint: 600ms;
+  --motion-pulse: 900ms;
+  --motion-stagger: 40ms;
   --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
   --ease-m3: cubic-bezier(0.2, 0, 0, 1);
   --ease-standard: var(--ease-spring);
   --ease-enter: var(--ease-spring);
   --ease-exit: var(--ease-spring);
+  --ease-snappy: var(--ease-spring);
+}
+
+/* SwiftUI `.snappy` (bounce 0.15): small elements only, a segment thumb, a switch knob, never a
+   sheet, whose overshoot would show a gap under it. */
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --ease-snappy: linear(0, 0.095, 0.287, 0.487, 0.658, 0.787, 0.878, 0.937, 0.972, 0.992,
+      1.002, 1.006, 1.006, 1.006, 1.004, 1.003, 1);
+  }
 }
 
 /* M3 standard, emphasized decelerate and emphasized accelerate. */
 html[data-plat="android"] {
   --motion-thumb: 200ms;
+  --motion-swipe-settle: 250ms;
   --motion-push: 300ms;
   --motion-sheet-in: 400ms;
   --motion-sheet-out: 200ms;
   --ease-standard: var(--ease-m3);
   --ease-enter: cubic-bezier(0.05, 0.7, 0.1, 1);
   --ease-exit: cubic-bezier(0.3, 0, 0.8, 0.15);
+  --ease-snappy: var(--ease-m3);
 }
 
 /* Each helper restates the element's base offset plus the inset. The dock and FAB carry no
@@ -59,6 +80,20 @@ html[data-plat="android"] {
   transition: transform var(--motion-move) var(--ease-m3);
 }
 
+/* A selection of expenses: its bars stand over the page's header and in place of the dock. */
+.bulk-header {
+  top: var(--offline-bar, 0px);
+  padding-top: var(--sat);
+}
+
+.bulk-action {
+  bottom: calc(1.5rem + var(--sab));
+}
+
+html:has(.bulk-header) .safe-bottom-dock {
+  display: none;
+}
+
 /* `py-1.5` on the offline banner. */
 .safe-top-banner {
   padding-top: calc(0.375rem + var(--sat));
@@ -67,7 +102,7 @@ html[data-plat="android"] {
 /* `h-dvh` + `pb-6` on the welcome page - the only full-page shell without .app-container. The
    mobile main.css adds the top inset as padding instead (the app is edge to edge there). */
 .safe-page {
-  height: calc(100dvh - var(--sat));
+  height: calc(var(--screen-h) - var(--sat));
   padding-bottom: calc(1.5rem + var(--sab));
 }
 
@@ -98,6 +133,18 @@ html[data-plat="android"] {
   transition: translate var(--motion-fade) ease-in, opacity var(--motion-fade) ease-in;
 }
 
+.app-toast-action {
+  flex-shrink: 0;
+  min-height: 2.75rem;
+  margin-block: -0.75rem;
+  margin-inline-end: -0.5rem;
+  padding-inline: 0.75rem;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
 .app-toast[data-leaving] {
   translate: 0 0.75rem;
   opacity: 0;
@@ -115,6 +162,13 @@ html[data-plat="android"] {
 
 .app-toast[data-kind="success"] .app-toast-icon {
   color: var(--color-success);
+}
+
+.app-toast[data-kind="warning"] .app-toast-icon {
+  border-radius: 9999px;
+  background-color: var(--color-warning);
+  color: var(--color-warning-content);
+  font-size: 0.75rem;
 }
 
 .app-toast[data-kind="error"] .app-toast-icon {
@@ -146,6 +200,18 @@ html[data-plat="ios"] .app-toast {
   animation-name: toast-down;
   animation-duration: var(--motion-banner);
   animation-timing-function: var(--ease-spring);
+}
+
+/* It stays: over the header it would hide the way back. */
+html[data-plat="ios"] .app-toast[data-undo] {
+  top: auto;
+  bottom: calc(6.5rem + var(--sab));
+  animation-name: toast-up;
+}
+
+html[data-plat="ios"] .app-toast[data-undo][data-leaving] {
+  translate: 0 0.75rem;
+  opacity: 0;
 }
 
 @supports (color: color-mix(in oklab, red 50%, transparent)) {
@@ -267,6 +333,139 @@ html[data-plat="android"] {
 .row-press:active {
   background-color: var(--color-base-300);
   transition: none;
+}
+
+/* Each welcome step slides in from the side it comes from, and the progress bar fills its
+   segment. */
+.welcome-step {
+  animation: welcome-step-in var(--motion-settle) var(--ease-enter);
+}
+
+@keyframes welcome-step-in {
+  from { opacity: 0; translate: 2rem 0; }
+}
+
+.welcome-fill {
+  scale: 0 1;
+  transform-origin: left center;
+  transition: scale var(--motion-settle) var(--ease-standard);
+}
+
+.welcome-fill[data-filled="true"] {
+  scale: 1 1;
+}
+
+/* A chart's bars grow from their start once, when they are first drawn: a later change of value
+   moves nothing. `scale`, so the width the bar reads stays its own. */
+.bar-grow {
+  transform-origin: left center;
+  animation: bar-grow-x var(--motion-settle) var(--ease-standard) backwards;
+}
+
+.column-grow {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: bar-grow-y var(--motion-settle) var(--ease-standard) backwards;
+}
+
+.column-grow.down {
+  transform-origin: center top;
+}
+
+@keyframes bar-grow-x {
+  from { scale: 0 1; }
+}
+
+@keyframes bar-grow-y {
+  from { scale: 1 0; }
+}
+
+/* The mascot of a group just settled here pops once the sheet that settled it has left. */
+.mascot-pop {
+  animation: mascot-pop var(--motion-banner) var(--ease-snappy) var(--motion-sheet-out) backwards;
+}
+
+@keyframes mascot-pop {
+  from { opacity: 0; scale: 0.6; }
+}
+
+/* The offline banner slides down from the top edge when the network goes, and leaves at once. */
+.offline-banner {
+  animation: offline-in var(--motion-move) var(--ease-enter);
+}
+
+@keyframes offline-in {
+  from { translate: 0 -100%; }
+}
+
+/* The home card's debts open under it: the chevron turns and the rows slide down into place. */
+.home-debts-chevron {
+  transition: rotate var(--motion-fade) var(--ease-standard);
+}
+
+.home-debts {
+  animation: debts-in var(--motion-move) var(--ease-enter);
+}
+
+@keyframes debts-in {
+  from { opacity: 0; translate: 0 -0.5rem; }
+}
+
+/* A press inside a scrolling list shows only once the finger has stayed put for
+   `--motion-quick`, as UIScrollView delays its touches: a scroll never flashes a cell. `step-end`
+   keeps the resting colour for the whole delay, then holds the pressed one. */
+.press-cell:active,
+.press-row:has(> [role="button"]:active) {
+  animation: press-in var(--motion-quick) step-end forwards;
+}
+
+@keyframes press-in {
+  to { background-color: var(--color-base-300); }
+}
+
+/* A held row sinks until boot.js opens its actions, and comes back at once: a scale left
+   mid-transition would hold the containing block of a sheet rendered inside the row. */
+[data-long-press][data-pressing] {
+  scale: 0.97;
+  transition: scale var(--motion-push) var(--ease-standard);
+}
+
+/* A total changed here slides its new digits in, from below when it grew (local_change.rs). */
+.num-tick {
+  display: inline-block;
+}
+
+.num-tick-up {
+  animation: num-tick-up var(--motion-tick) var(--ease-standard);
+}
+
+.num-tick-down {
+  animation: num-tick-down var(--motion-tick) var(--ease-standard);
+}
+
+@keyframes num-tick-up {
+  from { opacity: 0; translate: 0 0.25em; }
+}
+
+@keyframes num-tick-down {
+  from { opacity: 0; translate: 0 -0.25em; }
+}
+
+/* The row just saved holds a tint while its sheet slides out, then lets it fade. `--saved-age`
+   is how long ago it was saved, so a row re-rendered or landed mid-way picks the fade up where
+   it was. */
+.row-saved::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background-color: color-mix(in oklab, var(--color-primary) 14%, transparent);
+  animation: row-saved var(--motion-tint) var(--ease-standard) calc(var(--motion-sheet-out) - var(--saved-age, 0ms)) backwards;
+}
+
+@keyframes row-saved {
+  from { opacity: 1; }
 }
 
 /* The grouped list, an iOS inset-grouped table on every platform: `.list-header` above the group,
@@ -396,10 +595,20 @@ html[data-plat="android"] {
 /* A sheet opened from inside a form (currency, repeat) is rendered in that form's box, and the
    box's resting `translate: 0 0` and `scale: 1` made it the containing block of the inner sheet:
    a sheet the size of the box, clipped by it. `none` draws the same and lets the inner sheet cover
-   the viewport. */
+   the viewport. At once: daisyUI's 300ms transition towards `none` kept the box the containing
+   block that long, the inner scrim covering only the box and the page under it undimmed. */
 .modal-box:has(.modal-open) {
   translate: none;
   scale: none;
+  transition: none;
+}
+
+/* A combobox's drop-up with no room above it (boot.js): under its field instead. */
+[role="listbox"][data-drop="down"] {
+  top: 100%;
+  bottom: auto;
+  margin-top: 0.5rem;
+  margin-bottom: 0;
 }
 
 /* A field the form rejected gets a red edge; the message is the footnote under it. `.field-edge`
@@ -525,6 +734,17 @@ html[data-plat="android"] .nav-material.is-scrolled {
   border-bottom-color: transparent;
 }
 
+/* daisyUI fixes a tab's height and a long or enlarged word ran over its neighbour. */
+.tabs-box > .tab {
+  height: auto;
+  min-height: var(--tab-height);
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+  line-height: 1.2;
+}
+
 /* The segmented control (project_tabs.rs), a UISegmentedControl: one thumb under the selected
    segment, moved by `transform` from `--segment-index`, instead of daisyUI's fill jumping from one
    tab to the next. The 0.25rem is daisyUI's `tabs-box` padding; the segments are equal grid
@@ -556,7 +776,7 @@ html[data-plat="android"] .nav-material.is-scrolled {
   background-color: var(--color-base-100);
   box-shadow: 0 1px 2px oklch(0% 0 0 / 0.08), 0 3px 8px oklch(0% 0 0 / 0.08);
   transform: translateX(calc(var(--segment-index, 0) * 100%));
-  transition: transform var(--motion-thumb) var(--ease-standard);
+  transition: transform var(--motion-thumb) var(--ease-snappy);
   pointer-events: none;
 }
 
@@ -709,6 +929,90 @@ html[data-plat="ios"]:is([data-ios="16"], [data-ios="17"], [data-ios="18"]) .nav
   }
 }
 
+/* The speed dial opens as M3's FAB menu does: the scrim fades in, the actions rise one after the
+   other from the trigger up, and the plus turns into a cross. Closing stays instant. */
+.speed-dial-scrim {
+  animation: sheet-fade-in var(--motion-fade) var(--ease-standard);
+}
+
+.speed-dial-items > * {
+  animation: dial-item-in var(--motion-tick) var(--ease-enter) backwards;
+}
+
+.speed-dial-items > :nth-last-child(2) { animation-delay: var(--motion-stagger); }
+.speed-dial-items > :nth-last-child(3) { animation-delay: calc(var(--motion-stagger) * 2); }
+.speed-dial-items > :nth-last-child(4) { animation-delay: calc(var(--motion-stagger) * 3); }
+.speed-dial-items > :nth-last-child(n + 5) { animation-delay: calc(var(--motion-stagger) * 4); }
+
+@keyframes dial-item-in {
+  from { opacity: 0; translate: 0 0.75rem; scale: 0.9; }
+}
+
+/* A row swipe past its commit point grows the action's icon, the one sign that letting go now
+   acts (expense_row.rs writes `data-armed`). */
+.swipe-panel-edit > svg,
+.swipe-panel-delete > svg {
+  transition: scale var(--motion-quick) var(--ease-snappy);
+}
+
+[data-armed] > :is(.swipe-panel-edit, .swipe-panel-delete) > svg {
+  scale: 1.25;
+}
+
+.speed-dial-plus {
+  transition: rotate var(--motion-fade) var(--ease-standard);
+}
+
+.speed-dial-plus[data-open="true"] {
+  rotate: 45deg;
+}
+
+/* The confirm is inserted open, so it plays its own entrance: it fades and grows in as an M3
+   dialog does, the iOS fallback settling from above its size as a UIAlert does. Over a sheet the
+   dimming stays as it was. */
+.confirm-dialog.modal-open > .modal-box {
+  animation: dialog-in var(--motion-fade) var(--ease-enter);
+}
+
+html[data-plat="ios"] .confirm-dialog.modal-open > .modal-box {
+  animation-name: dialog-in-ios;
+}
+
+.confirm-dialog.modal-open {
+  animation: sheet-scrim-in var(--motion-fade) var(--ease-enter);
+}
+
+.modal-open ~ .confirm-dialog.modal-open,
+.modal-open .confirm-dialog.modal-open {
+  animation: none;
+}
+
+@keyframes dialog-in {
+  from { opacity: 0; scale: 0.95; }
+}
+
+@keyframes dialog-in-ios {
+  from { opacity: 0; scale: 1.1; }
+}
+
+/* Android: no shimmer sweeping the skeleton every frame and no blur under the round header
+   buttons, both repainted per frame on a mid-range GPU; the skeleton breathes on opacity. */
+html[data-plat="android"] .skeleton {
+  background-image: none;
+  will-change: auto;
+  animation: skeleton-pulse var(--motion-pulse) var(--ease-standard) infinite alternate;
+}
+
+@keyframes skeleton-pulse {
+  to { opacity: 0.55; }
+}
+
+html[data-plat="android"] .glass-button {
+  background-color: var(--color-base-300);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
 /* The confirm (confirm_modal.rs). iOS presents a UIAlertController and only falls back to this.
    Android draws it as the M3 basic dialog: 28dp corners on a tonal surface, 24dp padding, text
    buttons at the end, stacked ones end-aligned. The web keeps daisyUI's card and buttons. */
@@ -828,6 +1132,18 @@ html[data-plat="ios"]:is([data-ios="16"], [data-ios="17"], [data-ios="18"]) .she
 
   .modal-bottom.modal-open {
     animation: sheet-scrim-in var(--motion-sheet-in) var(--ease-enter);
+  }
+
+  /* One dimming layer. A scrim changes in one frame when a sheet stacks on, swaps with or closes
+     back to another, instead of daisyUI's fade running under the next sheet's own; only a drag's
+     settle eases it (main.css). A sheet opened over or in place of another starts dimmed:
+     sheet_drag.rs marks it `data-scrim-held`. */
+  .modal-bottom {
+    transition: none;
+  }
+
+  .modal-bottom.modal-open[data-scrim-held] {
+    animation: none !important;
   }
 }
 

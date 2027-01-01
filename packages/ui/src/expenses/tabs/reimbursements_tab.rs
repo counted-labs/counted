@@ -6,7 +6,7 @@ use crate::ids::{Directory, ParticipantId};
 
 use crate::{
     common::{
-        copy_text, haptic, initials, user_color_class, Avatar, Callout, Flash, Haptic, Mascot, MascotPose,
+        copy_text, haptic, initials, user_color_class, Avatar, Callout, Flash, Haptic,
         ProjectKey, SheetBar, Tone, SHEET_TITLE,
     },
     decrypted::{decrypt_user, DecryptedUser},
@@ -34,7 +34,7 @@ pub fn ReimbursementsTab(props: ReimbursementsTabProps) -> Element {
     if props.suggestions.is_empty() {
         return rsx! {
             div { class: "flex flex-col items-center gap-2 py-12 text-base-content/70",
-                Mascot { pose: MascotPose::Settled }
+                crate::common::SettledMascot {}
                 span { class: "font-bold text-base-content", {tid!("reimbursements-empty-title")} }
                 span { class: "text-sm text-center",
                     {tid!("reimbursements-empty-hint")}
@@ -82,9 +82,9 @@ pub fn ReimbursementsTab(props: ReimbursementsTabProps) -> Element {
         let shared_by =
             payer.as_ref().and_then(|p| p.claim_name.clone()).unwrap_or_else(|| payer_name.clone());
         let card_class = if highlighted {
-            "bg-primary/5 border border-primary/30 rounded-box shadow-soft p-4 flex items-center gap-3"
+            "bg-primary/5 border border-primary/30 rounded-box shadow-soft p-4 flex flex-wrap items-center gap-3"
         } else {
-            "bg-base-100 rounded-box shadow-soft p-4 flex items-center gap-3"
+            "bg-base-100 rounded-box shadow-soft p-4 flex flex-wrap items-center gap-3"
         };
         rsx! {
             li { key: "{suggestion.user_id_debtor:?}-{suggestion.user_id_payer:?}", class: "{card_class}",
@@ -94,7 +94,7 @@ pub fn ReimbursementsTab(props: ReimbursementsTabProps) -> Element {
                     Avatar { initials: payer_initials, color_class: payer_color.to_string() }
                 }
 
-                div { class: "flex-1 min-w-0",
+                div { class: "flex-1 min-w-0", flex_basis: "7rem",
                     p { class: "text-sm font-medium break-words", {tid!("reimbursement-owes", debtor: debtor_name.clone(), creditor: payer_name.clone())} }
                     p { class: "text-xs font-semibold text-base-content/70 uppercase tabular-nums", "{amount}" }
                 }

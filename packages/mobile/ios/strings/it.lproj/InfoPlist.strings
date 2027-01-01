@@ -1,2 +1,4 @@
-"NSCameraUsageDescription" = "Per leggere uno scontrino e precompilare la spesa. La foto viene analizzata sul tuo telefono, non viene mai inviata né conservata.";
+"NSCameraUsageDescription" = "Per leggere uno scontrino o il codice QR di un amico. La foto viene analizzata sul tuo telefono, non viene mai inviata né conservata.";
 "NSPhotoLibraryUsageDescription" = "Per leggere uno scontrino già fotografato. L'immagine viene analizzata sul tuo telefono, non viene mai inviata né conservata.";
+"Dépense perso" = "Spesa personale";
+"Scanner un ticket" = "Scansiona uno scontrino";

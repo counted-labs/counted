@@ -11,7 +11,7 @@ use crate::common::{
 use crate::decrypted::user_name_opt;
 use crate::friends::invite_participant::sent_row;
 use crate::friends::{use_member_friends, use_sent_invitations, MemberRelation};
-use crate::icons::{CheckIcon, ChevronRightIcon, ClockIcon, ShareIcon, UserPlusIcon, ICON_INLINE};
+use crate::icons::{CheckIcon, ClockIcon, ShareIcon, UserPlusIcon, ICON_INLINE};
 use crate::tid;
 
 type Shown = Option<(&'static str, u8)>;
@@ -37,19 +37,22 @@ pub fn fact(id: &str, years: u8) -> String {
 #[component]
 pub fn MembersButton(users: Vec<User>, encryption_key: [u8; 32], on_open: EventHandler<()>) -> Element {
     let count = users.len() as i64;
+    // What leaves the count whole beside the statistics button on a 360 px phone.
+    let max = if users.len() > 4 { 3 } else { 4 };
     rsx! {
         button {
             id: "members-button",
             r#type: "button",
-            class: "row-press flex items-center gap-2 rounded-full bg-base-200/60 py-1 pl-1 pr-3",
+            class: "row-press relative after:absolute after:-inset-y-1 after:inset-x-0 min-w-0 flex items-center gap-2 rounded-full bg-base-100 shadow-soft py-1 pl-1 pr-3.5",
             aria_haspopup: "dialog",
             onclick: move |_| {
                 haptic(Haptic::Light);
                 on_open.call(());
             },
-            AvatarGroup { users: users.clone(), encryption_key: Some(encryption_key), size: SizeClass::W10 }
-            span { class: "text-sm text-base-content/70", {tid!("move-members", count: count)} }
-            span { class: "text-base-content/50", aria_hidden: "true", ChevronRightIcon { size: ICON_INLINE } }
+            div { class: "shrink-0",
+                AvatarGroup { users: users.clone(), encryption_key: Some(encryption_key), size: SizeClass::W7, max }
+            }
+            span { class: "truncate text-[0.8125rem] font-semibold", {tid!("move-members", count: count)} }
         }
     }
 }

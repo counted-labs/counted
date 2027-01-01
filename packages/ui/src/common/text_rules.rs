@@ -37,7 +37,7 @@ fn is_tag(c: char) -> bool {
     matches!(c as u32, 0xE0020..=0xE007F)
 }
 
-fn is_pictographic(c: char) -> bool {
+pub(crate) fn is_pictographic(c: char) -> bool {
     matches!(c as u32, 0x2190..=0x2BFF | 0x1F000..=0x1FAFF)
 }
 

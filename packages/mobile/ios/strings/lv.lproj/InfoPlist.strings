@@ -1,2 +1,4 @@
-"NSCameraUsageDescription" = "Lai nolasītu čeku un iepriekš aizpildītu izdevumu. Foto tiek analizēts tavā tālrunī, nekad netiek nosūtīts un netiek saglabāts.";
+"NSCameraUsageDescription" = "Lai nolasītu čeku vai drauga QR kodu. Foto tiek analizēts tavā tālrunī, nekad netiek nosūtīts un netiek saglabāts.";
 "NSPhotoLibraryUsageDescription" = "Lai nolasītu jau nofotografētu čeku. Attēls tiek analizēts tavā tālrunī, nekad netiek nosūtīts un netiek saglabāts.";
+"Dépense perso" = "Personīgs izdevums";
+"Scanner un ticket" = "Skenēt čeku";

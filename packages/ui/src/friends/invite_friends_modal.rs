@@ -5,8 +5,7 @@ use uuid::Uuid;
 
 use super::friend_checklist::FriendChecklist;
 use super::friends_service::{get_pinned_friends, invite_each, invitee_emails, sender, Invitee, Unsent};
-use crate::common::{error_message, Flash, LocalStorageState, SheetBar, SheetFooter, SHEET_TITLE};
-use crate::route::Route;
+use crate::common::{error_message, use_switch_tab, DockTab, Flash, LocalStorageState, SheetBar, SheetFooter, SHEET_TITLE};
 
 #[derive(PartialEq, Props, Clone)]
 pub struct InviteFriendsModalProps {
@@ -40,6 +39,7 @@ pub fn InviteFriendsModal(props: InviteFriendsModalProps) -> Element {
     let project_id = props.project_id;
     let project_key = props.project_key;
     let on_close = props.on_close;
+    let switch = use_switch_tab();
 
     let on_invite = move |_| {
         if from.is_none() {
@@ -66,7 +66,7 @@ pub fn InviteFriendsModal(props: InviteFriendsModalProps) -> Element {
         spawn(async move {
             busy.set(true);
             error.set(None);
-            let unsent = invite_each(project_id, &chosen, from, &project_key).await;
+            let unsent = invite_each(ls_ctx, project_id, &chosen, from, &project_key).await;
             if unsent.is_empty() {
                 flash.set(Some(Flash::ok(tid!("invite-sent", count: chosen.len()))));
                 on_close.call(());
@@ -101,7 +101,16 @@ pub fn InviteFriendsModal(props: InviteFriendsModalProps) -> Element {
                         },
                         Some(Ok(list)) if list.is_empty() => rsx! {
                             p { class: "text-sm text-base-content/70", {tid!("invite-friends-empty")} }
-                            Link { class: "link link-primary text-sm", to: Route::FriendsPage {}, {tid!("friends-title")} }
+                            button {
+                                id: "invite-friends-open",
+                                r#type: "button",
+                                class: "link link-primary text-sm self-start",
+                                onclick: move |_| {
+                                    on_close.call(());
+                                    switch.call(DockTab::Friends);
+                                },
+                                {tid!("friends-title")}
+                            }
                         },
                         Some(Ok(list)) => rsx! {
                             FriendChecklist { friends: list.clone(), selected, disabled: busy() }

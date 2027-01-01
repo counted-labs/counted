@@ -1,4 +1,5 @@
 use shared::time::DateTime;
+use crate::expenses::helpers::category_parts::{read_parts, CategoryPart, PARTS_KEY};
 use shared::{
     EditableProject, Expense, ExpensePayload, ExpenseType, Payment, PaymentMethod, PaymentMethods, PaymentPayload,
     ProjectDto, ProjectPayload, ProjectStatus, User, UserPayload,
@@ -61,6 +62,12 @@ pub struct DecryptedExpense {
     /// The payload holds only fields this build writes and its split in its shares, so a copy
     /// built from the form loses nothing the row says (backlog 16.38).
     pub copyable: bool,
+    /// The categories after the first, with their amounts (plan personal-tracker-next.md F1).
+    pub parts: Vec<CategoryPart>,
+    /// The card or account it was paid with (F3), a wallet id.
+    pub wallet: Option<String>,
+    /// Left out of the budget (E1), still in the month's spending.
+    pub off_budget: bool,
 }
 
 impl DecryptedExpense {
@@ -194,7 +201,8 @@ fn decrypt_expense_and_shares(
     let expense_type =
         ExpenseType::parse(&ep.expense_type).ok_or_else(|| format!("invalid expense type: {}", ep.expense_type))?;
     let copyable = ep.shares.as_ref().is_some_and(|shares| shares.iter().all(|s| s.extra.is_empty()))
-        && ep.extra.keys().all(|k| k == shared::entity::EID || k == shared::entity::SLOT);
+        && ep.extra.keys().all(|k| k == shared::entity::EID || k == shared::entity::SLOT || k == PARTS_KEY || k == crate::expenses::helpers::wallets::EXPENSE_KEY || k == crate::expenses::helpers::off_budget::KEY);
+    let parts = read_parts(&ep.extra, ep.amount);
     let share_amounts = ep.shares.iter().flatten().map(|s| s.amount);
     if !std::iter::once(ep.amount).chain(share_amounts).all(shared::is_valid_amount) {
         return Err("amount out of range".to_string());
@@ -229,6 +237,9 @@ fn decrypt_expense_and_shares(
         recurring_id: ep.recurring_id,
         estimate: ep.estimate,
         copyable,
+        parts,
+        wallet: crate::expenses::helpers::wallets::wallet_of(&ep.extra),
+        off_budget: crate::expenses::helpers::off_budget::is_off_budget(&ep.extra),
     };
     Ok((expense, shares))
 }
@@ -429,7 +440,7 @@ mod tests {
         description: Option<&str>,
         currency: &str,
     ) -> ProjectDto {
-        ProjectDto {
+        ProjectDto { chain: None,
             id: Uuid::nil(),
             payload: encrypt_json(key, &ProjectPayload {
                 name: name.to_string(),
@@ -528,7 +539,7 @@ mod tests {
     #[test]
     fn decrypt_expense_with_description() {
         let key = test_key();
-        let e = Expense {
+        let e = Expense { chain: None,
             id: 1,
             author_id: Some(1),
             project_id: Uuid::nil(),
@@ -603,6 +614,7 @@ mod tests {
         assert!(read(&|_| {}));
         assert!(read(&|ep| ep.extra.clear()), "a row written before 3.4.0 has no entity binding");
         assert!(read(&|ep| (ep.description, ep.estimate) = (Some("Lidl".into()), true)), "known fields the copy drops");
+        assert!(read(&|ep| crate::expenses::helpers::off_budget::set_off_budget(&mut ep.extra, true)), "E1: a copy carries Hors budget");
         assert!(!read(&|ep| ep.shares = None), "the split is in clear payments rows");
         assert!(!read(&|ep| {
             ep.extra.insert("later".into(), serde_json::json!(1));

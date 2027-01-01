@@ -24,6 +24,10 @@ use super::queue_store::{drop_arrived, in_one_step, land, leave, move_old, next_
 use super::write_fresh::{self, KeySealer, Later, Refusal, Rows, Seen};
 use super::write_fresh_rows::ServerRows;
 
+/// A `write` or a `remove` reads its row, then writes it: two requests, under nginx's drain rate
+/// with room for what the page itself sends, so a category given to 500 expenses is not refused.
+const FRESH_WRITE_PACE_MS: u32 = 240;
+
 /// Why a replay could not finish, as data rather than a sentence.
 ///
 /// `replay_queue` runs inside a spawned task, where `tid!` would have to reach the i18n context
@@ -246,12 +250,12 @@ async fn drain<S: Rows + Creations + Listing>(
     waited: &mut bool,
     server: &impl Fn([u8; 32]) -> S,
 ) -> Session {
-    let mut first = true;
+    let mut pace = None;
     loop {
-        if !first {
-            sleep(REQUEST_PACE_MS).await;
+        if let Some(pace) = pace {
+            sleep(pace).await;
         }
-        first = false;
+        pace = Some(REQUEST_PACE_MS);
         let state = read_from_ls();
         if !lock.may_send() {
             return Session::Done(Some(held_keys(&state)));
@@ -323,6 +327,7 @@ async fn drain<S: Rows + Creations + Listing>(
                 Some(step)
             }
             _ if build >= Build::V341 && matches!(sealed.op, OpKind::Write(_) | OpKind::Remove(_)) => {
+                pace = Some(FRESH_WRITE_PACE_MS);
                 let history = History { actor: acting_as(&state, entry.project), summary };
                 let recheck = || in_one_step(|store| before_attempt(store, build, entry)).unwrap_or(Recheck::Moot);
                 Some(send(&mut server(key), &KeySealer(&key), build, entry, &sealed, &history, recheck).await)

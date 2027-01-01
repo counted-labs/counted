@@ -54,6 +54,16 @@ fn paint_theme(theme: crate::common::Theme) {
     }
 }
 
+/// Tells `boot.js` the program runs: from here only a stop is a fault, and a late start hides the
+/// screen it showed.
+pub fn app_started() {
+    let Some(window) = web_sys::window() else { return };
+    let started = js_sys::Reflect::get(&window, &"_countedStarted".into()).ok().and_then(|f| f.dyn_into::<js_sys::Function>().ok());
+    if let Some(started) = started {
+        let _ = started.call0(&window);
+    }
+}
+
 /// `<html data-theme>` and the `theme-color` meta, plus a `prefers-color-scheme` listener installed
 /// on the first call and leaked, which repaints while the choice is System.
 pub fn set_theme(theme: crate::common::Theme) {
@@ -255,37 +265,174 @@ pub enum PickedFile {
 /// The browser's own picker, then at most `max` bytes of the chosen file through
 /// `Blob.slice().arrayBuffer()`: never the whole of a larger file, and nothing of it as text yet.
 pub async fn pick_file(accept: &str, max: usize) -> PickedFile {
-    let Some(doc) = document() else { return PickedFile::Unreadable };
-    let Some(body) = doc.body() else { return PickedFile::Unreadable };
-    let Some(input) = doc.create_element("input").ok().and_then(|e| e.dyn_into::<web_sys::HtmlInputElement>().ok()) else {
-        return PickedFile::Unreadable;
+    let file = match choose_file(accept, false).await {
+        Ok(Some(file)) => file,
+        Ok(None) => return PickedFile::Cancelled,
+        Err(()) => return PickedFile::Unreadable,
     };
-    input.set_type("file");
-    input.set_accept(accept);
-    let _ = input.set_attribute("style", "position:fixed;left:-10000px;opacity:0");
-    let _ = body.append_child(&input);
-    let chosen = js_sys::Promise::new(&mut |resolve, _| {
-        let on_cancel = resolve.clone();
-        let changed = wasm_bindgen::closure::Closure::once_into_js(move || {
-            let _ = resolve.call1(&JsValue::NULL, &JsValue::TRUE);
-        });
-        let cancelled = wasm_bindgen::closure::Closure::once_into_js(move || {
-            let _ = on_cancel.call1(&JsValue::NULL, &JsValue::FALSE);
-        });
-        let _ = input.add_event_listener_with_callback("change", changed.unchecked_ref());
-        let _ = input.add_event_listener_with_callback("cancel", cancelled.unchecked_ref());
-    });
-    input.click();
-    let chosen = JsFuture::from(chosen).await.ok().and_then(|v| v.as_bool()).unwrap_or(false);
-    let file = input.files().and_then(|files| files.get(0));
-    input.remove();
-    let Some(file) = file.filter(|_| chosen) else { return PickedFile::Cancelled };
     let Ok(part) = file.slice_with_f64_and_f64(0.0, max as f64) else { return PickedFile::Unreadable };
     match JsFuture::from(part.array_buffer()).await {
         Ok(buffer) => PickedFile::Bytes(js_sys::Uint8Array::new(&buffer).to_vec()),
         Err(_) => PickedFile::Unreadable,
     }
 }
+
+pub enum PickedPhoto {
+    Cancelled,
+    Unreadable,
+    Luma(crate::friends::friend_qr_read::Luma),
+}
+
+/// A photo taken or picked here, decoded by the browser and drawn at most `max_edge` on its long
+/// side, as brightness: the full-size image never enters wasm memory.
+pub async fn pick_photo(max_edge: u32) -> PickedPhoto {
+    let file = match choose_file("image/*", true).await {
+        Ok(Some(file)) => file,
+        Ok(None) => return PickedPhoto::Cancelled,
+        Err(()) => return PickedPhoto::Unreadable,
+    };
+    draw_photo(&file, max_edge).await.map_or(PickedPhoto::Unreadable, PickedPhoto::Luma)
+}
+
+async fn draw_photo(file: &web_sys::File, max_edge: u32) -> Option<crate::friends::friend_qr_read::Luma> {
+    let decoding = web_sys::window()?.create_image_bitmap_with_blob(file).ok()?;
+    let bitmap: web_sys::ImageBitmap = JsFuture::from(decoding).await.ok()?.dyn_into().ok()?;
+    let (width, height) = crate::friends::friend_qr_read::fit(bitmap.width(), bitmap.height(), max_edge);
+    let canvas: web_sys::HtmlCanvasElement = document()?.create_element("canvas").ok()?.dyn_into().ok()?;
+    canvas.set_width(width);
+    canvas.set_height(height);
+    let drawn = canvas.get_context("2d").ok().flatten().and_then(|c| c.dyn_into::<web_sys::CanvasRenderingContext2d>().ok()).and_then(|context| {
+        context.draw_image_with_image_bitmap_and_dw_and_dh(&bitmap, 0.0, 0.0, f64::from(width), f64::from(height)).ok()?;
+        context.get_image_data(0.0, 0.0, f64::from(width), f64::from(height)).ok()
+    });
+    bitmap.close();
+    canvas.set_width(0);
+    let rgba = drawn?.data();
+    Some(crate::friends::friend_qr_read::Luma { width, height, pixels: crate::friends::friend_qr_read::luma_of_rgba(&rgba) })
+}
+
+/// The JS `source` as a Web Worker, sent `message` with `transfer`, and its first reply: `None` on
+/// an error or past `limit_ms`. The worker ends however the ask ends, a dropped future included, so a
+/// panic or a loop in it never reaches the page. Started from a `blob:` URL of a source the pinned
+/// wasm carries: a worker script fetched by URL takes no `integrity` (docs/dioxus-overrides.md 20).
+pub async fn ask_worker(source: &str, message: &JsValue, transfer: &JsValue, limit_ms: i32) -> Option<JsValue> {
+    let window = web_sys::window()?;
+    let options = web_sys::BlobPropertyBag::new();
+    options.set_type("text/javascript");
+    let blob = web_sys::Blob::new_with_str_sequence_and_options(&js_sys::Array::of1(&JsValue::from_str(source)), &options).ok()?;
+    let script = ScriptUrl(web_sys::Url::create_object_url_with_blob(&blob).ok()?);
+    let mut settle = None;
+    let replied = js_sys::Promise::new(&mut |resolve, _| settle = Some(resolve));
+    let settle = settle?;
+    let with_reply = settle.clone();
+    let on_reply = wasm_bindgen::closure::Closure::<dyn FnMut(web_sys::MessageEvent)>::new(move |e: web_sys::MessageEvent| {
+        let _ = with_reply.call1(&JsValue::NULL, &e.data());
+    });
+    let on_failure = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(move || {
+        let _ = settle.call1(&JsValue::NULL, &JsValue::UNDEFINED);
+    });
+    let mut asking = Asking { worker: web_sys::Worker::new(&script.0).ok()?, window, timer: None, on_reply, on_failure, _script: script };
+    asking.worker.set_onmessage(Some(asking.on_reply.as_ref().unchecked_ref()));
+    asking.worker.set_onerror(Some(asking.on_failure.as_ref().unchecked_ref()));
+    asking.worker.set_onmessageerror(Some(asking.on_failure.as_ref().unchecked_ref()));
+    asking.timer = asking.window.set_timeout_with_callback_and_timeout_and_arguments_0(asking.on_failure.as_ref().unchecked_ref(), limit_ms).ok();
+    asking.worker.post_message_with_transfer(message, transfer).ok()?;
+    let reply = JsFuture::from(replied).await.ok()?;
+    (!reply.is_undefined()).then_some(reply)
+}
+
+struct Asking {
+    worker: web_sys::Worker,
+    window: web_sys::Window,
+    timer: Option<i32>,
+    on_reply: wasm_bindgen::closure::Closure<dyn FnMut(web_sys::MessageEvent)>,
+    on_failure: wasm_bindgen::closure::Closure<dyn FnMut()>,
+    _script: ScriptUrl,
+}
+
+impl Drop for Asking {
+    fn drop(&mut self) {
+        self.worker.set_onmessage(None);
+        self.worker.set_onerror(None);
+        self.worker.set_onmessageerror(None);
+        self.worker.terminate();
+        if let Some(timer) = self.timer {
+            self.window.clear_timeout_with_handle(timer);
+        }
+    }
+}
+
+struct ScriptUrl(String);
+
+impl Drop for ScriptUrl {
+    fn drop(&mut self) {
+        let _ = web_sys::Url::revoke_object_url(&self.0);
+    }
+}
+
+/// `Ok(None)` when the picker closed with nothing chosen. `capture` asks a phone for its camera.
+async fn choose_file(accept: &str, capture: bool) -> Result<Option<web_sys::File>, ()> {
+    let doc = document().ok_or(())?;
+    let body = doc.body().ok_or(())?;
+    let input = doc.create_element("input").ok().and_then(|e| e.dyn_into::<web_sys::HtmlInputElement>().ok()).ok_or(())?;
+    input.set_type("file");
+    input.set_accept(accept);
+    if capture {
+        let _ = input.set_attribute("capture", "environment");
+    }
+    let _ = input.set_attribute("style", "position:fixed;left:-10000px;opacity:0");
+    let _ = body.append_child(&input);
+    let window = web_sys::window().ok_or(())?;
+    let mut settle = None;
+    let chosen = js_sys::Promise::new(&mut |resolve, _| settle = Some(resolve));
+    let settle = settle.ok_or(())?;
+    let settled_with = |value: bool| {
+        let settle = settle.clone();
+        wasm_bindgen::closure::Closure::once_into_js(move || {
+            let _ = settle.call1(&JsValue::NULL, &JsValue::from_bool(value));
+        })
+    };
+    let _ = input.add_event_listener_with_callback("change", settled_with(true).unchecked_ref());
+    let _ = input.add_event_listener_with_callback("cancel", settled_with(false).unchecked_ref());
+    let picked = input.clone();
+    let refocused = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(move || {
+        let (picked, settle) = (picked.clone(), settle.clone());
+        let closed = wasm_bindgen::closure::Closure::once_into_js(move || {
+            let chosen = picked.files().is_some_and(|files| files.length() > 0);
+            if chosen || document().and_then(|d| d.has_focus().ok()).unwrap_or(false) {
+                let _ = settle.call1(&JsValue::NULL, &JsValue::from_bool(chosen));
+            }
+        });
+        if let Some(window) = web_sys::window() {
+            let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(closed.unchecked_ref(), PICKER_CLOSED_MS);
+        }
+    });
+    let _ = window.add_event_listener_with_callback("focus", refocused.as_ref().unchecked_ref());
+    let picking = Picking { window, input, refocused };
+    picking.input.click();
+    let chosen = JsFuture::from(chosen).await.ok().and_then(|v| v.as_bool()).unwrap_or(false);
+    Ok(picking.input.files().and_then(|files| files.get(0)).filter(|_| chosen))
+}
+
+/// Takes the input and the focus listener away however the pick ends, a sheet closed mid-pick
+/// dropping the future included.
+struct Picking {
+    window: web_sys::Window,
+    input: web_sys::HtmlInputElement,
+    refocused: wasm_bindgen::closure::Closure<dyn FnMut()>,
+}
+
+impl Drop for Picking {
+    fn drop(&mut self) {
+        let _ = self.window.remove_event_listener_with_callback("focus", self.refocused.as_ref().unchecked_ref());
+        self.input.remove();
+    }
+}
+
+/// A browser that fires no `cancel` (the Android System WebView before Chromium 113) still gives
+/// the page its focus back when the picker closes; a file chosen by then is taken, none is a cancel
+/// unless the page lost its focus again (a picker in steps, a chooser then the camera).
+const PICKER_CLOSED_MS: i32 = 1500;
 
 /// The navigator only when `navigator.share` is a function, checked through `Reflect` for the
 /// same reason as [`clipboard_with`]: Firefox on desktop and Chrome on Linux have no Web Share.
@@ -431,7 +578,8 @@ fn inert_outside(dialog: &web_sys::Element, spare_dialogs: bool) -> Vec<web_sys:
 }
 
 /// Web twin of the Escape listener in `modal_focus.rs`.
-fn listen_for_escape(doc: &web_sys::Document) {
+pub fn listen_for_escape() {
+    let Some(doc) = document() else { return };
     if ESCAPE_LISTENER.replace(true) {
         return;
     }
@@ -440,13 +588,16 @@ fn listen_for_escape(doc: &web_sys::Document) {
             if e.key() != "Escape" || e.default_prevented() {
                 return;
             }
-            let Some(top) = OPEN_MODALS.with_borrow(|m| m.last().map(|m| m.id)) else { return };
-            let backdrop = document()
-                .and_then(|d| d.get_element_by_id(top))
-                .and_then(|dialog| dialog.query_selector(":scope > .modal-backdrop").ok().flatten());
-            if let Some(backdrop) = backdrop {
+            let Some(doc) = document() else { return };
+            let exit = match OPEN_MODALS.with_borrow(|m| m.last().map(|m| m.id)) {
+                Some(top) => doc
+                    .get_element_by_id(top)
+                    .and_then(|dialog| dialog.query_selector(":scope > .modal-backdrop").ok().flatten()),
+                None => doc.query_selector("[data-back-exit]").ok().flatten(),
+            };
+            if let Some(exit) = exit {
                 e.prevent_default();
-                backdrop.unchecked_ref::<web_sys::HtmlElement>().click();
+                exit.unchecked_ref::<web_sys::HtmlElement>().click();
             }
         },
     );
@@ -459,7 +610,7 @@ pub fn enter_modal(id: &'static str) -> bool {
     let Some(doc) = document() else { return true };
     let Some(dialog) = doc.get_element_by_id(id) else { return false };
     if !OPEN_MODALS.with_borrow(|m| m.iter().any(|m| m.id == id)) {
-        listen_for_escape(&doc);
+        listen_for_escape();
         let opener = doc.active_element().and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok());
         let inerted = inert_outside(&dialog, false);
         let on_mutation = wasm_bindgen::closure::Closure::<dyn Fn()>::new(move || keep_modal(id));

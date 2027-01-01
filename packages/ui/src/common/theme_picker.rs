@@ -1,6 +1,7 @@
 use dioxus::prelude::*;
 
 use super::theme::{choose_theme, use_theme_choice, Theme};
+use super::SegmentThumb;
 use crate::icons::{DeviceIcon, MoonIcon, SunIcon, ICON_HEADER};
 use crate::tid;
 
@@ -14,13 +15,14 @@ pub fn ThemePicker() -> Element {
             div {
                 role: "radiogroup",
                 aria_labelledby: "theme-label",
-                class: "tabs tabs-box bg-base-300 shadow-none grid grid-flow-col auto-cols-fr",
+                class: "segmented tabs tabs-box bg-base-300 shadow-none grid grid-flow-col auto-cols-fr",
+                SegmentThumb { index: Theme::ALL.iter().position(|t| *t == choice()).unwrap_or(0), count: Theme::ALL.len() }
                 for theme in Theme::ALL {
                     label {
                         class: if choice() == theme {
-                            "tab tab-active h-16 min-w-0 flex-col gap-1 text-sm font-semibold"
+                            "tab tab-active py-2 min-w-0 flex-col gap-1 text-sm font-semibold"
                         } else {
-                            "tab h-16 min-w-0 flex-col gap-1 text-sm text-base-content/70"
+                            "tab py-2 min-w-0 flex-col gap-1 text-sm text-base-content/70"
                         },
                         input {
                             id: "theme-{theme.as_str()}",

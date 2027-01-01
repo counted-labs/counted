@@ -82,19 +82,36 @@ pub fn participant_edit(key: &[u8; 32], project_id: Uuid, served: &User, removed
     Ok(EditableUser { id: served.id, project_id, payload: encrypt_padded_json(key, &payload)?, eid: None, expected_rev: None })
 }
 
+pub const ROW_PAD: usize = 256;
+/// D10: every personal row at least this long, so a receipt in several categories reads like one in a
+/// single category.
+pub const PERSONAL_ROW_PAD: usize = 512;
+
 /// The expense takes `eid` whatever `payload` was built from, and sends it in clear as `client_op_id`.
 pub fn new_expense(
     key: &[u8; 32],
     project_id: Uuid,
     eid: Uuid,
+    payload: ExpensePayload,
+    history: Option<HistoryContext>,
+) -> Result<CreatableExpense, String> {
+    new_expense_padded(key, project_id, eid, payload, history, ROW_PAD)
+}
+
+/// [`new_expense`], its payload padded from `floor` bytes.
+pub fn new_expense_padded(
+    key: &[u8; 32],
+    project_id: Uuid,
+    eid: Uuid,
     mut payload: ExpensePayload,
     history: Option<HistoryContext>,
+    floor: usize,
 ) -> Result<CreatableExpense, String> {
     entity::bind(&mut payload.extra, Slot::Expense, eid);
     Ok(CreatableExpense {
         project_id,
         author_id: None,
-        payload: encrypt_padded_json(key, &payload)?,
+        payload: crate::crypto::encrypt_padded_json_from(key, &payload, floor, usize::MAX)?,
         payers: Vec::new(),
         debtors: Vec::new(),
         history,
@@ -183,7 +200,9 @@ pub async fn add_participants(key: &[u8; 32], batch: Vec<CreatableUser>) -> Resu
 pub async fn add_rule(key: &[u8; 32], req: CreatableRecurringExpense) -> Result<RecurringExpense, ServerFnError> {
     let (project_id, id) = (req.project_id, req.id);
     crate::common::project_token::scope(project_id);
-    match add_recurring_expense(Json(req)).await {
+    let sent = add_recurring_expense(Json(req)).await;
+    crate::common::recent::forget_all();
+    match sent {
         Err(e) if is_id_taken_error(&e) => {
             crate::common::project_token::scope(project_id);
             let sync = sync_project_data(project_id, NO_CACHED_VERSION, None).await?;
@@ -211,7 +230,7 @@ mod tests {
     }
 
     fn rule_row(id: Uuid, payload: EncryptedPair) -> RecurringExpense {
-        RecurringExpense {
+        RecurringExpense { chain: None,
             id,
             project_id: Uuid::nil(),
             author_id: None,

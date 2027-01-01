@@ -26,7 +26,7 @@ pub async fn within<T>(ms: u32, work: impl std::future::Future<Output = T>) -> O
     .await
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::sleep_js;
 

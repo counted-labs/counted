@@ -1,0 +1,7 @@
+• Neðsta stikan breytist: Verkefni, Eigið og Vinir. Tölfræðin er efst í Verkefni og í hverju verkefni, stillingarnar efst til hægri
+• Mánaðaráætlunin sýnir hvað þú getur eytt á dag, hvað er framundan og hvernig staðan er í hverjum flokki
+• Breyttu flokknum á mörgum útgjöldum í einu
+• Hópaðu flokka saman í tölfræðinni
+• Kvöldáminning hjálpar þér að skrá útgjöldin þín
+• Vinir þínir sjá nafnið sem þú velur
+• Smávægilegar lagfæringar og endurbætur

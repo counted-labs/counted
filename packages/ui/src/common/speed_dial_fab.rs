@@ -33,7 +33,7 @@ pub fn SpeedDialFab(props: SpeedDialFabProps) -> Element {
         // lower on screen. `safe-bottom-fab` is the safe-area-aware offset.
         if is_open() {
             div {
-                class: "fixed inset-0 z-30 bg-base-content/30",
+                class: "speed-dial-scrim fixed inset-0 z-30 bg-base-content/30",
                 onclick: move |e| {
                     e.stop_propagation();
                     is_open.set(false);
@@ -56,7 +56,8 @@ pub fn SpeedDialFab(props: SpeedDialFabProps) -> Element {
             if is_open() {
                 // One handler for the whole stack - the single place that closes the dial.
                 div {
-                    class: "flex flex-col items-end gap-3",
+                    class: "speed-dial-items flex flex-col items-end gap-3 overflow-y-auto p-1",
+                    max_height: "calc(100vh - 10rem)",
                     onclick: move |e| {
                         e.stop_propagation();
                         is_open.set(false);
@@ -84,12 +85,12 @@ pub fn SpeedDialFab(props: SpeedDialFabProps) -> Element {
                     haptic(Haptic::Light);
                     is_open.set(!is_open());
                 },
-                if is_open() {
-                    CloseIcon { size: ICON_INLINE }
-                } else if let Some(trigger) = props.trigger.clone() {
+                if let Some(trigger) = props.trigger.clone().filter(|_| !is_open()) {
                     {trigger}
+                } else if props.trigger.is_some() {
+                    CloseIcon { size: ICON_INLINE }
                 } else {
-                    PlusIcon { size: ICON_INLINE }
+                    span { class: "speed-dial-plus flex", "data-open": is_open(), PlusIcon { size: ICON_INLINE } }
                 }
             }
         }

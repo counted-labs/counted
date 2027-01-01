@@ -123,8 +123,9 @@ async fn convert_once(key: &[u8; 32], project_id: Uuid) -> Result<(), ServerFnEr
     Ok(())
 }
 
-/// Leaves room under nginx's `client_max_body_size 1m` for the JSON around the payloads.
-const BATCH_BODY_BUDGET: usize = 768 * 1024;
+/// An upload has 75 s in all (docs/dioxus-overrides.md §21): this one lands from 28 kbit/s. Far under
+/// nginx's `client_max_body_size 1m`.
+const BATCH_BODY_BUDGET: usize = 256 * 1024;
 
 /// Batches bounded by encoded size as well as count: 500 padded expenses can exceed the 1 MB cap.
 pub fn expense_batches(rows: Vec<ConvertedRow<i32>>) -> Vec<Vec<ConvertedRow<i32>>> {
@@ -399,7 +400,7 @@ mod tests {
     #[test]
     fn a_history_row_takes_its_actor_inside() {
         let key = test_key();
-        let entry = HistoryEntry {
+        let entry = HistoryEntry { chain: None,
             id: 5,
             project_id: Uuid::nil(),
             actor_user_id: Some(3),
@@ -450,7 +451,7 @@ mod tests {
             };
             payload.extra.insert("eid".into(), eid.to_string().into());
             payload.extra.insert("slot".into(), slot.into());
-            RecurringExpense {
+            RecurringExpense { chain: None,
                 id: Uuid::new_v4(),
                 project_id: Uuid::nil(),
                 author_id: Some(3),
@@ -465,7 +466,7 @@ mod tests {
         let plain = crate::crypto::decrypt(&key, &converted[0].payload).unwrap();
         assert_eq!(read(&plain, Slot::Rule), Ok(Some(eid)));
 
-        let entry = |slot: &str| HistoryEntry {
+        let entry = |slot: &str| HistoryEntry { chain: None,
             id: 5,
             project_id: Uuid::nil(),
             actor_user_id: Some(3),

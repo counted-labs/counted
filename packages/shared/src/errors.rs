@@ -14,7 +14,9 @@ pub const INVALID_PASSWORD: &str = "Invalid password";
 pub const PASSWORD_TOO_SHORT: &str = "Password must be at least 8 characters";
 pub const INVALID_KDF_SALT: &str = "Invalid kdf_salt";
 pub const INVALID_LOGIN_PROOF: &str = "Invalid login proof";
-/// A build predating the login proof sent a password instead. Nothing was read from it.
+/// A build predating the login proof sent a password instead. Nothing was read from it. Also a
+/// request that moves the master key without the identity key on an account that has one, from a
+/// build below F2a (SPEC 15.8.1 "Old builds", backlog 0.602).
 pub const CLIENT_OUTDATED: &str = "This version of the app is outdated. Please update it.";
 pub const INVALID_LINK: &str = "Invalid link";
 pub const BATCH_TOO_LARGE: &str = "Batch size exceeds the maximum";
@@ -43,6 +45,10 @@ pub const INVALID_OCCURRENCES: &str = "Invalid recurring occurrences";
 /// `due_through` is later than tomorrow on the server's clock: the client's clock is wrong.
 pub const OCCURRENCE_IN_FUTURE: &str = "Recurring occurrence is in the future";
 pub const PARTICIPANT_NOT_IN_RECURRING: &str = "Participant is not part of this recurring expense";
+/// A signature the server checks that does not verify: `keys_sig` under the identity public key the
+/// same request carries, over the account's encryption keys (SPEC 15.8.1, backlog 0.604). The bare
+/// code, as the v2 codes travel.
+pub const SIGNATURE_INVALID: &str = "SIGNATURE_INVALID";
 
 // -------- 401 --------
 pub const INVALID_CREDENTIALS: &str = "Invalid email or password";
@@ -60,6 +66,10 @@ pub const PROJECT_KEY_REQUIRED: &str = "This project needs its key";
 /// A route that moves an account off master-key epoch 0 before `MIN_APP_VERSION` reaches
 /// `KEY_LIFECYCLE_FROM`: an older client would read blobs under the new key with the old one.
 pub const KEY_LIFECYCLE_UNAVAILABLE: &str = "Not available until every app is updated";
+/// The first write of an account identity key while `IDENTITY_KEYS` is off (backlog 0.790): no
+/// account gains one until every store carries 3.9.0. The device writes none and tries at its next
+/// sign-in or start. The bare code, as the v2 codes travel.
+pub const IDENTITY_KEY_NOT_YET: &str = "IDENTITY_KEY_NOT_YET";
 /// An admin action (granting the role, changing the key, removing a member) from an account that
 /// does not administer the project.
 pub const NOT_PROJECT_ADMIN: &str = "Only the group's admins can do this";
@@ -70,7 +80,8 @@ pub const PROJECT_KEY_ROTATED: &str = "The group key changed";
 pub const RESET_PENDING: &str = "This password works once the reset takes effect";
 /// A move of the account's master-key epoch (a compromise rotation, a first password change or a
 /// first recovery key at epoch 0) while a reset is pending, from a session policy Y does not trust,
-/// with a password too young to cancel that reset (backlog 0.64). Nothing was written.
+/// with a password too young to cancel that reset (backlog 0.64), and the first write of an identity
+/// key while a reset requested without one is pending (backlog 0.602). Nothing was written.
 pub const RESET_BLOCKS_KEY_CHANGE: &str = "A pending reset blocks this key change";
 /// A deletion while a reset or a recovery-key replacement is pending, or while a generation a
 /// password change retired can still be restored with its key, made without the password or key
@@ -120,6 +131,8 @@ pub const PAYMENT_METHODS_STALE: &str = "Payment methods were changed elsewhere"
 pub const PREFERENCES_STALE: &str = "Preferences were changed elsewhere";
 /// `PUT /friends/pins` with an `expected_iv` that no longer matches the stored record.
 pub const FRIEND_PINS_STALE: &str = "Friend pins were changed elsewhere";
+/// A name edit or a name for friends made from a display name that is no longer the stored one.
+pub const DISPLAY_NAME_STALE: &str = "Your name was changed elsewhere";
 /// `PUT /auth/keypair/wrap` for a public key that is not the stored one.
 pub const KEYPAIR_CHANGED: &str = "The account keypair is not the one presented";
 /// `PUT /projects` with an `expected_iv` that no longer matches the stored payload, or a conversion
@@ -178,6 +191,9 @@ pub const REV_REQUIRED: &str = "A newer version of the app is needed to save thi
 /// project that has a manifest (SPEC 15.5 "A manifested project below F2b"). The bare code, as the
 /// v2 codes travel. The client holds the write (SPEC 15.9.5 Q4).
 pub const FORMAT_NEWER: &str = "FORMAT_NEWER";
+/// A first write of the account identity key while one is stored (SPEC 15.8.1, backlog 0.604): the
+/// device that lost the race reads the stored key, its wrap and `keys_sig` back from `me()`.
+pub const IDENTITY_KEY_STORED: &str = "IDENTITY_KEY_STORED";
 
 /// A key, roster or account-key change while an operator holds them after a recovery (SPEC 15.10.7,
 /// A4). Nothing was written; it goes through once the operator lifts the hold.

@@ -86,7 +86,6 @@ fn to_csv(
         let name_owned = de.as_ref().map(|d| d.name.clone()).unwrap_or_default();
         let name = name_owned.as_str();
         let etype = de.as_ref().map(|d| format!("{:?}", d.expense_type)).unwrap_or_default();
-        let amount = de.as_ref().map(|d| format!("{:.2}", d.amount)).unwrap_or_default();
         let date = de.as_ref().map(|d| d.date.as_str()).unwrap_or("");
 
         let decrypted_pmts: Vec<_> = ledger.iter().filter(|p| p.expense_id == directory.expense(expense.id)).collect();
@@ -105,28 +104,37 @@ fn to_csv(
             .collect::<Vec<_>>()
             .join("; ");
 
-        let category = de.as_ref().map(|d| category_label(&categories, d)).unwrap_or_default();
+        let pieces: Vec<(String, String)> = match de.as_ref() {
+            Some(d) => crate::expenses::helpers::category_parts::split(d.category.as_deref(), d.amount, &d.parts)
+                .into_iter()
+                .map(|(c, a)| (categories.resolve(c, &d.name).export_label(), format!("{a:.2}")))
+                .collect(),
+            None => vec![(String::new(), String::new())],
+        };
         let conversion = de.as_ref().and_then(|d| d.conversion());
         let original_amount = conversion.map(|(a, _, _)| format!("{a:.2}")).unwrap_or_default();
         let original_currency = conversion.map(|(_, c, _)| c).unwrap_or_default();
         let rate = conversion.map(|(_, _, r)| r.to_string()).unwrap_or_default();
         let description = de.as_ref().and_then(|d| d.description.as_deref()).unwrap_or_default();
 
-        lines.push(format!(
-            "{},{},{},{},{},{},{},{},{},{},{},{}",
-            csv_field(date),
-            csv_field(name),
-            csv_field(&etype),
-            amount,
-            csv_field(&currency),
-            csv_field(&payers),
-            csv_field(&debtors),
-            csv_field(&category),
-            original_amount,
-            csv_field(original_currency),
-            rate,
-            csv_field(description),
-        ));
+        for (i, (category, amount)) in pieces.iter().enumerate() {
+            let first = i == 0;
+            lines.push(format!(
+                "{},{},{},{},{},{},{},{},{},{},{},{}",
+                csv_field(date),
+                csv_field(name),
+                csv_field(&etype),
+                amount,
+                csv_field(&currency),
+                csv_field(&payers),
+                csv_field(&debtors),
+                csv_field(category),
+                if first { original_amount.as_str() } else { "" },
+                csv_field(if first { original_currency } else { "" }),
+                if first { rate.as_str() } else { "" },
+                csv_field(description),
+            ));
+        }
     }
 
     lines.join("\r\n")
@@ -141,6 +149,9 @@ pub(crate) fn to_json(
 ) -> String {
     let dp = decrypt_project(key, project);
     let categories = categories_of(key, project);
+    let wallets = crate::crypto::decrypt_json::<shared::ProjectPayload>(key, &project.payload)
+        .map(|p| super::wallets::wallets(&p.extra))
+        .unwrap_or_default();
     let directory = Directory::build();
     let proj_json = match &dp {
         Ok(p) => serde_json::json!({
@@ -165,7 +176,8 @@ pub(crate) fn to_json(
     let expenses_json: Vec<serde_json::Value> = expenses
         .iter()
         .map(|e| match decrypt_expense(key, &directory, e) {
-            Ok(de) => serde_json::json!({
+            Ok(de) => {
+                let mut row = serde_json::json!({
                 "id": de.id.legacy_row(),
                 "name": de.name,
                 "description": de.description,
@@ -179,7 +191,18 @@ pub(crate) fn to_json(
                 "recurring_id": de.recurring_id,
                 "estimate": de.estimate,
                 "created_at": de.created_at.to_string(),
-            }),
+                });
+                if !de.parts.is_empty() {
+                    row["category_parts"] = de.parts.iter().map(|p| serde_json::json!({
+                        "category": categories.resolve(Some(&p.category), "").export_label(),
+                        "amount": p.amount,
+                    })).collect();
+                }
+                if let Some(wallet) = de.wallet.as_deref().and_then(|id| wallets.iter().find(|w| w.id == id)) {
+                    row["paid_with"] = serde_json::Value::String(wallet.name.clone());
+                }
+                row
+            }
             Err(_) => serde_json::json!({ "id": e.id }),
         })
         .collect();
@@ -425,6 +448,26 @@ mod tests {
         e
     }
 
+    fn converted_with_a_food_part(k: &[u8; 32]) -> Expense {
+        let mut e = converted(k);
+        let mut payload: shared::ExpensePayload = crate::crypto::decrypt_json(k, &e.payload).unwrap();
+        payload.category = Some("Hébergement".into());
+        payload.extra.insert("p".into(), serde_json::json!([{"c": "Nourriture", "a": 12.0}]));
+        e.payload = crate::crypto::encrypt_json(k, &payload).unwrap();
+        e
+    }
+
+    #[test]
+    fn csv_writes_one_line_per_category_with_the_conversion_once() {
+        let k = test_key();
+        let p = make_project(&k, "Trip", "EUR");
+        let csv = to_csv(&k, &p, &[], &[converted_with_a_food_part(&k)], &[]);
+        let lines: Vec<Vec<&str>> = csv.split("\r\n").skip(1).map(|l| l.split(',').collect()).collect();
+        assert_eq!(lines.len(), 2, "{csv}");
+        assert_eq!((lines[0][3], lines[0][7], lines[0][8]), ("80.00", "Hébergement", "100.00"));
+        assert_eq!((lines[1][3], lines[1][7], lines[1][8]), ("12.00", "Nourriture", ""));
+    }
+
     #[test]
     fn csv_carries_the_original_currency_and_the_description() {
         let k = test_key();
@@ -458,6 +501,31 @@ mod tests {
         assert_eq!(e["source_amount"], 100.0);
         assert_eq!(e["rate"], 0.92);
         assert_eq!(e["estimate"], false);
+        assert!(e.get("category_parts").is_none());
+    }
+
+    #[test]
+    fn json_names_the_card_an_expense_was_paid_with() {
+        let k = test_key();
+        let mut p = make_project(&k, "Mes dépenses", "EUR");
+        let mut project: shared::ProjectPayload = crate::crypto::decrypt_json(&k, &p.payload).unwrap();
+        project.extra.insert("wallets".into(), serde_json::json!([{"id": "w-00000001", "name": "Visa"}]));
+        p.payload = crate::crypto::encrypt_json(&k, &project).unwrap();
+        let mut e = converted(&k);
+        let mut payload: shared::ExpensePayload = crate::crypto::decrypt_json(&k, &e.payload).unwrap();
+        payload.extra.insert("w".into(), serde_json::json!("w-00000001"));
+        e.payload = crate::crypto::encrypt_json(&k, &payload).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&to_json(&k, &p, &[], &[e, converted(&k)], &[])).unwrap();
+        assert_eq!(v["expenses"][0]["paid_with"], "Visa");
+        assert!(v["expenses"][1].get("paid_with").is_none());
+    }
+
+    #[test]
+    fn json_carries_the_category_parts() {
+        let k = test_key();
+        let p = make_project(&k, "Trip", "EUR");
+        let v: serde_json::Value = serde_json::from_str(&to_json(&k, &p, &[], &[converted_with_a_food_part(&k)], &[])).unwrap();
+        assert_eq!(v["expenses"][0]["category_parts"], serde_json::json!([{"category": "Nourriture", "amount": 12.0}]));
     }
 
     #[test]

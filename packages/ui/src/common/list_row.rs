@@ -3,7 +3,10 @@ use dioxus::prelude::*;
 use crate::icons::ChevronRightIcon;
 use crate::route::Route;
 
-const ROW: &str = "flex items-center gap-3 w-full min-h-11 px-4 py-2.5 text-left";
+const ROW: &str = "flex gap-3 w-full min-h-11 px-4 py-2.5 text-left";
+
+/// A leading avatar and a text that goes under it when the text is too large to stand beside it.
+pub const LEAD_AND_TEXT: &str = "flex-1 min-w-0 flex flex-wrap items-start gap-3";
 
 /// One row of a `ul.list-group` (native-feel.css). With `to` it navigates and ends on a chevron;
 /// with `onclick` it is a button, and `long_press` names the hidden button boot.js clicks on a long
@@ -14,7 +17,10 @@ const ROW: &str = "flex items-center gap-3 w-full min-h-11 px-4 py-2.5 text-left
 #[component]
 pub fn ListRow(
     #[props(into, default)] id: Option<String>,
-    title: String,
+    #[props(default)] title: String,
+    /// In place of the title and subtitle. It takes `flex-1 basis-32 min-w-0`, so it goes under the
+    /// leading child when large text leaves it no room beside it.
+    #[props(default)] text: Option<Element>,
     #[props(default)] subtitle: Option<String>,
     #[props(default)] subtitle_class: &'static str,
     #[props(default)] subtitle_sr: Option<String>,
@@ -31,8 +37,15 @@ pub fn ListRow(
 ) -> Element {
     let navigates = to.is_some() || chevron;
     let align = if centred { "justify-center text-center" } else { "" };
+    let row = if text.is_some() { format!("{ROW} items-start") } else { format!("{ROW} items-center") };
+    let titled = text.is_none();
     let body = rsx! {
-        {children}
+        if let Some(text) = text {
+            span { class: LEAD_AND_TEXT, {children} {text} }
+        } else {
+            {children}
+        }
+        if titled {
         span { class: "flex-1 min-w-0 flex flex-col {align}",
             span { class: "break-words {title_class}", "{title}" }
             if let Some(subtitle) = subtitle {
@@ -42,16 +55,17 @@ pub fn ListRow(
                 span { class: "sr-only", "{subtitle_sr}" }
             }
         }
+        }
         {trailing.unwrap_or_else(|| rsx! {})}
         if navigates {
-            span { class: "list-chevron", aria_hidden: "true", ChevronRightIcon {} }
+            span { class: "list-chevron self-center", aria_hidden: "true", ChevronRightIcon {} }
         }
     };
 
     match (to, onclick) {
         (Some(to), _) => rsx! {
             li { class,
-                Link { id, to, class: "{ROW} row-press", {body} }
+                Link { id, to, class: "{row} row-press", {body} }
             }
         },
         (None, Some(onclick)) => {
@@ -62,7 +76,7 @@ pub fn ListRow(
                         id,
                         "data-long-press": long_press,
                         r#type: "button",
-                        class: "{ROW} row-press disabled:opacity-50",
+                        class: "{row} row-press disabled:opacity-50",
                         disabled,
                         onclick: move |_| {
                             crate::common::haptic(crate::common::Haptic::Light);
@@ -87,7 +101,7 @@ pub fn ListRow(
         }
         (None, None) => rsx! {
             li { class, id,
-                div { class: "{ROW}", {body} }
+                div { class: "{row}", {body} }
             }
         },
     }

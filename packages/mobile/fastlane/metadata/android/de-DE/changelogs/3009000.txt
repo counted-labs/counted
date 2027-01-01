@@ -1,0 +1,7 @@
+• Die untere Leiste ändert sich: Projekte, Privat und Freunde. Statistiken stehen oben in Projekte und in jedem Projekt, Einstellungen oben rechts
+• Das Monatsbudget zeigt, wie viel du pro Tag ausgeben kannst, was demnächst ansteht und jede Kategorie
+• Ändere die Kategorie mehrerer Ausgaben auf einmal
+• Gruppiere Kategorien in der Statistik
+• Eine Abenderinnerung hilft dir, deine Ausgaben einzutragen
+• Deine Freunde sehen den Namen, den du wählst
+• Kleine Fehlerbehebungen und Verbesserungen

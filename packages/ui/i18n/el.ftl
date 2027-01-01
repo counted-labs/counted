@@ -26,6 +26,21 @@ nav-main = Κύρια πλοήγηση
 nav-projects = Έργα
 nav-charts = Στατιστικά
 nav-settings = Ρυθμίσεις
+nav-personal = Προσωπικά
+nav-friends-requests = { $count ->
+    [one] { $count } αίτημα
+   *[other] { $count } αιτήματα
+}
+nav-friends-codes = { $count ->
+    [one] { $count } κωδικός προς έλεγχο
+   *[other] { $count } κωδικοί προς έλεγχο
+}
+settings-waiting = προς ολοκλήρωση
+dock-notice-title = Η κάτω μπάρα αλλάζει
+dock-notice-personal = Καρτέλα Προσωπικά
+dock-notice-friends = Καρτέλα Φίλοι
+dock-notice-charts = Στην κορυφή της σελίδας Έργα και κάθε έργου
+dock-notice-settings = Πάνω δεξιά στη σελίδα Έργα
 
 ### Connectivity
 
@@ -143,6 +158,7 @@ error-invalid-kdf-salt = Οι ρυθμίσεις κρυπτογράφησης δ
 error-mixed-project-batch = Αυτά τα άτομα δεν ανήκουν όλα στο ίδιο έργο.
 error-invalid-payload = Αυτή η έκδοση της εφαρμογής έστειλε δεδομένα που ο διακομιστής δεν δέχεται. Ενημέρωσέ την και δοκίμασε ξανά.
 error-invalid-public-key = Το κλειδί κρυπτογράφησής σου δεν είναι έγκυρο. Ενημέρωσε την εφαρμογή και δοκίμασε ξανά.
+error-display-name-stale = Το όνομά σου άλλαξε σε άλλη συσκευή. Δοκίμασε ξανά.
 error-payment-methods-stale = Τα στοιχεία πληρωμής σου άλλαξαν σε άλλη συσκευή. Κάνε ανανέωση και δοκίμασε ξανά.
 
 ### Auth
@@ -329,14 +345,10 @@ projects-add = Προσθήκη έργου
 projects-create = Δημιουργία έργου
 projects-personal-expense = Προσωπικό έξοδο
 personal-expense-banner = Προστέθηκε στα Έξοδά μου
-personal-create-action = Δημιουργία
 personal-create-signup = Δημιουργία λογαριασμού
-personal-sheet-title = Το προσωπικό σου έργο
-personal-sheet-intro = Για να σημειώνεις ό,τι ξοδεύεις μόνος σου. Εμφανίζεται με τις ομάδες σου στα Στατιστικά.
-personal-sheet-point-alone = Ένα μέλος: εσύ, με το όνομα του λογαριασμού σου. Χωρίς σύνδεσμο κοινοποίησης.
-personal-sheet-point-encrypted = Κρυπτογραφημένο στις συσκευές σου, όπως τα άλλα έργα σου.
-personal-sheet-point-stats = Τα μερίδιά σου στις ομάδες προστίθενται σε αυτά τα έξοδα στα Στατιστικά.
 personal-default-name = Τα έξοδά μου
+personal-start-line = Κρυπτογραφημένα στις συσκευές σου.
+personal-start-action = Δημιουργία Τα έξοδά μου
 my-spending-prev-month = Προηγούμενος μήνας
 my-spending-next-month = Επόμενος μήνας
 my-spending-spent = Ξόδεψες
@@ -359,17 +371,29 @@ counted-groups-converted = { $from }, μετατροπή σε { $to }
 counted-groups-encrypted = Αυτή η επιλογή κρυπτογραφείται με τον λογαριασμό σου και σε ακολουθεί στις συσκευές σου.
 counted-groups-empty = Δεν υπάρχει ακόμη ομάδα σε αυτή τη συσκευή.
 counted-save-failed = Δεν ήταν δυνατή η αποθήκευση αυτής της επιλογής. Δοκίμασε ξανά.
-tab-budget = Προϋπολογισμός
-budget-title = Προϋπολογισμοί
-budget-manage = Διαχείριση
 budget-left = Απομένουν { $amount }
 budget-over = Υπέρβαση κατά { $amount }
 budget-empty = Κανένας προϋπολογισμός
-budget-empty-hint = Όρισε ένα ανώτατο όριο ανά κατηγορία. Τα μερίδιά σου στις ομάδες μετράνε κι αυτά.
 budget-define = Ορισμός προϋπολογισμού
-budget-sheet-title = Μηνιαίοι προϋπολογισμοί
-budget-sheet-intro = Στο μερίδιό σου: προσωπικά και ομάδες. Άφησε κενό για να μην παρακολουθείς μια κατηγορία.
+budget-sheet-title = Προϋπολογισμός
 budget-average = Μ.ό. τελευταίων 3 μηνών: { $amount }
+budget-month = Μηνιαίος προϋπολογισμός
+budget-per-day = περίπου { $amount } τη μέρα
+budget-month-start = Ο μήνας ξεκινά στις
+off-budget = Εκτός προϋπολογισμού
+off-budget-undo = Επιστροφή στον προϋπολογισμό
+budget-rollover = Μεταφορά υπολοίπου στον επόμενο μήνα
+carry-spent = { $amount } υπολογίστηκαν
+month-day = { $day } { $month }
+budget-upcoming = Επερχόμενα
+budget-by-category = Ανά κατηγορία
+budget-ceilings =
+    { $count ->
+        [0] Κανένα όριο
+        [one] { $count } όριο
+       *[other] { $count } όρια
+    }
+my-spending-groups-read = Υπολογίζονται { $read } από { $total } ομάδες
 budget-for = Προϋπολογισμός { $category }
 budget-alert = Ειδοποίησέ με στο 80 %
 budget-alert-hint = Υπολογίζεται σε αυτή τη συσκευή
@@ -377,6 +401,8 @@ budget-invalid = Μη έγκυρο ποσό για { $category }.
 budget-offline = Οι προϋπολογισμοί αποθηκεύονται μόνο online. Συνδέσου ξανά και δοκίμασε πάλι.
 budget-alert-near = { $category }: { $percent } % του προϋπολογισμού του μήνα
 budget-alert-over = { $category }: υπέρβαση προϋπολογισμού του μήνα
+budget-total-near = { $percent } % του προϋπολογισμού του μήνα
+budget-total-over = Υπέρβαση προϋπολογισμού του μήνα
 my-spending-search-summary =
     { $count ->
         [one] { $count } αποτέλεσμα
@@ -613,6 +639,7 @@ expense-sent-by = στάλθηκε από
 
 expense-name-required = Το όνομα είναι υποχρεωτικό.
 expense-amount-not-positive = Το ποσό πρέπει να είναι μεγαλύτερο από 0.
+expense-amount-unclear = Ασαφές ποσό. Έλεγξε αυτό με κόκκινο.
 expense-no-payer = Επίλεξε τουλάχιστον έναν πληρωτή.
 expense-no-debtor = Επίλεξε τουλάχιστον ένα άτομο που χρωστάει.
 expense-invalid-date = Αυτή η ημερομηνία δεν είναι έγκυρη.
@@ -700,6 +727,7 @@ history-description-changed = Περιγραφή: «{ $from }» → «{ $to }»
 
 field-amount = Ποσό
 expense-name-placeholder = Εστιατόριο, ψώνια…
+name-suggestions = Προτάσεις
 expense-actions = Ενέργειες δαπάνης
 expense-your-share = Το μερίδιό σου
 expense-your-share-value = Το μερίδιό σου: { $amount } { $currency }
@@ -733,6 +761,8 @@ export = Εξαγωγή
 export-json = Εξαγωγή JSON
 export-csv = Εξαγωγή CSV
 share-link = Κοινοποίηση
+copy-link = Αντιγραφή συνδέσμου
+in-app-browser = Συνέχισε στο πρόγραμμα περιήγησής σου: αυτή η εφαρμογή μπορεί να χάσει το έργο.
 copy-link-failed = Δεν ήταν δυνατή η αντιγραφή του συνδέσμου
 open-in-app = Άνοιγμα στην εφαρμογή
 not-found-title = Η σελίδα δεν βρέθηκε
@@ -980,7 +1010,7 @@ notifications-empty = Τίποτα νέο
 notifications-reminder = Οφείλεις { $amount } στο { $project }
 
 friends-title = Φίλοι
-friends-anonymous-body = Οι φίλοι φυλάσσονται με τον λογαριασμό σου. Συνδέσου για να προσθέσεις άτομα και να τα προσκαλέσεις στα έργα σου χωρίς να μοιραστείς σύνδεσμο.
+friends-signedout-title = Προσκάλεσε τους φίλους σου χωρίς σύνδεσμο
 friends-add-title = Προσθήκη φίλου
 friends-add-from-project = Προσθήκη ως φίλου
 friends-status-friend = Φίλοι
@@ -1155,6 +1185,35 @@ occurrence-auto-next = Προστέθηκε αυτόματα από επαναλ
 occurrence-auto-stopped = Προστέθηκε αυτόματα από επαναλαμβανόμενη δαπάνη που έχει πλέον σταματήσει.
 occurrence-manage = Διαχείριση
 estimate-badge = Προς επιβεβαίωση
+planned-badge = Προγραμματισμένο
+catch-up-add = Προσθήκη: { $day }
+evening-reminder-offer = Υπενθύμιση στις { $time };
+evening-reminder-no = Όχι, ευχαριστώ
+evening-reminder-yes = Ναι
+evening-reminder-title = Βραδινή υπενθύμιση
+evening-reminder-time = Ώρα υπενθύμισης
+evening-reminder-text = Κάποιο έξοδο σήμερα;
+category-parts-title = Πολλές κατηγορίες
+category-parts-single = Μόνο μία
+category-parts-add = Κατηγορία
+category-parts-too-much = Οι κατηγορίες φτάνουν ή ξεπερνούν το συνολικό ποσό.
+category-parts-row = { $category } · { $count } κατηγορίες
+wallets-title = Κάρτες και λογαριασμοί
+wallets-unspecified = Δεν ορίστηκε
+wallets-groups = Ομάδες
+wallets-error-too-many = Έως οκτώ: αρχειοθέτησε πρώτα ένα.
+wallet-sheet-title = Κάρτα ή λογαριασμός
+wallet-deferred = Αναβαλλόμενη χρέωση
+wallet-debit-day = Χρέωση στις
+wallet-debit-on = Χρέωση στις { $day } { $month }
+wallet-paid-with = Πληρώθηκε με
+wallet-archive = Αρχειοθέτηση
+wallets-offline = Η διαχείριση καρτών και λογαριασμών γίνεται μόνο online. Συνδέσου ξανά και δοκίμασε πάλι.
+wallets-error-name = Δώσε ένα όνομα.
+wallets-error-missing = Αυτό άλλαξε στο μεταξύ. Κλείσε και δοκίμασε ξανά.
+history-wallet-added = Προστέθηκε κάρτα ή λογαριασμός: { $name }
+history-wallet-edited = Επεξεργάστηκε κάρτα ή λογαριασμός: { $name }
+history-wallet-archived = Αρχειοθετήθηκε κάρτα ή λογαριασμός: { $name }
 expense-pending = Σε αναμονή
 estimate-title = Ποσό προς επιβεβαίωση.
 estimate-body = Προστέθηκε με το προηγούμενο ποσό. Βάλε το πραγματικό όταν το μάθεις.
@@ -1267,6 +1326,7 @@ reset-submit-request = Επαναφορά του λογαριασμού μου
 reset-requested = Έγινε. Ο νέος κωδικός λειτουργεί από { $when }. Μέχρι τότε ο τρέχων λειτουργεί και μπορεί να το ακυρώσει.
 reset-pending-already = Μια επαναφορά εκκρεμεί ήδη έως { $when }. Ένα νέο αίτημα ξεκινά ξανά τις 72 ώρες.
 recovered-done = Ο λογαριασμός σου επέστρεψε. Οι άλλες συσκευές αποσυνδέθηκαν.
+session-ended = Η σύνδεσή σου έληξε. Συνδέσου ξανά: τα έργα σου είναι ακόμα εδώ.
 login-reset-undoable = Αυτός ο κωδικός αντικαταστάθηκε από επαναφορά τις τελευταίες 30 ημέρες. Αν δεν τη ζήτησες, αναίρεσέ τη: ο λογαριασμός επιστρέφει όπως ήταν.
 login-undo-reset = Αναίρεση επαναφοράς
 reset-undone = Η επαναφορά αναιρέθηκε. Ο λογαριασμός σου είναι όπως πριν.
@@ -1340,6 +1400,11 @@ store-retry = Δοκίμασε ξανά
 store-reset = Επαναφορά αυτού του τηλεφώνου
 store-reset-warning = Τα έργα που δεν είναι αποθηκευμένα σε λογαριασμό θα χαθούν οριστικά.
 store-reset-confirm = Επαναφορά και απώλειά τους
+store-memory-title = Αυτό το τηλέφωνο δεν μπορεί να προστατεύσει τα δεδομένα σου
+store-memory-body = Το Counted δεν αποθηκεύει τίποτα σε αυτό. Συνδέσου κάθε φορά που ανοίγεις την εφαρμογή και θα βρεις τα έργα σου.
+set-aside-title = Βρέθηκαν έργα που έλειπαν: { $count }
+set-aside-delete-title = Διαγραφή αυτών των έργων;
+set-aside-delete-message = Αυτή η συσκευή θα τα χάσει οριστικά.
 project-rotated-open-link = Άνοιγμα συνδέσμου
 rotation-remove-title = Αφαίρεση από το έργο: { $name };
 rotation-rotate-title = Αλλαγή κλειδιού του έργου;
@@ -1400,15 +1465,12 @@ manifest-key-change = Το κλειδί αλλάζει
 manifest-member-check = Αναμονή για ένα μέλος
 history-key-changed = Το κλειδί του έργου άλλαξε
 history-member-removed = { $name } δεν συμμετέχει πια στο έργο
+history-claim-converted = Ενημερώθηκε η σύνδεση με λογαριασμό: { $name }
 project-rotated-row-hint = Το κλειδί άλλαξε. Ζήτα τον νέο σύνδεσμο.
 
 ## Settings and Friends redesign (docs/plans/friends-settings-redesign.md)
 settings-group-sharing = Κοινή χρήση
 settings-group-help = Βοήθεια και πληροφορίες
-settings-friends-changed = { $count ->
-    [one] 1 κωδικός άλλαξε
-   *[other] { $count } κωδικοί άλλαξαν
-}
 settings-recovery-key-created = Δημιουργήθηκε
 settings-recovery-key-missing = Προς δημιουργία
 settings-recovery-key-replacing = Αντικατάσταση σε αναμονή
@@ -1420,7 +1482,6 @@ account-delete-hint = Άμεσα και οριστικά.
 settings-open-source = Ανοιχτός κώδικας, AGPL-3.0
 settings-upsell-short = Χωρίς λογαριασμό, τα έργα σου μένουν σε αυτή τη συσκευή. Με λογαριασμό σε ακολουθούν παντού, κρυπτογραφημένα.
 settings-locked-group = Με λογαριασμό
-settings-locked-friends-short = Πρόσκληση χωρίς σύνδεσμο
 settings-locked-payment-short = Το βλέπουν όσοι σου χρωστούν
 payment-methods-title = Μέθοδοι πληρωμής
 payment-methods-row-hint = Κοινές με τους φίλους σου
@@ -1437,7 +1498,7 @@ payment-method-masked = { $kind } που λήγει σε { $last }
 friends-to-check = Προς έλεγχο
 friends-code-changed-row = Ο κωδικός του άλλαξε
 friends-own-code = Ο κωδικός ασφαλείας σου
-friends-own-code-hint = Οι φίλοι σου βλέπουν αυτόν τον κωδικό δίπλα στη διεύθυνσή σου. Αν ταιριάζει με τον δικό τους, προσκαλούν εσένα και κανέναν άλλον.
+friends-own-code-hint = Οι φίλοι σου βλέπουν αυτόν τον κωδικό όταν ανοίγουν τη σελίδα σου. Αν είναι ο ίδιος και σε εκείνους, προσκαλούν πράγματι εσένα.
 friends-received = Ληφθέντα
 friends-received-on = Λήφθηκε στις { $date }
 friends-pending = Σε αναμονή
@@ -1446,6 +1507,17 @@ friends-accept-label = Αποδοχή του αιτήματος από { $email 
 friends-decline-label = Απόρριψη του αιτήματος από { $email }
 friends-send = Αποστολή
 friends-sent-hint = Δεν έχει λογαριασμό ακόμα; Ενημέρωσέ το: το μήνυμα το προσκαλεί να εγγραφεί με αυτή τη διεύθυνση.
+friends-add-shares = Αυτό το άτομο θα δει το όνομα και τη διεύθυνσή σου: { $name }, { $email }
+friends-shared-projects = Κοινά έργα
+friends-shared-count = { $count ->
+    [one] { $count } κοινό έργο
+   *[other] { $count } κοινά έργα
+}
+friends-shared-all = Εμφάνιση όλων
+friends-name-pending = Χωρίς όνομα ακόμα
+settings-name-title = Το όνομά σου
+name-shared-hint = Οι φίλοι σου βλέπουν αυτό το όνομα
+name-not-shown = Αυτό το όνομα δεν μπορεί να εμφανιστεί. Άλλαξέ το.
 friends-mail-checkbox = Στείλε και πρόσκληση με email
 friends-mail-helper = Το email δεν είναι κρυπτογραφημένο από άκρο σε άκρο και θα το επεξεργαστεί ο πάροχός μας. Η διεύθυνσή σου θα εμφανίζεται στο email που στέλνεται.
 friends-mail-learn-more = Μάθε περισσότερα
@@ -1466,6 +1538,16 @@ friends-key-changed-hint-short = Ελέγξτε αυτόν τον κωδικό �
 friends-kem-changed-title = Το κλειδί του αντικαταστάθηκε
 friends-kem-changed-body = Το μετακβαντικό μέρος του κλειδιού του άλλαξε, αλλά όχι ο κωδικός του. Η ασφάλιση ενός λογαριασμού αλλάζει και τα δύο, οπότε ίσως κάποιος αντικατέστησε αυτό το κλειδί. Οι προσκλήσεις μαζί του παραμένουν μπλοκαρισμένες.
 friends-kem-changed-hint = Μπορείς να τον αφαιρέσεις και μετά να στείλεις νέο αίτημα: το κλειδί του θα καρφιτσωθεί ξανά.
+friends-key-unsigned-body = Τα κλειδιά του δεν ταιριάζουν με τον κωδικό του. Οι προσκλήσεις μαζί του παραμένουν μπλοκαρισμένες.
+friends-compare-again = Σύγκρινε ξανά
+friends-verified = Επαληθευμένο
+friends-verified-hint = Κάθε αλλαγή κλειδιού θα σου ζητήσει να συγκρίνεις ξανά.
+friends-qr = Κωδικός QR
+friends-qr-scan = Σάρωσε το QR του
+friends-qr-match = Οι κωδικοί ταιριάζουν
+friends-qr-mark = Επισήμανση ως επαληθευμένο
+friends-qr-mismatch = Οι κωδικοί διαφέρουν
+friends-qr-none = Δεν βρέθηκε κωδικός
 friends-pending-sheet = Το αίτημα στάλθηκε, σε αναμονή.
 friends-withdraw-row = Ακύρωση του αιτήματος
 friends-empty-title = Δεν έχεις φίλους ακόμα
@@ -1474,8 +1556,6 @@ friends-requests-empty-title = Κανένα αίτημα
 friends-requests-empty-body = Τα αιτήματα που λαμβάνεις και στέλνεις εμφανίζονται εδώ.
 friends-code-hidden = Ο κωδικός σου είναι κρυφός.
 friends-code-hidden-body = Ένα κλειδί που στάλθηκε για τον λογαριασμό σου δεν ταιριάζει με αυτή τη συσκευή. Οι προσκλήσεις είναι απενεργοποιημένες εδώ.
-notifications-manage-friends = Διαχείριση των φίλων μου
-notifications-friend-request-on = Αίτημα φιλίας · { $date }
 
 ### Link preview
 
@@ -1707,7 +1787,9 @@ onboarding-track = Παρακολουθώ τα έξοδά μου
 personal-signedout-title = Τα έξοδά σου, μόνο για σένα
 personal-signedout-line = Σε δωρεάν, κρυπτογραφημένο λογαριασμό.
 personal-signedout-login = Έχω ήδη λογαριασμό
-projects-create-personal = Δημιουργία του προσωπικού μου έργου
+me-sign-in-title = Συνδέσου ξανά
+me-sign-in-line = Για να ανοίξεις τα έξοδά σου σε αυτή τη συσκευή.
+me-restart = Ξεκίνα από την αρχή
 add-project-currency-fixed = Ορίζεται κατά τη δημιουργία.
 add-project-next = Επόμενο
 add-project-people-title = Συμμετέχοντες
@@ -1822,3 +1904,73 @@ santa-nav-help = Βοήθεια
 santa-open-app = Άνοιγμα εφαρμογής
 santa-copied-mark = Αντιγράφηκε
 santa-copy-short = Αντιγραφή
+widget-pick = Επίλεξε έργο
+widget-pick-action = Επιλογή
+widget-gone = Το έργο δεν είναι διαθέσιμο
+widget-new-month = Νέος μήνας
+widget-open = Άνοιγμα
+widget-sheet-title = Widget
+widget-hide-amounts = Απόκρυψη ποσών
+widget-amounts-hidden = Ποσά κρυμμένα
+widget-you = Εσύ
+widget-pays-next = πληρώνει
+widget-more =
+    { $count ->
+        [one] +{ $count } ακόμη
+       *[other] +{ $count } ακόμη
+    }
+widget-owes-you = { $name } σου χρωστάει
+widget-you-owe = Χρωστάς: { $name }
+widget-list-empty = Δεν υπάρχουν έργα
+widget-label-balance = Υπόλοιπο έργου
+widget-label-list = Τα έργα μου
+app-fault-title = Το Counted σταμάτησε να αποκρίνεται
+app-fault-reload = Επαναφόρτωση
+boot-old-title = Αυτό το πρόγραμμα περιήγησης είναι πολύ παλιό για το Counted
+boot-old-continue = Συνέχεια ούτως ή άλλως
+engine-old-title = Ενημέρωσε το Android System WebView για να χρησιμοποιήσεις το Counted
+error-certificate = Δεν είναι δυνατή η ασφαλής σύνδεση. Έλεγξε την ημερομηνία και την ώρα του τηλεφώνου ή δοκίμασε άλλο δίκτυο.
+undo = Αναίρεση
+category-group-with = Ομαδοποίηση με…
+category-group-title = Ομαδοποίηση «{ $name }»
+category-group-confirm = Ομαδοποίηση
+category-group-joined = Το «{ $name }» μετράει μαζί με το «{ $parent }»
+category-group-count =
+    { $count ->
+        [one] { $count } κατηγορία
+       *[other] { $count } κατηγορίες
+    }
+category-group-head = κύρια
+category-group-about = Σχετικά με την ομαδοποίηση
+category-group-about-body = Οι κατηγορίες ομαδοποιούνται μόνο στα στατιστικά. Τα έργα κρατούν τα ονόματά τους.
+category-group-separate = Διαχωρισμός
+category-group-separate-name = Διαχωρισμός «{ $name }»
+category-group-separate-all = Διαχωρισμός όλων
+category-group-separated = Το «{ $name }» διαχωρίστηκε
+category-group-separated-all =
+    { $count ->
+        [one] { $count } κατηγορία διαχωρίστηκε
+       *[other] { $count } κατηγορίες διαχωρίστηκαν
+    }
+category-group-counted = μετράει μαζί με «{ $name }»
+category-group-counted-title = Στα Όλα τα έργα, μετράει μαζί με
+category-group-only-you = Το βλέπεις μόνο εσύ
+charts-own-projects =
+    { $count ->
+        [one] { $count } έργο
+       *[other] { $count } έργα
+    }
+bulk-select = Επιλογή
+bulk-selected =
+    { $count ->
+        [one] { $count } επιλεγμένη
+       *[other] { $count } επιλεγμένες
+    }
+bulk-all = Όλες
+bulk-none = Καμία
+bulk-category-title = Κατηγορία · { $count }
+bulk-category-done =
+    { $count ->
+        [one] { $count } δαπάνη · { $category }
+       *[other] { $count } δαπάνες · { $category }
+    }

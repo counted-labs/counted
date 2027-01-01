@@ -97,7 +97,7 @@ pub fn CategoryShareCard(rows: Vec<CategoryShare>, currency: String) -> Element 
                                     span { class: "truncate", dir: "auto", {row.category.label()} }
                                 }
                                 span { class: "h-2 rounded-full bg-base-300 relative", style: "width: {track:.1}%;",
-                                    span { class: "absolute inset-y-0 left-0 rounded-full", style: "width: {fill:.1}%; background: {color};" }
+                                    span { class: "bar-grow absolute inset-y-0 left-0 rounded-full", style: "width: {fill:.1}%; background: {color};" }
                                 }
                                 span { class: "text-right whitespace-nowrap tabular-nums",
                                     span { aria_hidden: "true",
@@ -125,6 +125,33 @@ fn short_date(date: &str) -> String {
         .unwrap_or_else(|| date.to_string())
 }
 
+/// The expenses behind a figure, three of them until asked for all.
+#[component]
+pub fn ExpenseLines(expenses: Vec<DecryptedExpense>, mut expanded: Signal<bool>, currency: String, gain_rule: GainRule) -> Element {
+    let shown = if expanded() { expenses.len() } else { DRILL_PREVIEW };
+    rsx! {
+        for e in expenses.iter().take(shown) {
+            div { class: "grid grid-cols-[3.25rem_1fr_auto] gap-2 text-xs",
+                span { class: "text-base-content/70 tabular-nums", {short_date(&e.date)} }
+                Link {
+                    class: "min-w-0 truncate link link-hover",
+                    to: Route::PaymentPage { project_id: e.project_id, expense_id: e.id.legacy_row().unwrap_or_default() },
+                    "{e.name}"
+                }
+                span { class: "tabular-nums", {money(spent(e, &gain_rule), &currency)} }
+            }
+        }
+        if expenses.len() > DRILL_PREVIEW {
+            button {
+                r#type: "button",
+                class: "self-start text-xs font-semibold text-primary",
+                onclick: move |_| expanded.set(!expanded()),
+                if expanded() { {tid!("charts-show-less")} } else { {tid!("charts-show-all", count: expenses.len() as i64)} }
+            }
+        }
+    }
+}
+
 #[component]
 pub fn CategoryBreakdownCard(
     slices: Vec<(ShownCategory, f64)>,
@@ -150,7 +177,6 @@ pub fn CategoryBreakdownCard(
         .collect();
     let chosen = selected().filter(|c| slices.iter().any(|(s, _)| s == c));
     let drill = chosen.as_ref().map(|c| expenses_in_category(&expenses, c, &slices, &lens, &gain_rule)).unwrap_or_default();
-    let shown = if expanded() { drill.len() } else { drill.len().min(DRILL_PREVIEW) };
     let mut toggle = move |category: ShownCategory| {
         expanded.set(false);
         let same = selected.peek().as_ref() == Some(&category);
@@ -217,25 +243,7 @@ pub fn CategoryBreakdownCard(
                         bdi { {category.label()} }
                         {format!(" · {}", tid!("charts-expense-count", count: drill.len() as i64))}
                     }
-                    for e in drill.iter().take(shown) {
-                        div { class: "grid grid-cols-[3.25rem_1fr_auto] gap-2 text-xs",
-                            span { class: "text-base-content/70 tabular-nums", {short_date(&e.date)} }
-                            Link {
-                                class: "min-w-0 truncate link link-hover",
-                                to: Route::PaymentPage { project_id: e.project_id, expense_id: e.id.legacy_row().unwrap_or_default() },
-                                "{e.name}"
-                            }
-                            span { class: "tabular-nums", {money(spent(e, &gain_rule), &currency)} }
-                        }
-                    }
-                    if drill.len() > DRILL_PREVIEW {
-                        button {
-                            r#type: "button",
-                            class: "self-start text-xs font-semibold text-primary",
-                            onclick: move |_| expanded.set(!expanded()),
-                            if expanded() { {tid!("charts-show-less")} } else { {tid!("charts-show-all", count: drill.len() as i64)} }
-                        }
-                    }
+                    ExpenseLines { expenses: drill, expanded, currency: currency.clone(), gain_rule: gain_rule.clone() }
                 }
             }
         }
@@ -278,9 +286,47 @@ pub fn SpendOverTimeCard(
     }
 }
 
+/// How many of the user's own categories show before "Show all".
+pub const OWN_PREVIEW: usize = 5;
+
+#[component]
+pub fn ShowAll(mut all: Signal<bool>, count: usize) -> Element {
+    rsx! {
+        button {
+            r#type: "button",
+            class: "self-start min-h-11 px-1 text-xs font-semibold text-primary",
+            aria_expanded: all(),
+            onclick: move |_| all.toggle(),
+            if all() { {tid!("charts-show-less")} } else { {tid!("charts-show-all", count: count as i64)} }
+        }
+    }
+}
+
+#[component]
+fn CategoryChips(categories: Vec<ShownCategory>, selected: ShownCategory, on_select: EventHandler<ShownCategory>) -> Element {
+    rsx! {
+        div { class: "flex flex-wrap gap-1",
+            for category in categories {
+                button {
+                    r#type: "button",
+                    aria_pressed: category == selected,
+                    class: if category == selected { "flex items-center gap-1.5 text-xs font-semibold rounded-field bg-base-200 px-2 py-1" } else { "flex items-center gap-1.5 text-xs text-base-content/70 rounded-field px-2 py-1 hover:bg-base-200" },
+                    onclick: {
+                        let category = category.clone();
+                        move |_| on_select.call(category.clone())
+                    },
+                    Swatch { color: category.color() }
+                    span { dir: "auto", {category.label()} }
+                }
+            }
+        }
+    }
+}
+
 #[component]
 pub fn CategoryOverTimeCard(
     categories: Vec<ShownCategory>,
+    own: Vec<ShownCategory>,
     selected: ShownCategory,
     on_select: EventHandler<ShownCategory>,
     columns: Vec<Column>,
@@ -289,6 +335,8 @@ pub fn CategoryOverTimeCard(
     currency: String,
     range: String,
 ) -> Element {
+    let all = use_signal(|| false);
+    let own_shown: Vec<ShownCategory> = own.iter().enumerate().filter(|(i, c)| all() || *i < OWN_PREVIEW || **c == selected).map(|(_, c)| c.clone()).collect();
     let label = selected.label();
     let title = match bucket {
         Bucket::Day => tid!("charts-cat-title-day", category: label),
@@ -297,19 +345,12 @@ pub fn CategoryOverTimeCard(
     };
     rsx! {
         ChartCard { title: title.clone(), description: tid!("charts-cat-desc"),
-            div { class: "flex flex-wrap gap-1",
-                for category in categories {
-                    button {
-                        r#type: "button",
-                        aria_pressed: category == selected,
-                        class: if category == selected { "flex items-center gap-1.5 text-xs font-semibold rounded-field bg-base-200 px-2 py-1" } else { "flex items-center gap-1.5 text-xs text-base-content/70 rounded-field px-2 py-1 hover:bg-base-200" },
-                        onclick: {
-                            let category = category.clone();
-                            move |_| on_select.call(category.clone())
-                        },
-                        Swatch { color: category.color() }
-                        span { dir: "auto", {category.label()} }
-                    }
+            CategoryChips { categories, selected: selected.clone(), on_select }
+            if !own.is_empty() {
+                h3 { class: "text-xs font-semibold", {tid!("categories-yours")} }
+                CategoryChips { categories: own_shown, selected: selected.clone(), on_select }
+                if own.len() > OWN_PREVIEW {
+                    ShowAll { all, count: own.len() }
                 }
             }
             ColumnChart {
@@ -394,8 +435,8 @@ pub fn PaidVsShareCard(people: Vec<PersonView>, currency: String) -> Element {
                                             {format!("{} · {}", money(p.paid, &currency), money(p.share, &currency))}
                                         }
                                     }
-                                    span { class: "h-1.5 rounded-r-[3px] bg-primary", style: "width: {p.paid.max(0.0) / max * 100.0:.1}%;" }
-                                    span { class: "h-1.5 rounded-r-[3px] bg-base-content/30", style: "width: {p.share.max(0.0) / max * 100.0:.1}%;" }
+                                    span { class: "bar-grow h-1.5 rounded-r-[3px] bg-primary", style: "width: {p.paid.max(0.0) / max * 100.0:.1}%;" }
+                                    span { class: "bar-grow h-1.5 rounded-r-[3px] bg-base-content/30", style: "width: {p.share.max(0.0) / max * 100.0:.1}%;" }
                                 }
                                 span { class: "text-right text-xs leading-tight whitespace-nowrap",
                                     b { class: if net.round() >= 0.0 { "block text-sm text-owed tabular-nums" } else { "block text-sm text-owe tabular-nums" },
@@ -449,7 +490,7 @@ pub fn ProjectTotalsCard(groups: Vec<CurrencyTotals>) -> Element {
                                 div { class: "grid grid-cols-[6.5rem_1fr] items-center gap-2 text-[0.6875rem]",
                                     span { class: "truncate font-medium", "{name}" }
                                     span { class: "flex items-center gap-1.5 min-w-0",
-                                        span { class: "h-4 rounded-r bg-primary shrink-0", style: "width: max(2px, {total.max(0.0) / max * 72.0:.1}%);" }
+                                        span { class: "bar-grow h-4 rounded-r bg-primary shrink-0", style: "width: max(2px, {total.max(0.0) / max * 72.0:.1}%);" }
                                         span { class: "tabular-nums whitespace-nowrap text-xs font-bold", {money(*total, &group.currency)} }
                                     }
                                 }

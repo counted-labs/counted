@@ -119,7 +119,7 @@ pub use callout::*;
 pub mod persist;
 pub mod store_seal;
 mod store_locked;
-pub use store_locked::StoreLocked;
+pub use store_locked::{StoreLocked, StoreMemory};
 
 pub mod fx_cache;
 pub use fx_cache::CachedFx;
@@ -139,12 +139,16 @@ pub use local_storage::{
 };
 
 mod haptics;
-pub use haptics::{haptic, set_haptics_player, Haptic, HapticsPlayer};
+pub use haptics::{haptic, set_haptics_player, use_error_haptic, Haptic, HapticsPlayer};
 
 mod app_version;
 pub use app_version::{app_version, set_app_version};
 mod list_row;
-pub use list_row::{ListFooter, ListRow, RowTile};
+pub use list_row::{ListFooter, ListRow, RowTile, LEAD_AND_TEXT};
+mod local_change;
+pub use local_change::{note_local_write, note_saved, saved_lately, SavedRow, SettledMascot, Ticked};
+mod segment_thumb;
+pub use segment_thumb::SegmentThumb;
 mod session_flush;
 pub use session_flush::{flush_session, set_session_flusher, SessionFlusher};
 
@@ -172,6 +176,7 @@ mod navigation_sync;
 pub use navigation_sync::{back_armed, NavigationSync};
 
 mod page_transition;
+pub(crate) use page_transition::{mark_dock_hop, DockHop};
 pub use page_transition::{nav_direction, route_depth, NavDirection, PageTransition};
 
 mod overscroll;
@@ -187,7 +192,7 @@ mod enter_next;
 pub use enter_next::use_enter_advances_focus;
 
 mod deep_link;
-pub use deep_link::{take_invited_email, DeepLinkListener, NativeDeepLinkReader, INVITED_EMAIL, QUICK_ADD};
+pub use deep_link::{take_invited_email, DeepLinkListener, NativeDeepLinkReader, QuickAdd, INVITED_EMAIL, QUICK_ADD};
 #[cfg(any(target_os = "android", target_os = "ios"))]
 pub use deep_link::{deep_link_listener_active, push_deep_link};
 
@@ -195,14 +200,14 @@ mod app_layout;
 pub use app_layout::AppLayout;
 
 mod bottom_dock;
-pub use bottom_dock::BottomDock;
+pub use bottom_dock::{use_open_project, use_personal_tab, use_switch_tab, BottomDock, DockTab, COUNT_BUBBLE};
 
 mod error_utils;
 pub use error_utils::{
-    answered, error_key, hold_retry_ms, is_pinned_hold, refused, CONFIRM_WAITS_MS, error_message, is_claim_proof_error, is_client_outdated_error,
-    is_email_not_verified, is_id_taken_error, is_identity_taken_error, is_invitation_gone_error, is_offline_error, is_participant_gone_error,
+    answered, error_key, hold_retry_ms, is_certificate_error, is_pinned_hold, refused, CONFIRM_WAITS_MS, error_message, is_claim_proof_error, is_client_outdated_error,
+    is_email_not_verified, is_id_taken_error, is_identity_taken_error, is_invitation_gone_error, is_offline_error, is_participant_gone_error, is_server_down,
     is_payment_methods_stale_error, is_preferences_stale_error, is_project_gone_error, is_project_stale_error, is_rate_limited, RATE_LIMIT_RETRY_MS, REQUEST_PACE_MS,
-    is_recurring_stale_error, is_rev_required_error, is_stale_rev_error,
+    is_recurring_stale_error, is_rev_required_error, is_stale_rev_error, is_format_newer_error, refusal_key, refusal_message,
 };
 
 mod membership;
@@ -222,7 +227,7 @@ pub use confirm_modal::{
 };
 
 mod modal_focus;
-pub use modal_focus::use_modal_focus;
+pub use modal_focus::{use_escape_exit, use_modal_focus};
 
 mod route_focus;
 mod row_actions_sheet;
@@ -276,7 +281,7 @@ pub use project_create::{add_project_fresh, resolve_pending, resolve_pending_set
 
 mod app_contexts;
 pub use app_contexts::{
-    use_app_contexts, use_reconnect, AcceptedInvite, AuthResolved, CheckFriend, MeAnswered, MeRetry, Flash, InviteRetry, ProjectKey, UpdateRequired,
+    drop_undos, ended_sessions, use_app_contexts, use_reconnect, AcceptedInvite, AuthResolved, MeAnswered, MeRetry, Flash, FlashKind, InviteRetry, ProjectKey, UpdateRequired,
 };
 
 mod skeletons;
@@ -285,14 +290,22 @@ mod splash;
 pub use splash::{use_client_ready, SplashScreen};
 
 mod update_required;
+mod app_fault;
+pub use in_app_browser::InAppBrowserNotice;
+pub use app_fault::{AppFault, BootFault};
+#[cfg(not(target_arch = "wasm32"))]
+pub use app_fault::OldEngine;
 pub use update_required::{UpdateRequiredScreen, STORE_URL};
 
 pub mod project_token;
+pub mod recent;
+pub mod returned;
 pub mod request_once;
 pub mod save_answer;
 #[cfg(target_arch = "wasm32")]
 pub mod web_dom;
 
+mod in_app_browser;
 mod share_link;
 pub use share_link::{
     copy_js, copy_text, current_origin, fragment_key, invited_email_from_fragment, parse_invite_link, parse_project_link, parse_share_link, parse_verify_email_link,
@@ -313,6 +326,9 @@ mod rev_guard;
 
 #[cfg(test)]
 mod list_keys_tests;
+
+#[cfg(test)]
+mod optional_handler_tests;
 
 #[cfg(test)]
 pub(crate) mod test_dom;
@@ -339,6 +355,8 @@ pub type NativeClipboardReader = std::sync::Arc<dyn Fn() -> ClipboardRead + Send
 
 mod scan;
 pub use scan::{
-    arm_pick_purge, capture_and_scan, purge_picked, scan_error_key, scanner_available, set_native_scan, NativeScan, ScanError,
+    arm_pick_purge, capture_and_scan, capture_photo, purge_picked, scan_error_key, scanner_available, set_native_scan, NativeScan, ScanError,
     ScanFields, ScanSource,
 };
+#[cfg(not(target_arch = "wasm32"))]
+pub use scan::off_thread;

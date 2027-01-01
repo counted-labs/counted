@@ -1,0 +1,7 @@
+• De balk onderaan verandert: Projecten, Privé en Vrienden. Statistieken staan bovenaan Projecten en elk project, instellingen rechtsboven
+• Het maandbudget laat zien hoeveel je per dag kunt uitgeven, wat eraan komt en hoe je per categorie staat
+• Wijzig de categorie van meerdere uitgaven tegelijk
+• Groepeer categorieën in de statistieken
+• Een avondherinnering helpt je je uitgaven bij te houden
+• Je vrienden zien de naam die je kiest
+• Kleine verbeteringen en bugfixes

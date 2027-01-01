@@ -77,6 +77,16 @@ pub fn can_move(expense_type: &ExpenseType) -> bool {
     *expense_type != ExpenseType::Transfer
 }
 
+/// From the personal project to a group, no field this build does not know goes with the expense:
+/// a newer build's may be private (a card, the split by category), and the floor gates native
+/// builds only. The fields it knows there are the entity binding, which the destination redraws.
+pub fn carried_payload(mut payload: ExpensePayload, from_personal: bool, to_personal: bool) -> ExpensePayload {
+    if from_personal && !to_personal {
+        payload.extra.clear();
+    }
+    payload
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Destination {
     pub project_id: Uuid,
@@ -399,6 +409,22 @@ mod tests {
         assert_eq!(draft(None).category_for(&empty), None);
     }
 
+    /// Plan personal-tracker-next.md S1: `w` stands for a field a newer build writes in the personal
+    /// project only.
+    #[test]
+    fn only_a_move_out_of_the_personal_project_into_a_group_drops_the_unknown_fields() {
+        let mut held = ExpensePayload { description: Some("two nights".into()), ..payload(92.0) };
+        held.extra.insert("w".into(), serde_json::json!("card-1"));
+        let moved = |from_personal, to_personal| carried_payload(held.clone(), from_personal, to_personal);
+
+        let to_group = moved(true, false);
+        assert!(to_group.extra.is_empty());
+        assert_eq!(to_group.description.as_deref(), Some("two nights"));
+        for (from_personal, to_personal) in [(true, true), (false, false), (false, true)] {
+            assert_eq!(moved(from_personal, to_personal).extra["w"], "card-1");
+        }
+    }
+
     fn listed() -> Expense {
         Expense { rev: Some(2), eid: Some(Uuid::from_u128(0xe1d)), ..crate::common::test_fixtures::make_expense(&test_key(), 7, "Hotel", 92.0, ExpenseType::Expense, "2026-10-11") }
     }
@@ -406,6 +432,7 @@ mod tests {
     /// `move_delete` itself, `tid!` and all, inside a scope under the i18n provider: under 3.4.0 the
     /// entry b929b072 wrote, a `delete_expense` of the row naming the add, its history sealed under
     /// the source's key; from 3.4.1 the `remove` of the row the source listed, naming the add.
+    #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn a_move_s_delete_is_the_one_3_4_0_wrote_and_from_3_4_1_a_remove_of_the_row_listed() {
         use crate::common::offline_queue::OpKind;

@@ -26,6 +26,21 @@ nav-main = Aðalleiðsögn
 nav-projects = Verkefni
 nav-charts = Tölfræði
 nav-settings = Stillingar
+nav-personal = Eigið
+nav-friends-requests = { $count ->
+    [one] { $count } beiðni
+   *[other] { $count } beiðnir
+}
+nav-friends-codes = { $count ->
+    [one] { $count } kóði til athugunar
+   *[other] { $count } kóðar til athugunar
+}
+settings-waiting = ólokið
+dock-notice-title = Neðsta stikan breytist
+dock-notice-personal = Flipinn Eigið
+dock-notice-friends = Flipinn Vinir
+dock-notice-charts = Efst í Verkefni og í hverju verkefni
+dock-notice-settings = Efst til hægri í Verkefni
 
 ### Connectivity
 
@@ -143,6 +158,7 @@ error-invalid-kdf-salt = Dulkóðunarstillingarnar eru ógildar. Uppfærðu forr
 error-mixed-project-batch = Þessir þátttakendur eru ekki allir í sama verkefni.
 error-invalid-payload = Þessi útgáfa forritsins sendi gögn sem netþjónninn tekur ekki við. Uppfærðu hana og reyndu aftur.
 error-invalid-public-key = Dulkóðunarlykillinn þinn er ógildur. Uppfærðu forritið og reyndu aftur.
+error-display-name-stale = Nafninu þínu var breytt í öðru tæki. Reyndu aftur.
 error-payment-methods-stale = Greiðsluupplýsingunum þínum var breytt í öðru tæki. Endurhlaðu og reyndu aftur.
 
 ### Auth
@@ -329,14 +345,10 @@ projects-add = Bæta við verkefni
 projects-create = Stofna verkefni
 projects-personal-expense = Eigin útgjöld
 personal-expense-banner = Bætt við Mín útgjöld
-personal-create-action = Búa til
 personal-create-signup = Stofna aðgang
-personal-sheet-title = Þitt eigið verkefni
-personal-sheet-intro = Til að skrá það sem þú eyðir einn. Það birtist með hópunum þínum í Tölfræði.
-personal-sheet-point-alone = Einn meðlimur: þú, með nafni aðgangsins. Enginn deilitengill.
-personal-sheet-point-encrypted = Dulkóðað á tækjunum þínum, eins og önnur verkefni.
-personal-sheet-point-stats = Hlutir þínir í hópum bætast við þessi útgjöld í Tölfræði.
 personal-default-name = Mín útgjöld
+personal-start-line = Dulkóðuð í tækjunum þínum.
+personal-start-action = Stofna Mín útgjöld
 my-spending-prev-month = Fyrri mánuður
 my-spending-next-month = Næsti mánuður
 my-spending-spent = Þú eyddir
@@ -359,17 +371,29 @@ counted-groups-converted = { $from }, umreiknað í { $to }
 counted-groups-encrypted = Þetta val er dulkóðað með reikningnum þínum og fylgir tækjunum þínum.
 counted-groups-empty = Enginn hópur á þessu tæki enn.
 counted-save-failed = Ekki tókst að vista þetta val. Reyndu aftur.
-tab-budget = Fjárhagsáætlun
-budget-title = Fjárhagsáætlanir
-budget-manage = Stjórna
 budget-left = { $amount } eftir
 budget-over = Farið yfir um { $amount }
 budget-empty = Engin fjárhagsáætlun
-budget-empty-hint = Settu þak á hvern flokk. Hlutir þínir í hópum telja líka.
 budget-define = Setja fjárhagsáætlun
-budget-sheet-title = Mánaðarlegar áætlanir
-budget-sheet-intro = Á þinn hlut: persónuleg og hópar. Skildu eftir autt til að fylgjast ekki með flokki.
+budget-sheet-title = Fjárhagsáætlun
 budget-average = Meðaltal síðustu 3 mánaða: { $amount }
+budget-month = Mánaðaráætlun
+budget-per-day = um { $amount } á dag
+budget-month-start = Mánuðurinn hefst þann
+off-budget = Utan fjárhagsáætlunar
+off-budget-undo = Aftur í fjárhagsáætlun
+budget-rollover = Flytja afganginn yfir á næsta mánuð
+carry-spent = { $amount } talið
+month-day = { $day }. { $month }
+budget-upcoming = Framundan
+budget-by-category = Eftir flokkum
+budget-ceilings =
+    { $count ->
+        [0] Ekkert þak
+        [one] { $count } þak
+       *[other] { $count } þök
+    }
+my-spending-groups-read = Hópar taldir með: { $read } af { $total }
 budget-for = Áætlun { $category }
 budget-alert = Láttu mig vita við 80 %
 budget-alert-hint = Reiknað á þessu tæki
@@ -377,6 +401,8 @@ budget-invalid = Ógild upphæð fyrir { $category }.
 budget-offline = Áætlanir vistast aðeins á netinu. Tengstu aftur og reyndu aftur.
 budget-alert-near = { $category }: { $percent } % af áætlun mánaðarins
 budget-alert-over = { $category }: farið yfir áætlun mánaðarins
+budget-total-near = { $percent } % af áætlun mánaðarins
+budget-total-over = Farið yfir áætlun mánaðarins
 my-spending-search-summary =
     { $count ->
         [one] { $count } niðurstaða
@@ -613,6 +639,7 @@ expense-sent-by = sent af
 
 expense-name-required = Heiti er nauðsynlegt.
 expense-amount-not-positive = Upphæðin verður að vera hærri en 0.
+expense-amount-unclear = Óskýr upphæð. Athugaðu þá rauðu.
 expense-no-payer = Veldu að minnsta kosti einn greiðanda.
 expense-no-debtor = Veldu að minnsta kosti einn sem skuldar.
 expense-invalid-date = Þessi dagsetning er ekki gild.
@@ -700,6 +727,7 @@ history-description-changed = Lýsing: „{ $from }“ → „{ $to }“
 
 field-amount = Upphæð
 expense-name-placeholder = Veitingastaður, matvörur…
+name-suggestions = Tillögur
 expense-actions = Aðgerðir útgjalda
 expense-your-share = Þinn hluti
 expense-your-share-value = Þinn hluti: { $amount } { $currency }
@@ -733,6 +761,8 @@ export = Flytja út
 export-json = Flytja út JSON
 export-csv = Flytja út CSV
 share-link = Deila
+copy-link = Afrita tengil
+in-app-browser = Haltu áfram í vafranum þínum: þetta forrit gæti týnt verkefninu.
 copy-link-failed = Tókst ekki að afrita tengilinn
 open-in-app = Opna í forritinu
 not-found-title = Síða fannst ekki
@@ -980,7 +1010,7 @@ notifications-empty = Ekkert nýtt
 notifications-reminder = Þú skuldar { $amount } í { $project }
 
 friends-title = Vinir
-friends-anonymous-body = Vinir eru geymdir með aðganginum þínum. Skráðu þig inn til að bæta við fólki og bjóða því í verkefnin þín án þess að deila tengli.
+friends-signedout-title = Bjóddu vinum þínum án tengils
 friends-add-title = Bæta við vini
 friends-add-from-project = Bæta við sem vini
 friends-status-friend = Vinir
@@ -1155,6 +1185,35 @@ occurrence-auto-next = Bætt við sjálfkrafa af endurteknum kostnaði. Næst { 
 occurrence-auto-stopped = Bætt við sjálfkrafa af endurteknum kostnaði sem hefur síðan verið stöðvaður.
 occurrence-manage = Stjórna
 estimate-badge = Á eftir að staðfesta
+planned-badge = Áætlað
+catch-up-add = Bæta við á { $day }
+evening-reminder-offer = Áminning kl. { $time }?
+evening-reminder-no = Nei takk
+evening-reminder-yes = Já
+evening-reminder-title = Kvöldáminning
+evening-reminder-time = Tími áminningar
+evening-reminder-text = Einhver útgjöld í dag?
+category-parts-title = Fleiri flokkar
+category-parts-single = Bara einn
+category-parts-add = Flokkur
+category-parts-too-much = Flokkarnir ná samtals allri upphæðinni eða meira.
+category-parts-row = { $category } · { $count } flokkar
+wallets-title = Kort og reikningar
+wallets-unspecified = Ekki tilgreint
+wallets-groups = Hópar
+wallets-error-too-many = Átta að hámarki: settu eitt í geymslu fyrst.
+wallet-sheet-title = Kort eða reikningur
+wallet-deferred = Mánaðaruppgjör
+wallet-debit-day = Skuldfært þann
+wallet-debit-on = Skuldfært þann { $day }. { $month }
+wallet-paid-with = Greitt með
+wallet-archive = Setja í geymslu
+wallets-offline = Aðeins er hægt að sýsla með kort og reikninga á netinu. Tengstu aftur og reyndu aftur.
+wallets-error-name = Gefðu því heiti.
+wallets-error-missing = Þessu var breytt á meðan. Lokaðu og reyndu aftur.
+history-wallet-added = Korti eða reikningi bætt við: { $name }
+history-wallet-edited = Korti eða reikningi breytt: { $name }
+history-wallet-archived = Kort eða reikningur sett í geymslu: { $name }
 expense-pending = Í bið
 estimate-title = Upphæð á eftir að staðfesta.
 estimate-body = Bætt við með fyrri upphæð. Sláðu inn rétta upphæð þegar hún liggur fyrir.
@@ -1267,6 +1326,7 @@ reset-submit-request = Endurstilla reikninginn minn
 reset-requested = Búið. Nýja lykilorðið virkar frá { $when }. Þangað til virkar núverandi lykilorð og getur hætt við.
 reset-pending-already = Endurstilling bíður nú þegar til { $when }. Ný beiðni byrjar 72 klukkustundirnar upp á nýtt.
 recovered-done = Reikningurinn þinn er kominn aftur. Önnur tæki voru skráð út.
+session-ended = Innskráningin rann út. Skráðu þig aftur inn: verkefnin þín eru enn hér.
 login-reset-undoable = Þessu lykilorði var skipt út með endurstillingu síðustu 30 daga. Ef þú baðst ekki um það skaltu afturkalla það: reikningurinn kemur aftur eins og hann var.
 login-undo-reset = Afturkalla endurstillingu
 reset-undone = Endurstillingin hefur verið afturkölluð. Reikningurinn er eins og áður.
@@ -1340,6 +1400,11 @@ store-retry = Reyna aftur
 store-reset = Endurstilla þennan síma
 store-reset-warning = Verkefni sem eru ekki vistuð á reikningi glatast fyrir fullt og allt.
 store-reset-confirm = Endurstilla og glata þeim
+store-memory-title = Þessi sími getur ekki varið gögnin þín
+store-memory-body = Counted vistar ekkert á honum. Skráðu þig inn í hvert sinn sem þú opnar appið og verkefnin þín eru þar.
+set-aside-title = Verkefni sem vantaði fundust: { $count }
+set-aside-delete-title = Eyða þessum verkefnum?
+set-aside-delete-message = Þetta tæki glatar þeim fyrir fullt og allt.
 project-rotated-open-link = Opna tengil
 rotation-remove-title = Fjarlægja { $name } úr verkefninu?
 rotation-rotate-title = Breyta lykli verkefnisins?
@@ -1399,15 +1464,12 @@ manifest-key-change = Lykli er skipt
 manifest-member-check = Beðið eftir meðlimi
 history-key-changed = Lykli verkefnisins breytt
 history-member-removed = { $name } er ekki lengur hluti af verkefninu
+history-claim-converted = Tenging við aðgang uppfærð: { $name }
 project-rotated-row-hint = Lyklinum var breytt. Biddu um nýja tengilinn.
 
 ## Settings and Friends redesign (docs/plans/friends-settings-redesign.md)
 settings-group-sharing = Deiling
 settings-group-help = Hjálp og upplýsingar
-settings-friends-changed = { $count ->
-    [one] { $count } kóði breyttist
-   *[other] { $count } kóðar breyttust
-}
 settings-recovery-key-created = Búinn til
 settings-recovery-key-missing = Á eftir að búa til
 settings-recovery-key-replacing = Skipti í bið
@@ -1419,7 +1481,6 @@ account-delete-hint = Tafarlaust og varanlegt.
 settings-open-source = Opinn hugbúnaður, AGPL-3.0
 settings-upsell-short = Án aðgangs eru verkefnin þín á þessu tæki. Með aðgangi fylgja þau þér hvert sem er, dulkóðuð.
 settings-locked-group = Með aðgangi
-settings-locked-friends-short = Bjóddu án tengils
 settings-locked-payment-short = Sýnilegt þeim sem skulda þér
 payment-methods-title = Greiðslumátar
 payment-methods-row-hint = Deilt með vinum þínum
@@ -1436,7 +1497,7 @@ payment-method-masked = { $kind } sem endar á { $last }
 friends-to-check = Til athugunar
 friends-code-changed-row = Kóði hans breyttist
 friends-own-code = Öryggiskóðinn þinn
-friends-own-code-hint = Vinir þínir sjá þennan kóða við hlið netfangsins þíns. Ef hann passar við þeirra eru þeir að bjóða þér og engum öðrum.
+friends-own-code-hint = Vinir þínir sjá þennan kóða þegar þeir opna síðuna þína. Ef hann er eins hjá þeim eru þeir í raun að bjóða þér.
 friends-received = Mótteknar
 friends-received-on = Móttekin { $date }
 friends-pending = Í bið
@@ -1445,6 +1506,17 @@ friends-accept-label = Samþykkja beiðni frá { $email }
 friends-decline-label = Hafna beiðni frá { $email }
 friends-send = Senda
 friends-sent-hint = Enginn aðgangur enn? Láttu vita: skilaboðin bjóða viðkomandi að skrá sig með þessu netfangi.
+friends-add-shares = Þessi manneskja sér nafnið þitt og netfangið: { $name }, { $email }
+friends-shared-projects = Sameiginleg verkefni
+friends-shared-count = { $count ->
+    [one] { $count } sameiginlegt verkefni
+   *[other] { $count } sameiginleg verkefni
+}
+friends-shared-all = Sýna allt
+friends-name-pending = Ekkert nafn enn
+settings-name-title = Nafnið þitt
+name-shared-hint = Vinir þínir sjá þetta nafn
+name-not-shown = Ekki er hægt að sýna þetta nafn. Breyttu því.
 friends-mail-checkbox = Senda líka boð í tölvupósti
 friends-mail-helper = Tölvupósturinn er ekki dulkóðaður frá enda til enda og þjónustuaðili okkar vinnur úr honum. Netfangið þitt birtist í tölvupóstinum sem er sendur.
 friends-mail-learn-more = Nánar
@@ -1465,6 +1537,16 @@ friends-key-changed-hint-short = Athugið þennan kóða saman, utan þessa forr
 friends-kem-changed-title = Skipt var um lykil hans
 friends-kem-changed-body = Skammtaþolni hluti lykils hans breyttist, en ekki kóðinn. Að tryggja aðgang breytir hvoru tveggja, svo einhver gæti hafa skipt út þessum lykli. Boð með honum eru áfram læst.
 friends-kem-changed-hint = Þú getur fjarlægt hann og sent svo nýja beiðni: lykill hans verður festur aftur.
+friends-key-unsigned-body = Lyklar hans passa ekki við kóðann hans. Boð með honum eru áfram læst.
+friends-compare-again = Berðu saman aftur
+friends-verified = Staðfest
+friends-verified-hint = Hver lyklabreyting biður þig að bera saman aftur.
+friends-qr = QR-kóði
+friends-qr-scan = Skanna QR þeirra
+friends-qr-match = Kóðarnir passa
+friends-qr-mark = Merkja staðfest
+friends-qr-mismatch = Kóðarnir eru ólíkir
+friends-qr-none = Enginn kóði fannst
 friends-pending-sheet = Beiðni send, í bið.
 friends-withdraw-row = Hætta við beiðnina
 friends-empty-title = Engir vinir enn
@@ -1473,8 +1555,6 @@ friends-requests-empty-title = Engar beiðnir
 friends-requests-empty-body = Beiðnir sem þú færð og sendir birtast hér.
 friends-code-hidden = Kóðinn þinn er falinn.
 friends-code-hidden-body = Lykill sem var afhentur fyrir aðganginn þinn passar ekki við þetta tæki. Boð eru óvirk hér.
-notifications-manage-friends = Stjórna vinum mínum
-notifications-friend-request-on = Vinabeiðni · { $date }
 
 ### Link preview
 
@@ -1706,7 +1786,9 @@ onboarding-track = Fylgjast með útgjöldum mínum
 personal-signedout-title = Útgjöldin þín, bara fyrir þig
 personal-signedout-line = Á ókeypis, dulkóðuðum aðgangi.
 personal-signedout-login = Ég er nú þegar með aðgang
-projects-create-personal = Stofna mitt eigið verkefni
+me-sign-in-title = Skráðu þig inn aftur
+me-sign-in-line = Til að opna útgjöldin þín á þessu tæki.
+me-restart = Byrja upp á nýtt
 add-project-currency-fixed = Festur við stofnun.
 add-project-next = Áfram
 add-project-people-title = Þátttakendur
@@ -1821,3 +1903,73 @@ santa-nav-help = Hjálp
 santa-open-app = Opna appið
 santa-copied-mark = Afritað
 santa-copy-short = Afrita
+widget-pick = Veldu verkefni
+widget-pick-action = Velja
+widget-gone = Verkefni ekki tiltækt
+widget-new-month = Nýr mánuður
+widget-open = Opna
+widget-sheet-title = Græja
+widget-hide-amounts = Fela upphæðir
+widget-amounts-hidden = Upphæðir faldar
+widget-you = Þú
+widget-pays-next = borgar
+widget-more =
+    { $count ->
+        [one] +{ $count } í viðbót
+       *[other] +{ $count } í viðbót
+    }
+widget-owes-you = { $name } skuldar þér
+widget-you-owe = Þú skuldar: { $name }
+widget-list-empty = Engin verkefni
+widget-label-balance = Staða verkefnis
+widget-label-list = Verkefnin mín
+app-fault-title = Counted svarar ekki lengur
+app-fault-reload = Endurhlaða
+boot-old-title = Þessi vafri er of gamall fyrir Counted
+boot-old-continue = Halda samt áfram
+engine-old-title = Uppfærðu Android System WebView til að nota Counted
+error-certificate = Ekki tókst að tengjast á öruggan hátt. Athugaðu dagsetningu og tíma símans eða prófaðu annað net.
+undo = Afturkalla
+category-group-with = Hópa með…
+category-group-title = Hópa „{ $name }“
+category-group-confirm = Hópa
+category-group-joined = „{ $name }“ talinn með „{ $parent }“
+category-group-count =
+    { $count ->
+        [one] { $count } flokkur
+       *[other] { $count } flokkar
+    }
+category-group-head = aðal
+category-group-about = Um hópun
+category-group-about-body = Flokkar eru aðeins hópaðir í tölfræðinni. Verkefni halda heitum sínum.
+category-group-separate = Aðskilja
+category-group-separate-name = Aðskilja „{ $name }“
+category-group-separate-all = Aðskilja alla
+category-group-separated = „{ $name }“ aðskilinn
+category-group-separated-all =
+    { $count ->
+        [one] { $count } flokkur aðskilinn
+       *[other] { $count } flokkar aðskildir
+    }
+category-group-counted = talinn með „{ $name }“
+category-group-counted-title = Í „Öll verkefni“, talinn með
+category-group-only-you = Aðeins þú sérð þetta
+charts-own-projects =
+    { $count ->
+        [one] { $count } verkefni
+       *[other] { $count } verkefni
+    }
+bulk-select = Velja
+bulk-selected =
+    { $count ->
+        [one] { $count } valinn
+       *[other] { $count } valdir
+    }
+bulk-all = Allt
+bulk-none = Ekkert
+bulk-category-title = Flokkur · { $count }
+bulk-category-done =
+    { $count ->
+        [one] { $count } útgjaldaliður · { $category }
+       *[other] { $count } útgjaldaliðir · { $category }
+    }

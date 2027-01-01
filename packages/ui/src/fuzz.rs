@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use crate::badges::BadgeState;
 use crate::common::fx_cache::{read_fx, CachedFx};
-use crate::common::local_storage::{cached_project_row, key_of, read_from_ls, LocalStorageState};
+use crate::common::local_storage::{cached_project_row, key_of, read_from_ls, salvaged_ls, LocalStorageState, LS_KEY};
 use crate::common::offline_queue::{queued_edit_ids, queued_expenses, read_queue};
 use crate::common::persist::{file_for, read_json, read_raw};
 use crate::common::request_once::{self, Stored};
@@ -180,7 +180,7 @@ impl Input<'_> {
     }
 
     fn expenses(&mut self) -> Vec<Expense> {
-        self.vec(12, |i| Expense {
+        self.vec(12, |i| Expense { chain: None,
             id: i.id(),
             author_id: i.option(Self::id),
             project_id: Uuid::nil(),
@@ -294,7 +294,7 @@ impl Input<'_> {
             entity_id: i.option(Self::id),
             extra: Default::default(),
         });
-        HistoryEntry {
+        HistoryEntry { chain: None,
             id: 0,
             project_id: Uuid::nil(),
             actor_user_id: self.option(Self::id),
@@ -368,6 +368,27 @@ impl Input<'_> {
         })
         .into_iter()
         .collect()
+    }
+}
+
+/// The SPEC §16 friend QR, the text a photo is compared with.
+pub const FRIEND_QR: &str = "COUNTED-FC1:CIQALB5AUIVCPTSR33MJWGF2Y7J4DBVISAWZ27WCGL4V6RU5LWQJ42PEDNOBUSWLDBOSIBSA4FQ7TEYXTBMFEQGYVVS5QLVQ43QVIFA";
+
+/// A photo of a friend's QR (backlog 0.872): the width, then the long edge it is brought to (0 for
+/// the app's, through `check_photo` itself), then the brightness of each pixel, row by row.
+pub fn friend_qr_photo(data: &[u8]) {
+    use crate::friends::friend_qr_read::{check, check_photo, downscale, texts, Luma};
+    let [width, edge, pixels @ ..] = data else { return };
+    let width = u32::from(*width).max(1);
+    let height = pixels.len() as u32 / width;
+    let photo = Luma { width, height, pixels: pixels[..(width * height) as usize].to_vec() };
+    match *edge {
+        0 => {
+            let _ = check_photo(photo, FRIEND_QR);
+        }
+        edge => {
+            let _ = check(&texts(&downscale(photo, u32::from(edge))), FRIEND_QR);
+        }
     }
 }
 
@@ -501,7 +522,7 @@ const STORES: [Store; 8] = [
 /// store key. The first byte picks the store and how the entry reaches the disk: sealed as the app
 /// seals it, plain on the launch that made the key, as raw file bytes, sealed under another name or
 /// key, or sealed then cut or flipped; the rest is the plaintext. The reader returns the entry or
-/// starts empty, and loses nothing: what it does not take is kept beside the store, sealed.
+/// starts empty, or with the projects still readable in a damaged project store, and loses nothing: what it does not take is kept beside the store, sealed.
 /// True when the reader took the entry.
 pub(crate) fn store_entry(data: &[u8]) -> bool {
     let Some((&mode, rest)) = data.split_first() else { return false };
@@ -524,7 +545,9 @@ pub(crate) fn store_entry(data: &[u8]) -> bool {
     let read = (store.read)();
     let taken = opens_to.as_deref().and_then(store.take);
     let accepted = taken.is_some();
-    assert_eq!(read, taken.unwrap_or_else(store.empty));
+    let left = opens_to.as_deref().filter(|_| !accepted && store.name == LS_KEY).and_then(salvaged_ls);
+    let salvaged = left.is_some();
+    assert_eq!(read, taken.or(left).unwrap_or_else(store.empty));
     if accepted {
         let now = std::fs::read(&path).unwrap();
         assert_eq!(open(&STORE_KEY, store.name, &now), opens_to, "the store still holds the entry, sealed");
@@ -536,7 +559,13 @@ pub(crate) fn store_entry(data: &[u8]) -> bool {
             true => assert_eq!(kept, on_disk, "a sealed entry is set aside as it was"),
             false => assert_eq!(open(&STORE_KEY, &format!("{}.corrupt", store.name), &kept), Some(on_disk), "a plain one is sealed aside"),
         }
-        assert!(!path.exists(), "the next write cannot reach what was set aside");
+        match std::fs::read(&path) {
+            Ok(now) if salvaged => {
+                let now = open(&STORE_KEY, store.name, &now).expect("what is left is sealed");
+                assert_eq!((store.take)(&now), Some(read), "what was still readable is the store now");
+            }
+            now => assert!(!salvaged && now.is_err(), "the next write cannot reach what was set aside"),
+        }
     }
     assert!(!path.with_extension("json.tmp").exists());
     let _ = (std::fs::remove_file(&path), std::fs::remove_file(&aside));

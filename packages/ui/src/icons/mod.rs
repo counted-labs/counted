@@ -99,26 +99,6 @@ pub fn TrashIcon(#[props(default = ICON_ACTION)] size: u32) -> Element {
 }
 
 #[component]
-pub fn UserIcon(#[props(default = ICON_ACTION)] size: u32) -> Element {
-    rsx! {
-        svg {
-            xmlns: "http://www.w3.org/2000/svg",
-            "aria-hidden": "true",
-            width: rem(size),
-            height: rem(size),
-            view_box: "0 0 24 24",
-            fill: "none",
-            stroke: "currentColor",
-            stroke_width: "1.75",
-            stroke_linecap: "round",
-            stroke_linejoin: "round",
-            path { d: "M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" }
-            circle { cx: "12", cy: "7", r: "4" }
-        }
-    }
-}
-
-#[component]
 pub fn SettingsIcon(#[props(default = ICON_ACTION)] size: u32) -> Element {
     rsx! {
         svg {
@@ -292,6 +272,25 @@ pub fn PencilIcon(#[props(default = ICON_ACTION)] size: u32) -> Element {
             stroke_linecap: "round",
             stroke_linejoin: "round",
             path { d: "M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" }
+        }
+    }
+}
+
+#[component]
+pub fn FolderIcon(#[props(default = ICON_ACTION)] size: u32) -> Element {
+    rsx! {
+        svg {
+            xmlns: "http://www.w3.org/2000/svg",
+            "aria-hidden": "true",
+            width: rem(size),
+            height: rem(size),
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "2",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            path { d: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" }
         }
     }
 }
@@ -550,6 +549,26 @@ pub fn ClockIcon(#[props(default = ICON_ACTION)] size: u32) -> Element {
 }
 
 #[component]
+pub fn CalendarIcon(#[props(default = ICON_ACTION)] size: u32) -> Element {
+    rsx! {
+        svg {
+            xmlns: "http://www.w3.org/2000/svg",
+            "aria-hidden": "true",
+            width: rem(size),
+            height: rem(size),
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "1.75",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            rect { x: "4", y: "5", width: "16", height: "15", rx: "2" }
+            path { d: "M4 10h16M9 3v4M15 3v4" }
+        }
+    }
+}
+
+#[component]
 pub fn SendIcon(#[props(default = ICON_ACTION)] size: u32) -> Element {
     rsx! {
         svg {
@@ -796,6 +815,36 @@ pub fn KeyIcon(#[props(default = ICON_ACTION)] size: u32) -> Element {
             stroke_linejoin: "round",
             circle { cx: "8", cy: "15", r: "4" }
             path { d: "m10.8 12.2 9-9M17 6l3 3M14 9l2 2" }
+        }
+    }
+}
+
+#[component]
+pub fn QrCodeIcon(#[props(default = ICON_ACTION)] size: u32) -> Element {
+    rsx! {
+        svg {
+            xmlns: "http://www.w3.org/2000/svg",
+            "aria-hidden": "true",
+            width: rem(size),
+            height: rem(size),
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "1.75",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            rect { width: "5", height: "5", x: "3", y: "3", rx: "1" }
+            rect { width: "5", height: "5", x: "16", y: "3", rx: "1" }
+            rect { width: "5", height: "5", x: "3", y: "16", rx: "1" }
+            path { d: "M21 16h-3a2 2 0 0 0-2 2v3" }
+            path { d: "M21 21v.01" }
+            path { d: "M12 7v3a2 2 0 0 1-2 2H7" }
+            path { d: "M3 12h.01" }
+            path { d: "M12 3h.01" }
+            path { d: "M12 16v.01" }
+            path { d: "M16 12h1" }
+            path { d: "M21 12v.01" }
+            path { d: "M12 21v-1" }
         }
     }
 }

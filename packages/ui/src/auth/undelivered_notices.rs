@@ -87,6 +87,7 @@ mod tests {
         assert!(not_dismissed(&served[..1], &dismissed).is_empty());
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn every_kind_the_outbox_carries_has_a_line() {
         let known = crate::i18n::locale_ids(crate::i18n::FALLBACK);

@@ -11,9 +11,20 @@ use ui::common::push_deep_link;
 #[cfg(any(target_os = "android", target_os = "ios"))]
 mod push;
 #[cfg(any(target_os = "android", target_os = "ios"))]
+mod evening_reminder;
+#[cfg(target_os = "android")]
+mod widgets;
+#[cfg(any(target_os = "android", target_os = "ios"))]
 mod store_key;
+#[cfg(any(target_os = "android", target_os = "ios", test))]
+#[cfg_attr(not(any(target_os = "android", target_os = "ios")), allow(dead_code))]
+mod fault;
 #[cfg(not(feature = "server"))]
 mod tricount;
+#[cfg(all(target_os = "ios", debug_assertions))]
+mod scene_probe;
+#[cfg(all(target_os = "android", debug_assertions))]
+mod panic_probe;
 
 /// Where `UpdateRequiredScreen` sends the user. `webbrowser` - what an anchor click in the WebView
 /// goes through - only opens http(s), so the link is the store's web page, which hands off to the
@@ -446,6 +457,66 @@ fn tls_config() -> Result<rustls::ClientConfig, rustls::Error> {
     Ok(config)
 }
 
+#[cfg(not(feature = "server"))]
+const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Longer than nginx's 60 s `proxy_read_timeout`, so the server's own limit answers first.
+#[cfg(not(feature = "server"))]
+const READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(75);
+
+#[cfg(not(feature = "server"))]
+fn http_client(cookies: std::sync::Arc<reqwest_cookie_store::CookieStoreMutex>, read_timeout: std::time::Duration) -> reqwest::Client {
+    // The store-visible version, so the server can refuse a build it no longer speaks to.
+    let mut headers = reqwest::header::HeaderMap::new();
+    headers.insert(
+        api::app_version::HEADER,
+        reqwest::header::HeaderValue::from_static(env!("CARGO_PKG_VERSION")),
+    );
+    install_tls_provider();
+    let builder = reqwest::Client::builder()
+        .cookie_provider(cookies)
+        .default_headers(headers)
+        .connect_timeout(CONNECT_TIMEOUT)
+        .read_timeout(read_timeout);
+    let builder = match tls_config() {
+        Ok(config) => {
+            if !offers_hybrid_first(config.crypto_provider()) {
+                tracing::error!("the client's TLS config does not offer X25519MLKEM768 first");
+            }
+            builder.use_preconfigured_tls(config)
+        }
+        Err(e) => {
+            tracing::error!("the client's TLS config: {e}");
+            builder
+        }
+    };
+    builder.build().unwrap()
+}
+
+#[cfg(not(feature = "server"))]
+static RENEW_CLIENT: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>> = std::sync::OnceLock::new();
+
+/// A network drops a connection it saw nothing on, and the phone, asleep, never hears of it: the first
+/// request of a return would wait `READ_TIMEOUT` on it. The wall clock, since the other stops asleep.
+#[cfg(any(target_os = "android", target_os = "ios"))]
+const CONNECTIONS_KEPT: std::time::Duration = std::time::Duration::from_secs(60);
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+fn use_fresh_connections() {
+    use dioxus::mobile::tao::event::Event;
+    let mut left = use_hook(|| CopyValue::new(None::<std::time::SystemTime>));
+    dioxus::mobile::use_wry_event_handler(move |event, _| match event {
+        Event::Suspended => left.set(Some(std::time::SystemTime::now())),
+        Event::Resumed => {
+            let away = left.write().take().map(|at| at.elapsed().unwrap_or(CONNECTIONS_KEPT));
+            if let (true, Some(renew)) = (away.is_some_and(|away| away >= CONNECTIONS_KEPT), RENEW_CLIENT.get()) {
+                renew();
+            }
+        }
+        _ => {}
+    });
+}
+
 /// A reqwest client with a file-backed cookie store, registered as the global Dioxus fullstack
 /// client. Must be called before any server function.
 ///
@@ -489,27 +560,10 @@ fn init_persistent_client() {
         save();
     });
 
-    // The store-visible version, so the server can refuse a build it no longer speaks to.
-    let mut headers = reqwest::header::HeaderMap::new();
-    headers.insert(
-        api::app_version::HEADER,
-        reqwest::header::HeaderValue::from_static(env!("CARGO_PKG_VERSION")),
-    );
-    install_tls_provider();
-    let builder = reqwest::Client::builder().cookie_provider(store).default_headers(headers);
-    let builder = match tls_config() {
-        Ok(config) => {
-            if !offers_hybrid_first(config.crypto_provider()) {
-                tracing::error!("the client's TLS config does not offer X25519MLKEM768 first");
-            }
-            builder.use_preconfigured_tls(config)
-        }
-        Err(e) => {
-            tracing::error!("the client's TLS config: {e}");
-            builder
-        }
-    };
-    let client = builder.build().unwrap();
+    let client = http_client(store.clone(), READ_TIMEOUT);
+    let _ = RENEW_CLIENT.set(Box::new(move || {
+        *dioxus::fullstack::RENEWED_REQUEST_CLIENT.write().unwrap_or_else(|e| e.into_inner()) = Some(http_client(store.clone(), READ_TIMEOUT));
+    }));
 
     // Before the first server function call. GLOBAL_REQUEST_CLIENT is a pub OnceLock re-exported
     // via dioxus::fullstack.
@@ -660,13 +714,28 @@ fn platform_read_clipboard() -> ui::common::ClipboardRead {
     }
 }
 
+/// Through the connected window scene, as the scene life cycle requires; `UIApplication.keyWindow`
+/// only when no scene answers, which keeps a build without the scene manifest working
+/// (docs/plans/ios-uiscene.md R4).
+#[cfg(target_os = "ios")]
+#[allow(deprecated)]
+fn key_window(mtm: objc2::MainThreadMarker) -> Option<objc2::rc::Retained<objc2_ui_kit::UIWindow>> {
+    use objc2_ui_kit::{UIApplication, UIWindowScene};
+
+    let app = UIApplication::sharedApplication(mtm);
+    app.connectedScenes()
+        .iter()
+        .filter_map(|scene| scene.downcast::<UIWindowScene>().ok())
+        .find_map(|scene| scene.keyWindow())
+        .or_else(|| app.keyWindow())
+}
+
 /// The window's interface style, which the status bar, the keyboard and the WebView's
 /// `prefers-color-scheme` all follow. Unspecified hands it back to the system.
 #[cfg(target_os = "ios")]
-#[allow(deprecated)]
 fn apply_native_theme(theme: ui::common::Theme) {
     use objc2::MainThreadMarker;
-    use objc2_ui_kit::{UIApplication, UIUserInterfaceStyle};
+    use objc2_ui_kit::UIUserInterfaceStyle;
     use ui::common::Theme;
 
     let Some(mtm) = MainThreadMarker::new() else {
@@ -677,7 +746,7 @@ fn apply_native_theme(theme: ui::common::Theme) {
         Theme::Dark => UIUserInterfaceStyle::Dark,
         Theme::System => UIUserInterfaceStyle::Unspecified,
     };
-    if let Some(window) = UIApplication::sharedApplication(mtm).keyWindow() {
+    if let Some(window) = key_window(mtm) {
         window.setOverrideUserInterfaceStyle(style);
     }
 }
@@ -729,7 +798,7 @@ fn play_haptic(kind: ui::common::Haptic) {
         return;
     };
     match kind {
-        Haptic::Selection => UISelectionFeedbackGenerator::new(mtm).selectionChanged(),
+        Haptic::Selection | Haptic::Toggle(_) => UISelectionFeedbackGenerator::new(mtm).selectionChanged(),
         Haptic::Threshold(false) => {}
         Haptic::Light | Haptic::Medium | Haptic::Threshold(true) => {
             let style = if matches!(kind, Haptic::Light) {
@@ -740,11 +809,11 @@ fn play_haptic(kind: ui::common::Haptic) {
             UIImpactFeedbackGenerator::initWithStyle(UIImpactFeedbackGenerator::alloc(mtm), style)
                 .impactOccurred();
         }
-        Haptic::Success | Haptic::Error => {
-            let ty = if kind == Haptic::Success {
-                UINotificationFeedbackType::Success
-            } else {
-                UINotificationFeedbackType::Error
+        Haptic::Success | Haptic::Warning | Haptic::Error => {
+            let ty = match kind {
+                Haptic::Success => UINotificationFeedbackType::Success,
+                Haptic::Warning => UINotificationFeedbackType::Warning,
+                _ => UINotificationFeedbackType::Error,
             };
             UINotificationFeedbackGenerator::init(UINotificationFeedbackGenerator::alloc(mtm))
                 .notificationOccurred(ty);
@@ -764,8 +833,10 @@ fn android_haptic_constant(kind: ui::common::Haptic, sdk: i32) -> Option<i32> {
     use ui::common::Haptic;
     let api_34 = sdk >= 34;
     Some(match kind {
-        Haptic::Light => return None,
-        Haptic::Selection => if api_34 { 26 } else { 4 },
+        Haptic::Light | Haptic::Warning => return None,
+        Haptic::Selection | Haptic::Toggle(_) if !api_34 => 4,
+        Haptic::Selection => 26,
+        Haptic::Toggle(on) => if on { 21 } else { 22 },
         Haptic::Threshold(true) => if api_34 { 23 } else { 0 },
         Haptic::Threshold(false) => if api_34 { 24 } else { return None },
         Haptic::Medium => 0,
@@ -885,19 +956,15 @@ fn share_text(text: &str) -> bool {
 }
 
 #[cfg(target_os = "ios")]
-#[allow(deprecated)]
 fn present_share_sheet(item: objc2::rc::Retained<objc2::runtime::AnyObject>) -> bool {
     use objc2::{MainThreadMarker, MainThreadOnly};
     use objc2_foundation::NSArray;
-    use objc2_ui_kit::{UIActivityViewController, UIApplication};
+    use objc2_ui_kit::UIActivityViewController;
 
     let Some(mtm) = MainThreadMarker::new() else {
         return false;
     };
-    let Some(root) = UIApplication::sharedApplication(mtm)
-        .keyWindow()
-        .and_then(|w| w.rootViewController())
-    else {
+    let Some(root) = key_window(mtm).and_then(|w| w.rootViewController()) else {
         return false;
     };
     let items = NSArray::from_retained_slice(&[item]);
@@ -940,14 +1007,11 @@ fn centre_popover(vc: &objc2_ui_kit::UIViewController, root: &objc2_ui_kit::UIVi
 /// Cancel with `None`; the shared `Option` makes the reply single-use. False when there is no
 /// window, and the HTML dialog renders instead.
 #[cfg(target_os = "ios")]
-#[allow(deprecated)]
 fn present_confirm(request: ui::common::ConfirmRequest, reply: ui::common::ConfirmReply) -> bool {
     use block2::RcBlock;
     use objc2::MainThreadMarker;
     use objc2_foundation::NSString;
-    use objc2_ui_kit::{
-        UIAlertAction, UIAlertActionStyle, UIAlertController, UIAlertControllerStyle, UIApplication,
-    };
+    use objc2_ui_kit::{UIAlertAction, UIAlertActionStyle, UIAlertController, UIAlertControllerStyle};
     use std::cell::RefCell;
     use std::ptr::NonNull;
     use std::rc::Rc;
@@ -955,10 +1019,7 @@ fn present_confirm(request: ui::common::ConfirmRequest, reply: ui::common::Confi
     let Some(mtm) = MainThreadMarker::new() else {
         return false;
     };
-    let Some(mut top) = UIApplication::sharedApplication(mtm)
-        .keyWindow()
-        .and_then(|w| w.rootViewController())
-    else {
+    let Some(mut top) = key_window(mtm).and_then(|w| w.rootViewController()) else {
         return false;
     };
     while let Some(presented) = top.presentedViewController() {
@@ -1374,7 +1435,9 @@ fn main() {
         dioxus::fullstack::set_server_url(
             option_env!("COUNTED_SERVER_URL").unwrap_or("https://counted.fr"),
         );
-        init_data_dir();
+        let _dir = init_data_dir();
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        fault::install(std::path::Path::new(&_dir));
         // Before anything reads a store: the cookie jar and every store are sealed under this key.
         #[cfg(any(target_os = "android", target_os = "ios"))]
         store_key::install();
@@ -1394,6 +1457,9 @@ fn main() {
         #[cfg(not(feature = "server"))]
         tricount::install();
         purge_exports();
+        // A scan the system killed the app under left its photo behind.
+        #[cfg(target_os = "android")]
+        purge_captures();
     }
 
     // Same contract: installed before launch, so no call site can race an unset scanner. Every
@@ -1403,6 +1469,10 @@ fn main() {
 
     #[cfg(any(target_os = "android", target_os = "ios"))]
     push::install();
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    evening_reminder::install();
+    #[cfg(target_os = "android")]
+    widgets::install();
 
     #[cfg(any(target_os = "android", target_os = "ios"))]
     let theme = ui::common::stored_theme();
@@ -1435,6 +1505,8 @@ fn main() {
             .with_disable_context_menu(cfg!(not(debug_assertions)))
             .with_custom_event_handler(|event, _| {
                 use dioxus::mobile::tao::event::Event;
+                #[cfg(all(target_os = "ios", debug_assertions))]
+                scene_probe::count(event);
                 if ui::common::deep_link_listener_active() {
                     return;
                 }
@@ -1457,6 +1529,9 @@ fn main() {
                 }
             }),
     );
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    fault::or_abort(move || builder.launch(app));
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     builder.launch(app);
 }
 
@@ -1469,6 +1544,26 @@ fn app() -> Element {
         use ui::common::store_seal::{self, StoreKey};
         ui::i18n::use_init_locale();
         let mut store = use_signal(store_seal::state);
+        let mut told = use_signal(|| false);
+        // Only from Locked: a retry from Ready answers a key that was not just made, and the plain
+        // stores this launch may still adopt would be refused.
+        dioxus::mobile::use_wry_event_handler(move |event, _| {
+            if let dioxus::mobile::tao::event::Event::Resumed = event {
+                if *store.peek() == StoreKey::Locked {
+                    store.set(store_seal::retry());
+                }
+            }
+        });
+        // The chosen language is in the store that did not open.
+        use_effect(move || {
+            if matches!(store(), StoreKey::Locked | StoreKey::Lost | StoreKey::Memory) {
+                spawn(async {
+                    if let Some(code) = ui::i18n::device_lang().await {
+                        ui::i18n::apply_inferred_language(code);
+                    }
+                });
+            }
+        });
         if matches!(store(), StoreKey::Locked | StoreKey::Lost) {
             return rsx! {
                 ui::common::StoreLocked {
@@ -1478,14 +1573,34 @@ fn app() -> Element {
                 }
             };
         }
+        if store() == StoreKey::Memory && !told() {
+            return rsx! {
+                ui::common::StoreMemory { on_continue: move |_| told.set(true) }
+            };
+        }
     }
     rsx! { UnlockedApp {} }
 }
 
+#[cfg(any(target_os = "android", target_os = "ios"))]
+fn use_tell_stopped(ready: Signal<bool>) {
+    let mut flash = use_context::<Signal<Option<ui::common::Flash>>>();
+    use_effect(move || {
+        if ready() && fault::stopped_last_time() {
+            flash.set(Some(ui::common::Flash::err(ui::tid!("app-fault-title"))));
+        }
+    });
+}
+
 #[component]
 fn UnlockedApp() -> Element {
+    // Before `AppLayout`, whose own handler asks for everything again.
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    use_fresh_connections();
     use_app_contexts();
     let ready = use_client_ready();
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    use_tell_stopped(ready);
     // The window and its status bar exist only once mounted; the page took the theme from the head.
     #[cfg(any(target_os = "android", target_os = "ios"))]
     use_effect(|| apply_native_theme(ui::common::stored_theme()));
@@ -1566,12 +1681,45 @@ fn UnlockedApp() -> Element {
             SplashScreen { logo: LOGO }
         }
         UpdateRequiredScreen { store_url: STORE_URL }
+        {old_engine_slot()}
+        {scene_probe_slot()}
+        {panic_probe_slot()}
 
         main {
             class: "min-h-screen flex flex-col items-center",
-            Router::<Route> {}
+            ui::common::AppFault { Router::<Route> {} }
         }
     }
+}
+
+#[cfg(target_os = "android")]
+fn old_engine_slot() -> Element {
+    rsx! { ui::common::OldEngine {} }
+}
+
+#[cfg(not(target_os = "android"))]
+fn old_engine_slot() -> Element {
+    rsx! {}
+}
+
+#[cfg(all(target_os = "android", debug_assertions))]
+fn panic_probe_slot() -> Element {
+    rsx! { panic_probe::PanicProbe {} }
+}
+
+#[cfg(not(all(target_os = "android", debug_assertions)))]
+fn panic_probe_slot() -> Element {
+    rsx! {}
+}
+
+#[cfg(all(target_os = "ios", debug_assertions))]
+fn scene_probe_slot() -> Element {
+    rsx! { scene_probe::SceneProbe {} }
+}
+
+#[cfg(not(all(target_os = "ios", debug_assertions)))]
+fn scene_probe_slot() -> Element {
+    rsx! {}
 }
 
 /// `evaluateJavaScript:completionHandler:` from a UIKit callback, where no Dioxus runtime is current
@@ -1892,6 +2040,9 @@ fn hide_form_accessory_bar() {
     );
 }
 
+#[cfg(all(test, not(feature = "server")))]
+mod network_faults_tests;
+
 #[cfg(test)]
 mod tests {
     use super::{android_haptic_constant, css_inset_vars, platform_markers, visible_insets};
@@ -1903,6 +2054,14 @@ mod tests {
     fn a_selection_ticks_with_segment_tick_from_api_34_and_clock_tick_below() {
         assert_eq!(android_haptic_constant(Haptic::Selection, 34), Some(26));
         assert_eq!(android_haptic_constant(Haptic::Selection, 33), Some(4));
+    }
+
+    #[test]
+    fn a_switch_plays_toggle_on_and_off_from_api_34_and_clock_tick_below() {
+        assert_eq!(android_haptic_constant(Haptic::Toggle(true), 34), Some(21));
+        assert_eq!(android_haptic_constant(Haptic::Toggle(false), 34), Some(22));
+        assert_eq!(android_haptic_constant(Haptic::Toggle(true), 33), Some(4));
+        assert_eq!(android_haptic_constant(Haptic::Toggle(false), 33), Some(4));
     }
 
     #[test]

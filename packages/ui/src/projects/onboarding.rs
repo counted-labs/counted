@@ -1,10 +1,8 @@
-//! The empty home's first choice and the group offer once the personal project exists
-//! (docs/plans/onboarding-ux.md, changes 2, 3 and 9).
+//! The empty home's first choice (docs/plans/onboarding-ux.md, changes 2 and 3).
 
 use dioxus::prelude::*;
 
 use crate::common::{haptic, Haptic, Mascot, MascotPose, MascotTrio};
-use crate::icons::UsersIcon;
 use crate::tid;
 
 const TILE: &str = "relative overflow-hidden flex flex-col items-center justify-end gap-3 min-h-[15.75rem] rounded-[24px] p-[18px] text-center row-press";
@@ -42,27 +40,6 @@ pub fn OnboardingChoice(on_share: EventHandler<()>, on_track: EventHandler<()>) 
                     span { class: TILE_LABEL, {tid!("onboarding-track")} }
                 }
             }
-        }
-    }
-}
-
-/// The group offer under the personal card while there is no group: one row, the whole row taps.
-#[component]
-pub fn GroupCreateRow(on_create: EventHandler<()>) -> Element {
-    rsx! {
-        button {
-            id: "group-create-row",
-            r#type: "button",
-            class: "flex items-center gap-3 rounded-[20px] bg-base-100 shadow-soft px-4 py-3.5 text-start row-press",
-            onclick: move |_| {
-                haptic(Haptic::Light);
-                on_create.call(());
-            },
-            span { class: "size-10 shrink-0 rounded-xl bg-primary text-primary-content flex items-center justify-center",
-                UsersIcon {}
-            }
-            span { class: "flex-1 min-w-0 font-semibold", {tid!("onboarding-share")} }
-            span { class: "btn btn-sm btn-primary rounded-full pointer-events-none", aria_hidden: "true", {tid!("create")} }
         }
     }
 }

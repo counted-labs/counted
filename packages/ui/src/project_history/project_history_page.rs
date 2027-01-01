@@ -243,6 +243,13 @@ pub(crate) fn exercise_hostile(entries: &[shared::HistoryEntry], names: &std::co
 }
 
 #[cfg(test)]
+pub(crate) fn shown_by(key: &[u8; 32], entries: &[shared::HistoryEntry], names: &[(i32, String)]) -> Vec<(HistoryAction, String, String)> {
+    let directory = Directory::build();
+    let names = names.iter().map(|(row, name)| (directory.participant(*row), name.clone())).collect();
+    decrypt_history(key, entries, &directory, Some(&names)).into_iter().map(|e| (e.action, e.actor_name, e.summary)).collect()
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::common::hostile;
@@ -259,7 +266,7 @@ mod tests {
     fn a_history_entry_that_fails_r1_or_r2_shows_no_summary() {
         let key = crate::common::test_fixtures::test_key();
         let eid = Uuid::new_v4();
-        let entry = |keys: String| shared::HistoryEntry {
+        let entry = |keys: String| shared::HistoryEntry { chain: None,
             id: 1,
             project_id: Uuid::nil(),
             actor_user_id: None,
@@ -285,6 +292,27 @@ mod tests {
         assert_eq!(summaries, ["edited", "", ""]);
     }
 
+    /// Why 25.35 adds no kind: an action this build does not know fails the whole payload, so the
+    /// entry is listed with no summary and no actor, under the column's filler.
+    #[test]
+    fn an_entry_of_an_unknown_kind_is_listed_without_its_summary() {
+        let key = test_key();
+        let entry = |action: &str| HistoryEntry { chain: None,
+            id: 1,
+            project_id: Uuid::nil(),
+            actor_user_id: None,
+            actor_account_id: None,
+            action: HistoryAction::Updated,
+            entity: HistoryEntity::Project,
+            entity_id: None,
+            payload: crate::crypto::encrypt(&key, &format!(r#"{{"summary":"Bob","actorUserId":4,"action":"{action}","entity":"project"}}"#)).unwrap(),
+            created_at: DateTime::default(),
+            eid: None,
+        };
+        let shown = shown_by(&key, &[entry("updated"), entry("converted")], &[(4, "Ana".into())]);
+        assert_eq!(shown, [(HistoryAction::Updated, "Ana".into(), "Bob".into()), (HistoryAction::Updated, "?".into(), String::new())]);
+    }
+
     fn payload() -> impl Strategy<Value = HistoryPayload> {
         (any::<String>(), proptest::option::of(hostile::id()), proptest::option::of(action()), proptest::option::of(hostile::id()))
             .prop_map(|(summary, actor_user_id, action, entity_id)| HistoryPayload { summary, actor_user_id, action, entity: Some(HistoryEntity::Expense), entity_id, extra: Default::default() })
@@ -299,7 +327,7 @@ mod tests {
             let entries: Vec<HistoryEntry> = rows
                 .into_iter()
                 .enumerate()
-                .map(|(i, (p, raw, actor_user_id, action, created_at))| HistoryEntry {
+                .map(|(i, (p, raw, actor_user_id, action, created_at))| HistoryEntry { chain: None,
                     id: i as i64,
                     project_id: Uuid::nil(),
                     actor_user_id,

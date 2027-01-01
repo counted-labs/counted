@@ -116,7 +116,7 @@ test.describe('B - project boundaries', () => {
 
     const borrowed = await anon.post('/api/v1/recurring', {
       ...a.withKey,
-      data: { projectId: a.id, authorId: b.userIds[0], participantIds: [b.userIds[1]], payload: pair(128) },
+      data: { id: randomUUID(), projectId: a.id, authorId: b.userIds[0], participantIds: [b.userIds[1]], payload: pair(128) },
     });
     expect(isRefused(borrowed.status()), `a rule in A naming B's participants answered ${borrowed.status()}`).toBe(true);
 
@@ -131,7 +131,7 @@ test.describe('B - project boundaries', () => {
     const b = await project();
     const entry = { actorUserId: b.userIds[0], payload: pair(64), eid: randomUUID() };
     await json(
-      await anon.post('/api/v1/recurring', { ...b.withKey, data: { projectId: b.id, payload: pair(128), history: entry } }),
+      await anon.post('/api/v1/recurring', { ...b.withKey, data: { id: randomUUID(), projectId: b.id, payload: pair(128), history: entry } }),
       'B writes a rule with its history entry',
     );
     expect((await historyOf(anon, b)).map((e) => e.eid), 'B reads its entry').toContain(entry.eid);
@@ -141,7 +141,7 @@ test.describe('B - project boundaries', () => {
 
     const forged = await anon.post('/api/v1/recurring', {
       ...a.withKey,
-      data: { projectId: a.id, payload: pair(128), history: { actorUserId: b.userIds[0], payload: pair(64) } },
+      data: { id: randomUUID(), projectId: a.id, payload: pair(128), history: { actorUserId: b.userIds[0], payload: pair(64), eid: randomUUID() } },
     });
     expect(forged.status(), "an entry in A naming B's participant as its actor").toBe(400);
     expect(await historyOf(anon, a), 'nothing was written in A').toEqual(beforeA);
@@ -196,13 +196,12 @@ test.describe('B - project boundaries', () => {
       'status',
     ]);
 
-    // `eid` only beside a row created under an entity id, which this fixture never names.
     for (const user of await usersOf(anon, p)) {
-      expect(keysOf(user)).toEqual(['admin', 'claimLabel', 'claimed', 'createdAt', 'id', 'payload', 'paymentMethods', 'rev']);
+      expect(keysOf(user)).toEqual(['admin', 'claimLabel', 'claimed', 'createdAt', 'eid', 'id', 'payload', 'paymentMethods', 'rev']);
     }
 
     const expense = await expenseOf(anon, p);
-    expect(keysOf(expense)).toEqual(['authorId', 'createdAt', 'id', 'payload', 'projectId', 'rev']);
+    expect(keysOf(expense)).toEqual(['authorId', 'createdAt', 'eid', 'id', 'payload', 'projectId', 'rev']);
 
     for (const payment of await json<unknown[]>(await anon.get(`/api/v1/projects/${p.id}/payments`, p.withKey), 'payments')) {
       expect(keysOf(payment)).toEqual(['createdAt', 'expenseId', 'id', 'payload', 'userId']);
@@ -252,7 +251,7 @@ test.describe('B - project boundaries', () => {
 
   test('B6 an id holder without the key writes rows below the floor, and nothing once it is reached', async ({ anon, project }) => {
     const p = await project();
-    const write = await anon.post('/api/v1/expenses', { data: { projectId: p.id, payload: pair(256), payers: [], debtors: [] } });
+    const write = await anon.post('/api/v1/expenses', { data: { projectId: p.id, clientOpId: randomUUID(), payload: pair(256), payers: [], debtors: [] } });
     if (p.keyLifecycle) {
       const madeUp = { headers: { 'x-project-token': Buffer.from(bytes(32)).toString('base64url') } };
       expect(write.status(), 'from KEY_LIFECYCLE_FROM, the id alone writes nothing').toBe(403);

@@ -9,6 +9,7 @@ use uuid::Uuid;
 use crate::common::{key_of, read_from_ls, Flash, LocalStorageState};
 use crate::crypto::decrypt_json;
 use crate::decrypted::project_status;
+use crate::expenses::helpers::scan_prefill::ScanPrefill;
 use crate::expenses::{AddExpenseModal, QueuedAdd};
 use crate::tid;
 
@@ -46,7 +47,7 @@ fn me(users: &[User], stored: Option<i32>) -> Option<i32> {
 }
 
 #[component]
-pub fn PersonalExpenseSheet(project: PersonalProject, on_close: EventHandler<()>) -> Element {
+pub fn PersonalExpenseSheet(project: PersonalProject, prefill: Option<ScanPrefill>, scanned: bool, on_close: EventHandler<()>) -> Element {
     let mut flash = use_context::<Signal<Option<Flash>>>();
     let project_id = project.project_id;
     // Offline, the cached participants still let the expense queue.
@@ -67,7 +68,10 @@ pub fn PersonalExpenseSheet(project: PersonalProject, on_close: EventHandler<()>
     rsx! {
         AddExpenseModal {
             on_close,
-            on_created: move |_: Option<QueuedAdd>| {
+            on_created: move |queued: Option<QueuedAdd>| {
+                if queued.is_some() && scanned {
+                    crate::badges::award(crate::badges::PREMIER_TICKET);
+                }
                 flash.set(Some(Flash::ok(tid!("personal-expense-banner"))));
                 on_close.call(());
             },
@@ -77,14 +81,15 @@ pub fn PersonalExpenseSheet(project: PersonalProject, on_close: EventHandler<()>
             currency: project.currency.clone(),
             project_key: Some(project.key),
             personal: true,
-            initial_name: None,
-            initial_amount: None,
+            personal_banner: true,
+            initial_name: prefill.as_ref().and_then(|p| p.name.clone()),
+            initial_amount: prefill.as_ref().and_then(|p| p.amount),
             initial_expense_type: None,
             initial_payer_id: None,
             initial_debtor_id: None,
-            initial_date: None,
-            initial_category: None,
-            amount_hint: None,
+            initial_date: prefill.as_ref().and_then(|p| p.date.clone()),
+            initial_category: prefill.as_ref().and_then(|p| p.category.clone()),
+            amount_hint: prefill.as_ref().and_then(|p| p.hint),
         }
     }
 }

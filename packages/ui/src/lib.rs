@@ -25,6 +25,7 @@ pub mod v2_roster;
 pub mod v2_sig;
 pub mod v2_owed;
 pub mod v2_keyring;
+pub mod v2_history_pages;
 pub mod i18n;
 pub mod icons;
 pub mod ids;
@@ -38,17 +39,20 @@ pub mod privacy;
 pub mod project_history;
 pub mod projects;
 pub mod recurring;
+pub mod evening_reminder;
 pub mod rotation;
 pub mod rotation_flow;
 pub mod held_writes;
 pub mod server_fault;
 pub mod manifest_read;
+pub mod manifest_rows;
 pub mod route;
 pub mod santa;
 pub mod unsubscribe;
 pub mod welcome;
+pub mod widgets;
 
-#[cfg(any(test, fuzzing))]
+#[cfg(any(all(test, not(target_arch = "wasm32")), fuzzing))]
 pub mod fuzz;
 #[cfg(any(test, fuzzing))]
 pub mod fuzz_v2;

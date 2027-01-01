@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 use uuid::Uuid;
 
 use crate::common::LocalStorageState;
-use crate::crypto::{decrypt_json, encrypt_padded_json_from, key_from_fragment};
+use crate::crypto::{decrypt_json, encrypt_padded_json_from};
 
 const PINS_LABEL: &[u8] = b"counted-friend-pins-v1";
 /// More than the fullest entry and its share of the frame, an F2a identity-key hash included, so the
@@ -29,6 +29,10 @@ const ENTRY_PADDING: usize = 320;
 pub struct FriendPins {
     #[serde(default)]
     pub friends: BTreeMap<Uuid, FriendPin>,
+    /// Each friend entry says whether the user chose them ([`FriendPin::mine`]). Absent from a record
+    /// no build that marks them has written: everyone in it was a friend before.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub marked: bool,
     #[serde(flatten)]
     pub extra: Unknown,
 }
@@ -43,8 +47,15 @@ pub struct FriendPin {
     pub x25519: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kem: Option<String>,
+    /// The account identity key (SPEC 9.2), from the F2a build.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub verified: bool,
+    /// The user asked, accepted, compared or invited this friend, so the user's name may go to them
+    /// (docs/plans/friend-names.md §3.5): a friend the server made up is pinned like any other.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mine: bool,
     #[serde(flatten)]
     pub extra: Unknown,
 }
@@ -61,6 +72,8 @@ pub struct PinSync {
     pub seen: BTreeMap<Uuid, FriendPin>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub pending: BTreeMap<Uuid, bool>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub marked: bool,
 }
 
 pub fn pins_key(master: &[u8; 32], account: Uuid) -> [u8; 32] {
@@ -79,10 +92,10 @@ fn pinned_hash(encoded: &str) -> Option<String> {
 
 /// The account this device holds the master key of, and that key.
 pub fn held_master(state: &LocalStorageState) -> Option<(Uuid, [u8; 32])> {
-    Some((state.account_key_owner?, key_from_fragment(state.account_key.as_deref()?).ok()?))
+    crate::auth::account_key::held_master(state)
 }
 
-/// `None` for a record that does not open: this device then neither trusts nor overwrites it.
+/// `None` for a record that does not open, never trusted; its callers decide when it counts as absent (backlog 0.1048).
 pub fn open(master: &[u8; 32], account: Uuid, pair: Option<&EncryptedPair>) -> Option<FriendPins> {
     match pair {
         None => Some(FriendPins::default()),
@@ -131,19 +144,39 @@ pub fn absorb(state: &mut LocalStorageState, account: Uuid, remote: &FriendPins)
     }
 }
 
+/// Marks as the user's own every friend of a record written before the mark, once for the account,
+/// then those `vouched` for since. Returns the ones marked: a friend with no pin yet waits.
+pub fn mark_mine(state: &mut LocalStorageState, account: Uuid, remote: &FriendPins, vouched: &[Uuid]) -> Vec<Uuid> {
+    let known = remote.marked || state.friend_pins.get(&account).is_some_and(|s| s.marked);
+    let before = remote.friends.iter().filter(|(_, p)| !known && p.is_live()).map(|(id, _)| *id);
+    let ids: Vec<Uuid> = before.chain(vouched.iter().copied()).filter(|id| synced_pin(state, account, *id).is_some()).collect();
+    for id in &ids {
+        if !is_mine(state, account, *id) {
+            change(state, account, *id, |p| FriendPin { mine: true, ..p });
+        }
+    }
+    state.friend_pins.entry(account).or_default().marked = true;
+    ids
+}
+
+pub fn is_mine(state: &LocalStorageState, account: Uuid, friend: Uuid) -> bool {
+    synced_pin(state, account, friend).is_some_and(|p| p.mine)
+}
+
 /// Queues, for each friend of `friends` this device has pinned, what the record lacks: a friend
 /// it has never seen there, one it saw removed and was given again, or the ML-KEM key of a friend
-/// whose X25519 key it holds as the record does.
+/// whose X25519 key it holds as the record does, or its identity key.
 pub fn reconcile(state: &mut LocalStorageState, account: Uuid, friends: &[Uuid]) {
     let sync = state.friend_pins.entry(account).or_default();
     for id in friends {
         let Some(x25519) = state.friend_keys.get(id).and_then(|k| pinned_hash(k)) else { continue };
         let kem = state.friend_kem_keys.get(id).and_then(|k| pinned_hash(k));
+        let identity = state.friend_identity_keys.get(id).cloned();
         let next = match sync.seen.get(id) {
             Some(p) if p.is_live() && p.x25519.as_ref() != Some(&x25519) => continue,
-            Some(p) if p.is_live() && (p.kem.is_some() || kem.is_none()) => continue,
-            Some(p) if p.is_live() => FriendPin { gen: p.gen + 1, kem, ..p.clone() },
-            seen => FriendPin { gen: seen.map_or(0, |p| p.gen) + 1, x25519: Some(x25519), kem, ..Default::default() },
+            Some(p) if p.is_live() && (p.kem.is_some() || kem.is_none()) && (p.identity.is_some() || identity.is_none()) => continue,
+            Some(p) if p.is_live() => FriendPin { gen: p.gen + 1, kem: p.kem.clone().or(kem), identity: p.identity.clone().or(identity), ..p.clone() },
+            seen => FriendPin { gen: seen.map_or(0, |p| p.gen) + 1, x25519: Some(x25519), kem, identity, ..Default::default() },
         };
         sync.seen.insert(*id, next);
         sync.pending.entry(*id).or_insert(false);
@@ -162,17 +195,37 @@ fn change(state: &mut LocalStorageState, account: Uuid, friend: Uuid, next: impl
 pub fn trusted(state: &mut LocalStorageState, account: Uuid, friend: Uuid) {
     let x25519 = state.friend_keys.get(&friend).and_then(|k| pinned_hash(k));
     let kem = state.friend_kem_keys.get(&friend).and_then(|k| pinned_hash(k));
-    change(state, account, friend, |p| FriendPin { x25519, kem, ..p });
+    let identity = state.friend_identity_keys.get(&friend).cloned();
+    change(state, account, friend, |p| FriendPin { x25519, kem, identity, ..p });
 }
 
 pub fn forgotten(state: &mut LocalStorageState, account: Uuid, friend: Uuid) {
     change(state, account, friend, |p| FriendPin { gen: p.gen, extra: p.extra, ..Default::default() });
 }
 
+/// The key whose code or QR the user compared: the 80-bit code is over the X25519 key, the 128-bit
+/// code and the QR over the identity key. Each is the [`key_hash`] of that key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Compared {
+    X25519(String),
+    Identity(String),
+}
+
+impl FriendPin {
+    fn holds(&self, compared: &Compared) -> bool {
+        match compared {
+            Compared::X25519(hash) => self.x25519.as_ref() == Some(hash),
+            Compared::Identity(hash) => self.identity.as_ref() == Some(hash),
+        }
+    }
+}
+
 /// The opt-in Verified mark (SPEC §9.2), carried in the record so it holds on every device. Only
-/// for a friend this device holds a synced pin for.
-pub fn mark_verified(state: &mut LocalStorageState, account: Uuid, friend: Uuid, verified: bool) -> bool {
-    if synced_pin(state, account, friend).is_none() {
+/// for a friend this device holds a synced pin for, and set only on the pin holding the key the
+/// user compared: a pin that moved since the code was shown is not marked.
+pub fn mark_verified(state: &mut LocalStorageState, account: Uuid, friend: Uuid, verified: bool, compared: Option<&Compared>) -> bool {
+    let Some(pin) = synced_pin(state, account, friend) else { return false };
+    if verified && !compared.is_some_and(|c| pin.holds(c)) {
         return false;
     }
     change(state, account, friend, |p| FriendPin { verified, ..p });
@@ -188,6 +241,7 @@ pub fn is_verified(state: &LocalStorageState, account: Uuid, friend: Uuid) -> bo
 pub fn compose(state: &LocalStorageState, account: Uuid, remote: &FriendPins) -> FriendPins {
     let mut out = remote.clone();
     let Some(sync) = state.friend_pins.get(&account) else { return out };
+    out.marked |= sync.marked;
     for (id, mine) in &sync.seen {
         let theirs = remote.friends.get(id).map(|p| p.gen);
         let entry = match (sync.pending.get(id), theirs) {
@@ -434,17 +488,18 @@ mod tests {
 
     /// Backlog 37.36: the sealed length follows how many friends the record holds, never what
     /// their entries say, so a compared code, a Verified mark or a removal reseals to the length
-    /// of a routine rewrite. The fullest entry carries an identity-key hash, as F2a will add.
+    /// of a routine rewrite. The fullest entry carries an identity-key hash (SPEC 9.2).
     #[test]
     fn a_change_to_an_entry_never_moves_the_sealed_length() {
         let (master, account) = (generate_key(), Uuid::new_v4());
-        let identity: Unknown = [("identity".to_string(), serde_json::Value::String(key_hash(&[3; 32])))].into_iter().collect();
         let fullest = FriendPin {
             gen: u64::MAX,
             x25519: Some(key_hash(&[1; 32])),
             kem: Some(key_hash(&[2; 32])),
+            identity: Some(key_hash(&[3; 32])),
             verified: true,
-            extra: identity,
+            mine: true,
+            extra: Default::default(),
         };
         for n in 1..=200 {
             let ids: Vec<Uuid> = (0..n).map(|_| Uuid::new_v4()).collect();
@@ -459,12 +514,13 @@ mod tests {
     fn the_verified_mark_travels_with_the_pin() {
         let (account, alice) = (Uuid::new_v4(), Uuid::new_v4());
         let (mut a, mut b) = (LocalStorageState::default(), LocalStorageState::default());
-        assert!(!mark_verified(&mut a, account, alice, true), "nothing to mark before a pin");
         let (public, _) = generate_keypair();
+        let shown = Compared::X25519(key_hash(&public));
+        assert!(!mark_verified(&mut a, account, alice, true, Some(&shown)), "nothing to mark before a pin");
         pinned(&mut a, alice, &public);
         let stored = sync_once(&mut a, account, &FriendPins::default(), &[alice]);
 
-        assert!(mark_verified(&mut a, account, alice, true));
+        assert!(mark_verified(&mut a, account, alice, true, Some(&shown)));
         let stored = sync_once(&mut a, account, &stored, &[alice]);
         sync_once(&mut b, account, &stored, &[alice]);
         assert!(is_verified(&b, account, alice));

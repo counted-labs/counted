@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The launcher shortcut's label, from projects-personal-expense in packages/ui/i18n. Not named
-     strings.xml: dx generates that one with app_name, and `cp -r android-res/.` would replace it. -->
+<!-- The launcher shortcuts' and the Quick Settings tile's labels, from projects-personal-expense and
+     expense-scan in packages/ui/i18n. Not named strings.xml: dx generates that one with app_name, and
+     `cp -r android-res/.` would replace it. -->
 <resources>
     <string name="shortcut_personal_expense">Personal expense</string>
+    <string name="shortcut_scan_receipt">Scan a receipt</string>
 </resources>

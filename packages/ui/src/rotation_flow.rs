@@ -5,14 +5,14 @@ use api::account_projects::account_projects_controller::{get_account_projects, u
 use api::projects::projects_controller::get_project;
 use api::projects::rotation_controller::{
     abort_rotation, commit_rotation, drop_rotation_box, read_rotation_rows, rotation_boxes, rotation_members,
-    set_member_key, stage_rotation_rows, start_rotation,
+    set_member_key, set_member_keys, stage_rotation_rows, start_rotation,
 };
 use dioxus::fullstack::Json;
 use dioxus::prelude::*;
 use shared::{
     errors, Account, AccountProject, AbortRotation, CommitRotation, EncryptedPair, HistoryAction, HistoryContext, HistoryEntity, HistoryPayload,
     ProjectDto, ProjectRef, QuarantinedRow, ReadRotationRows, RotationBox, RotationMember, RotationRow, SetMemberKey, StageRotationRows,
-    ProjectSync, RestagedClaimTag, StartRotation, UpsertAccountProject, User,
+    MemberKeyWrite, ProjectSync, RestagedClaimTag, SetMemberKeys, StartRotation, UpsertAccountProject, User,
 };
 use shared::claim_tag::Bytes32;
 use uuid::Uuid;
@@ -27,7 +27,7 @@ use crate::crypto::{
 };
 use crate::entity_ids::sealed_history;
 use crate::decrypted::{pickable_users, user_name};
-use crate::friends::friends_service::own_keys;
+use crate::friends::friends_service::{own_keys, OwnKeys};
 use crate::rotation::{chained_payload, may_escrow, member_key_entry, may_switch, open_box, recipient_keys, restage, seal_box};
 use crate::tid;
 
@@ -76,13 +76,16 @@ pub enum ClaimsAtKeyChange {
     Refused,
     /// The stored hash was taken in under an earlier key: no key change and no reset before a sync.
     Unsynced,
+    /// A manifest pin or floor kept here: no key change from below F2b (SPEC 15.5, backlog 0.395).
+    Newer,
 }
 
-pub fn claims_at_key_change(fault: bool, pin: Option<[u8; 32]>, payload: Option<[u8; 32]>, stored: Option<[u8; 32]>) -> ClaimsAtKeyChange {
+pub fn claims_at_key_change(manifested: bool, fault: bool, pin: Option<[u8; 32]>, payload: Option<[u8; 32]>, stored: Option<[u8; 32]>) -> ClaimsAtKeyChange {
     match (fault, pin) {
+        _ if manifested => ClaimsAtKeyChange::Newer,
         (true, Some(pin)) if stored.is_none_or(|h| h == shared::claim_tag::claim_secret_hash(&pin)) => ClaimsAtKeyChange::CarryPin(pin),
         (true, _) => ClaimsAtKeyChange::Refused,
-        (false, _) => match crate::common::claim_tags::usable_secret(false, payload, pin, stored) {
+        (false, _) => match crate::common::claim_tags::usable_secret(manifested, payload, pin, stored) {
             Some(usable) => ClaimsAtKeyChange::Restage(usable.secret),
             None if payload.is_none() && stored.is_none() => ClaimsAtKeyChange::Fresh,
             None => ClaimsAtKeyChange::ResetOnly,
@@ -99,12 +102,13 @@ pub fn claims_of(state: &LocalStorageState, project_id: Uuid, k1: &[u8; 32], pay
     let Some(entry) = state.projects.iter().find(|p| p.project_id == project_id) else { return ClaimsAtKeyChange::Refused };
     let pin = crate::common::local_storage::claim_secret_pin(entry, k1).or_else(|| crate::common::local_storage::held_claim_secret(entry, k1));
     let synced = entry.claim_secret_hash_key.as_deref() == Some(crate::rotation::rotated_from_hash(k1).as_str());
-    if pin.is_none() && !synced {
+    let manifested = crate::common::local_storage::manifested(entry);
+    if pin.is_none() && !synced && !manifested {
         return ClaimsAtKeyChange::Unsynced;
     }
     let stored = entry.claim_secret_hash.map(|h| h.0);
     let served = entry.cached_claims.as_deref();
-    match claims_at_key_change(entry.fault_since.is_some(), pin, payload, stored) {
+    match claims_at_key_change(manifested, entry.fault_since.is_some(), pin, payload, stored) {
         ClaimsAtKeyChange::Fresh if !served.is_some_and(|s| s.is_empty()) => ClaimsAtKeyChange::ResetOnly,
         ClaimsAtKeyChange::Restage(secret) if pin.is_none() && stored.is_none() && !maps_a_served_tag(entry, project_id, &secret) => ClaimsAtKeyChange::ResetOnly,
         claims => claims,
@@ -154,6 +158,7 @@ pub fn claims_refusal(claims: ClaimsAtKeyChange) -> ServerFnError {
         ClaimsAtKeyChange::ResetOnly => crate::common::refused(CLAIMS_RESET_FIRST, 409),
         ClaimsAtKeyChange::Unsynced => ServerFnError::ServerError { message: CLAIMS_UNSYNCED.into(), code: 0, details: None },
         ClaimsAtKeyChange::Restage(_) | ClaimsAtKeyChange::Fresh => crate::common::refused(errors::ROTATION_ROWS_CHANGED, 409),
+        ClaimsAtKeyChange::Newer => crate::common::refused(errors::FORMAT_NEWER, 409),
     }
 }
 
@@ -284,6 +289,8 @@ fn project_error() -> ServerFnError {
 /// new claim-tag secret into the project payload (backlog 25.18 S5, D2 (b), 25.60 (d)) but a pinned
 /// device's in the server-fault state, which carries its pin; `reset` is the confirmed reset of the
 /// claims, the only key change a device with no usable secret makes (SPEC 8.5, backlog 25.65 (d)).
+/// None in a project this device keeps a manifest pin or floor for, refused before anything is sent
+/// with `FORMAT_NEWER` (SPEC 15.5, backlog 0.395).
 #[allow(clippy::too_many_arguments)]
 pub async fn begin(
     ls_ctx: Signal<LocalStorageState>,
@@ -359,7 +366,7 @@ fn refresh_cached_payload(state: &mut LocalStorageState, project_id: Uuid, row: 
 pub fn mapping_secret(state: &LocalStorageState, project_id: Uuid, k1: &[u8; 32], payload: Option<[u8; 32]>) -> Option<[u8; 32]> {
     let entry = state.projects.iter().find(|p| p.project_id == project_id).filter(|e| e.fault_since.is_none())?;
     let pin = crate::common::local_storage::claim_secret_pin(entry, k1);
-    crate::common::claim_tags::usable_secret(false, payload, pin, entry.claim_secret_hash.map(|h| h.0)).map(|s| s.secret)
+    crate::common::claim_tags::usable_secret(crate::common::local_storage::manifested(entry), payload, pin, entry.claim_secret_hash.map(|h| h.0)).map(|s| s.secret)
 }
 
 /// What a key change's commit names of the new claim-tag secret: its hash, and each claim tag to swap,
@@ -583,7 +590,22 @@ pub async fn commit(
     remove: Vec<Uuid>,
     history: Option<HistoryContext>,
 ) -> Result<usize, ServerFnError> {
+    commit_through(&Server, ls_ctx, scan, k1, account, account_key, remove, history).await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn commit_through(
+    calls: &impl AdoptCalls,
+    ls_ctx: Signal<LocalStorageState>,
+    scan: &Scan,
+    k1: [u8; 32],
+    account: &Account,
+    account_key: [u8; 32],
+    remove: Vec<Uuid>,
+    history: Option<HistoryContext>,
+) -> Result<usize, ServerFnError> {
     let project_id = scan.project_id;
+    let (amk_epoch, amk_account) = crate::auth::account_key::amk_named_for(&account_key)?;
     let escrow = wrap_key(&account_key, WrapUse::Escrow(project_id), &scan.k2).ok_or_else(project_error)?;
     let raw_ok = read_from_ls().raw_wraps_ok(account.id);
     let member_key = own_member_key_entry(&scan.k2, account, &account_key, raw_ok);
@@ -596,12 +618,13 @@ pub async fn commit(
         let boxed = boxes.len();
         let (claim_secret_hash, claim_tags) = claim_restaging(scan, &members, &remove);
         scope_key(Some(&k1));
-        let committed = commit_rotation(Json(CommitRotation {
+        let committed = calls.commit(CommitRotation {
             project_id,
             rotation_id: scan.rotation_id,
             new_verifier: claim_verifier(&scan.k2).to_vec(),
             escrow: escrow.clone(),
-            amk_epoch: crate::auth::account_key::held_amk_epoch(),
+            amk_epoch,
+            amk_account,
             member_key: member_key.clone(),
             boxes,
             remove: remove.clone(),
@@ -610,21 +633,21 @@ pub async fn commit(
             hidden_user_id: None,
             claim_secret_hash,
             claim_tags,
-        }))
+        })
         .await;
         crate::auth::account_key::note(&committed);
         match committed {
             Err(ServerFnError::ServerError { message, .. }) if message == errors::BOX_KEY_UNKNOWN && attempt < 3 => {
                 scope_key(Some(&k1));
-                members = rotation_members(Json(ProjectRef { project_id })).await?;
+                members = calls.members(project_id).await?;
             }
             committed => {
-                commit_settled(&Server, committed, project_id, &scan.k2, &CONFIRM_WAITS_MS).await?;
+                commit_settled(calls, committed, project_id, &scan.k2, &CONFIRM_WAITS_MS).await?;
                 break boxed;
             }
         }
     };
-    let stamp = wrote_entry.then(|| own_keys(account, &account_key, raw_ok).map(|own| member_key_stamp(&own))).flatten();
+    let stamp = wrote_entry.then(|| own_keys(account, &account_key, raw_ok).map(|own| member_key_stamp(&own, &claim_token(&scan.k2)))).flatten();
     update_ls(ls_ctx, |state| {
         let seen = state.projects.iter().find(|p| p.project_id == project_id).map_or(0, |p| p.chain_seen);
         switch_local(state, project_id, &k1, &scan.k2, scan.key_epoch, seen + 1);
@@ -696,6 +719,7 @@ pub async fn rotate(
     rotation_id: Uuid,
     sealed: impl FnMut(usize),
 ) -> Result<Rotated, ServerFnError> {
+    crate::auth::account_key::amk_named_for(&account_key)?;
     let scan = begin(ls_ctx, project_id, rotation_id, k1, account.id, removal.as_ref().map(|r| r.user_id), reset, sealed).await?;
     let remove = leavers(&scan, removal.as_ref().map(|r| r.user_id));
     let summary = match &removal {
@@ -772,11 +796,15 @@ pub enum Adopted {
     Retry,
 }
 
-/// The three reads an adoption makes, apart so a test can answer them.
+/// The calls an adoption, a commit and a project open's directory entry make, apart so a test can
+/// answer them.
 trait AdoptCalls {
     async fn account_projects(&self) -> Result<Vec<AccountProject>, ServerFnError>;
     async fn rotation_boxes(&self) -> Result<Vec<RotationBox>, ServerFnError>;
     async fn project(&self, project_id: Uuid) -> Result<ProjectDto, ServerFnError>;
+    async fn commit(&self, req: CommitRotation) -> Result<(), ServerFnError>;
+    async fn members(&self, project_id: Uuid) -> Result<Vec<RotationMember>, ServerFnError>;
+    async fn member_key(&self, req: SetMemberKey) -> Result<(), ServerFnError>;
 }
 
 struct Server;
@@ -790,6 +818,15 @@ impl AdoptCalls for Server {
     }
     async fn project(&self, project_id: Uuid) -> Result<ProjectDto, ServerFnError> {
         get_project(project_id).await
+    }
+    async fn commit(&self, req: CommitRotation) -> Result<(), ServerFnError> {
+        commit_rotation(Json(req)).await
+    }
+    async fn members(&self, project_id: Uuid) -> Result<Vec<RotationMember>, ServerFnError> {
+        rotation_members(Json(ProjectRef { project_id })).await
+    }
+    async fn member_key(&self, req: SetMemberKey) -> Result<(), ServerFnError> {
+        set_member_key(Json(req)).await
     }
 }
 
@@ -928,20 +965,26 @@ async fn adopt_through(calls: &impl AdoptCalls, ls_ctx: Signal<LocalStorageState
         let mut switched = false;
         update_ls(ls_ctx, |state| switched = switch_local(state, project_id, &held, &candidate, served.key_epoch, opened));
         if let (true, true, Some(account), Some(ak)) = (switched, from_box, account, account_key) {
-            let user_id = read_from_ls().projects.iter().find(|p| p.project_id == project_id).and_then(|p| p.user_id);
+            let state = read_from_ls();
+            let user_id = state.projects.iter().find(|p| p.project_id == project_id).and_then(|p| p.user_id);
+            let (key, amk_epoch, amk_account) = crate::auth::account_key::escrow(&state, Some(&ak), project_id, &candidate);
+            let escrowed = key.is_some();
             scope_key(Some(&candidate));
             let written = upsert_account_project(Json(UpsertAccountProject {
                 claim_tag: crate::common::claim_tags::in_store(project_id, user_id, crate::common::claim_tags::own_claim_tag),
                 project_id,
                 user_id,
-                key: wrap_key(&ak, WrapUse::Escrow(project_id), &candidate),
+                key,
                 claim_label: crate::crypto::claim_label(account, &ak, &candidate),
                 claim_token: Some(claim_token(&candidate).to_vec()),
-                amk_epoch: crate::auth::account_key::held_amk_epoch(),
+                amk_epoch,
+                amk_account,
             }))
             .await;
             crate::auth::account_key::note(&written);
-            let _ = drop_rotation_box(Json(ProjectRef { project_id })).await;
+            if escrowed && written.is_ok() {
+                let _ = drop_rotation_box(Json(ProjectRef { project_id })).await;
+            }
         }
         return Adopted::Switched;
     }
@@ -1002,11 +1045,13 @@ pub fn own_member_key_entry(project_key: &[u8; 32], account: &Account, account_k
     member_key_entry(project_key, account.id, &own.x25519_public, &own.kem_public)
 }
 
-/// What `LocalStorageProject.member_key_for` remembers of the keys an entry vouched for.
-pub fn member_key_stamp(own: &crate::friends::friends_service::OwnKeys) -> String {
+/// What `LocalStorageProject.member_key_for` remembers of the keys an entry vouched for and of the
+/// project key it was written under, by its claim token: an epoch the server reported early stamps
+/// the entry under the key held then, never the next key's (backlog 0.812).
+pub fn member_key_stamp(own: &crate::friends::friends_service::OwnKeys, token: &[u8]) -> String {
     use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
     use sha2::{Digest, Sha256};
-    URL_SAFE_NO_PAD.encode(Sha256::new().chain_update(&own.x25519_public).chain_update(&own.kem_public).finalize())
+    URL_SAFE_NO_PAD.encode(Sha256::new().chain_update(&own.x25519_public).chain_update(&own.kem_public).chain_update(token).finalize())
 }
 
 /// Whether the entry on record covers this epoch and these keys.
@@ -1018,17 +1063,21 @@ pub fn member_key_current(entry: &crate::common::local_storage::LocalStorageProj
 /// so a later rotation can box the new key to them. Nothing is written, and nothing is marked,
 /// while the served keypair is not this device's.
 pub async fn ensure_member_key(project_id: Uuid, account: &Account, account_key: &[u8; 32], raw_ok: bool, key_epoch: i32) {
+    ensure_member_key_through(&Server, project_id, account, account_key, raw_ok, key_epoch).await
+}
+
+async fn ensure_member_key_through(calls: &impl AdoptCalls, project_id: Uuid, account: &Account, account_key: &[u8; 32], raw_ok: bool, key_epoch: i32) {
     let state = read_from_ls();
     let Some(entry) = state.projects.iter().find(|p| p.project_id == project_id) else { return };
     let Some(pk) = key_of(entry) else { return };
     let Some(own) = own_keys(account, account_key, raw_ok) else { return };
-    let stamp = member_key_stamp(&own);
+    let stamp = member_key_stamp(&own, &claim_token(&pk));
     if member_key_current(entry, key_epoch, &stamp) {
         return;
     }
     let Some(member_key) = member_key_entry(&pk, account.id, &own.x25519_public, &own.kem_public) else { return };
     scope(project_id);
-    if set_member_key(Json(SetMemberKey { project_id, member_key })).await.is_ok() {
+    if calls.member_key(SetMemberKey { project_id, member_key }).await.is_ok() {
         let mut state = read_from_ls();
         if let Some(e) = state.projects.iter_mut().find(|p| p.project_id == project_id) {
             e.member_key_at = Some(key_epoch);
@@ -1036,6 +1085,57 @@ pub async fn ensure_member_key(project_id: Uuid, account: &Account, account_key:
         }
         crate::common::local_storage::write_to_ls(&state);
     }
+}
+
+/// The directory entries a batch sync owes (SPEC 15.10.4, "Every device of the F2a build writes its
+/// own directory entry at every sync"): one for each project the sync answered under the key this
+/// device holds, the account a member of it, whose entry this device has not written at the
+/// project's current epoch and keypair, opened here or not.
+pub fn owed_member_keys(state: &LocalStorageState, answered: &[(Uuid, i32)], account_id: Uuid, own: &OwnKeys) -> Vec<MemberKeyWrite> {
+    answered
+        .iter()
+        .filter_map(|(project_id, key_epoch)| {
+            let entry = state.projects.iter().find(|p| p.project_id == *project_id && p.synced_account == Some(account_id))?;
+            let key = key_of(entry)?;
+            let token = claim_token(&key);
+            if member_key_current(entry, *key_epoch, &member_key_stamp(own, &token)) {
+                return None;
+            }
+            let member_key = member_key_entry(&key, account_id, &own.x25519_public, &own.kem_public)?;
+            Some(MemberKeyWrite { project_id: *project_id, token: Some(token.to_vec()), member_key })
+        })
+        .collect()
+}
+
+/// Each project a batch sync answered, at its current key epoch; a rotated one is left out.
+pub fn answered_epochs(syncs: &[ProjectSync]) -> Vec<(Uuid, i32)> {
+    syncs.iter().filter_map(|s| s.project.as_ref()).map(|p| (p.id, p.key_epoch)).collect()
+}
+
+/// The entries the server wrote, remembered at the epoch the sync answered, under the token each
+/// was sent with.
+pub fn stamp_written(state: &mut LocalStorageState, answered: &[(Uuid, i32)], sent: &[MemberKeyWrite], written: &[Uuid], own: &OwnKeys) {
+    for write in sent.iter().filter(|w| written.contains(&w.project_id)) {
+        let (Some(token), Some((_, key_epoch))) = (&write.token, answered.iter().find(|(id, _)| *id == write.project_id)) else { continue };
+        if let Some(entry) = state.projects.iter_mut().find(|e| e.project_id == write.project_id) {
+            entry.member_key_at = Some(*key_epoch);
+            entry.member_key_for = Some(member_key_stamp(own, token));
+        }
+    }
+}
+
+/// After a batch sync: the entries it owes, in one request. Nothing is written while the served
+/// keypair is not this device's.
+pub async fn ensure_member_keys(account: Account, account_key: [u8; 32], raw_ok: bool, answered: Vec<(Uuid, i32)>) {
+    let Some(own) = own_keys(&account, &account_key, raw_ok) else { return };
+    let keys = owed_member_keys(&read_from_ls(), &answered, account.id, &own);
+    if keys.is_empty() {
+        return;
+    }
+    let Ok(written) = set_member_keys(Json(SetMemberKeys { keys: keys.clone() })).await else { return };
+    let mut state = read_from_ls();
+    stamp_written(&mut state, &answered, &keys, &written, &own);
+    crate::common::local_storage::write_to_ls(&state);
 }
 
 pub fn is_key_rotated(e: &ServerFnError) -> bool {
@@ -1115,6 +1215,10 @@ pub async fn adopt_all(ls_ctx: Signal<LocalStorageState>, ids: &[Uuid], holder: 
 #[cfg(test)]
 #[path = "rotation_scan_tests.rs"]
 mod scan_tests;
+
+#[cfg(test)]
+#[path = "member_keys_tests.rs"]
+mod member_keys_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1227,7 +1331,7 @@ mod tests {
         let kem_only = Account { kem_public_key: Some(kem_public_key(&server_seed)), ..genuine.clone() };
         assert_eq!(own_member_key_entry(&k1, &kem_only, &ak, false), None, "nor for a substituted ML-KEM half alone");
 
-        let stamp = member_key_stamp(&own_keys(&genuine, &ak, false).unwrap());
+        let stamp = member_key_stamp(&own_keys(&genuine, &ak, false).unwrap(), &claim_token(&k1));
         let mut on_record = LocalStorageProject { member_key_at: Some(1), member_key_for: Some(stamp.clone()), ..Default::default() };
         assert!(member_key_current(&on_record, 1, &stamp));
         assert!(!member_key_current(&on_record, 2, &stamp), "a new epoch is written again");
@@ -1576,7 +1680,7 @@ mod tests {
     #[test]
     fn a_project_with_no_secret_yet_changes_its_key_without_a_reset() {
         let new = [0x6eu8; 32];
-        let fresh = claims_at_key_change(false, None, None, None);
+        let fresh = claims_at_key_change(false, false, None, None, None);
         assert_eq!(claim_secrets(fresh, false, None, new), Some(ClaimSecrets { old: None, new, carried: false }));
         assert_eq!(claim_secrets(fresh, true, None, new), None);
     }
@@ -1631,6 +1735,40 @@ mod tests {
         assert_eq!(mapping_secret(&state, project_id, &k1, Some(pinned)), Some(pinned));
         state.projects[0].fault_since = Some(1);
         assert_eq!(mapping_secret(&state, project_id, &k1, Some(pinned)), None);
+    }
+
+    /// SPEC 15.5, 15.2.1 (backlog 0.395): in a project this device keeps a manifest pin or floor
+    /// for, a key change, which draws a claim tag secret into the payload, is refused here as the
+    /// server refuses it from below F2b, and no tag is mapped under the retired secret; with
+    /// neither, as v1.
+    #[test]
+    fn a_held_manifest_pin_or_floor_refuses_the_key_change_and_maps_no_tag() {
+        let (k1, pinned, new) = (generate_key(), [0x50u8; 32], [0x6eu8; 32]);
+        let project_id = Uuid::from_u128(9);
+        let mut state = LocalStorageState::default();
+        crate::common::local_storage::upsert_project_key(&mut state, project_id, key_to_fragment(&k1));
+        crate::common::local_storage::pin_claim_secret(&mut state, project_id, &k1, &pinned, true);
+        state.projects[0].claim_secret_hash = Some(Bytes32(shared::claim_tag::claim_secret_hash(&pinned)));
+        assert_eq!(cached_claims(&state, project_id, &k1), ClaimsAtKeyChange::Restage(pinned));
+        assert_eq!(mapping_secret(&state, project_id, &k1, Some(pinned)), Some(pinned));
+
+        let manifest = crate::v2_manifest::Pin { epoch: 1, mepoch: 1, mac: [7; 32], ext: Vec::new() };
+        for (pin, floor) in [(Some(manifest.clone()), None), (None, Some(manifest))] {
+            let mut kept = state.clone();
+            kept.projects[0].manifest_pin = pin;
+            kept.projects[0].manifest_floor = floor;
+            for fault in [None, Some(1)] {
+                kept.projects[0].fault_since = fault;
+                let claims = cached_claims(&kept, project_id, &k1);
+                for reset in [false, true] {
+                    assert_eq!(claim_secrets(claims, reset, None, new), None, "{claims:?}");
+                    assert!(crate::common::is_format_newer_error(&reset_refusal(claims, reset)), "{claims:?}");
+                }
+                assert_eq!(claim_secrets(claims, false, Some(pinned), pinned), None, "{claims:?}: no pin carried either");
+            }
+            kept.projects[0].fault_since = None;
+            assert_eq!(mapping_secret(&kept, project_id, &k1, Some(pinned)), None);
+        }
     }
 
     /// D10 and the commit check (rotation_repository::swap_all): junk in a project set is listed
@@ -1745,9 +1883,185 @@ mod tests {
         async fn project(&self, _: Uuid) -> Result<ProjectDto, ServerFnError> {
             self.project.clone().map_err(status)
         }
+        async fn commit(&self, _: CommitRotation) -> Result<(), ServerFnError> {
+            unreachable!("an adoption commits nothing")
+        }
+        async fn members(&self, _: Uuid) -> Result<Vec<RotationMember>, ServerFnError> {
+            unreachable!("an adoption reads no member list")
+        }
+        async fn member_key(&self, _: SetMemberKey) -> Result<(), ServerFnError> {
+            unreachable!("an adoption writes no directory entry")
+        }
+    }
+
+    /// The writes a commit and a project open send, each answered at once; `meanwhile` runs while
+    /// a directory entry is in flight.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[derive(Default)]
+    struct Writes {
+        commits: std::cell::RefCell<Vec<CommitRotation>>,
+        entries: std::cell::RefCell<Vec<SetMemberKey>>,
+        meanwhile: Option<fn()>,
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    impl AdoptCalls for Writes {
+        async fn account_projects(&self) -> Result<Vec<AccountProject>, ServerFnError> {
+            unreachable!()
+        }
+        async fn rotation_boxes(&self) -> Result<Vec<RotationBox>, ServerFnError> {
+            unreachable!()
+        }
+        async fn project(&self, _: Uuid) -> Result<ProjectDto, ServerFnError> {
+            unreachable!("every write is answered")
+        }
+        async fn commit(&self, req: CommitRotation) -> Result<(), ServerFnError> {
+            self.commits.borrow_mut().push(req);
+            Ok(())
+        }
+        async fn members(&self, _: Uuid) -> Result<Vec<RotationMember>, ServerFnError> {
+            unreachable!("no box is refused")
+        }
+        async fn member_key(&self, req: SetMemberKey) -> Result<(), ServerFnError> {
+            self.entries.borrow_mut().push(req);
+            self.meanwhile.inspect(|f| f());
+            Ok(())
+        }
+    }
+
+    /// Runs `f` in an app's scope, where signals have a runtime.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn in_app<T>(f: impl FnOnce() -> T) -> T {
+        fn app() -> Element {
+            rsx! {}
+        }
+        let mut dom = VirtualDom::new(app);
+        dom.rebuild_in_place();
+        dom.in_scope(ScopeId::APP, f)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn polled<T>(future: impl std::future::Future<Output = T>) -> T {
+        use std::task::{Context, Poll, Waker};
+        let mut future = std::pin::pin!(future);
+        let Poll::Ready(out) = future.as_mut().poll(&mut Context::from_waker(Waker::noop())) else {
+            panic!("a request outside the stub");
+        };
+        out
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn account_of(r: &Rotated) -> Account {
+        match &r.holder {
+            Holder::Account(account, _) => (**account).clone(),
+            _ => unreachable!(),
+        }
+    }
+
+    /// A commit of `scan` made with `account_key`, the store holding `replaced` at epoch 1 then
+    /// `r.ak` at epoch 2 and the project under `r.k1`: what it answered, the requests it sent and
+    /// the entry it left.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn commit_against(r: &Rotated, scan: &Scan, replaced: &[u8; 32], account_key: [u8; 32]) -> (Result<usize, ServerFnError>, Vec<CommitRotation>, LocalStorageState) {
+        use crate::common::test_fixtures::with_data_dir;
+        use crate::common::write_to_ls;
+        let account = account_of(r);
+        with_data_dir("commit_against", |_| {
+            let mut state = LocalStorageState::default();
+            state.remember_account_key(account.id, 1, key_to_fragment(replaced));
+            state.remember_account_key(account.id, 2, key_to_fragment(&r.ak));
+            state.projects.push(LocalStorageProject { project_id: scan.project_id, encryption_key: Some(key_to_fragment(&r.k1)), synced_account: Some(account.id), ..Default::default() });
+            write_to_ls(&state);
+            let writes = Writes::default();
+            let committed = in_app(|| polled(commit_through(&writes, Signal::new(read_from_ls()), scan, r.k1, &account, account_key, vec![], None)));
+            (committed, writes.commits.into_inner(), read_from_ls())
+        })
+    }
+
+    /// Backlog 0.1032: a commit made with a master key the store replaced since, at a new epoch,
+    /// is refused on the device, as the server refuses a stale epoch: no escrow goes out under the
+    /// replaced key at the new key's epoch. Made with the key held, its escrow opens under that key
+    /// at the epoch it names.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_commit_under_a_replaced_master_key_is_not_sent() {
+        let r = rotated();
+        let scan = scan_of(ClaimSecrets { old: None, new: [0x6e; 32], carried: false }, vec![]);
+        let replaced = generate_key();
+
+        let (committed, sent, state) = commit_against(&r, &scan, &replaced, replaced);
+        assert!(matches!(&committed, Err(e) if crate::auth::account_key::is_account_key_changed(e)), "{committed:?}");
+        assert!(sent.is_empty(), "nothing sent under the replaced key");
+        assert_eq!(key_of(&state.projects[0]), Some(r.k1), "the device stays on the old project key");
+
+        let (committed, sent, _) = commit_against(&r, &scan, &replaced, r.ak);
+        assert_eq!(committed.ok(), Some(0));
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].amk_epoch, Some(2));
+        assert_eq!(open_wrap(&r.ak, WrapUse::Escrow(scan.project_id), &sent[0].escrow).map(|o| o.key), Some(scan.k2));
+    }
+
+    /// Backlog 0.1030: the entry a commit sends is stamped under the new key's token at the new
+    /// epoch, the stamp the batch sync reads, so no sync writes it again.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_commit_stamps_its_entry_under_the_new_keys_token() {
+        let r = rotated();
+        let scan = scan_of(ClaimSecrets { old: None, new: [0x6e; 32], carried: false }, vec![]);
+        let account = account_of(&r);
+        let own = own_keys(&account, &r.ak, true).unwrap();
+
+        let (committed, sent, state) = commit_against(&r, &scan, &generate_key(), r.ak);
+        assert!(committed.is_ok());
+        assert!(sent[0].member_key.is_some());
+        let entry = &state.projects[0];
+        assert_eq!(key_of(entry), Some(scan.k2));
+        assert_eq!((entry.member_key_at, entry.member_key_for.clone()), (Some(scan.key_epoch), Some(member_key_stamp(&own, &claim_token(&scan.k2)))));
+        assert!(owed_member_keys(&state, &[(scan.project_id, scan.key_epoch)], account.id, &own).is_empty());
+    }
+
+    /// Backlog 0.1030: a project open writes the entry under the key it read and stamps it under
+    /// that key's token, the stamp the batch sync reads; a key adopted while the entry was in
+    /// flight still owes its own.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_project_open_stamps_its_entry_under_the_token_of_the_key_it_wrote_under() {
+        use crate::common::test_fixtures::with_data_dir;
+        use crate::common::write_to_ls;
+        const PROJECT: Uuid = Uuid::from_u128(42);
+        const ADOPTED: [u8; 32] = [0xad; 32];
+        let r = rotated();
+        let account = account_of(&r);
+        let own = own_keys(&account, &r.ak, true).unwrap();
+        let open = |meanwhile: Option<fn()>| {
+            with_data_dir("member_key_open", |_| {
+                let mut state = LocalStorageState::default();
+                state.projects.push(LocalStorageProject { project_id: PROJECT, encryption_key: Some(key_to_fragment(&r.k1)), synced_account: Some(account.id), ..Default::default() });
+                write_to_ls(&state);
+                let writes = Writes { meanwhile, ..Default::default() };
+                in_app(|| polled(ensure_member_key_through(&writes, PROJECT, &account, &r.ak, true, 3)));
+                (writes.entries.into_inner(), read_from_ls())
+            })
+        };
+
+        let (sent, state) = open(None);
+        assert_eq!(sent.len(), 1);
+        let opened: serde_json::Value = crate::crypto::decrypt_json(&r.k1, &sent[0].member_key).unwrap();
+        assert_eq!(opened["account"].as_str(), Some(account.id.to_string().as_str()));
+        assert_eq!(state.projects[0].member_key_for, Some(member_key_stamp(&own, &claim_token(&r.k1))));
+        assert!(owed_member_keys(&state, &[(PROJECT, 3)], account.id, &own).is_empty(), "the sync owes nothing more");
+
+        let (_, state) = open(Some(|| {
+            let mut state = read_from_ls();
+            crate::common::upsert_project_key(&mut state, PROJECT, key_to_fragment(&ADOPTED));
+            crate::common::write_to_ls(&state);
+        }));
+        let owed = owed_member_keys(&state, &[(PROJECT, 3)], account.id, &own);
+        assert_eq!(owed.iter().map(|w| w.token.clone()).collect::<Vec<_>>(), vec![Some(claim_token(&ADOPTED).to_vec())]);
     }
 
     /// Bob holds K1; the admin rotated to K2, boxed it to him and serves the row K2 opens, naming K1.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     struct Rotated {
         project: Uuid,
         k1: [u8; 32],
@@ -1779,6 +2093,7 @@ mod tests {
         Rotated { project, k1, k2, ak, holder: Holder::Account(Box::new(account), Some(ak)), boxed: RotationBox { project_id: project, key_epoch: 1, sealed }, served }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn escrow(r: &Rotated, key: &[u8; 32]) -> AccountProject {
         AccountProject {
             claim_tag: None,

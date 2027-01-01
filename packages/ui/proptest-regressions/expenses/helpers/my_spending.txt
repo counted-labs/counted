@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 514f3213f52a10d11f30a14a60ae372a3ddfa6e4a93b05c3078b56beaabd54c6 # shrinks to group = [Expense { id: 0, author_id: None, project_id: 00000000-0000-0000-0000-000000000000, created_at: -9999-01-01T00:00:00, payload: EncryptedPair { ct: "dxJ8QEh7F9EMdZSoe66OF5ntAgPVbS0PeSqeeQDe1coePPuT6bzBmJkn3DdK6ci0VFuQkcNGuaie29y2y3xgCUWSTRRaCH/yXSZH", iv: "eJCFwIB9+/p7QtIE2QW52yBGBI7PozNl" }, rev: None, eid: None, chain: None }], payments = [], users = [], own = [Expense { id: 0, author_id: None, project_id: 00000000-0000-0000-0000-000000000000, created_at: 9999-12-31T23:59:59.999999999, payload: EncryptedPair { ct: "vyq9ngP1hQmZ5PG3HxE+dPo8jb5VwFTiG9s/BYPE+AneGGC6BEC5bO2RkxUz14qmcdKgHA9HankeNjjGqUyR8G/WEtVfpTKuwNyGXI+WuXIGK57gCGmw", iv: "hPuwSceExpHz97AnwgQBYApL9H/0Vn3r" }, rev: None, eid: None, chain: None }], me = None, budgets = Budgets { monthly: {}, alert: false }, rates = {}, project = ProjectPayload { name: "p", currency: "EUR", description: None, status: None, extra: {"budgetsCustom": Object {}, "categories": Array []} }

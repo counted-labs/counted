@@ -179,6 +179,7 @@ pub fn GroupSecuritySection(security: GroupSecurity, on_close: EventHandler<()>)
         ClaimsAtKeyChange::ResetOnly => Some(tid!("claims-reset-first")),
         ClaimsAtKeyChange::Refused => Some(tid!("fault-title")),
         ClaimsAtKeyChange::Unsynced => Some(tid!("claims-unsynced")),
+        ClaimsAtKeyChange::Newer => Some(tid!("update-required-title")),
         ClaimsAtKeyChange::Restage(_) | ClaimsAtKeyChange::CarryPin(_) | ClaimsAtKeyChange::Fresh => None,
     };
     let offer_reset = security.claims == ClaimsAtKeyChange::ResetOnly;
@@ -654,6 +655,15 @@ mod tests {
         let runs = clicked_with(AdminAccess::Admin, ClaimsAtKeyChange::Refused);
         assert!(runs.iter().all(|run| !run.contains(&"rotate") && !run.contains(&"reset-claims")), "{runs:?}");
         assert!(shown_with(AdminAccess::Admin, ClaimsAtKeyChange::Refused).iter().any(|t| t == "Server problem"));
+    }
+
+    /// SPEC 15.5 (backlog 0.395): a manifest pin or floor kept here locks the key change and the
+    /// reset with "update the app".
+    #[test]
+    fn a_held_manifest_locks_the_key_change_and_the_reset() {
+        let runs = clicked_with(AdminAccess::Admin, ClaimsAtKeyChange::Newer);
+        assert!(runs.iter().all(|run| !run.contains(&"rotate") && !run.contains(&"reset-claims")), "{runs:?}");
+        assert!(shown_with(AdminAccess::Admin, ClaimsAtKeyChange::Newer).iter().any(|t| t == "Update required"));
     }
 
     /// Review of 25.65 (d), Medium 2: beside a held key change, the reset still shows where the claims

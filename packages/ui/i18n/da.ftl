@@ -26,6 +26,21 @@ nav-main = Hovednavigation
 nav-projects = Projekter
 nav-charts = Statistik
 nav-settings = Indstillinger
+nav-personal = Personligt
+nav-friends-requests = { $count ->
+    [one] { $count } anmodning
+   *[other] { $count } anmodninger
+}
+nav-friends-codes = { $count ->
+    [one] { $count } kode skal tjekkes
+   *[other] { $count } koder skal tjekkes
+}
+settings-waiting = skal gøres færdig
+dock-notice-title = Bjælken nederst ændrer sig
+dock-notice-personal = Fanen Personligt
+dock-notice-friends = Fanen Venner
+dock-notice-charts = Øverst i Projekter og i hvert projekt
+dock-notice-settings = Øverst til højre i Projekter
 
 ### Connectivity
 
@@ -143,6 +158,7 @@ error-invalid-kdf-salt = Krypteringsindstillingerne er ikke gyldige. Opdater app
 error-mixed-project-batch = Deltagerne er ikke alle i samme projekt.
 error-invalid-payload = Denne version af appen sendte data, som serveren ikke accepterer. Opdater den, og prøv igen.
 error-invalid-public-key = Din krypteringsnøgle er ikke gyldig. Opdater appen, og prøv igen.
+error-display-name-stale = Dit navn blev ændret på en anden enhed. Prøv igen.
 error-payment-methods-stale = Dine betalingsoplysninger blev ændret på en anden enhed. Genindlæs, og prøv igen.
 
 ### Auth
@@ -329,14 +345,10 @@ projects-add = Tilføj et projekt
 projects-create = Opret et projekt
 projects-personal-expense = Personlig udgift
 personal-expense-banner = Tilføjet til Mine udgifter
-personal-create-action = Opret
 personal-create-signup = Opret en konto
-personal-sheet-title = Dit personlige projekt
-personal-sheet-intro = Til det, du bruger alene. Det vises sammen med dine grupper i Statistik.
-personal-sheet-point-alone = Ét medlem: dig, med dit kontonavn. Intet delingslink.
-personal-sheet-point-encrypted = Krypteret på dine enheder, som dine andre projekter.
-personal-sheet-point-stats = Dine andele i grupper lægges til disse udgifter i Statistik.
 personal-default-name = Mine udgifter
+personal-start-line = Krypteret på dine enheder.
+personal-start-action = Opret Mine udgifter
 my-spending-prev-month = Forrige måned
 my-spending-next-month = Næste måned
 my-spending-spent = Du har brugt
@@ -359,17 +371,29 @@ counted-groups-converted = { $from }, omregnet til { $to }
 counted-groups-encrypted = Dette valg er krypteret med din konto og følger dine enheder.
 counted-groups-empty = Ingen grupper på denne enhed endnu.
 counted-save-failed = Valget kunne ikke gemmes. Prøv igen.
-tab-budget = Budget
-budget-title = Budgetter
-budget-manage = Administrer
 budget-left = { $amount } tilbage
 budget-over = Overskredet med { $amount }
 budget-empty = Intet budget
-budget-empty-hint = Sæt et loft pr. kategori. Dine andele i grupper tæller også med.
 budget-define = Sæt et budget
-budget-sheet-title = Månedlige budgetter
-budget-sheet-intro = På din andel: personlige og grupper. Lad stå tomt for ikke at følge en kategori.
+budget-sheet-title = Budget
 budget-average = Gns. sidste 3 måneder: { $amount }
+budget-month = Månedligt budget
+budget-per-day = ca. { $amount } om dagen
+budget-month-start = Måneden starter den
+off-budget = Uden for budget
+off-budget-undo = Tilbage i budgettet
+budget-rollover = Overfør resten til næste måned
+carry-spent = { $amount } medregnet
+month-day = { $day }. { $month }
+budget-upcoming = Kommende
+budget-by-category = Pr. kategori
+budget-ceilings =
+    { $count ->
+        [0] Intet loft
+        [one] { $count } loft
+       *[other] { $count } lofter
+    }
+my-spending-groups-read = { $read } af { $total } grupper medregnet
 budget-for = Budget { $category }
 budget-alert = Advar mig ved 80 %
 budget-alert-hint = Beregnet på denne enhed
@@ -377,6 +401,8 @@ budget-invalid = Ugyldigt beløb for { $category }.
 budget-offline = Budgetter kan kun gemmes online. Opret forbindelse igen, og prøv igen.
 budget-alert-near = { $category }: { $percent } % af månedens budget
 budget-alert-over = { $category }: månedens budget er overskredet
+budget-total-near = { $percent } % af månedens budget
+budget-total-over = Månedens budget er overskredet
 my-spending-search-summary =
     { $count ->
         [one] { $count } resultat
@@ -613,6 +639,7 @@ expense-sent-by = sendt af
 
 expense-name-required = Et navn er påkrævet.
 expense-amount-not-positive = Beløbet skal være større end 0.
+expense-amount-unclear = Uklart beløb. Tjek det røde.
 expense-no-payer = Vælg mindst én betaler.
 expense-no-debtor = Vælg mindst én person, der skylder.
 expense-invalid-date = Den dato er ikke gyldig.
@@ -700,6 +727,7 @@ history-description-changed = Beskrivelse: ”{ $from }” → ”{ $to }”
 
 field-amount = Beløb
 expense-name-placeholder = Restaurant, dagligvarer…
+name-suggestions = Forslag
 expense-actions = Udgiftshandlinger
 expense-your-share = Din andel
 expense-your-share-value = Din andel: { $amount } { $currency }
@@ -733,6 +761,8 @@ export = Eksportér
 export-json = Eksportér JSON
 export-csv = Eksportér CSV
 share-link = Del
+copy-link = Kopiér link
+in-app-browser = Fortsæt i din browser: denne app kan miste projektet.
 copy-link-failed = Kunne ikke kopiere linket
 open-in-app = Åbn i appen
 not-found-title = Siden blev ikke fundet
@@ -980,7 +1010,7 @@ notifications-empty = Intet nyt
 notifications-reminder = Du skylder { $amount } i { $project }
 
 friends-title = Venner
-friends-anonymous-body = Venner gemmes med din konto. Log ind for at tilføje personer og invitere dem til dine projekter uden at dele et link.
+friends-signedout-title = Inviter dine venner uden link
 friends-add-title = Tilføj en ven
 friends-add-from-project = Tilføj som ven
 friends-status-friend = Venner
@@ -1155,6 +1185,35 @@ occurrence-auto-next = Tilføjet automatisk af en tilbagevendende udgift. Næste
 occurrence-auto-stopped = Tilføjet automatisk af en tilbagevendende udgift, der siden er stoppet.
 occurrence-manage = Administrer
 estimate-badge = Skal bekræftes
+planned-badge = Planlagt
+catch-up-add = Tilføj { $day }
+evening-reminder-offer = En påmindelse kl. { $time }?
+evening-reminder-no = Nej tak
+evening-reminder-yes = Ja
+evening-reminder-title = Aftenpåmindelse
+evening-reminder-time = Tidspunkt for påmindelse
+evening-reminder-text = En udgift i dag?
+category-parts-title = Flere kategorier
+category-parts-single = Kun én
+category-parts-add = Kategori
+category-parts-too-much = Kategorierne når tilsammen hele beløbet eller mere.
+category-parts-row = { $category } · { $count } kategorier
+wallets-title = Kort og konti
+wallets-unspecified = Ikke angivet
+wallets-groups = Grupper
+wallets-error-too-many = Højst otte: arkivér et først.
+wallet-sheet-title = Kort eller konto
+wallet-deferred = Udskudt betaling
+wallet-debit-day = Trækkes den
+wallet-debit-on = Trækkes den { $day }. { $month }
+wallet-paid-with = Betalt med
+wallet-archive = Arkivér
+wallets-offline = Kort og konti kan kun administreres online. Opret forbindelse igen, og prøv igen.
+wallets-error-name = Giv det et navn.
+wallets-error-missing = Det er ændret i mellemtiden. Luk og prøv igen.
+history-wallet-added = Kort eller konto tilføjet: { $name }
+history-wallet-edited = Kort eller konto redigeret: { $name }
+history-wallet-archived = Kort eller konto arkiveret: { $name }
 expense-pending = Afventer
 estimate-title = Beløb skal bekræftes.
 estimate-body = Tilføjet med det forrige beløb. Indtast det rigtige, når det kommer.
@@ -1267,6 +1326,7 @@ reset-submit-request = Nulstil min konto
 reset-requested = Færdig. Din nye adgangskode virker fra { $when }. Indtil da virker den nuværende stadig og kan annullere det.
 reset-pending-already = En nulstilling venter allerede til { $when }. En ny anmodning starter de 72 timer forfra.
 recovered-done = Din konto er tilbage. Dine andre enheder er logget ud.
+session-ended = Du er logget ud. Log ind igen: dine projekter er her stadig.
 login-reset-undoable = Denne adgangskode blev erstattet af en nulstilling inden for de sidste 30 dage. Bad du ikke om det, så fortryd det: Din konto kommer tilbage, som den var.
 login-undo-reset = Fortryd nulstillingen
 reset-undone = Nulstillingen er fortrudt. Din konto er som før.
@@ -1340,6 +1400,11 @@ store-retry = Prøv igen
 store-reset = Nulstil denne telefon
 store-reset-warning = Projekter, der ikke er gemt på en konto, går tabt for altid.
 store-reset-confirm = Nulstil og mist dem
+store-memory-title = Denne telefon kan ikke beskytte dine data
+store-memory-body = Counted gemmer intet på den. Log ind, hver gang du åbner appen, så er dine projekter der.
+set-aside-title = Manglende projekter fundet: { $count }
+set-aside-delete-title = Vil du slette disse projekter?
+set-aside-delete-message = Denne enhed mister dem for altid.
 project-rotated-open-link = Åbn et link
 rotation-remove-title = Fjern { $name } fra projektet?
 rotation-rotate-title = Skift projektets nøgle?
@@ -1404,15 +1469,12 @@ manifest-key-change = Nøglen skiftes
 manifest-member-check = Venter på et medlem
 history-key-changed = Projektets nøgle skiftet
 history-member-removed = { $name } er ikke længere med i projektet
+history-claim-converted = Kontotilknytning opdateret: { $name }
 project-rotated-row-hint = Nøglen er skiftet. Bed om det nye link.
 
 ## Settings and Friends redesign (docs/plans/friends-settings-redesign.md)
 settings-group-sharing = Deling
 settings-group-help = Hjælp og information
-settings-friends-changed = { $count ->
-    [one] 1 kode ændret
-   *[other] { $count } koder ændret
-}
 settings-recovery-key-created = Oprettet
 settings-recovery-key-missing = Skal oprettes
 settings-recovery-key-replacing = Udskiftning afventer
@@ -1424,7 +1486,6 @@ account-delete-hint = Øjeblikkeligt og permanent.
 settings-open-source = Open source, AGPL-3.0
 settings-upsell-short = Uden konto bliver dine projekter på denne enhed. Med en konto følger de dig overalt, krypteret.
 settings-locked-group = Med en konto
-settings-locked-friends-short = Inviter uden link
 settings-locked-payment-short = Ses af dem, der skylder dig
 payment-methods-title = Betalingsmetoder
 payment-methods-row-hint = Delt med dine venner
@@ -1441,7 +1502,7 @@ payment-method-masked = { $kind } der slutter på { $last }
 friends-to-check = Skal tjekkes
 friends-code-changed-row = Vennens kode er ændret
 friends-own-code = Din sikkerhedskode
-friends-own-code-hint = Dine venner ser denne kode ved siden af din adresse. Hvis den passer med deres, inviterer de dig og ingen andre.
+friends-own-code-hint = Dine venner ser denne kode, når de åbner din side. Hvis den er den samme hos dem, er det virkelig dig, de inviterer.
 friends-received = Modtaget
 friends-received-on = Modtaget { $date }
 friends-pending = Afventer
@@ -1450,6 +1511,17 @@ friends-accept-label = Accepter anmodningen fra { $email }
 friends-decline-label = Afvis anmodningen fra { $email }
 friends-send = Send
 friends-sent-hint = Ingen konto endnu? Giv besked: beskeden inviterer vedkommende til at oprette sig med denne adresse.
+friends-add-shares = Denne person vil se dit navn og din adresse: { $name }, { $email }
+friends-shared-projects = Fælles projekter
+friends-shared-count = { $count ->
+    [one] { $count } fælles projekt
+   *[other] { $count } fælles projekter
+}
+friends-shared-all = Vis alle
+friends-name-pending = Intet navn endnu
+settings-name-title = Dit navn
+name-shared-hint = Dine venner ser dette navn
+name-not-shown = Dette navn kan ikke vises. Skift det.
 friends-mail-checkbox = Send også en invitation på e-mail
 friends-mail-helper = E-mailen er ikke end-to-end-krypteret og håndteres af vores udbyder. Din adresse vil fremgå af den sendte e-mail.
 friends-mail-learn-more = Læs mere
@@ -1470,6 +1542,16 @@ friends-key-changed-hint-short = Tjek denne kode sammen, uden for denne app. Ind
 friends-kem-changed-title = Vennens nøgle er udskiftet
 friends-kem-changed-body = Post-kvante-delen af vennens nøgle er ændret, men ikke koden. At sikre en konto ændrer begge, så nogen kan have byttet nøglen ud. Invitationer med vennen forbliver blokeret.
 friends-kem-changed-hint = Du kan fjerne vennen og derefter sende en ny anmodning: nøglen bliver fastlåst igen.
+friends-key-unsigned-body = Vennens nøgler passer ikke til koden. Invitationer med vennen forbliver blokeret.
+friends-compare-again = Sammenlign igen
+friends-verified = Bekræftet
+friends-verified-hint = Enhver ændring af nøglen beder dig sammenligne igen.
+friends-qr = QR-kode
+friends-qr-scan = Scan deres QR
+friends-qr-match = Koderne matcher
+friends-qr-mark = Markér som bekræftet
+friends-qr-mismatch = Koderne er forskellige
+friends-qr-none = Ingen kode fundet
 friends-pending-sheet = Anmodning sendt, afventer.
 friends-withdraw-row = Annuller anmodningen
 friends-empty-title = Ingen venner endnu
@@ -1478,8 +1560,6 @@ friends-requests-empty-title = Ingen anmodninger
 friends-requests-empty-body = Anmodninger, du modtager og sender, vises her.
 friends-code-hidden = Din kode er skjult.
 friends-code-hidden-body = En nøgle leveret til din konto passer ikke med denne enhed. Invitationer er slået fra her.
-notifications-manage-friends = Administrer mine venner
-notifications-friend-request-on = Venneanmodning · { $date }
 
 ### Link preview
 
@@ -1711,7 +1791,9 @@ onboarding-track = Følg mine udgifter
 personal-signedout-title = Dine udgifter, kun for dig
 personal-signedout-line = I en gratis, krypteret konto.
 personal-signedout-login = Jeg har allerede en konto
-projects-create-personal = Opret mit personlige projekt
+me-sign-in-title = Log ind igen
+me-sign-in-line = For at åbne dine udgifter på denne enhed.
+me-restart = Start forfra
 add-project-currency-fixed = Fastlægges ved oprettelsen.
 add-project-next = Næste
 add-project-people-title = Deltagere
@@ -1826,3 +1908,69 @@ santa-nav-help = Hjælp
 santa-open-app = Åbn appen
 santa-copied-mark = Kopieret
 santa-copy-short = Kopiér
+widget-pick = Vælg et projekt
+widget-pick-action = Vælg
+widget-gone = Projekt ikke tilgængeligt
+widget-new-month = Ny måned
+widget-open = Åbn
+widget-sheet-title = Widget
+widget-hide-amounts = Skjul beløb
+widget-amounts-hidden = Beløb skjult
+widget-you = Du
+widget-pays-next = betaler
+widget-more =
+    { $count ->
+        [one] +{ $count } til
+       *[other] +{ $count } til
+    }
+widget-owes-you = { $name } skylder dig
+widget-you-owe = Du skylder { $name }
+widget-list-empty = Ingen projekter
+widget-label-balance = Projektsaldo
+widget-label-list = Mine projekter
+app-fault-title = Counted svarer ikke længere
+app-fault-reload = Genindlæs
+boot-old-title = Denne browser er for gammel til Counted
+boot-old-continue = Fortsæt alligevel
+engine-old-title = Opdater Android System WebView for at bruge Counted
+error-certificate = Kan ikke oprette en sikker forbindelse. Tjek telefonens dato og klokkeslæt, eller prøv et andet netværk.
+undo = Fortryd
+category-group-with = Gruppér med…
+category-group-title = Gruppér ”{ $name }”
+category-group-confirm = Gruppér
+category-group-joined = ”{ $name }” tælles med under ”{ $parent }”
+category-group-count =
+    { $count ->
+        [one] { $count } kategori
+       *[other] { $count } kategorier
+    }
+category-group-head = primær
+category-group-about = Om gruppering
+category-group-about-body = Kategorier grupperes kun i statistikken. Projekterne beholder deres navne.
+category-group-separate = Skil ud
+category-group-separate-name = Skil ”{ $name }” ud
+category-group-separate-all = Skil alle ud
+category-group-separated = ”{ $name }” skilt ud
+category-group-separated-all =
+    { $count ->
+        [one] { $count } kategori skilt ud
+       *[other] { $count } kategorier skilt ud
+    }
+category-group-counted = tælles med under ”{ $name }”
+category-group-counted-title = I Alle projekter tælles den med under
+category-group-only-you = Kun du kan se det
+charts-own-projects =
+    { $count ->
+        [one] { $count } projekt
+       *[other] { $count } projekter
+    }
+bulk-select = Vælg
+bulk-selected = { $count } valgt
+bulk-all = Alle
+bulk-none = Ingen
+bulk-category-title = Kategori · { $count }
+bulk-category-done =
+    { $count ->
+        [one] { $count } udgift · { $category }
+       *[other] { $count } udgifter · { $category }
+    }

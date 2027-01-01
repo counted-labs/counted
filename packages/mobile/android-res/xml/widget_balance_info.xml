@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One project, small (2 x 2) or medium (4 x 2, with the chips and the +). Placed with no configure
+     step (configuration_optional): it asks for its project, a tap opens the picker. No updatePeriodMillis:
+     the app redraws after a sync, and CountedWidget's daily tick after midnight. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:configure="dev.dioxus.main.CountedWidgetConfigure"
+    android:initialLayout="@layout/widget_message"
+    android:minWidth="110dp"
+    android:minHeight="110dp"
+    android:minResizeWidth="110dp"
+    android:minResizeHeight="110dp"
+    android:previewLayout="@layout/widget_preview"
+    android:resizeMode="horizontal|vertical"
+    android:targetCellWidth="2"
+    android:targetCellHeight="2"
+    android:updatePeriodMillis="0"
+    android:widgetCategory="home_screen"
+    android:widgetFeatures="reconfigurable|configuration_optional" />

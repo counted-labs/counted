@@ -17,15 +17,37 @@ pub fn UpdateRequiredScreen(store_url: &'static str) -> Element {
     if !required().0 {
         return rsx! {};
     }
+    rsx! { RequiredUpdate { store_url } }
+}
+
+/// It scrolls: at the largest text its one button left the screen. A phone without a browser opens
+/// nothing and says nothing, so a press also shows the address, to copy.
+#[component]
+fn RequiredUpdate(store_url: &'static str) -> Element {
+    crate::common::use_modal_focus("update-required");
+    let mut pressed = use_signal(|| false);
     rsx! {
         div {
             id: "update-required",
             role: "alertdialog",
             aria_modal: "true",
-            class: "fixed inset-0 z-[999] bg-base-200 flex flex-col items-center justify-center gap-4 p-6 text-center",
-            h1 { class: "text-2xl font-extrabold font-display", {tid!("update-required-title")} }
+            aria_labelledby: "update-required-title",
+            tabindex: "-1",
+            class: "fixed inset-0 z-[999] bg-base-200 overflow-y-auto",
+            div { class: "min-h-full flex flex-col items-center justify-center gap-4 p-6 text-center",
+            h1 { id: "update-required-title", class: "text-2xl font-extrabold font-display", {tid!("update-required-title")} }
             p { class: "max-w-sm text-base-content/80", {tid!("update-required-body")} }
-            a { id: "update-required-button", class: "btn btn-primary", href: store_url, {tid!("update-required-button")} }
+            a {
+                id: "update-required-button",
+                class: "btn btn-primary",
+                href: store_url,
+                onclick: move |_| pressed.set(true),
+                {tid!("update-required-button")}
+            }
+            if pressed() {
+                p { id: "update-required-address", class: "max-w-sm break-all text-sm select-all", "{store_url}" }
+            }
+            }
         }
     }
 }
@@ -33,7 +55,7 @@ pub fn UpdateRequiredScreen(store_url: &'static str) -> Element {
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
-    use crate::common::test_dom::texts;
+    use crate::common::test_dom::{click, listener_ids, texts};
     use dioxus::dioxus_core::{Mutation, VirtualDom};
 
     #[derive(Props, Clone, PartialEq)]
@@ -78,5 +100,16 @@ mod tests {
         let hrefs = attrs(&m, "href");
         assert_eq!(hrefs.len(), 1, "{hrefs:?}");
         assert!(hrefs[0].contains("https://store.example/counted"), "{hrefs:?}");
+    }
+
+    #[test]
+    fn a_press_shows_the_store_address_for_a_phone_without_a_browser() {
+        let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { required: true });
+        let m = dom.rebuild_to_vec();
+        let shown = |t: &[String]| t.iter().any(|t| t == "https://store.example/counted");
+        assert!(!shown(&texts(&m)));
+        let button = listener_ids(&m, "click")[0];
+        dom.runtime().handle_event("click", click(), button);
+        assert!(shown(&texts(&dom.render_immediate_to_vec())));
     }
 }

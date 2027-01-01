@@ -83,6 +83,7 @@ fn WithKeyForm(token: String, info: shared::RecoveryStart) -> Element {
                     key_ctx.set(Some(master));
                     auth.set(Some(account));
                     flash.set(Some(Flash::ok(tid!("recovered-done"))));
+                    crate::common::mark_dock_hop(crate::common::DockHop::TabRoot);
                     nav.replace(Route::ProjectsPage {});
                 }
                 Err(e) => {

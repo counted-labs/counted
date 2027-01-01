@@ -32,6 +32,8 @@ pub struct CachedFx {
     pub base: String,
     pub rates: HashMap<String, f64>,
     pub fetched_at: i64,
+    /// Every month the server holds, by its first day (`2026-11-01`).
+    pub months: HashMap<String, HashMap<String, f64>>,
 }
 
 pub fn read_fx() -> Option<CachedFx> {
@@ -67,6 +69,15 @@ pub fn cross_rate(cached: &CachedFx, from: &str, to: &str) -> Option<f64> {
     shared::cross_rate(&cached.rates, from, to)
 }
 
+/// The rate of `month`'s own table, the current one when the server holds none for it.
+pub fn rate_in_month(cached: &CachedFx, month: shared::time::Date, from: &str, to: &str) -> Option<f64> {
+    let day = format!("{:04}-{:02}-01", month.year(), month.month());
+    match cached.months.get(&day) {
+        Some(rates) => shared::cross_rate(rates, from, to),
+        None => cross_rate(cached, from, to),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -80,6 +91,7 @@ mod tests {
                 .map(|(c, r)| (c.to_string(), r))
                 .collect(),
             fetched_at: 1_000_000,
+            months: HashMap::new(),
         }
     }
 
@@ -103,6 +115,17 @@ mod tests {
         let t = table();
         assert_eq!(cross_rate(&t, "EUR", "USD"), Some(1.1622));
         assert!(cross_rate(&t, "EUR", "JPY").is_none());
+    }
+
+    #[test]
+    fn a_month_converts_at_its_own_table_and_falls_back_to_the_current_one() {
+        let mut t = table();
+        t.months.insert("2026-10-01".to_string(), [("EUR".to_string(), 1.0), ("USD".to_string(), 1.5)].into_iter().collect());
+        let october = shared::time::Date::parse_ymd("2026-10-17").unwrap();
+        let june = shared::time::Date::parse_ymd("2026-06-03").unwrap();
+        assert_eq!(rate_in_month(&t, october, "EUR", "USD"), Some(1.5));
+        assert_eq!(rate_in_month(&t, june, "EUR", "USD"), Some(1.1622));
+        assert!(rate_in_month(&t, october, "EUR", "GBP").is_none(), "a month's table never borrows a currency from another");
     }
 
     /// An old blob, or one with fields we no longer write, must not take the cache down - the

@@ -27,7 +27,9 @@ pub fn WelcomePage() -> Element {
                     aria_valuenow: "{position}",
                     aria_label: tid!("welcome-step", current: position as i64, total: total as i64),
                     for i in 0..total {
-                        span { class: if i < position { "h-1 flex-1 rounded-full bg-primary" } else { "h-1 flex-1 rounded-full bg-primary/20" } }
+                        span { class: "h-1 flex-1 rounded-full bg-primary/20 overflow-hidden",
+                            span { class: "welcome-fill block h-full bg-primary", "data-filled": i < position }
+                        }
                     }
                 }
                 if !flow.is_last() {
@@ -42,19 +44,23 @@ pub fn WelcomePage() -> Element {
             }
 
             div {
-                class: "mx-4 mt-1 flex min-h-24 max-h-[22.5rem] flex-1 overflow-hidden rounded-[1.75rem] bg-primary/10",
+                class: "mx-4 mt-1 flex min-h-0 max-h-[22.5rem] flex-1 overflow-hidden rounded-[1.75rem] bg-primary/10",
                 aria_hidden: "true",
-                div { class: "relative flex flex-1 items-center justify-center [@media(max-height:700px)]:scale-[0.65]",
-                    match flow.step() {
-                        WelcomeStep::Promise => rsx! { PromiseArt {} },
-                        WelcomeStep::Link => rsx! { LinkArt {} },
-                        WelcomeStep::Private => rsx! { PrivateArt {} },
-                        WelcomeStep::Scan => rsx! { ScanArt {} },
+                for step in [position] {
+                    div { key: "{step}", class: "welcome-step relative flex flex-1 items-center justify-center [@media(max-height:700px)]:scale-[0.65]",
+                        match flow.step() {
+                            WelcomeStep::Promise => rsx! { PromiseArt {} },
+                            WelcomeStep::Link => rsx! { LinkArt {} },
+                            WelcomeStep::Private => rsx! { PrivateArt {} },
+                            WelcomeStep::Scan => rsx! { ScanArt {} },
+                        }
                     }
                 }
             }
 
             div { class: "min-h-0 overflow-y-auto px-6 pt-7 [@media(max-height:700px)]:pt-5",
+                for step in [position] {
+                div { key: "{step}", class: "welcome-step",
                 match flow.step() {
                     WelcomeStep::Promise => rsx! {
                         StepTitle { {tid!("welcome-title")} }
@@ -75,15 +81,19 @@ pub fn WelcomePage() -> Element {
                         StepBody { {tid!("welcome-scan-body")} }
                     },
                 }
-            }
-
-            div { class: "mt-auto flex shrink-0 flex-col items-center gap-3.5 px-6 pt-6",
+                }
+                }
                 if flow.is_last() {
-                    div { class: "flex flex-wrap justify-center gap-2 pb-0.5",
+                    div { class: "flex flex-wrap justify-center gap-2 pt-6 pb-0.5",
                         TrustChip { path: GLOBE_PATH, {tid!("welcome-eu-title")} }
                         TrustChip { path: NO_ADS_PATH, {tid!("welcome-no-ads")} }
                         TrustChip { path: NO_TRACKERS_PATH, {tid!("welcome-no-trackers")} }
                     }
+                }
+            }
+
+            div { class: "mt-auto flex shrink-0 flex-col items-center gap-3.5 px-6 pt-6",
+                if flow.is_last() {
                     button {
                         // E2E dismisses onboarding through this. Fixed id, not translated copy:
                         // `welcome-start` is French in the shipping locale and changes freely.

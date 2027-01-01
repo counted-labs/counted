@@ -19,13 +19,13 @@ pub fn ProjectStats(props: ProjectStatsProps) -> Element {
             style: if props.user_total.is_some() { "grid-template-columns: 1fr 1fr;" } else { "grid-template-columns: 1fr;" },
             div { class: "stat",
                 div { class: "stat-title text-xs", {tid!("stats-total-expenses")} }
-                div { class: "stat-value text-xl font-display text-gradient-brand", {crate::common::number(props.global_total)} }
+                div { class: "stat-value text-xl font-display text-gradient-brand tabular-nums", crate::common::Ticked { value: props.global_total, text: crate::common::number(props.global_total) } }
                 div { class: "stat-desc", "{currency}" }
             }
             if let Some(user_total) = props.user_total {
                 div { class: "stat",
                     div { class: "stat-title text-xs", {tid!("stats-my-expenses")} }
-                    div { class: "stat-value text-xl font-display text-primary", {crate::common::number(user_total)} }
+                    div { class: "stat-value text-xl font-display text-primary tabular-nums", crate::common::Ticked { value: user_total, text: crate::common::number(user_total) } }
                     div { class: "stat-desc", "{currency}" }
                 }
             }

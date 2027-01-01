@@ -1,5 +1,5 @@
 use dioxus::prelude::*;
-use ui::common::{use_app_contexts, use_client_ready, NativeClipboardReader, PageTitle, SplashScreen};
+use ui::common::{use_app_contexts, use_client_ready, BootFault, NativeClipboardReader, PageTitle, SplashScreen};
 use ui::i18n::LocaleHead;
 use ui::route::Route;
 
@@ -113,6 +113,7 @@ fn main() {
     wasm_bindgen_futures::spawn_local(async {
         ui::i18n::preload_request_locale().await;
         dioxus::launch(app);
+        ui::common::web_dom::app_started();
     });
     #[cfg(all(not(feature = "server"), not(target_arch = "wasm32")))]
     dioxus::launch(app);
@@ -195,6 +196,8 @@ fn app() -> Element {
         if !ready() && !santa {
             SplashScreen { logo: ICON }
         }
+
+        BootFault {}
 
         main {
             class: "min-h-dvh bg-base-200 flex flex-col items-center",

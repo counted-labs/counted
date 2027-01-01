@@ -78,8 +78,6 @@ pub fn set_native_scan(scan: NativeScan) {
     let _ = NATIVE.set(scan);
 }
 
-/// The render gate for the Scan button. False on web, desktop and the server binary, because
-/// nothing there installs a scanner.
 /// The platform's copy of a picked file goes too: snapshot before the pick, then purge after it.
 pub fn arm_pick_purge() {
     if let Some(native) = NATIVE.get() {
@@ -93,6 +91,8 @@ pub fn purge_picked() {
     }
 }
 
+/// The render gate for the Scan button. False on web, desktop and the server binary, because
+/// nothing there installs a scanner.
 pub fn scanner_available() -> bool {
     NATIVE.get().is_some()
 }
@@ -249,16 +249,30 @@ pub async fn capture_and_scan(source: ScanSource) -> Result<ScanFields, ScanErro
     let Some(native) = NATIVE.get() else {
         return Err(ScanError::Unsupported);
     };
+    let jpeg = capture_photo(source).await?;
+    recognise_off_thread(native, jpeg).await
+}
+
+/// The receipt's camera and transport, for any photo read on the device: the friend QR too.
+pub async fn capture_photo(source: ScanSource) -> Result<Vec<u8>, ScanError> {
+    let Some(native) = NATIVE.get() else {
+        return Err(ScanError::Unsupported);
+    };
 
     (native.arm)();
-    let captured = capture_jpeg(source).await;
-    // Unconditional, and before the `?`: the platform's own copy of the photo goes whether the scan
-    // succeeded, failed, or the user backed out of the camera. That promise is in the privacy
-    // policy, and it is not conditional on the happy path.
-    (native.purge)();
-    let jpeg = captured?;
+    // A guard, not a call after the await: the platform's own copy of the photo goes whether the
+    // scan succeeded, failed, the user backed out of the camera, or the sheet that asked closed and
+    // dropped this future mid-transfer. That promise is in the privacy policy.
+    let _purge = PurgeOnDrop(&*native.purge);
+    capture_jpeg(source).await
+}
 
-    recognise_off_thread(native, jpeg).await
+pub(crate) struct PurgeOnDrop<'a>(pub(crate) &'a (dyn Fn() + Send + Sync));
+
+impl Drop for PurgeOnDrop<'_> {
+    fn drop(&mut self) {
+        (self.0)();
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -290,18 +304,23 @@ async fn recognise_off_thread(
     native: &'static NativeScan,
     jpeg: Vec<u8>,
 ) -> Result<ScanFields, ScanError> {
-    type Slot = Arc<Mutex<Option<Result<ScanFields, ScanError>>>>;
-    let slot: Slot = Arc::new(Mutex::new(None));
+    let recognise = native.recognise.clone();
+    off_thread(move || recognise(jpeg), Err(ScanError::Unreadable)).await
+}
+
+/// `work` on its own thread, `on_panic` if it panics.
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn off_thread<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static, on_panic: T) -> T {
+    type Slot<T> = Arc<Mutex<Option<T>>>;
+    let slot: Slot<T> = Arc::new(Mutex::new(None));
 
     let out = slot.clone();
-    let recognise = native.recognise.clone();
     std::thread::spawn(move || {
         // The slot is this thread's only way to report back, so a panic must still fill it. An
         // index out of bounds anywhere in the model would otherwise leave it `None` and spin the
         // loop below forever - the user sees a spinner that never stops instead of an error, and
         // the button stays disabled for the life of the process.
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| recognise(jpeg)))
-            .unwrap_or(Err(ScanError::Unreadable));
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).unwrap_or(on_panic);
         if let Ok(mut guard) = out.lock() {
             *guard = Some(result);
         }

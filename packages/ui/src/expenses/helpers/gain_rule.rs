@@ -8,7 +8,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use uuid::Uuid;
 
-use crate::common::local_storage::{claim_secret_pin, pin_claim_secret, read_from_ls, write_to_ls};
+use crate::common::local_storage::{claim_secret_pin, manifested, pin_claim_secret, read_from_ls, write_to_ls, LocalStorageState};
 use crate::decrypted::DecryptedPayment;
 
 /// Between two writes of the home's batch: each is two requests, and nginx takes 10 a second.
@@ -32,13 +32,21 @@ pub fn balance_delta(p: &DecryptedPayment, reversed: bool) -> f64 {
 
 /// A key is still to write: a project `key` opens, not read-only, whose row lacks the gain rule,
 /// or a claim tag secret or its stored hash (`pin` this device's, `stored` the server's). Every one, the personal project and those without a gain included, so the
-/// write tells nothing.
-pub fn due(key: &[u8; 32], project: &ProjectDto, pin: Option<[u8; 32]>, stored: Option<[u8; 32]>) -> bool {
-    !project.read_only
+/// write tells nothing. None in a manifested project, read-only from below F2b (SPEC 15.5).
+pub fn due(key: &[u8; 32], project: &ProjectDto, manifested: bool, pin: Option<[u8; 32]>, stored: Option<[u8; 32]>) -> bool {
+    !manifested
+        && !project.read_only
         && crate::crypto::decrypt_json::<ProjectPayload>(key, &project.payload).is_ok_and(|p| {
             !p.gains_debit_receiver()
-                || crate::common::claim_tags::secret_write(false, p.claim_tag_secret(), pin, stored) != crate::common::claim_tags::SecretWrite::Nothing
+                || crate::common::claim_tags::secret_write(manifested, p.claim_tag_secret(), pin, stored) != crate::common::claim_tags::SecretWrite::Nothing
         })
+}
+
+/// What the writer decides the claim tag secret from, as this device holds it for the project:
+/// whether it keeps a manifest pin or floor there, its pin under `key`, and the stored hash.
+pub fn held(state: &LocalStorageState, project_id: Uuid, key: &[u8; 32]) -> (bool, Option<[u8; 32]>, Option<[u8; 32]>) {
+    let entry = state.projects.iter().find(|p| p.project_id == project_id);
+    (entry.is_some_and(manifested), entry.and_then(|p| claim_secret_pin(p, key)), entry.and_then(|p| p.claim_secret_hash).map(|h| h.0))
 }
 
 /// One writer at a time per project, and none again this session once one landed or found the key
@@ -106,11 +114,8 @@ async fn write_each(projects: Vec<(Uuid, [u8; 32])>, held_only: bool) -> bool {
         if held_only && crate::common::project_key(project_id) != Some(key) {
             continue;
         }
-        let state = read_from_ls();
-        let entry = state.projects.iter().find(|p| p.project_id == project_id);
-        let pinned = entry.and_then(|p| claim_secret_pin(p, &key));
-        let stored = entry.and_then(|p| p.claim_secret_hash).map(|h| h.0);
-        match crate::common::write_payload_keys(project_id, key, pinned, stored).await {
+        let (manifested, pinned, stored) = held(&read_from_ls(), project_id, &key);
+        match crate::common::write_payload_keys(project_id, key, manifested, pinned, stored).await {
             Ok(written) => {
                 landed |= written.landed;
                 claim.settled = true;
@@ -153,23 +158,48 @@ mod tests {
         let mut personal = older.clone();
         personal.extra.insert("kind".into(), "personal".into());
         let hash = |p: &ProjectPayload| Some(shared::claim_tag::claim_secret_hash(&p.claim_tag_secret().unwrap()));
-        assert!(due(&k, &row(&older, false), None, None));
-        assert!(due(&k, &row(&personal, false), None, None), "the personal project too");
-        assert!(!due(&k, &row(&older, true), None, None), "read-only");
-        assert!(!due(&[9; 32], &row(&older, false), None, None), "another key");
+        assert!(due(&k, &row(&older, false), false, None, None));
+        assert!(due(&k, &row(&personal, false), false, None, None), "the personal project too");
+        assert!(!due(&k, &row(&older, true), false, None, None), "read-only");
+        assert!(!due(&[9; 32], &row(&older, false), false, None, None), "another key");
         let mut written = older.clone();
         written.take_gain_rule();
-        assert!(due(&k, &row(&written, false), None, None), "the gain rule alone");
+        assert!(due(&k, &row(&written, false), false, None, None), "the gain rule alone");
         written.take_claim_tag_secret(None);
-        assert!(!due(&k, &row(&written, false), None, hash(&written)));
-        assert!(due(&k, &row(&written, false), None, None), "backlog 25.30: the secret's hash still to name");
-        assert!(due(&k, &row(&written, false), Some([0xe; 32]), None), "a pinned secret to write back");
-        assert!(!due(&k, &row(&written, false), None, Some([0xe; 32])), "nothing to write against the stored hash");
+        assert!(!due(&k, &row(&written, false), false, None, hash(&written)));
+        assert!(due(&k, &row(&written, false), false, None, None), "backlog 25.30: the secret's hash still to name");
+        assert!(due(&k, &row(&written, false), false, Some([0xe; 32]), None), "a pinned secret to write back");
+        assert!(!due(&k, &row(&written, false), false, None, Some([0xe; 32])), "nothing to write against the stored hash");
         let mut secret_only = older.clone();
         secret_only.take_claim_tag_secret(None);
-        assert!(due(&k, &row(&secret_only, false), None, hash(&secret_only)));
+        assert!(due(&k, &row(&secret_only, false), false, None, hash(&secret_only)));
         let created = ProjectPayload::new_project("Trip".into(), "EUR".into(), None);
-        assert!(!due(&k, &row(&created, false), None, hash(&created)));
+        assert!(!due(&k, &row(&created, false), false, None, hash(&created)));
+    }
+
+    /// Backlog 0.395: the writer is manifested from a manifest pin or floor this device keeps; with
+    /// neither, it writes as v1. A manifested project, read-only from below F2b, is due for nothing.
+    #[test]
+    fn a_held_manifest_pin_or_floor_makes_the_writer_manifested() {
+        let (id, k, pinned) = (Uuid::from_u128(0x395), test_key(), [0xe; 32]);
+        let mut state = LocalStorageState::default();
+        crate::common::local_storage::upsert_project_key(&mut state, id, crate::crypto::key_to_fragment(&k));
+        pin_claim_secret(&mut state, id, &k, &pinned, true);
+        assert_eq!(held(&state, id, &k), (false, Some(pinned), None));
+        let manifest = crate::v2_manifest::Pin { epoch: 1, mepoch: 1, mac: [7; 32], ext: Vec::new() };
+        for (pin, floor) in [(Some(manifest.clone()), None), (None, Some(manifest))] {
+            let mut kept = state.clone();
+            kept.projects[0].manifest_pin = pin;
+            kept.projects[0].manifest_floor = floor;
+            assert_eq!(held(&kept, id, &k), (true, Some(pinned), None));
+        }
+        let older = ProjectPayload { name: "Trip".into(), currency: "EUR".into(), description: None, status: None, extra: Default::default() };
+        let mut written = older.clone();
+        written.take_gain_rule();
+        assert!(due(&k, &row(&written, false), false, Some(pinned), None), "v1 writes the pin back");
+        assert!(!due(&k, &row(&written, false), true, Some(pinned), None), "nothing written back");
+        assert!(!due(&k, &row(&written, false), true, None, None), "nothing drawn");
+        assert!(!due(&k, &row(&older, false), true, Some(pinned), None), "nor the gain rule");
     }
 
     /// A claim dropped unsettled, as when its task is cancelled mid-write, frees the project; a

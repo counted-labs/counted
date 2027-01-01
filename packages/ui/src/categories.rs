@@ -4,6 +4,7 @@ use std::sync::LazyLock;
 use crate::tid;
 
 pub mod custom;
+pub mod groups;
 pub use custom::{ProjectCategories, ShownCategory};
 
 /// A leaf of the taxonomy. `id` keys the keyword files and is never persisted; `parent` is.
@@ -163,15 +164,19 @@ impl Index {
 /// translating them in place would orphan every expense already categorised and break the charts.
 /// Only the label moves; the id stays French forever.
 pub fn category_label(id: &str) -> String {
+    tid!(category_key(id))
+}
+
+pub fn category_key(id: &str) -> &'static str {
     match id {
-        "Nourriture" => tid!("category-food"),
-        "Transport" => tid!("category-transport"),
-        "Hébergement" => tid!("category-accommodation"),
-        "Loisirs" => tid!("category-leisure"),
-        "Shopping" => tid!("category-shopping"),
-        "Services" => tid!("category-services"),
-        "Fêtes & Cadeaux" => tid!("category-parties-gifts"),
-        _ => tid!("category-other"),
+        "Nourriture" => "category-food",
+        "Transport" => "category-transport",
+        "Hébergement" => "category-accommodation",
+        "Loisirs" => "category-leisure",
+        "Shopping" => "category-shopping",
+        "Services" => "category-services",
+        "Fêtes & Cadeaux" => "category-parties-gifts",
+        _ => "category-other",
     }
 }
 

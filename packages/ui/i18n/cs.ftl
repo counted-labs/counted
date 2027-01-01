@@ -26,6 +26,25 @@ nav-main = Hlavní navigace
 nav-projects = Projekty
 nav-charts = Statistiky
 nav-settings = Nastavení
+nav-personal = Osobní
+nav-friends-requests = { $count ->
+    [one] { $count } žádost
+    [few] { $count } žádosti
+    [many] { $count } žádosti
+   *[other] { $count } žádostí
+}
+nav-friends-codes = { $count ->
+    [one] { $count } kód ke kontrole
+    [few] { $count } kódy ke kontrole
+    [many] { $count } kódu ke kontrole
+   *[other] { $count } kódů ke kontrole
+}
+settings-waiting = k dokončení
+dock-notice-title = Dolní lišta se mění
+dock-notice-personal = Karta Osobní
+dock-notice-friends = Karta Přátelé
+dock-notice-charts = Nahoře na stránce Projekty a v každém projektu
+dock-notice-settings = Vpravo nahoře na stránce Projekty
 
 ### Connectivity
 
@@ -145,6 +164,7 @@ error-invalid-kdf-salt = Nastavení šifrování není platné. Aktualizuj aplik
 error-mixed-project-batch = Tito účastníci nejsou všichni ve stejném projektu.
 error-invalid-payload = Tato verze aplikace odeslala data, která server nepřijímá. Aktualizuj ji a zkus to znovu.
 error-invalid-public-key = Tvůj šifrovací klíč není platný. Aktualizuj aplikaci a zkus to znovu.
+error-display-name-stale = Tvoje jméno bylo změněno na jiném zařízení. Zkus to znovu.
 error-payment-methods-stale = Tvoje platební údaje byly změněny na jiném zařízení. Načti znovu a zkus to.
 
 ### Auth
@@ -331,14 +351,10 @@ projects-add = Přidat projekt
 projects-create = Vytvořit projekt
 projects-personal-expense = Osobní výdaj
 personal-expense-banner = Přidáno do Mých výdajů
-personal-create-action = Vytvořit
 personal-create-signup = Vytvořit účet
-personal-sheet-title = Tvůj osobní projekt
-personal-sheet-intro = Pro zapisování toho, co utrácíš sám. Zobrazí se s tvými skupinami ve Statistikách.
-personal-sheet-point-alone = Jediný člen: ty, se jménem tvého účtu. Bez odkazu ke sdílení.
-personal-sheet-point-encrypted = Šifrovaný na tvých zařízeních, jako tvoje další projekty.
-personal-sheet-point-stats = Tvoje podíly ve skupinách se ve Statistikách připočítají k těmto výdajům.
 personal-default-name = Moje výdaje
+personal-start-line = Zašifrované na tvých zařízeních.
+personal-start-action = Vytvořit Moje výdaje
 my-spending-prev-month = Předchozí měsíc
 my-spending-next-month = Další měsíc
 my-spending-spent = Utratil jsi
@@ -361,17 +377,31 @@ counted-groups-converted = { $from }, převedeno na { $to }
 counted-groups-encrypted = Tato volba je šifrována tvým účtem a následuje tě na tvých zařízeních.
 counted-groups-empty = Na tomto zařízení zatím není žádná skupina.
 counted-save-failed = Tuto volbu se nepodařilo uložit. Zkus to znovu.
-tab-budget = Rozpočet
-budget-title = Rozpočty
-budget-manage = Spravovat
 budget-left = Zbývá { $amount }
 budget-over = Překročeno o { $amount }
 budget-empty = Žádný rozpočet
-budget-empty-hint = Nastav strop pro každou kategorii. Tvoje podíly ve skupinách se počítají také.
 budget-define = Nastavit rozpočet
-budget-sheet-title = Měsíční rozpočty
-budget-sheet-intro = Na tvůj podíl: osobní a skupiny. Nech prázdné, pokud kategorii nechceš sledovat.
+budget-sheet-title = Rozpočet
 budget-average = Prům. poslední 3 měsíce: { $amount }
+budget-month = Měsíční rozpočet
+budget-per-day = asi { $amount } denně
+budget-month-start = Měsíc začíná dnem
+off-budget = Mimo rozpočet
+off-budget-undo = Vrátit do rozpočtu
+budget-rollover = Převést zbytek do dalšího měsíce
+carry-spent = { $amount } započteno
+month-day = { $day }. { $month }
+budget-upcoming = Nadcházející
+budget-by-category = Podle kategorie
+budget-ceilings =
+    { $count ->
+        [0] Žádný strop
+        [one] { $count } strop
+        [few] { $count } stropy
+        [many] { $count } stropu
+       *[other] { $count } stropů
+    }
+my-spending-groups-read = Zahrnuto { $read } z { $total } skupin
 budget-for = Rozpočet { $category }
 budget-alert = Upozornit mě při 80 %
 budget-alert-hint = Počítáno na tomto zařízení
@@ -379,6 +409,8 @@ budget-invalid = Neplatná částka pro { $category }.
 budget-offline = Rozpočty lze uložit jen online. Připoj se a zkus to znovu.
 budget-alert-near = { $category }: { $percent } % měsíčního rozpočtu
 budget-alert-over = { $category }: měsíční rozpočet překročen
+budget-total-near = { $percent } % měsíčního rozpočtu
+budget-total-over = Měsíční rozpočet překročen
 my-spending-search-summary =
     { $count ->
         [one] { $count } výsledek
@@ -635,6 +667,7 @@ expense-sent-by = poslal(a)
 
 expense-name-required = Název je povinný.
 expense-amount-not-positive = Částka musí být větší než 0.
+expense-amount-unclear = Nejasná částka. Zkontroluj tu červenou.
 expense-no-payer = Vyber alespoň jednoho plátce.
 expense-no-debtor = Vyber alespoň jednu osobu, která dluží.
 expense-invalid-date = Toto datum není platné.
@@ -724,6 +757,7 @@ history-description-changed = Popis: „{ $from }“ → „{ $to }“
 
 field-amount = Částka
 expense-name-placeholder = Restaurace, nákup…
+name-suggestions = Návrhy
 expense-actions = Akce výdaje
 expense-your-share = Tvůj podíl
 expense-your-share-value = Tvůj podíl: { $amount } { $currency }
@@ -759,6 +793,8 @@ export = Exportovat
 export-json = Exportovat JSON
 export-csv = Exportovat CSV
 share-link = Sdílet
+copy-link = Kopírovat odkaz
+in-app-browser = Pokračuj ve svém prohlížeči: tato aplikace může projekt ztratit.
 copy-link-failed = Odkaz se nepodařilo zkopírovat
 open-in-app = Otevřít v aplikaci
 not-found-title = Stránka nenalezena
@@ -1014,7 +1050,7 @@ notifications-empty = Nic nového
 notifications-reminder = Dlužíš { $amount } v { $project }
 
 friends-title = Přátelé
-friends-anonymous-body = Přátelé jsou vázáni na tvůj účet. Přihlas se, abys mohl přidávat lidi a zvát je do projektů bez sdílení odkazu.
+friends-signedout-title = Pozvi přátele bez odkazu
 friends-add-title = Přidat přítele
 friends-add-from-project = Přidat jako přítele
 friends-status-friend = Přátelé
@@ -1191,6 +1227,39 @@ occurrence-auto-next = Přidáno automaticky z opakovaného výdaje. Další { $
 occurrence-auto-stopped = Přidáno automaticky z opakovaného výdaje, který byl mezitím ukončen.
 occurrence-manage = Spravovat
 estimate-badge = K potvrzení
+planned-badge = Plánováno
+catch-up-add = Přidat: { $day }
+evening-reminder-offer = Připomínka v { $time }?
+evening-reminder-no = Ne, díky
+evening-reminder-yes = Ano
+evening-reminder-title = Večerní připomínka
+evening-reminder-time = Čas připomínky
+evening-reminder-text = Nějaký dnešní výdaj?
+category-parts-title = Více kategorií
+category-parts-single = Jen jedna
+category-parts-add = Kategorie
+category-parts-too-much = Kategorie dohromady dosahují celé částky nebo ji překračují.
+category-parts-row =
+    { $category } · { $count } { $count ->
+        [few] kategorie
+       *[other] kategorií
+    }
+wallets-title = Karty a účty
+wallets-unspecified = Neuvedeno
+wallets-groups = Skupiny
+wallets-error-too-many = Nejvýše osm: nejdřív něco archivuj.
+wallet-sheet-title = Karta nebo účet
+wallet-deferred = Odložená splatnost
+wallet-debit-day = Stržení dne
+wallet-debit-on = Stržení { $day }. { $month }
+wallet-paid-with = Zaplaceno přes
+wallet-archive = Archivovat
+wallets-offline = Správa karet a účtů vyžaduje připojení. Připoj se a zkus to znovu.
+wallets-error-name = Pojmenuj to.
+wallets-error-missing = Mezitím se to změnilo. Zavři a zkus to znovu.
+history-wallet-added = Přidána karta nebo účet: { $name }
+history-wallet-edited = Upravena karta nebo účet: { $name }
+history-wallet-archived = Archivována karta nebo účet: { $name }
 expense-pending = Čeká
 estimate-title = Částka k potvrzení.
 estimate-body = Přidáno s předchozí částkou. Zadej skutečnou, až ji budeš znát.
@@ -1305,6 +1374,7 @@ reset-submit-request = Obnovit můj účet od začátku
 reset-requested = Hotovo. Nové heslo funguje od { $when }. Do té doby současné heslo funguje a může to zrušit.
 reset-pending-already = Obnovení už čeká do { $when }. Nová žádost spustí 72 hodin znovu.
 recovered-done = Účet je zpět. Ostatní zařízení byla odhlášena.
+session-ended = Přihlášení skončilo. Přihlas se znovu: tvé projekty tu pořád jsou.
 login-reset-undoable = Toto heslo bylo v posledních 30 dnech nahrazeno obnovením. Pokud jsi o to nežádal, vrať to zpět: účet se vrátí, jak byl.
 login-undo-reset = Vrátit obnovení zpět
 reset-undone = Obnovení je vráceno. Účet je jako dřív.
@@ -1378,6 +1448,11 @@ store-retry = Zkusit znovu
 store-reset = Obnovit tento telefon
 store-reset-warning = Projekty, které nejsou uložené v účtu, budou navždy ztracené.
 store-reset-confirm = Obnovit a přijít o ně
+store-memory-title = Tento telefon nedokáže ochránit tvá data
+store-memory-body = Counted na něj nic neukládá. Přihlas se při každém otevření aplikace a tvé projekty budou zpět.
+set-aside-title = Nalezené chybějící projekty: { $count }
+set-aside-delete-title = Smazat tyto projekty?
+set-aside-delete-message = Toto zařízení o ně nadobro přijde.
 project-rotated-open-link = Otevřít odkaz
 rotation-remove-title = Odebrat { $name } z projektu?
 rotation-rotate-title = Změnit klíč projektu?
@@ -1452,17 +1527,12 @@ manifest-key-change = Klíč se mění
 manifest-member-check = Čeká se na člena
 history-key-changed = Klíč projektu změněn
 history-member-removed = { $name } už není součástí projektu
+history-claim-converted = Propojení s účtem aktualizováno: { $name }
 project-rotated-row-hint = Klíč byl změněn. Požádej o nový odkaz.
 
 ## Settings and Friends redesign (docs/plans/friends-settings-redesign.md)
 settings-group-sharing = Sdílení
 settings-group-help = Nápověda a informace
-settings-friends-changed = { $count ->
-    [one] { $count } kód změněn
-    [few] { $count } kódy změněny
-    [many] { $count } kódu změněno
-   *[other] { $count } kódů změněno
-}
 settings-recovery-key-created = Vytvořen
 settings-recovery-key-missing = K vytvoření
 settings-recovery-key-replacing = Výměna čeká
@@ -1474,7 +1544,6 @@ account-delete-hint = Okamžité a trvalé.
 settings-open-source = Otevřený zdrojový kód, AGPL-3.0
 settings-upsell-short = Bez účtu zůstanou tvé projekty na tomto zařízení. S účtem tě následují všude, šifrované.
 settings-locked-group = S účtem
-settings-locked-friends-short = Zvi bez odkazu
 settings-locked-payment-short = Uvidí to ti, kdo ti dluží
 payment-methods-title = Platební metody
 payment-methods-row-hint = Sdíleno s přáteli
@@ -1491,7 +1560,7 @@ payment-method-masked = { $kind } končící na { $last }
 friends-to-check = Ke kontrole
 friends-code-changed-row = Jeho kód se změnil
 friends-own-code = Tvůj bezpečnostní kód
-friends-own-code-hint = Tví přátelé vidí tento kód vedle tvé adresy. Pokud se shoduje s jejich, zvou tebe a nikoho jiného.
+friends-own-code-hint = Tví přátelé vidí tento kód, když otevřou tvou stránku. Pokud je u nich stejný, opravdu zvou tebe.
 friends-received = Přijaté
 friends-received-on = Přijato { $date }
 friends-pending = Čeká
@@ -1500,6 +1569,18 @@ friends-accept-label = Přijmout žádost od { $email }
 friends-decline-label = Odmítnout žádost od { $email }
 friends-send = Odeslat
 friends-sent-hint = Ještě nemá účet? Dej jí vědět: zpráva ji pozve k registraci s touto adresou.
+friends-add-shares = Tato osoba uvidí tvé jméno a adresu: { $name }, { $email }
+friends-shared-projects = Společné projekty
+friends-shared-count = { $count ->
+    [one] { $count } společný projekt
+    [few] { $count } společné projekty
+   *[other] { $count } společných projektů
+}
+friends-shared-all = Zobrazit vše
+friends-name-pending = Zatím bez jména
+settings-name-title = Tvoje jméno
+name-shared-hint = Toto jméno vidí přátelé
+name-not-shown = Toto jméno nelze zobrazit. Změň ho.
 friends-mail-checkbox = Poslat také pozvánku e-mailem
 friends-mail-helper = E-mail není šifrovaný end-to-end a zpracuje ho náš poskytovatel. Tvoje adresa bude uvedena v odeslaném e-mailu.
 friends-mail-learn-more = Zjistit víc
@@ -1520,6 +1601,16 @@ friends-key-changed-hint-short = Ověřte si tento kód spolu, mimo tuto aplikac
 friends-kem-changed-title = Jeho klíč byl nahrazen
 friends-kem-changed-body = Postkvantová část jeho klíče se změnila, ale jeho kód ne. Zabezpečení účtu mění obojí, takže někdo mohl tento klíč podvrhnout. Pozvánky s ním zůstávají zablokované.
 friends-kem-changed-hint = Můžeš ho odebrat a pak poslat novou žádost: jeho klíč se znovu připne.
+friends-key-unsigned-body = Jeho klíče neodpovídají jeho kódu. Pozvánky s ním zůstávají zablokované.
+friends-compare-again = Porovnej znovu
+friends-verified = Ověřeno
+friends-verified-hint = Každá změna klíče tě požádá o nové porovnání.
+friends-qr = QR kód
+friends-qr-scan = Naskenuj jejich QR
+friends-qr-match = Kódy se shodují
+friends-qr-mark = Označit jako ověřené
+friends-qr-mismatch = Kódy se liší
+friends-qr-none = Kód nenalezen
 friends-pending-sheet = Žádost odeslána, čeká.
 friends-withdraw-row = Zrušit žádost
 friends-empty-title = Zatím žádní přátelé
@@ -1528,8 +1619,6 @@ friends-requests-empty-title = Žádné žádosti
 friends-requests-empty-body = Přijaté a odeslané žádosti se zobrazí tady.
 friends-code-hidden = Tvůj kód je skrytý.
 friends-code-hidden-body = Klíč poskytnutý pro tvůj účet neodpovídá tomuto zařízení. Pozvánky jsou tu vypnuté.
-notifications-manage-friends = Spravovat mé přátele
-notifications-friend-request-on = Žádost o přátelství · { $date }
 
 ### Link preview
 
@@ -1762,7 +1851,9 @@ onboarding-track = Sledovat své výdaje
 personal-signedout-title = Tvoje výdaje, jen pro tebe
 personal-signedout-line = V bezplatném šifrovaném účtu.
 personal-signedout-login = Už mám účet
-projects-create-personal = Vytvořit můj osobní projekt
+me-sign-in-title = Přihlas se znovu
+me-sign-in-line = Pro otevření tvých výdajů na tomto zařízení.
+me-restart = Začít znovu
 add-project-currency-fixed = Nastaví se při vytvoření.
 add-project-next = Další
 add-project-people-title = Účastníci
@@ -1877,3 +1968,79 @@ santa-nav-help = Nápověda
 santa-open-app = Otevřít aplikaci
 santa-copied-mark = Zkopírováno
 santa-copy-short = Kopírovat
+widget-pick = Vyber projekt
+widget-pick-action = Vybrat
+widget-gone = Projekt není dostupný
+widget-new-month = Nový měsíc
+widget-open = Otevřít
+widget-sheet-title = Widget
+widget-hide-amounts = Skrýt částky
+widget-amounts-hidden = Částky skryty
+widget-you = Ty
+widget-pays-next = platí
+widget-more =
+    { $count ->
+        [one] +{ $count } další
+        [few] +{ $count } další
+        [many] +{ $count } dalšího
+       *[other] +{ $count } dalších
+    }
+widget-owes-you = { $name } ti dluží
+widget-you-owe = Dlužíš: { $name }
+widget-list-empty = Žádné projekty
+widget-label-balance = Zůstatek projektu
+widget-label-list = Moje projekty
+app-fault-title = Counted přestal odpovídat
+app-fault-reload = Načíst znovu
+boot-old-title = Tento prohlížeč je pro Counted příliš starý
+boot-old-continue = Přesto pokračovat
+engine-old-title = Pro používání Counted aktualizuj Android System WebView
+error-certificate = Zabezpečené připojení se nezdařilo. Zkontroluj datum a čas v telefonu nebo zkus jinou síť.
+undo = Zpět
+category-group-with = Seskupit s…
+category-group-title = Seskupit „{ $name }“
+category-group-confirm = Seskupit
+category-group-joined = „{ $name }“ se počítá do „{ $parent }“
+category-group-count =
+    { $count ->
+        [one] { $count } kategorie
+        [few] { $count } kategorie
+        [many] { $count } kategorie
+       *[other] { $count } kategorií
+    }
+category-group-head = hlavní
+category-group-about = O seskupování
+category-group-about-body = Kategorie se seskupují jen ve statistikách. V projektech si ponechají své názvy.
+category-group-separate = Oddělit
+category-group-separate-name = Oddělit „{ $name }“
+category-group-separate-all = Oddělit vše
+category-group-separated = „{ $name }“ oddělena
+category-group-separated-all =
+    { $count ->
+        [one] { $count } kategorie oddělena
+        [few] { $count } kategorie odděleny
+        [many] { $count } kategorie odděleno
+       *[other] { $count } kategorií odděleno
+    }
+category-group-counted = počítá se do „{ $name }“
+category-group-counted-title = Ve Všech projektech se počítá do
+category-group-only-you = Vidíš to jen ty
+charts-own-projects =
+    { $count ->
+        [one] { $count } projekt
+        [few] { $count } projekty
+        [many] { $count } projektu
+       *[other] { $count } projektů
+    }
+bulk-select = Vybrat
+bulk-selected = Vybráno: { $count }
+bulk-all = Vše
+bulk-none = Nic
+bulk-category-title = Kategorie · { $count }
+bulk-category-done =
+    { $count ->
+        [one] { $count } výdaj · { $category }
+        [few] { $count } výdaje · { $category }
+        [many] { $count } výdaje · { $category }
+       *[other] { $count } výdajů · { $category }
+    }

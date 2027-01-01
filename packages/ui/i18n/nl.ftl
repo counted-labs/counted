@@ -25,6 +25,21 @@ nav-main = Hoofdnavigatie
 nav-projects = Projecten
 nav-charts = Statistieken
 nav-settings = Instellingen
+nav-personal = Privé
+nav-friends-requests = { $count ->
+    [one] { $count } verzoek
+   *[other] { $count } verzoeken
+}
+nav-friends-codes = { $count ->
+    [one] { $count } code te controleren
+   *[other] { $count } codes te controleren
+}
+settings-waiting = nog af te ronden
+dock-notice-title = De balk onderaan verandert
+dock-notice-personal = Tabblad Privé
+dock-notice-friends = Tabblad Vrienden
+dock-notice-charts = Bovenaan Projecten en elk project
+dock-notice-settings = Rechtsboven in Projecten
 
 ### Connectivity
 
@@ -309,14 +324,10 @@ projects-add = Project toevoegen
 projects-create = Project aanmaken
 projects-personal-expense = Eigen uitgave
 personal-expense-banner = Toegevoegd aan Mijn uitgaven
-personal-create-action = Maken
 personal-create-signup = Account maken
-personal-sheet-title = Je eigen project
-personal-sheet-intro = Om bij te houden wat je alleen uitgeeft. Het staat bij je groepen in Statistieken.
-personal-sheet-point-alone = Eén lid: jij, met je accountnaam. Geen deellink.
-personal-sheet-point-encrypted = Versleuteld op je apparaten, net als je andere projecten.
-personal-sheet-point-stats = Je aandelen in groepen tellen in Statistieken op bij deze uitgaven.
 personal-default-name = Mijn uitgaven
+personal-start-line = Versleuteld op je apparaten.
+personal-start-action = Mijn uitgaven aanmaken
 my-spending-prev-month = Vorige maand
 my-spending-next-month = Volgende maand
 my-spending-spent = Je hebt uitgegeven
@@ -339,17 +350,29 @@ counted-groups-converted = { $from }, omgerekend naar { $to }
 counted-groups-encrypted = Deze keuze is versleuteld met je account en volgt je apparaten.
 counted-groups-empty = Nog geen groep op dit apparaat.
 counted-save-failed = Deze keuze kon niet worden opgeslagen. Probeer het opnieuw.
-tab-budget = Budget
-budget-title = Budgetten
-budget-manage = Beheren
 budget-left = Nog { $amount }
 budget-over = Overschreden met { $amount }
 budget-empty = Geen budget
-budget-empty-hint = Stel per categorie een plafond in. Je aandelen in groepen tellen ook mee.
 budget-define = Budget instellen
-budget-sheet-title = Maandbudgetten
-budget-sheet-intro = Op je aandeel: eigen en groepen. Laat leeg om een categorie niet te volgen.
+budget-sheet-title = Budget
 budget-average = Gem. laatste 3 maanden: { $amount }
+budget-month = Maandbudget
+budget-per-day = ongeveer { $amount } per dag
+budget-month-start = Maand begint op dag
+off-budget = Buiten budget
+off-budget-undo = Terug in het budget
+budget-rollover = Rest meenemen naar volgende maand
+carry-spent = { $amount } geteld
+month-day = { $day } { $month }
+budget-upcoming = Binnenkort
+budget-by-category = Per categorie
+budget-ceilings =
+    { $count ->
+        [0] Geen plafond
+        [one] { $count } plafond
+       *[other] { $count } plafonds
+    }
+my-spending-groups-read = { $read } van { $total } groepen meegeteld
 budget-for = Budget { $category }
 budget-alert = Waarschuw me bij 80 %
 budget-alert-hint = Berekend op dit apparaat
@@ -357,6 +380,8 @@ budget-invalid = Geen geldig bedrag voor { $category }.
 budget-offline = Budgetten worden alleen online opgeslagen. Maak verbinding en probeer het opnieuw.
 budget-alert-near = { $category }: { $percent } % van het maandbudget
 budget-alert-over = { $category }: maandbudget overschreden
+budget-total-near = { $percent } % van het maandbudget
+budget-total-over = Maandbudget overschreden
 my-spending-search-summary =
     { $count ->
         [one] { $count } resultaat
@@ -577,6 +602,7 @@ expense-sent-by = verstuurd door
 
 expense-name-required = Een naam is verplicht.
 expense-amount-not-positive = Het bedrag moet groter zijn dan 0.
+expense-amount-unclear = Onduidelijk bedrag. Controleer het rode.
 expense-no-payer = Selecteer minstens één betaler.
 expense-no-debtor = Selecteer minstens één persoon die iets verschuldigd is.
 expense-invalid-date = Deze datum is niet geldig.
@@ -646,6 +672,7 @@ history-description-changed = Omschrijving: ‘{ $from }’ → ‘{ $to }’
 
 field-amount = Bedrag
 expense-name-placeholder = Restaurant, boodschappen…
+name-suggestions = Suggesties
 expense-actions = Acties voor de uitgave
 expense-your-share = Jouw deel
 expense-your-share-value = Jouw deel: { $amount } { $currency }
@@ -679,6 +706,8 @@ export = Exporteren
 export-json = JSON exporteren
 export-csv = CSV exporteren
 share-link = Delen
+copy-link = Link kopiëren
+in-app-browser = Ga verder in je browser: deze app kan het project kwijtraken.
 copy-link-failed = De link kon niet worden gekopieerd
 open-in-app = Openen in de app
 not-found-title = Pagina niet gevonden
@@ -885,6 +914,7 @@ error-invalid-kdf-salt = De versleutelingsinstellingen zijn niet geldig. Werk de
 error-mixed-project-batch = Deze deelnemers zitten niet allemaal in hetzelfde project.
 error-invalid-payload = Deze versie van de app stuurde gegevens die de server niet accepteert. Werk hem bij en probeer het opnieuw.
 error-invalid-public-key = Je versleutelingssleutel is niet geldig. Werk de app bij en probeer het opnieuw.
+error-display-name-stale = Je naam is op een ander apparaat gewijzigd. Probeer het opnieuw.
 error-payment-methods-stale = Je betaalgegevens zijn op een ander apparaat gewijzigd. Laad opnieuw en probeer het opnieuw.
 
 ### Payment methods (delen)
@@ -1008,7 +1038,7 @@ notifications-reminder = Je bent { $amount } verschuldigd in { $project }
 ### Friends
 
 friends-title = Vrienden
-friends-anonymous-body = Vrienden horen bij je account. Log in om mensen toe te voegen en ze zonder link in je projecten uit te nodigen.
+friends-signedout-title = Nodig je vrienden uit zonder link
 friends-add-title = Een vriend toevoegen
 friends-add-from-project = Als vriend toevoegen
 friends-status-friend = Vrienden
@@ -1183,6 +1213,35 @@ occurrence-auto-next = Automatisch toegevoegd door een terugkerende uitgave. Vol
 occurrence-auto-stopped = Automatisch toegevoegd door een terugkerende uitgave die inmiddels gestopt is.
 occurrence-manage = Beheren
 estimate-badge = Te bevestigen
+planned-badge = Gepland
+catch-up-add = Vul { $day } aan
+evening-reminder-offer = Een herinnering om { $time }?
+evening-reminder-no = Nee, bedankt
+evening-reminder-yes = Ja
+evening-reminder-title = Avondherinnering
+evening-reminder-time = Tijd van herinnering
+evening-reminder-text = Iets uitgegeven vandaag?
+category-parts-title = Meerdere categorieën
+category-parts-single = Slechts één
+category-parts-add = Categorie
+category-parts-too-much = De categorieën zijn samen gelijk aan of hoger dan het hele bedrag.
+category-parts-row = { $category } · { $count } categorieën
+wallets-title = Kaarten en rekeningen
+wallets-unspecified = Niet opgegeven
+wallets-groups = Groepen
+wallets-error-too-many = Hoogstens acht: archiveer er eerst een.
+wallet-sheet-title = Kaart of rekening
+wallet-deferred = Uitgestelde afschrijving
+wallet-debit-day = Afschrijving op
+wallet-debit-on = Afschrijving op { $day } { $month }
+wallet-paid-with = Betaald met
+wallet-archive = Archiveren
+wallets-offline = Kaarten en rekeningen beheren kan alleen online. Maak verbinding en probeer het opnieuw.
+wallets-error-name = Geef het een naam.
+wallets-error-missing = Dit is intussen gewijzigd. Sluit en probeer het opnieuw.
+history-wallet-added = Kaart of rekening toegevoegd: { $name }
+history-wallet-edited = Kaart of rekening bewerkt: { $name }
+history-wallet-archived = Kaart of rekening gearchiveerd: { $name }
 expense-pending = In afwachting
 estimate-title = Bedrag te bevestigen.
 estimate-body = Toegevoegd met het vorige bedrag. Vul het echte bedrag in zodra je het weet.
@@ -1295,6 +1354,7 @@ reset-submit-request = Mijn account opnieuw instellen
 reset-requested = Klaar. Je nieuwe wachtwoord werkt vanaf { $when }. Tot dan werkt je huidige wachtwoord nog en kan het dit annuleren.
 reset-pending-already = Er staat al een herinstelling klaar tot { $when }. Een nieuw verzoek start de 72 uur opnieuw.
 recovered-done = Je account is terug. Je andere apparaten zijn uitgelogd.
+session-ended = Je bent uitgelogd. Log opnieuw in: je projecten staan er nog.
 login-reset-undoable = Dit wachtwoord is de afgelopen 30 dagen vervangen door een herinstelling. Heb je daar niet om gevraagd, maak het dan ongedaan: je account komt terug zoals het was.
 login-undo-reset = Herinstelling ongedaan maken
 reset-undone = De herinstelling is ongedaan gemaakt. Je account is weer zoals het was.
@@ -1368,6 +1428,11 @@ store-retry = Opnieuw proberen
 store-reset = Deze telefoon terugzetten
 store-reset-warning = Projecten die niet in een account staan, ben je voorgoed kwijt.
 store-reset-confirm = Terugzetten en ze kwijtraken
+store-memory-title = Deze telefoon kan je gegevens niet beschermen
+store-memory-body = Counted bewaart er niets op. Log in telkens als je de app opent, dan staan je projecten er.
+set-aside-title = Ontbrekende projecten gevonden: { $count }
+set-aside-delete-title = Deze projecten verwijderen?
+set-aside-delete-message = Dit apparaat raakt ze voorgoed kwijt.
 project-rotated-open-link = Een link openen
 rotation-remove-title = { $name } uit het project verwijderen?
 rotation-rotate-title = Projectsleutel wijzigen?
@@ -1432,15 +1497,12 @@ manifest-key-change = Sleutel wordt gewijzigd
 manifest-member-check = Wachten op een lid
 history-key-changed = Projectsleutel gewijzigd
 history-member-removed = { $name } hoort niet meer bij het project
+history-claim-converted = Accountkoppeling bijgewerkt: { $name }
 project-rotated-row-hint = De sleutel is gewijzigd. Vraag om de nieuwe link.
 
 ## Settings and Friends redesign (docs/plans/friends-settings-redesign.md)
 settings-group-sharing = Delen
 settings-group-help = Hulp en informatie
-settings-friends-changed = { $count ->
-    [one] 1 code gewijzigd
-   *[other] { $count } codes gewijzigd
-}
 settings-recovery-key-created = Aangemaakt
 settings-recovery-key-missing = Nog aanmaken
 settings-recovery-key-replacing = Vervanging gepland
@@ -1452,7 +1514,6 @@ account-delete-hint = Direct en definitief.
 settings-open-source = Open source, AGPL-3.0
 settings-upsell-short = Zonder account blijven je projecten op dit apparaat. Met een account volgen ze je overal, versleuteld.
 settings-locked-group = Met een account
-settings-locked-friends-short = Uitnodigen zonder link
 settings-locked-payment-short = Zichtbaar voor wie je geld schuldig is
 payment-methods-title = Betaalmethoden
 payment-methods-row-hint = Gedeeld met je vrienden
@@ -1469,7 +1530,7 @@ payment-method-masked = { $kind } eindigend op { $last }
 friends-to-check = Te controleren
 friends-code-changed-row = Zijn code is gewijzigd
 friends-own-code = Jouw veiligheidscode
-friends-own-code-hint = Je vrienden zien deze code naast je adres. Komt die overeen met de hunne, dan nodigen ze jou uit en niemand anders.
+friends-own-code-hint = Je vrienden zien deze code als ze jouw pagina openen. Is die bij hen dezelfde, dan nodigen ze echt jou uit.
 friends-received = Ontvangen
 friends-received-on = Ontvangen op { $date }
 friends-pending = In afwachting
@@ -1478,6 +1539,17 @@ friends-accept-label = Verzoek van { $email } accepteren
 friends-decline-label = Verzoek van { $email } weigeren
 friends-send = Versturen
 friends-sent-hint = Nog geen account? Laat het weten: het bericht nodigt die persoon uit zich met dit adres aan te melden.
+friends-add-shares = Deze persoon ziet je naam en adres: { $name }, { $email }
+friends-shared-projects = Gedeelde projecten
+friends-shared-count = { $count ->
+    [one] { $count } gedeeld project
+   *[other] { $count } gedeelde projecten
+}
+friends-shared-all = Alles tonen
+friends-name-pending = Nog geen naam
+settings-name-title = Je naam
+name-shared-hint = Je vrienden zien deze naam
+name-not-shown = Deze naam kan niet worden getoond. Wijzig hem.
 friends-mail-checkbox = Stuur ook een uitnodiging per e-mail
 friends-mail-helper = De e-mail is niet end-to-end versleuteld en wordt verwerkt door onze provider. Je adres staat in de verzonden e-mail.
 friends-mail-learn-more = Meer weten
@@ -1498,6 +1570,16 @@ friends-key-changed-hint-short = Controleer deze code samen, buiten deze app. To
 friends-kem-changed-title = Zijn sleutel is vervangen
 friends-kem-changed-body = Het post-kwantumdeel van zijn sleutel is veranderd, maar zijn code niet. Een account beveiligen verandert beide, dus misschien heeft iemand deze sleutel vervangen. Uitnodigingen met die vriend blijven geblokkeerd.
 friends-kem-changed-hint = Je kunt die vriend verwijderen en dan een nieuw verzoek sturen: de sleutel wordt opnieuw vastgelegd.
+friends-key-unsigned-body = Zijn sleutels passen niet bij zijn code. Uitnodigingen met die vriend blijven geblokkeerd.
+friends-compare-again = Vergelijk opnieuw
+friends-verified = Geverifieerd
+friends-verified-hint = Bij elke sleutelwijziging vraagt de app je opnieuw te vergelijken.
+friends-qr = QR-code
+friends-qr-scan = Scan hun QR
+friends-qr-match = Codes komen overeen
+friends-qr-mark = Markeer als geverifieerd
+friends-qr-mismatch = Codes verschillen
+friends-qr-none = Geen code gevonden
 friends-pending-sheet = Verzoek verstuurd, in afwachting.
 friends-withdraw-row = Verzoek annuleren
 friends-empty-title = Nog geen vrienden
@@ -1506,8 +1588,6 @@ friends-requests-empty-title = Geen verzoeken
 friends-requests-empty-body = Verzoeken die je ontvangt en verstuurt, verschijnen hier.
 friends-code-hidden = Je code is verborgen.
 friends-code-hidden-body = Een sleutel die voor je account is geleverd, past niet bij dit apparaat. Uitnodigingen staan hier uit.
-notifications-manage-friends = Mijn vrienden beheren
-notifications-friend-request-on = Vriendschapsverzoek · { $date }
 
 ### Link preview
 
@@ -1739,7 +1819,9 @@ onboarding-track = Mijn uitgaven bijhouden
 personal-signedout-title = Jouw uitgaven, alleen voor jou
 personal-signedout-line = In een gratis, versleuteld account.
 personal-signedout-login = Ik heb al een account
-projects-create-personal = Mijn eigen project maken
+me-sign-in-title = Log opnieuw in
+me-sign-in-line = Om je uitgaven op dit apparaat te openen.
+me-restart = Opnieuw beginnen
 add-project-currency-fixed = Ligt vast bij het aanmaken.
 add-project-next = Volgende
 add-project-people-title = Deelnemers
@@ -1854,3 +1936,69 @@ santa-nav-help = Help
 santa-open-app = Open de app
 santa-copied-mark = Gekopieerd
 santa-copy-short = Kopiëren
+widget-pick = Kies een project
+widget-pick-action = Kiezen
+widget-gone = Project niet beschikbaar
+widget-new-month = Nieuwe maand
+widget-open = Openen
+widget-sheet-title = Widget
+widget-hide-amounts = Bedragen verbergen
+widget-amounts-hidden = Bedragen verborgen
+widget-you = Jij
+widget-pays-next = betaalt
+widget-more =
+    { $count ->
+        [one] +{ $count } ander
+       *[other] +{ $count } anderen
+    }
+widget-owes-you = { $name } moet je nog betalen
+widget-you-owe = Je moet { $name } nog betalen
+widget-list-empty = Geen projecten
+widget-label-balance = Saldo van een project
+widget-label-list = Mijn projecten
+app-fault-title = Counted reageert niet meer
+app-fault-reload = Opnieuw laden
+boot-old-title = Deze browser is te oud voor Counted
+boot-old-continue = Toch doorgaan
+engine-old-title = Werk Android System WebView bij om Counted te gebruiken
+error-certificate = Geen veilige verbinding mogelijk. Controleer de datum en tijd van je telefoon of probeer een ander netwerk.
+undo = Ongedaan maken
+category-group-with = Groeperen met…
+category-group-title = ‘{ $name }’ groeperen
+category-group-confirm = Groeperen
+category-group-joined = ‘{ $name }’ telt mee in ‘{ $parent }’
+category-group-count =
+    { $count ->
+        [one] { $count } categorie
+       *[other] { $count } categorieën
+    }
+category-group-head = hoofd
+category-group-about = Over groeperen
+category-group-about-body = Categorieën worden alleen in de statistieken gegroepeerd. Projecten houden hun namen.
+category-group-separate = Losmaken
+category-group-separate-name = ‘{ $name }’ losmaken
+category-group-separate-all = Alles losmaken
+category-group-separated = ‘{ $name }’ losgemaakt
+category-group-separated-all =
+    { $count ->
+        [one] { $count } categorie losgemaakt
+       *[other] { $count } categorieën losgemaakt
+    }
+category-group-counted = telt mee in ‘{ $name }’
+category-group-counted-title = In Alle projecten telt mee in
+category-group-only-you = Alleen jij ziet dit
+charts-own-projects =
+    { $count ->
+        [one] { $count } project
+       *[other] { $count } projecten
+    }
+bulk-select = Selecteren
+bulk-selected = { $count } geselecteerd
+bulk-all = Alles
+bulk-none = Geen
+bulk-category-title = Categorie · { $count }
+bulk-category-done =
+    { $count ->
+        [one] { $count } uitgave · { $category }
+       *[other] { $count } uitgaven · { $category }
+    }

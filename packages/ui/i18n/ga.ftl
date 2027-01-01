@@ -26,6 +26,27 @@ nav-main = Príomh-nascleanúint
 nav-projects = Tionscadail
 nav-charts = Staitisticí
 nav-settings = Socruithe
+nav-personal = Pearsanta
+nav-friends-requests = { $count ->
+    [one] { $count } iarratas
+    [two] { $count } iarratas
+    [few] { $count } iarratas
+    [many] { $count } n-iarratas
+   *[other] { $count } iarratas
+}
+nav-friends-codes = { $count ->
+    [one] { $count } chód le seiceáil
+    [two] { $count } chód le seiceáil
+    [few] { $count } chód le seiceáil
+    [many] { $count } gcód le seiceáil
+   *[other] { $count } cód le seiceáil
+}
+settings-waiting = le críochnú
+dock-notice-title = Tá an barra íochtair ag athrú
+dock-notice-personal = Cluaisín Pearsanta
+dock-notice-friends = Cluaisín Cairde
+dock-notice-charts = Ag barr an leathanaigh Tionscadail agus gach tionscadail
+dock-notice-settings = Ar dheis ag barr an leathanaigh Tionscadail
 
 ### Connectivity
 
@@ -146,6 +167,7 @@ error-invalid-kdf-salt = Níl na socruithe criptithe bailí. Nuashonraigh an aip
 error-mixed-project-batch = Níl na rannpháirtithe sin go léir sa tionscadal céanna.
 error-invalid-payload = Sheol an leagan seo den aip sonraí nach nglacann an freastalaí leo. Nuashonraigh é agus bain triail eile as.
 error-invalid-public-key = Níl d'eochair chriptithe bailí. Nuashonraigh an aip agus bain triail eile as.
+error-display-name-stale = Athraíodh d’ainm ar ghléas eile. Bain triail eile as.
 error-payment-methods-stale = Athraíodh do shonraí íocaíochta ar ghléas eile. Athlódáil agus bain triail eile as.
 
 ### Auth
@@ -332,14 +354,10 @@ projects-add = Cuir tionscadal leis
 projects-create = Cruthaigh tionscadal
 projects-personal-expense = Costas pearsanta
 personal-expense-banner = Curtha le Mo chostais
-personal-create-action = Cruthaigh
 personal-create-signup = Cruthaigh cuntas
-personal-sheet-title = Do thionscadal pearsanta
-personal-sheet-intro = Chun a gcaitheann tú i d’aonar a bhreacadh. Taispeántar é le do ghrúpaí sna Staitisticí.
-personal-sheet-point-alone = Ball amháin: tusa, le hainm do chuntais. Gan nasc comhroinnte.
-personal-sheet-point-encrypted = Criptithe ar do ghléasanna, cosúil le do thionscadail eile.
-personal-sheet-point-stats = Cuirtear do chodanna sna grúpaí leis na costais seo sna Staitisticí.
 personal-default-name = Mo chostais
+personal-start-line = Criptithe ar do ghléasanna.
+personal-start-action = Cruthaigh Mo chostais
 my-spending-prev-month = An mhí roimhe
 my-spending-next-month = An chéad mhí eile
 my-spending-spent = Chaith tú
@@ -362,17 +380,32 @@ counted-groups-converted = { $from }, tiontaithe go { $to }
 counted-groups-encrypted = Tá an rogha seo criptithe le do chuntas agus leanann sé thú ar do ghléasanna.
 counted-groups-empty = Níl aon ghrúpa ar an ngléas seo fós.
 counted-save-failed = Níorbh fhéidir an rogha seo a shábháil. Bain triail eile as.
-tab-budget = Buiséad
-budget-title = Buiséid
-budget-manage = Bainistigh
 budget-left = { $amount } fágtha
 budget-over = Sáraithe faoi { $amount }
 budget-empty = Gan buiséad
-budget-empty-hint = Socraigh uasteorainn do gach catagóir. Comhairtear do scaireanna sna grúpaí freisin.
 budget-define = Socraigh buiséad
-budget-sheet-title = Buiséid mhíosúla
-budget-sheet-intro = Ar do scair: pearsanta agus grúpaí. Fág folamh gan catagóir a leanúint.
+budget-sheet-title = Buiséad
 budget-average = Meán 3 mhí dheireanacha: { $amount }
+budget-month = Buiséad míosúil
+budget-per-day = thart ar { $amount } sa lá
+budget-month-start = Tosaíonn an mhí ar lá
+off-budget = Lasmuigh den bhuiséad
+off-budget-undo = Ar ais sa bhuiséad
+budget-rollover = Aistrigh an fuílleach go dtí an mhí seo chugainn
+carry-spent = { $amount } comhairthe
+month-day = { $day } { $month }
+budget-upcoming = Le teacht
+budget-by-category = De réir catagóire
+budget-ceilings =
+    { $count ->
+        [0] Gan uasteorainn
+        [one] { $count } uasteorainn
+        [two] { $count } uasteorainn
+        [few] { $count } uasteorainn
+        [many] { $count } n-uasteorainn
+       *[other] { $count } uasteorainn
+    }
+my-spending-groups-read = Grúpaí san áireamh: { $read } as { $total }
 budget-for = Buiséad { $category }
 budget-alert = Tabhair rabhadh dom ag 80 %
 budget-alert-hint = Ríomhtha ar an ngléas seo
@@ -380,6 +413,8 @@ budget-invalid = Ní suim bhailí é do { $category }.
 budget-offline = Ní féidir buiséid a shábháil ach ar líne. Athcheangail agus bain triail eile as.
 budget-alert-near = { $category }: { $percent } % de bhuiséad na míosa
 budget-alert-over = { $category }: buiséad na míosa sáraithe
+budget-total-near = { $percent } % de bhuiséad na míosa
+budget-total-over = Buiséad na míosa sáraithe
 my-spending-search-summary =
     { $count ->
         [one] { $count } toradh
@@ -646,6 +681,7 @@ expense-sent-by = seolta ag
 
 expense-name-required = Tá ainm ag teastáil.
 expense-amount-not-positive = Caithfidh an tsuim a bheith níos mó ná 0.
+expense-amount-unclear = Méid doiléir. Seiceáil an ceann dearg.
 expense-no-payer = Roghnaigh íocóir amháin ar a laghad.
 expense-no-debtor = Roghnaigh duine amháin ar a laghad a bhfuil fiacha air.
 expense-invalid-date = Níl an dáta sin bailí.
@@ -736,6 +772,7 @@ history-description-changed = Cur síos: “{ $from }” → “{ $to }”
 
 field-amount = Suim
 expense-name-placeholder = Bialann, earraí grósaera…
+name-suggestions = Moltaí
 expense-actions = Gníomhartha costais
 expense-your-share = Do sciar
 expense-your-share-value = Do sciar: { $amount } { $currency }
@@ -772,6 +809,8 @@ export = Easpórtáil
 export-json = Easpórtáil JSON
 export-csv = Easpórtáil CSV
 share-link = Comhroinn
+copy-link = Cóipeáil an nasc
+in-app-browser = Lean ar aghaidh i do bhrabhsálaí: d’fhéadfadh an aip seo an tionscadal a chailleadh.
 copy-link-failed = Níorbh fhéidir an nasc a chóipeáil
 open-in-app = Oscail san aip
 not-found-title = Leathanach gan aimsiú
@@ -1031,7 +1070,7 @@ notifications-empty = Faic nua
 notifications-reminder = Tá { $amount } agat le híoc in { $project }
 
 friends-title = Cairde
-friends-anonymous-body = Coinnítear cairde le do chuntas. Logáil isteach chun daoine a chur leis agus cuireadh a thabhairt dóibh chuig do thionscadail gan nasc a chomhroinnt.
+friends-signedout-title = Tabhair cuireadh do do chairde gan nasc
 friends-add-title = Cuir cara leis
 friends-add-from-project = Cuir leis mar chara
 friends-status-friend = Cairde
@@ -1209,6 +1248,35 @@ occurrence-auto-next = Curtha leis go huathoibríoch ó chostas athfhillteach. A
 occurrence-auto-stopped = Curtha leis go huathoibríoch ó chostas athfhillteach atá stoptha ó shin.
 occurrence-manage = Bainistigh
 estimate-badge = Le deimhniú
+planned-badge = Pleanáilte
+catch-up-add = Cuir leis: { $day }
+evening-reminder-offer = Meabhrúchán ag { $time }?
+evening-reminder-no = Níor mhaith
+evening-reminder-yes = Ba mhaith
+evening-reminder-title = Meabhrúchán tráthnóna
+evening-reminder-time = Am an mheabhrúcháin
+evening-reminder-text = Aon chaiteachas inniu?
+category-parts-title = Roinnt catagóirí
+category-parts-single = Ceann amháin
+category-parts-add = Catagóir
+category-parts-too-much = Is ionann suim na gcatagóirí agus an tsuim iomlán nó níos mó.
+category-parts-row = { $category } · { $count } chatagóir
+wallets-title = Cártaí agus cuntais
+wallets-unspecified = Gan sonrú
+wallets-groups = Grúpaí
+wallets-error-too-many = Ocht gcinn ar a mhéad: cartlannaigh ceann ar dtús.
+wallet-sheet-title = Cárta nó cuntas
+wallet-deferred = Dochar iarchurtha
+wallet-debit-day = Bainfear ar lá
+wallet-debit-on = Le baint ar { $day } { $month }
+wallet-paid-with = Íoctha le
+wallet-archive = Cartlannaigh
+wallets-offline = Ní féidir cártaí agus cuntais a bhainistiú ach ar líne. Athcheangail agus bain triail eile as.
+wallets-error-name = Tabhair ainm dó.
+wallets-error-missing = Athraíodh é seo idir an dá linn. Dún agus bain triail eile as.
+history-wallet-added = Cárta nó cuntas curtha leis: { $name }
+history-wallet-edited = Cárta nó cuntas curtha in eagar: { $name }
+history-wallet-archived = Cárta nó cuntas cartlannaithe: { $name }
 expense-pending = Ar feitheamh
 estimate-title = Suim le deimhniú.
 estimate-body = Curtha leis leis an tsuim roimhe seo. Cuir isteach an fíorshuim nuair a bheidh sí agat.
@@ -1324,6 +1392,7 @@ reset-submit-request = Athshocraigh mo chuntas
 reset-requested = Déanta. Oibreoidh do phasfhocal nua ó { $when }. Go dtí sin oibríonn do phasfhocal reatha agus is féidir leis é a chealú.
 reset-pending-already = Tá athshocrú ar feitheamh cheana go dtí { $when }. Tosaíonn iarratas nua na 72 uair arís.
 recovered-done = Tá do chuntas ar ais. Síníodh amach do ghléasanna eile.
+session-ended = Tá tú logáilte amach. Logáil isteach arís: tá do thionscadail anseo fós.
 login-reset-undoable = Cuireadh athshocrú in áit an phasfhocail seo le 30 lá anuas. Murar iarr tú é, cealaigh é: tagann do chuntas ar ais mar a bhí.
 login-undo-reset = Cealaigh an t-athshocrú
 reset-undone = Cealaíodh an t-athshocrú. Tá do chuntas mar a bhí.
@@ -1397,6 +1466,11 @@ store-retry = Bain triail eile as
 store-reset = Athshocraigh an fón seo
 store-reset-warning = Caillfear go deo na tionscadail nach bhfuil sábháilte i gcuntas.
 store-reset-confirm = Athshocraigh agus caill iad
+store-memory-title = Ní féidir leis an bhfón seo do shonraí a chosaint
+store-memory-body = Ní shábhálann Counted aon rud air. Sínigh isteach gach uair a osclaíonn tú an aip agus beidh do thionscadail ann.
+set-aside-title = Tionscadail a bhí ar iarraidh aimsithe: { $count }
+set-aside-delete-title = Scrios na tionscadail seo?
+set-aside-delete-message = Caillfidh an gléas seo go deo iad.
 project-rotated-open-link = Oscail nasc
 rotation-remove-title = { $name } a bhaint den tionscadal?
 rotation-rotate-title = Eochair an tionscadail a athrú?
@@ -1453,18 +1527,12 @@ manifest-key-change = Eochair á hathrú
 manifest-member-check = Ag fanacht le ball
 history-key-changed = Athraíodh eochair an tionscadail
 history-member-removed = Níl { $name } páirteach sa tionscadal a thuilleadh
+history-claim-converted = Nasc le cuntas nuashonraithe: { $name }
 project-rotated-row-hint = Athraíodh an eochair. Iarr an nasc nua.
 
 ## Settings and Friends redesign (docs/plans/friends-settings-redesign.md)
 settings-group-sharing = Comhroinnt
 settings-group-help = Cabhair agus eolas
-settings-friends-changed = { $count ->
-    [one] { $count } chód athraithe
-    [two] { $count } chód athraithe
-    [few] { $count } chód athraithe
-    [many] { $count } gcód athraithe
-   *[other] { $count } cód athraithe
-}
 settings-recovery-key-created = Cruthaithe
 settings-recovery-key-missing = Le cruthú
 settings-recovery-key-replacing = Athsholáthar ar feitheamh
@@ -1476,7 +1544,6 @@ account-delete-hint = Láithreach agus buan.
 settings-open-source = Foinse oscailte, AGPL-3.0
 settings-upsell-short = Gan chuntas, fanann do thionscadail ar an ngléas seo. Le cuntas, leanann siad thú i ngach áit, criptithe.
 settings-locked-group = Le cuntas
-settings-locked-friends-short = Tabhair cuireadh gan nasc
 settings-locked-payment-short = Feiceann an dream a bhfuil airgead acu ort é
 payment-methods-title = Modhanna íocaíochta
 payment-methods-row-hint = Comhroinnte le do chairde
@@ -1493,7 +1560,7 @@ payment-method-masked = { $kind } dar críoch { $last }
 friends-to-check = Le seiceáil
 friends-code-changed-row = D'athraigh a chód
 friends-own-code = Do chód sábháilteachta
-friends-own-code-hint = Feiceann do chairde an cód seo in aice le do sheoladh. Má tá sé mar an gcéanna lena gcód siúd, is duitse amháin a thugann siad cuireadh.
+friends-own-code-hint = Feiceann do chairde an cód seo nuair a osclaíonn siad do leathanach. Má tá sé mar an gcéanna ar a ngléas siúd, is duitse go deimhin atá siad ag tabhairt cuiridh.
 friends-received = Faighte
 friends-received-on = Faighte ar { $date }
 friends-pending = Ar feitheamh
@@ -1502,6 +1569,20 @@ friends-accept-label = Glac le hiarraidh { $email }
 friends-decline-label = Diúltaigh d'iarraidh { $email }
 friends-send = Seol
 friends-sent-hint = Gan chuntas fós? Cuir in iúl dó é: tugann an teachtaireacht cuireadh dó clárú leis an seoladh seo.
+friends-add-shares = Feicfidh an duine seo d’ainm agus do sheoladh: { $name }, { $email }
+friends-shared-projects = Tionscadail i gcoiteann
+friends-shared-count = { $count ->
+    [one] { $count } tionscadal i gcoiteann
+    [two] { $count } thionscadal i gcoiteann
+    [few] { $count } thionscadal i gcoiteann
+    [many] { $count } dtionscadal i gcoiteann
+   *[other] { $count } tionscadal i gcoiteann
+}
+friends-shared-all = Féach gach ceann
+friends-name-pending = Gan ainm fós
+settings-name-title = D’ainm
+name-shared-hint = Feiceann do chairde an t-ainm seo
+name-not-shown = Ní féidir an t-ainm seo a thaispeáint. Athraigh é.
 friends-mail-checkbox = Seol cuireadh trí ríomhphost freisin
 friends-mail-helper = Níl an ríomhphost criptithe ó cheann go ceann agus láimhseálfaidh ár soláthraí é. Beidh do sheoladh le feiceáil sa ríomhphost a sheoltar.
 friends-mail-learn-more = Tuilleadh eolais
@@ -1522,6 +1603,16 @@ friends-key-changed-hint-short = Seiceáil an cód seo le chéile, taobh amuigh 
 friends-kem-changed-title = Cuireadh eochair eile in áit a eochrach
 friends-kem-changed-body = D'athraigh an chuid iarchandamach dá eochair, ach níor athraigh a chód. Athraíonn daingniú cuntais an dá rud, mar sin d'fhéadfadh gur chuir duine éigin eochair eile ina háit. Fanann cuirí leis bactha.
 friends-kem-changed-hint = Is féidir leat é a bhaint, ansin iarraidh nua a sheoladh: greamófar a eochair arís.
+friends-key-unsigned-body = Ní mheaitseálann a eochracha a chód. Fanann cuirí leis bactha.
+friends-compare-again = Cuir i gcomparáid arís
+friends-verified = Fíoraithe
+friends-verified-hint = Iarrfaidh aon athrú eochrach ort comparáid a dhéanamh arís.
+friends-qr = Cód QR
+friends-qr-scan = Scan a chód QR
+friends-qr-match = Tá na cóid ag teacht
+friends-qr-mark = Marcáil mar fhíoraithe
+friends-qr-mismatch = Cóid éagsúla
+friends-qr-none = Níor aimsíodh cód
 friends-pending-sheet = Iarraidh seolta, ar feitheamh.
 friends-withdraw-row = Cealaigh an iarraidh
 friends-empty-title = Gan cairde fós
@@ -1530,8 +1621,6 @@ friends-requests-empty-title = Gan iarratais
 friends-requests-empty-body = Taispeántar anseo na hiarratais a fhaigheann agus a sheolann tú.
 friends-code-hidden = Tá do chód i bhfolach.
 friends-code-hidden-body = Ní mheaitseálann eochair a seoladh do do chuntas an gléas seo. Tá cuirí múchta anseo.
-notifications-manage-friends = Bainistigh mo chairde
-notifications-friend-request-on = Iarraidh chairdis · { $date }
 
 ### Link preview
 
@@ -1766,7 +1855,9 @@ onboarding-track = Lean mo chostais
 personal-signedout-title = Do chostais, duitse amháin
 personal-signedout-line = I gcuntas saor in aisce, criptithe.
 personal-signedout-login = Tá cuntas agam cheana
-projects-create-personal = Cruthaigh mo thionscadal pearsanta
+me-sign-in-title = Logáil isteach arís
+me-sign-in-line = Chun do chostais a oscailt ar an ngléas seo.
+me-restart = Tosaigh arís
 add-project-currency-fixed = Socraítear é nuair a chruthaítear é.
 add-project-next = Ar aghaidh
 add-project-people-title = Rannpháirtithe
@@ -1881,3 +1972,91 @@ santa-nav-help = Cabhair
 santa-open-app = Oscail an aip
 santa-copied-mark = Cóipeáilte
 santa-copy-short = Cóipeáil
+widget-pick = Roghnaigh tionscadal
+widget-pick-action = Roghnaigh
+widget-gone = Tionscadal gan fáil
+widget-new-month = Mí nua
+widget-open = Oscail
+widget-sheet-title = Giuirléid
+widget-hide-amounts = Folaigh suimeanna
+widget-amounts-hidden = Suimeanna folaithe
+widget-you = Tú
+widget-pays-next = íocann
+widget-more =
+    { $count ->
+        [one] +{ $count } eile
+        [two] +{ $count } eile
+        [few] +{ $count } eile
+        [many] +{ $count } eile
+       *[other] +{ $count } eile
+    }
+widget-owes-you = Tá { $name } i bhfiacha leat
+widget-you-owe = Tá tú i bhfiacha le { $name }
+widget-list-empty = Gan tionscadail
+widget-label-balance = Comhardú tionscadail
+widget-label-list = Mo thionscadail
+app-fault-title = Níl Counted ag freagairt a thuilleadh
+app-fault-reload = Athlódáil
+boot-old-title = Tá an brabhsálaí seo róshean do Counted
+boot-old-continue = Lean ar aghaidh mar sin féin
+engine-old-title = Nuashonraigh Android System WebView chun Counted a úsáid
+error-certificate = Ní féidir ceangal slán a dhéanamh. Seiceáil dáta agus am an fhóin, nó bain triail as líonra eile.
+undo = Aisdéan
+category-group-with = Grúpáil le…
+category-group-title = Grúpáil “{ $name }”
+category-group-confirm = Grúpáil
+category-group-joined = Comhairtear “{ $name }” le “{ $parent }”
+category-group-count =
+    { $count ->
+        [one] { $count } chatagóir
+        [two] { $count } chatagóir
+        [few] { $count } chatagóir
+        [many] { $count } gcatagóir
+       *[other] { $count } catagóir
+    }
+category-group-head = príomhcheann
+category-group-about = Maidir le grúpáil
+category-group-about-body = Ní ghrúpáiltear catagóirí ach sa staitisticí. Coinníonn tionscadail a n-ainmneacha.
+category-group-separate = Scar
+category-group-separate-name = Scar “{ $name }”
+category-group-separate-all = Scar uile
+category-group-separated = Scaradh “{ $name }”
+category-group-separated-all =
+    { $count ->
+        [one] { $count } chatagóir scartha
+        [two] { $count } chatagóir scartha
+        [few] { $count } chatagóir scartha
+        [many] { $count } gcatagóir scartha
+       *[other] { $count } catagóir scartha
+    }
+category-group-counted = comhairte le “{ $name }”
+category-group-counted-title = In “Gach tionscadal”, comhairte le
+category-group-only-you = Ní fheiceann ach tusa é seo
+charts-own-projects =
+    { $count ->
+        [one] { $count } tionscadal
+        [two] { $count } thionscadal
+        [few] { $count } thionscadal
+        [many] { $count } dtionscadal
+       *[other] { $count } tionscadal
+    }
+bulk-select = Roghnaigh
+bulk-selected =
+    { $count ->
+        [one] { $count } chostas roghnaithe
+        [two] { $count } chostas roghnaithe
+        [few] { $count } chostas roghnaithe
+        [many] { $count } gcostas roghnaithe
+       *[other] { $count } costas roghnaithe
+    }
+bulk-all = Uile
+bulk-none = Dada
+bulk-category-title = Catagóir · { $count }
+bulk-category-done =
+    { $count ->
+        [one] { $count } chostas · { $category }
+        [two] { $count } chostas · { $category }
+        [few] { $count } chostas · { $category }
+        [many] { $count } gcostas · { $category }
+       *[other] { $count } costas · { $category }
+    }

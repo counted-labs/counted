@@ -158,7 +158,7 @@ fn every_answer_of_add_expense_maps_to_its_outcome() {
         assert_eq!(created_answer(Err(unanswered)), Created::Unreachable);
     }
     let landed = shared::ExpenseWithPayments {
-        expense: shared::Expense { id: 7, author_id: None, project_id: PROJECT, created_at: shared::time::DateTime::from_unix_millis(0).unwrap(), payload: pair("row"), eid: Some(SERVED_EID), rev: Some(1) },
+        expense: shared::Expense { chain: None, id: 7, author_id: None, project_id: PROJECT, created_at: shared::time::DateTime::from_unix_millis(0).unwrap(), payload: pair("row"), eid: Some(SERVED_EID), rev: Some(1) },
         payments: Vec::new(),
     };
     assert_eq!(created_answer(Ok(landed.clone())), Created::Landed(landed));

@@ -26,7 +26,7 @@ const THEME_KEY: &str = "counted_theme";
 /// `Integrity-Policy` refuses a script without `integrity`, and a no-cors one even with it, so the
 /// web tag also carries `crossorigin` (docs/dioxus-overrides.md §17).
 pub const BOOT_JS: Asset = asset!("/assets/boot.js", AssetOptions::js().with_minify(false));
-pub const BOOT_JS_INTEGRITY: &str = "sha384-So8E1MMlrQQx26sPPxlRJHubHYilMnQscGzMALh2K/zdJ+gV0YRvrOVxslfN2sfK";
+pub const BOOT_JS_INTEGRITY: &str = "sha384-HvpgMV04JaPToUv7HwWtAzfTudWVxFFWvxajBTfyRLtpoTXiwFeWki6hW0hwm7Bk";
 /// `assets/native-feel.css`, linked by web and mobile between tailwind.css and their main.css.
 pub const NATIVE_FEEL_CSS: Asset = asset!("/assets/native-feel.css");
 pub const BOOT_JS_SOURCE: &str = include_str!("../../assets/boot.js");
@@ -182,6 +182,7 @@ mod tests {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn a_theme_from_a_newer_build_reads_as_light() {
         let _guard = crate::common::env_lock();

@@ -13,6 +13,14 @@ pub fn nice_scale(max: f64, count: f64) -> (f64, f64) {
     (step, (max / step).ceil() * step)
 }
 
+/// `(step, low, high)` for values between `min` and `max`, with zero on a gridline. A `min` within
+/// half a cent of zero is the rounding of a refund that cancels its spending, not a negative value.
+pub fn zero_scale(min: f64, max: f64, count: f64) -> (f64, f64, f64) {
+    let (min, max) = (if min > -0.005 { 0.0 } else { min }, max.max(0.0));
+    let (step, _) = nice_scale(max - min, count);
+    (step, (min / step).floor() * step, (max / step).ceil().max(1.0) * step)
+}
+
 pub fn ticks(low: f64, high: f64, step: f64) -> Vec<f64> {
     let n = ((high - low) / step).round() as i64;
     (0..=n).map(|i| low + i as f64 * step).collect()
@@ -33,17 +41,20 @@ pub fn compact(value: f64) -> String {
     }
 }
 
-/// A column growing from the baseline: 4px rounded top, square foot.
-pub fn column_path(x: f64, y: f64, w: f64, h: f64) -> String {
-    let r = 4f64.min(h).min(w / 2.0);
-    format!(
-        "M{x:.2},{b:.2}V{yr:.2}Q{x:.2},{y:.2} {xr:.2},{y:.2}H{xw_r:.2}Q{xw:.2},{y:.2} {xw:.2},{yr:.2}V{b:.2}Z",
-        b = y + h,
-        yr = y + r,
+/// A column from the zero line `base` to `end`: 4px rounded end, square foot on the line. A
+/// negative value hangs below the line.
+pub fn column_path(x: f64, w: f64, base: f64, end: f64) -> Option<String> {
+    if end == base {
+        return None;
+    }
+    let r = 4f64.min((base - end).abs()).min(w / 2.0);
+    let er = if end < base { end + r } else { end - r };
+    Some(format!(
+        "M{x:.2},{base:.2}V{er:.2}Q{x:.2},{end:.2} {xr:.2},{end:.2}H{xw_r:.2}Q{xw:.2},{end:.2} {xw:.2},{er:.2}V{base:.2}Z",
         xr = x + r,
         xw_r = x + w - r,
         xw = x + w,
-    )
+    ))
 }
 
 /// One ring segment between `start` and `end`, as fractions of the full turn from 12 o'clock.
@@ -157,8 +168,26 @@ mod tests {
 
     #[test]
     fn a_tiny_column_does_not_invert_its_radius() {
-        let d = column_path(0.0, 99.0, 20.0, 1.0);
+        let d = column_path(0.0, 20.0, 100.0, 99.0).unwrap();
         assert!(d.starts_with("M0.00,100.00V100.00"), "{d}");
+        assert_eq!(column_path(0.0, 20.0, 100.0, 100.0), None);
+    }
+
+    #[test]
+    fn a_week_with_more_refunds_than_spending_hangs_below_zero() {
+        let (step, low, high) = zero_scale(-30.0, 50.0, 4.0);
+        assert_eq!((step, low, high), (20.0, -40.0, 60.0));
+        assert!(ticks(low, high, step).contains(&0.0));
+        let d = column_path(0.0, 20.0, 100.0, 130.0);
+        assert_eq!(d.as_deref(), Some("M0.00,100.00V126.00Q0.00,130.00 4.00,130.00H16.00Q20.00,130.00 20.00,126.00V100.00Z"));
+        assert_eq!(column_path(0.0, 20.0, 100.0, 101.0).as_deref(), Some("M0.00,100.00V100.00Q0.00,101.00 1.00,101.00H19.00Q20.00,101.00 20.00,100.00V100.00Z"));
+    }
+
+    #[test]
+    fn a_scale_with_nothing_below_zero_is_unchanged() {
+        assert_eq!(zero_scale(0.0, 520.0, 4.0), (200.0, 0.0, 600.0));
+        assert_eq!(zero_scale(0.0, 0.0, 4.0), (1.0, 0.0, 1.0));
+        assert_eq!(zero_scale(0.1 + 0.7 - 0.8, 520.0, 4.0), (200.0, 0.0, 600.0));
     }
 
     #[test]

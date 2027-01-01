@@ -14,11 +14,11 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::common::{
-    adopt_page_key, adopt_project_key, ensure_membership, key_answers, mark_key_opened, project_key, queued_expenses, read_from_ls, set_project_cache,
+    adopt_page_key, adopt_project_key, ensure_membership, key_answers, project_key, queued_expenses, read_from_ls,
     update_ls_if_changed, ClaimOutcome, Flash, LocalStorageState, ProjectKey, Queue,
 };
 use crate::expenses::helpers::expenses_page_helpers::{
-    cached_data_version, decide, key_for_project, resolved_for, For, Outcome,
+    cache_live, cached_data_version, decide, key_for_project, resolved_for, For, Outcome,
 };
 use crate::expenses::helpers::expense_query::ExpenseQuery;
 use crate::expenses::move_expense::MoveDraft;
@@ -112,6 +112,7 @@ pub fn use_project_store() -> ProjectStore {
     let mut live: Signal<Option<LiveData>> = use_signal(|| None);
     let mut recurring: Signal<Option<RecurringSnapshot>> = use_signal(|| None);
     let mut force_full_sync = use_signal(|| false);
+    let mut local_changes = use_signal(|| 0u64);
     let mut query = use_signal(ExpenseQuery::default);
     let mut pending_move: Signal<Option<MoveDraft>> = use_signal(|| None);
     let mut pending_duplicate: Signal<Option<(Uuid, ExpenseId)>> = use_signal(|| None);
@@ -265,11 +266,17 @@ pub fn use_project_store() -> ProjectStore {
         let _switched = held_key_changes();
         adopt_retry.track();
         let id = project_id?;
+        // An answer asked before a local change landed would take its row off the screen
+        // (backlog 51.18): it is asked again.
+        loop {
+        let changes = *local_changes.peek();
         // `peek`: this must not subscribe, or clearing the flag below would restart the fetch it
         // was set to fix. The restart is always explicit. The page's own rows claim first: the disk
         // cannot for a project past the web cache ceiling, which was re-downloaded whole on every
         // tab return.
         let held = live.peek().as_ref().filter(|l| l.project_id == id).and_then(|l| l.version);
+        let manifested = ls_ctx.peek().projects.iter().any(|p| p.project_id == id && crate::common::local_storage::manifested(p));
+        let shown = move || live.peek().as_ref().filter(|l| manifested && l.project_id == id).and_then(|l| Some((l.version?, crate::manifest_rows::digest(&l.expenses, &l.payments)?)));
         let known = match *force_full_sync.peek() {
             true => NO_CACHED_VERSION,
             false => held.unwrap_or_else(|| cached_data_version(&read_from_ls(), id)),
@@ -278,9 +285,10 @@ pub fn use_project_store() -> ProjectStore {
         // `adopt_page_key` stores it from a spawned task that has not run yet.
         // No key, no request: the store still follows a project after it is left, and a keyless
         // sync can only be refused (docs/plans/stale-sync.md).
+        let first_open = project_key(id).is_none();
         let token_key = project_key(id).or_else(|| key_for_project(url_fragment().as_deref(), &read_from_ls(), id))?;
         crate::common::project_token::scope_key(Some(&token_key));
-        let mut asked = known;
+        let mut asked = crate::manifest_read::asked_under(&read_from_ls(), id);
         let mut synced = sync_project_data(id, known, None).await;
         // The key changed: switch through the account's escrow or a rotation box when one passes
         // §8.4, then sync again under the new key; otherwise the page reads its cache, read-only.
@@ -299,8 +307,8 @@ pub fn use_project_store() -> ProjectStore {
                         key_ctx.set(Some(k));
                     }
                     crate::common::project_token::scope(id);
-                    asked = NO_CACHED_VERSION;
-                    synced = sync_project_data(id, asked, None).await;
+                    asked = crate::manifest_read::asked_under(&read_from_ls(), id);
+                    synced = sync_project_data(id, NO_CACHED_VERSION, None).await;
                 }
                 crate::rotation_flow::Adopted::Deferred | crate::rotation_flow::Adopted::Retry => return None,
                 crate::rotation_flow::Adopted::NoKey => {}
@@ -309,9 +317,9 @@ pub fn use_project_store() -> ProjectStore {
         let used = project_key(id).unwrap_or(token_key);
         let again = move || async move {
             crate::common::project_token::scope(id);
-            sync_project_data(id, asked, None).await
+            sync_project_data(id, NO_CACHED_VERSION, None).await
         };
-        let taken = crate::manifest_read::take(id, used, synced, again, shared::time::DateTime::now_utc().unix_secs()).await;
+        let taken = crate::manifest_read::take(id, used, first_open, asked, synced, again, shown, shared::time::DateTime::now_utc().unix_secs()).await;
         if taken.unsaved {
             crate::common::local_storage::report_unsaved();
         }
@@ -324,11 +332,18 @@ pub fn use_project_store() -> ProjectStore {
         if let Ok(answer) = synced.as_mut() {
             crate::common::update_ls_if_changed(ls_ctx, |state| crate::common::claim_tags::absorb(state, answer));
             if auth_ctx.peek().is_some() {
-                spawn(crate::common::convert_legacy_claims(crate::common::claim_tags::conversion(&read_from_ls(), answer)));
+                let answer = answer.clone();
+                spawn(async move {
+                    let summary = |name: String| crate::tid!("history-claim-converted", name: name);
+                    crate::common::convert_legacy_claims(crate::common::claim_tags::conversion(&read_from_ls(), &answer, &summary)).await
+                });
             }
             spawn(crate::projects::reminder_handles::refresh(ls_ctx, id, answer.reminder_handle_kid, auth_ctx.peek().is_some()));
         }
-        Some((id, synced))
+        if *local_changes.peek() == changes {
+            return Some((id, synced));
+        }
+        }
     }));
 
     // `use_reactive!`, like the two effects above, and for a sharper reason than they have: this
@@ -414,23 +429,11 @@ pub fn use_project_store() -> ProjectStore {
     // too, with `version: None` so the next open refetches instead of claiming a stale version.
     use_effect(move || {
         let snapshot = live.read().clone();
-        let Some(l) = snapshot else { return };
-        let Some(proj) = l.project else { return };
+        let Some(l) = snapshot.filter(|l| l.project.is_some()) else { return };
 
         // Both writes are expensive at scale (serialise the store, re-render every `ls_ctx`
         // reader) and an unchanged revisit is the common case - hence the `_if_changed` variant.
-        update_ls_if_changed(ls_ctx, |next| {
-            mark_key_opened(next, l.project_id, &proj);
-            set_project_cache(
-                next,
-                l.project_id,
-                proj,
-                l.users,
-                l.expenses,
-                l.payments,
-                l.version,
-            );
-        });
+        update_ls_if_changed(ls_ctx, |next| cache_live(next, l));
     });
 
     // Patch locally, or fall back to a refetch when the mutation cannot be applied (an edit to a
@@ -444,6 +447,7 @@ pub fn use_project_store() -> ProjectStore {
             Some(l) => {
                 let applied = apply_mutation(&mut l.expenses, &mut l.payments, &m);
                 if applied {
+                    *local_changes.write() += 1;
                     // The new version is unknown here; claiming the old one gets "unchanged"
                     // back and this device never sees its own write again.
                     l.version = None;
@@ -551,11 +555,8 @@ fn use_gain_rule_writer(
         let (Some(key), true) = (key_ctx(), is_online()) else { return };
         let due = live.read().as_ref().and_then(|l| {
             let project = l.project.as_ref()?;
-            let state = read_from_ls();
-            let entry = state.projects.iter().find(|p| p.project_id == l.project_id);
-            let pin = entry.and_then(|e| crate::common::local_storage::claim_secret_pin(e, &key));
-            let stored = entry.and_then(|e| e.claim_secret_hash).map(|h| h.0);
-            crate::expenses::helpers::gain_rule::due(&key, project, pin, stored).then_some(l.project_id)
+            let (manifested, pin, stored) = crate::expenses::helpers::gain_rule::held(&read_from_ls(), l.project_id, &key);
+            crate::expenses::helpers::gain_rule::due(&key, project, manifested, pin, stored).then_some(l.project_id)
         });
         let Some(id) = due else { return };
         spawn(async move {

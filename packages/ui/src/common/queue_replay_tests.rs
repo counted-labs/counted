@@ -154,6 +154,7 @@ fn server_error(message: &str, code: u16) -> ServerFnError {
 
 /// I13, Q3: for the types up to 3.4.0 a 404 is a landing for a delete; any other is dropped with a
 /// notice.
+#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn a_404_lands_a_delete_and_drops_any_other_entry_with_a_notice() {
     let k = generate_key();
@@ -231,6 +232,7 @@ fn rev_required_and_404_park_under_3_4_1() {
 /// `EXPENSE_NOT_FOUND`, an id the server stored and deleted since, ends quietly as landed; one
 /// answered `PROJECT_NOT_FOUND` still parks, as does every other type's 404 but a delete's. 3.4.0
 /// drops it with its notice, as before.
+#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn a_creation_whose_row_was_deleted_since_ends_quietly_under_3_4_1_only() {
     let k = generate_key();
@@ -274,6 +276,7 @@ fn a_creation_ended_quietly_raises_nothing_and_reads_the_project_again() {
 /// harness cannot reach without a server answer: a creation of either shape, stored on the device,
 /// lands in storage with no row, quietly, and the project is read again; one whose discard reached
 /// storage first stays discarded, and nothing is read again.
+#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn both_drain_arms_end_a_creation_deleted_since_in_storage_quietly() {
     use crate::common::queue_store::in_one_step;
@@ -572,6 +575,7 @@ fn a_wait_on_stale_rev_makes_the_end_transient() {
 }
 
 
+#[cfg(not(target_arch = "wasm32"))]
 #[derive(Clone, Debug, PartialEq)]
 struct Drained {
     ended: &'static str,
@@ -633,6 +637,7 @@ fn drained(suffix: &str, build: Build, state: &LocalStorageState, setup: impl Fn
 /// Requirement 6 through the drain itself: an entry the sender refuses before any request, an
 /// edit with no row naming a creation that landed, is listed (Q9), raises no message, waits with
 /// its project for the rest of the replay, and stays stored; it is never sent.
+#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn the_drain_lists_an_entry_refused_here_raises_nothing_and_sends_nothing() {
     use crate::common::queue_store::land;
@@ -664,6 +669,7 @@ fn the_drain_lists_an_entry_refused_here_raises_nothing_and_sends_nothing() {
 
 /// The legacy whole-payload `update_project` through the drain, which sends nothing for it: 3.4.0
 /// drops it with its notice, as before; 3.4.1 parks it for its user, with no message (SPEC Q3).
+#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn the_drain_drops_a_legacy_overwrite_under_3_4_0_and_parks_it_under_3_4_1() {
     let k = generate_key();
@@ -724,6 +730,7 @@ fn a_rejected_park_is_refused_here_and_not_picked_again_in_this_replay() {
     });
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 mod whole_move {
     use super::*;
     use crate::common::queue_send::{Created, Line, Listed};
@@ -818,7 +825,7 @@ mod whole_move {
                 let (status, code) = refused();
                 return Created::Refused { status, code };
             }
-            let expense = shared::Expense {
+            let expense = shared::Expense { chain: None,
                 id: 100 + world.created.len() as i32,
                 author_id: None,
                 project_id: request.project_id,
@@ -982,7 +989,7 @@ mod whole_move {
             {
                 let mut world = m.world.borrow_mut();
                 world.original = None;
-                world.listed = Some(Listed::Rows(vec![shared::Expense { id: 7, author_id: None, project_id: B, created_at: shared::time::DateTime::from_unix_millis(0).unwrap(), payload: taxi(&m.b, SERVED), eid: None, rev: None }]));
+                world.listed = Some(Listed::Rows(vec![shared::Expense { chain: None, id: 7, author_id: None, project_id: B, created_at: shared::time::DateTime::from_unix_millis(0).unwrap(), payload: taxi(&m.b, SERVED), eid: None, rev: None }]));
             }
             for _ in 0..5 {
                 if drained(&mut m).is_none() {
@@ -996,7 +1003,7 @@ mod whole_move {
     }
 
     fn copy_row(m: &Move, rev: i64) -> shared::Expense {
-        shared::Expense { id: 100, author_id: None, project_id: B, created_at: shared::time::DateTime::from_unix_millis(0).unwrap(), payload: taxi(&m.b, C), eid: Some(C), rev: Some(rev) }
+        shared::Expense { chain: None, id: 100, author_id: None, project_id: B, created_at: shared::time::DateTime::from_unix_millis(0).unwrap(), payload: taxi(&m.b, C), eid: Some(C), rev: Some(rev) }
     }
 
     fn entries(store: &mut dyn Store) -> Vec<Entry> {

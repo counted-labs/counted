@@ -31,9 +31,8 @@ impl NavDirection {
 pub fn route_depth(route: &Route) -> u8 {
     match route {
         Route::ProjectsPage {}
-        | Route::ChartsPage {}
-        | Route::SettingsPage {}
-        | Route::LoginPage {}
+        | Route::MePage {}
+        | Route::FriendsPage {}
         | Route::VerifyEmailPage { .. }
         | Route::UnsubscribePage { .. }
         | Route::ResetPage { .. }
@@ -45,21 +44,17 @@ pub fn route_depth(route: &Route) -> u8 {
         | Route::SantaEs {}
         | Route::SantaIt {}
         | Route::NotFoundPage { .. } => 0,
-        Route::ExpensesPage { .. }
-        | Route::FriendsPage {}
+        Route::ExpensesPage { .. } | Route::SettingsPage {} | Route::ChartsPage {} => 1,
+        Route::ProjectHistoryPage { .. }
+        | Route::RecurringPage { .. }
+        | Route::GroupChartsPage { .. }
         | Route::PaymentMethodsPage {}
         | Route::BadgesPage {}
-        | Route::RegisterPage {}
-        | Route::ForgotPasswordPage {}
         | Route::HelpPage {}
-        | Route::PrivacyPage {}
-        | Route::TermsPage {}
-        | Route::LegalNoticePage {} => 1,
-        Route::PaymentPage { .. }
-        | Route::ProjectHistoryPage { .. }
-        | Route::RecurringPage { .. }
-        | Route::RecurringRulePage { .. }
-        | Route::LicensesPage {} => 2,
+        | Route::LoginPage {} => 2,
+        Route::PaymentPage { .. } | Route::RegisterPage {} | Route::ForgotPasswordPage {} => 3,
+        Route::RecurringRulePage { .. } | Route::PrivacyPage {} | Route::TermsPage {} | Route::LegalNoticePage {} => 4,
+        Route::LicensesPage {} => 5,
     }
 }
 
@@ -199,7 +194,8 @@ pub fn PageTransition() -> Element {
 /// **Android predictive back** (native-feel P4.2): a shell the system back gesture shrank
 /// (`data-back-progress`, written by `_countedBackProgress` in the mobile head script from
 /// `MainActivity`'s progress) leaves as `data-nav="predictive"`, a fade that keeps its inline scale,
-/// rather than the shared-axis slide, whose keyframes would snap it back to full size first.
+/// rather than the shared-axis slide, whose keyframes would snap it back to full size first. The
+/// page under it enters as `data-nav="none"`, already in place, as the gesture had revealed it.
 ///
 /// **The iOS swipe back is interactive** (native-feel P4.1). WebKit's own swipe
 /// (`allowsBackForwardNavigationGestures`) stays off: it slid a snapshot of the current page over a
@@ -349,8 +345,11 @@ if (!window._countedExitAnimRegistered) {
           for (var k = 0; k < ids.length; k++) ids[k].removeAttribute('data-dioxus-id');
           old.inert = true;
           old.setAttribute('aria-hidden', 'true');
-          old.setAttribute('data-nav', calm ? 'calm' : old.hasAttribute('data-back-progress') ? 'predictive' : dir);
+          var predictive = !calm && old.hasAttribute('data-back-progress');
+          if (predictive) live.setAttribute('data-nav', 'none');
+          old.setAttribute('data-nav', calm ? 'calm' : predictive ? 'predictive' : dir);
           old.classList.add('page-exiting');
+          old.querySelectorAll('.bulk-header, .bulk-action').forEach(function (b) { b.remove(); });
           old.querySelectorAll('.modal.modal-open').forEach(function (m) {
             m.classList.remove('modal-open');
             m.classList.add('sheet-closing');
@@ -361,10 +360,12 @@ if (!window._countedExitAnimRegistered) {
             live.setAttribute('data-nav', 'calm');
             host.insertBefore(old, live);
           } else if (dir === 'back') host.appendChild(old); else host.insertBefore(old, live);
+          var oldScroller = old.querySelector('.app-container');
+          if (oldScroller && offsets[scrollKey(oldScroller)] != null) oldScroller.scrollTop = offsets[scrollKey(oldScroller)];
           if (lastScroll && old.contains(lastScroll.el)) lastScroll.el.scrollTop = lastScroll.top;
           if (keep) {
             parents.push(old);
-            if (parents.length > 2) parents.shift().remove();
+            if (parents.length > 4) parents.shift().remove();
           }
 
           (function (node, keep, watched) {
@@ -388,7 +389,7 @@ if (!window._countedExitAnimRegistered) {
     edge.setAttribute('aria-hidden', 'true');
     document.body.appendChild(edge);
     window._countedEdgeSync = function () {
-      edge.hidden = !window._routeArmed || !!document.querySelector('.modal.modal-open');
+      edge.hidden = !window._routeArmed || !!document.querySelector('.modal.modal-open, [data-back-exit]');
     };
     window._countedEdgeSync();
 
@@ -399,21 +400,26 @@ if (!window._countedExitAnimRegistered) {
       s.live.style.transform = 'translateX(' + x + 'px)';
       if (s.peek) {
         s.peek.style.transform = 'translateX(' + (-0.25 * s.w * (1 - p)) + 'px)';
-        s.peek.style.setProperty('--swipe-dim', (0.1 * (1 - p)).toFixed(3));
+        s.dim.style.opacity = (0.1 * (1 - p)).toFixed(3);
       }
     }
 
     function begin(s) {
       if (!window._routeArmed || !window._dioxusBackArmed || window._dioxusSyntheticBack) return false;
       if (document.documentElement.hasAttribute('data-nav-busy')) return false;
-      if (document.querySelector('.modal.modal-open')) return false;
+      if (document.querySelector('.modal.modal-open, [data-back-exit]')) return false;
       s.live = liveShell();
       if (!s.live) return false;
       s.peek = parents.length ? parents[parents.length - 1] : null;
       s.w = document.documentElement.clientWidth;
       if (reduce.matches) return true;
       s.live.classList.add('page-swiping');
-      if (s.peek) s.peek.classList.add('page-peek');
+      if (s.peek) {
+        s.peek.classList.add('page-peek');
+        s.dim = document.createElement('div');
+        s.dim.className = 'page-dim';
+        s.peek.appendChild(s.dim);
+      }
       follow(s, 0);
       return true;
     }
@@ -424,8 +430,17 @@ if (!window._countedExitAnimRegistered) {
       if (s.peek) {
         s.peek.classList.remove('page-peek');
         s.peek.style.removeProperty('transform');
-        s.peek.style.removeProperty('--swipe-dim');
+        s.dim.remove();
       }
+    }
+
+    // A release with speed toward where the page goes settles at the finger's pace, within
+    // 120-350ms; one with none takes the token's 250ms.
+    function settleMs(s, commit) {
+      var left = commit ? s.w - s.dx : s.dx;
+      var toward = commit ? s.v : -s.v;
+      if (!(toward > 0)) return 250;
+      return Math.round(Math.min(350, Math.max(120, 2.25 * left / toward)));
     }
 
     function goBack() {
@@ -436,20 +451,27 @@ if (!window._countedExitAnimRegistered) {
     function finish(s, commit) {
       if (reduce.matches) { if (commit) goBack(); return; }
       var nodes = s.peek ? [s.live, s.peek] : [s.live];
-      nodes.forEach(function (n) { n.classList.add('page-swipe-settling'); });
+      var ms = settleMs(s, commit);
+      nodes.forEach(function (n) {
+        n.style.setProperty('--swipe-settle', ms + 'ms');
+        n.classList.add('page-swipe-settling');
+      });
       follow(s, commit ? s.w : 0);
       var settled = false;
       function done(e) {
         if (settled || (e && (e.target !== s.live || e.propertyName !== 'transform'))) return;
         settled = true;
         s.live.removeEventListener('transitionend', done);
-        nodes.forEach(function (n) { n.classList.remove('page-swipe-settling'); });
+        nodes.forEach(function (n) {
+          n.classList.remove('page-swipe-settling');
+          n.style.removeProperty('--swipe-settle');
+        });
         if (!commit) { reset(s); return; }
         goBack();
         setTimeout(function () { if (s.live.isConnected) reset(s); }, 1000);
       }
       s.live.addEventListener('transitionend', done);
-      setTimeout(done, 400);
+      setTimeout(done, ms + 100);
     }
 
     function forwardTap(x, y) {
@@ -559,21 +581,51 @@ mod tests {
         );
     }
 
-    /// Everything the dock reaches is a top-level destination, whichever way you cycle.
+    /// One row per step of docs/plans/dock-places.md §3.4.
+    #[test]
+    fn every_step_goes_forward_and_its_return_goes_back() {
+        let id = Uuid::new_v4();
+        let steps = [
+            (Route::ProjectsPage {}, Route::ExpensesPage { project_id: id }),
+            (Route::ProjectsPage {}, Route::SettingsPage {}),
+            (Route::ProjectsPage {}, Route::ChartsPage {}),
+            (Route::ExpensesPage { project_id: id }, Route::ProjectHistoryPage { project_id: id }),
+            (Route::ExpensesPage { project_id: id }, Route::RecurringPage { project_id: id }),
+            (Route::ExpensesPage { project_id: id }, Route::GroupChartsPage { project_id: id }),
+            (Route::ExpensesPage { project_id: id }, Route::PaymentPage { project_id: id, expense_id: 1 }),
+            (Route::ExpensesPage { project_id: id }, Route::RecurringRulePage { project_id: id, rule_id: id }),
+            (Route::RecurringPage { project_id: id }, Route::RecurringRulePage { project_id: id, rule_id: id }),
+            (Route::PaymentPage { project_id: id, expense_id: 1 }, Route::RecurringRulePage { project_id: id, rule_id: id }),
+            (Route::SettingsPage {}, Route::PaymentMethodsPage {}),
+            (Route::SettingsPage {}, Route::BadgesPage {}),
+            (Route::SettingsPage {}, Route::HelpPage {}),
+            (Route::SettingsPage {}, Route::PrivacyPage {}),
+            (Route::SettingsPage {}, Route::TermsPage {}),
+            (Route::SettingsPage {}, Route::LegalNoticePage {}),
+            (Route::LegalNoticePage {}, Route::LicensesPage {}),
+            (Route::SettingsPage {}, Route::LoginPage {}),
+            (Route::SettingsPage {}, Route::RegisterPage {}),
+            (Route::MePage {}, Route::LoginPage {}),
+            (Route::MePage {}, Route::RegisterPage {}),
+            (Route::FriendsPage {}, Route::LoginPage {}),
+            (Route::LoginPage {}, Route::RegisterPage {}),
+            (Route::LoginPage {}, Route::ForgotPasswordPage {}),
+            (Route::RegisterPage {}, Route::TermsPage {}),
+        ];
+        for (from, to) in steps {
+            assert_eq!(nav_direction(&from, &to), NavDirection::Forward, "{from:?} to {to:?}");
+            assert_eq!(nav_direction(&to, &from), NavDirection::Back, "{to:?} to {from:?}");
+        }
+    }
+
     #[test]
     fn dock_tabs_are_lateral() {
-        assert_eq!(
-            nav_direction(&Route::ProjectsPage {}, &Route::ChartsPage {}),
-            NavDirection::Lateral
-        );
-        assert_eq!(
-            nav_direction(&Route::SettingsPage {}, &Route::ProjectsPage {}),
-            NavDirection::Lateral
-        );
-        assert_eq!(
-            nav_direction(&Route::ChartsPage {}, &Route::SettingsPage {}),
-            NavDirection::Lateral
-        );
+        let tabs = [Route::ProjectsPage {}, Route::MePage {}, Route::FriendsPage {}];
+        for from in &tabs {
+            for to in &tabs {
+                assert_eq!(nav_direction(from, to), NavDirection::Lateral, "{from:?} to {to:?}");
+            }
+        }
     }
 
     #[test]

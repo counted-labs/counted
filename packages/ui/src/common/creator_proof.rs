@@ -104,7 +104,7 @@ mod tests {
     }
 
     fn project(id: Uuid, has_admin: bool, has_creator_proof: bool) -> ProjectDto {
-        ProjectDto {
+        ProjectDto { chain: None,
             id,
             payload: EncryptedPair { ct: String::new(), iv: String::new() },
             status: ProjectStatus::Ongoing,

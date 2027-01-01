@@ -20,3 +20,11 @@ use shared::FxRates;
 pub async fn get_fx_rates() -> Result<FxRates, ServerFnError> {
     crate::server::fx::get_fx_rates().await
 }
+
+/// Every month's InforEuro table the server holds, oldest first. Parameterless and the same bytes
+/// for every caller, like [`get_fx_rates`]; the client asks for it each time it asks for the
+/// current table, so asking marks no one.
+#[get("/api/v1/fx/months")]
+pub async fn get_fx_months() -> Result<Vec<FxRates>, ServerFnError> {
+    crate::server::fx::get_fx_months().await
+}

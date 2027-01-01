@@ -26,6 +26,21 @@ nav-main = Главна навигация
 nav-projects = Проекти
 nav-charts = Статистика
 nav-settings = Настройки
+nav-personal = Лично
+nav-friends-requests = { $count ->
+    [one] { $count } заявка
+   *[other] { $count } заявки
+}
+nav-friends-codes = { $count ->
+    [one] { $count } код за проверка
+   *[other] { $count } кода за проверка
+}
+settings-waiting = за довършване
+dock-notice-title = Долната лента се променя
+dock-notice-personal = Раздел Лично
+dock-notice-friends = Раздел Приятели
+dock-notice-charts = Най-горе в Проекти и във всеки проект
+dock-notice-settings = Горе вдясно в Проекти
 
 ### Connectivity
 
@@ -143,6 +158,7 @@ error-invalid-kdf-salt = Настройките за криптиране не �
 error-mixed-project-batch = Тези участници не са всички в един и същ проект.
 error-invalid-payload = Тази версия на приложението изпрати данни, които сървърът не приема. Обнови я и опитай отново.
 error-invalid-public-key = Ключът ти за криптиране не е валиден. Обнови приложението и опитай отново.
+error-display-name-stale = Името ти беше променено на друго устройство. Опитай отново.
 error-payment-methods-stale = Платежните ти данни са променени на друго устройство. Презареди и опитай отново.
 
 ### Auth
@@ -329,14 +345,10 @@ projects-add = Добави проект
 projects-create = Създай проект
 projects-personal-expense = Личен разход
 personal-expense-banner = Добавено в Моите разходи
-personal-create-action = Създай
 personal-create-signup = Създай профил
-personal-sheet-title = Твоят личен проект
-personal-sheet-intro = За отбелязване на това, което харчиш сам. Показва се с групите ти в Статистика.
-personal-sheet-point-alone = Един член: ти, с името на профила си. Без връзка за споделяне.
-personal-sheet-point-encrypted = Шифрован на устройствата ти, като другите проекти.
-personal-sheet-point-stats = Дяловете ти в групите се добавят към тези разходи в Статистика.
 personal-default-name = Моите разходи
+personal-start-line = Шифровани на твоите устройства.
+personal-start-action = Създай Моите разходи
 my-spending-prev-month = Предишен месец
 my-spending-next-month = Следващ месец
 my-spending-spent = Похарчи
@@ -359,17 +371,29 @@ counted-groups-converted = { $from }, превалутирано в { $to }
 counted-groups-encrypted = Този избор е шифрован с акаунта ти и те следва на устройствата ти.
 counted-groups-empty = Все още няма група на това устройство.
 counted-save-failed = Изборът не можа да бъде запазен. Опитай отново.
-tab-budget = Бюджет
-budget-title = Бюджети
-budget-manage = Управление
 budget-left = Остават { $amount }
 budget-over = Надвишен с { $amount }
 budget-empty = Няма бюджет
-budget-empty-hint = Задай таван за всяка категория. Дяловете ти в групите също се броят.
 budget-define = Задаване на бюджет
-budget-sheet-title = Месечни бюджети
-budget-sheet-intro = Върху твоя дял: лични и групи. Остави празно, за да не следиш категория.
+budget-sheet-title = Бюджет
 budget-average = Ср. последни 3 месеца: { $amount }
+budget-month = Месечен бюджет
+budget-per-day = около { $amount } на ден
+budget-month-start = Месецът започва на
+off-budget = Извън бюджета
+off-budget-undo = Обратно в бюджета
+budget-rollover = Прехвърли остатъка към следващия месец
+carry-spent = { $amount } отчетени
+month-day = { $day } { $month }
+budget-upcoming = Предстоящи
+budget-by-category = По категория
+budget-ceilings =
+    { $count ->
+        [0] Няма таван
+        [one] { $count } таван
+       *[other] { $count } тавана
+    }
+my-spending-groups-read = Включени групи: { $read } от { $total }
 budget-for = Бюджет { $category }
 budget-alert = Предупреди ме при 80 %
 budget-alert-hint = Изчислено на това устройство
@@ -377,6 +401,8 @@ budget-invalid = Невалидна сума за { $category }.
 budget-offline = Бюджетите се запазват само онлайн. Свържи се отново и опитай пак.
 budget-alert-near = { $category }: { $percent } % от бюджета за месеца
 budget-alert-over = { $category }: бюджетът за месеца е надвишен
+budget-total-near = { $percent } % от бюджета за месеца
+budget-total-over = Бюджетът за месеца е надвишен
 my-spending-search-summary =
     { $count ->
         [one] { $count } резултат
@@ -613,6 +639,7 @@ expense-sent-by = изпратен от
 
 expense-name-required = Името е задължително.
 expense-amount-not-positive = Сумата трябва да е по-голяма от 0.
+expense-amount-unclear = Неясна сума. Провери тази в червено.
 expense-no-payer = Избери поне един платец.
 expense-no-debtor = Избери поне един човек, който дължи.
 expense-invalid-date = Тази дата не е валидна.
@@ -700,6 +727,7 @@ history-description-changed = Описание: „{ $from }“ → „{ $to }�
 
 field-amount = Сума
 expense-name-placeholder = Ресторант, пазаруване…
+name-suggestions = Предложения
 expense-actions = Действия с разхода
 expense-your-share = Твоят дял
 expense-your-share-value = Твоят дял: { $amount } { $currency }
@@ -733,6 +761,8 @@ export = Експортирай
 export-json = Експортирай JSON
 export-csv = Експортирай CSV
 share-link = Сподели
+copy-link = Копирай връзката
+in-app-browser = Продължи в браузъра си: това приложение може да загуби проекта.
 copy-link-failed = Връзката не можа да бъде копирана
 open-in-app = Отвори в приложението
 not-found-title = Страницата не е намерена
@@ -980,7 +1010,7 @@ notifications-empty = Нищо ново
 notifications-reminder = Дължиш { $amount } в { $project }
 
 friends-title = Приятели
-friends-anonymous-body = Приятелите се пазят с акаунта ти. Влез, за да добавяш хора и да ги каниш в проектите си, без да споделяш връзка.
+friends-signedout-title = Покани приятелите си без връзка
 friends-add-title = Добави приятел
 friends-add-from-project = Добави като приятел
 friends-status-friend = Приятели
@@ -1155,6 +1185,35 @@ occurrence-auto-next = Добавен автоматично от повтаря
 occurrence-auto-stopped = Добавен автоматично от повтарящ се разход, който оттогава е спрян.
 occurrence-manage = Управление
 estimate-badge = За потвърждение
+planned-badge = Планирано
+catch-up-add = Добави { $day }
+evening-reminder-offer = Напомняне в { $time }?
+evening-reminder-no = Не, благодаря
+evening-reminder-yes = Да
+evening-reminder-title = Вечерно напомняне
+evening-reminder-time = Час на напомнянето
+evening-reminder-text = Някакъв разход днес?
+category-parts-title = Няколко категории
+category-parts-single = Само една
+category-parts-add = Категория
+category-parts-too-much = Категориите заедно достигат или надхвърлят цялата сума.
+category-parts-row = { $category } · { $count } категории
+wallets-title = Карти и сметки
+wallets-unspecified = Не е посочено
+wallets-groups = Групи
+wallets-error-too-many = Най-много осем: първо архивирай една.
+wallet-sheet-title = Карта или сметка
+wallet-deferred = Отложено дебитиране
+wallet-debit-day = Дебитиране на
+wallet-debit-on = Дебитиране на { $day } { $month }
+wallet-paid-with = Платено с
+wallet-archive = Архивирай
+wallets-offline = Картите и сметките се управляват само онлайн. Свържи се отново и опитай пак.
+wallets-error-name = Дай име.
+wallets-error-missing = Това междувременно се промени. Затвори и опитай пак.
+history-wallet-added = Добавена карта или сметка: { $name }
+history-wallet-edited = Редактирана карта или сметка: { $name }
+history-wallet-archived = Архивирана карта или сметка: { $name }
 expense-pending = Изчаква
 estimate-title = Сума за потвърждение.
 estimate-body = Добавен с предишната сума. Въведи истинската, когато я научиш.
@@ -1267,6 +1326,7 @@ reset-submit-request = Нулирай акаунта ми
 reset-requested = Готово. Новата парола работи от { $when }. Дотогава текущата парола работи и може да отмени.
 reset-pending-already = Вече има чакащо нулиране до { $when }. Нова заявка започва 72-та часа отначало.
 recovered-done = Акаунтът ти е върнат. Другите устройства излязоха.
+session-ended = Сесията ти изтече. Влез отново: проектите ти все още са тук.
 login-reset-undoable = Тази парола беше заменена с нулиране през последните 30 дни. Ако не си го поискал, отмени го: акаунтът се връща какъвто беше.
 login-undo-reset = Отмени нулирането
 reset-undone = Нулирането е отменено. Акаунтът е както преди.
@@ -1340,6 +1400,11 @@ store-retry = Опитай отново
 store-reset = Нулирай този телефон
 store-reset-warning = Проектите, които не са запазени в профил, ще бъдат загубени завинаги.
 store-reset-confirm = Нулирай и ги загуби
+store-memory-title = Този телефон не може да защити данните ти
+store-memory-body = Counted не записва нищо на него. Влизай при всяко отваряне на приложението и проектите ти ще са там.
+set-aside-title = Намерени липсващи проекти: { $count }
+set-aside-delete-title = Да се изтрият ли тези проекти?
+set-aside-delete-message = Това устройство ще ги загуби завинаги.
 project-rotated-open-link = Отвори връзка
 rotation-remove-title = Да се премахне ли { $name } от проекта?
 rotation-rotate-title = Да се смени ли ключът на проекта?
@@ -1400,15 +1465,12 @@ manifest-key-change = Ключът се сменя
 manifest-member-check = Чака се член
 history-key-changed = Ключът на проекта е сменен
 history-member-removed = { $name } вече не е част от проекта
+history-claim-converted = Обновена връзка с акаунт: { $name }
 project-rotated-row-hint = Ключът е сменен. Поискай новата връзка.
 
 ## Settings and Friends redesign (docs/plans/friends-settings-redesign.md)
 settings-group-sharing = Споделяне
 settings-group-help = Помощ и информация
-settings-friends-changed = { $count ->
-    [one] 1 сменен код
-   *[other] { $count } сменени кода
-}
 settings-recovery-key-created = Създаден
 settings-recovery-key-missing = За създаване
 settings-recovery-key-replacing = Предстои замяна
@@ -1420,7 +1482,6 @@ account-delete-hint = Незабавно и окончателно.
 settings-open-source = Отворен код, AGPL-3.0
 settings-upsell-short = Без акаунт проектите ти остават на това устройство. С акаунт те следват навсякъде, шифровани.
 settings-locked-group = С акаунт
-settings-locked-friends-short = Покани без връзка
 settings-locked-payment-short = Виждат го тези, които ти дължат
 payment-methods-title = Начини на плащане
 payment-methods-row-hint = Споделени с приятелите ти
@@ -1437,7 +1498,7 @@ payment-method-masked = { $kind }, завършващ на { $last }
 friends-to-check = За проверка
 friends-code-changed-row = Кодът му е сменен
 friends-own-code = Твоят код за сигурност
-friends-own-code-hint = Приятелите ти виждат този код до адреса ти. Ако съвпада с техния, канят теб и никой друг.
+friends-own-code-hint = Приятелите ти виждат този код, когато отворят страницата ти. Ако и при тях е същият, те наистина канят теб.
 friends-received = Получени
 friends-received-on = Получена на { $date }
 friends-pending = Изчакващи
@@ -1446,6 +1507,17 @@ friends-accept-label = Приеми заявката от { $email }
 friends-decline-label = Откажи заявката от { $email }
 friends-send = Изпрати
 friends-sent-hint = Още няма акаунт? Кажи му: съобщението го кани да се регистрира с този адрес.
+friends-add-shares = Този човек ще види името и адреса ти: { $name }, { $email }
+friends-shared-projects = Общи проекти
+friends-shared-count = { $count ->
+    [one] { $count } общ проект
+   *[other] { $count } общи проекта
+}
+friends-shared-all = Виж всички
+friends-name-pending = Още няма име
+settings-name-title = Твоето име
+name-shared-hint = Приятелите ти виждат това име
+name-not-shown = Това име не може да се покаже. Смени го.
 friends-mail-checkbox = Изпрати и покана по имейл
 friends-mail-helper = Имейлът не е криптиран от край до край и ще бъде обработен от нашия доставчик. Твоят адрес ще се вижда в изпратения имейл.
 friends-mail-learn-more = Научи повече
@@ -1466,6 +1538,16 @@ friends-key-changed-hint-short = Проверете този код заедно
 friends-kem-changed-title = Ключът му е заменен
 friends-kem-changed-body = Постквантовата част от ключа му се смени, но кодът му не. Защитата на акаунт сменя и двете, така че някой може да е подменил този ключ. Поканите с него остават блокирани.
 friends-kem-changed-hint = Можеш да го премахнеш и после да изпратиш нова заявка: ключът му ще бъде закрепен отново.
+friends-key-unsigned-body = Ключовете му не съвпадат с кода му. Поканите с него остават блокирани.
+friends-compare-again = Сравни отново
+friends-verified = Потвърдено
+friends-verified-hint = Всяка смяна на ключа ще те помоли да сравниш отново.
+friends-qr = QR код
+friends-qr-scan = Сканирай неговия QR
+friends-qr-match = Кодовете съвпадат
+friends-qr-mark = Маркирай като потвърдено
+friends-qr-mismatch = Кодовете се различават
+friends-qr-none = Не е намерен код
 friends-pending-sheet = Заявката е изпратена, изчаква.
 friends-withdraw-row = Отмени заявката
 friends-empty-title = Още няма приятели
@@ -1474,8 +1556,6 @@ friends-requests-empty-title = Няма заявки
 friends-requests-empty-body = Тук се показват получените и изпратените заявки.
 friends-code-hidden = Кодът ти е скрит.
 friends-code-hidden-body = Ключ, изпратен за акаунта ти, не съвпада с това устройство. Поканите тук са изключени.
-notifications-manage-friends = Управлявай приятелите си
-notifications-friend-request-on = Заявка за приятелство · { $date }
 
 ### Link preview
 
@@ -1707,7 +1787,9 @@ onboarding-track = Следи разходите си
 personal-signedout-title = Твоите разходи, само за теб
 personal-signedout-line = В безплатен, шифрован профил.
 personal-signedout-login = Вече имам профил
-projects-create-personal = Създай личния си проект
+me-sign-in-title = Влез отново
+me-sign-in-line = За да отвориш разходите си на това устройство.
+me-restart = Започни отначало
 add-project-currency-fixed = Определя се при създаването.
 add-project-next = Напред
 add-project-people-title = Участници
@@ -1822,3 +1904,73 @@ santa-nav-help = Помощ
 santa-open-app = Отвори приложението
 santa-copied-mark = Копирано
 santa-copy-short = Копирай
+widget-pick = Избери проект
+widget-pick-action = Избери
+widget-gone = Проектът липсва
+widget-new-month = Нов месец
+widget-open = Отвори
+widget-sheet-title = Приспособление
+widget-hide-amounts = Скрий сумите
+widget-amounts-hidden = Сумите са скрити
+widget-you = Ти
+widget-pays-next = плаща
+widget-more =
+    { $count ->
+        [one] +{ $count } друг
+       *[other] +{ $count } други
+    }
+widget-owes-you = { $name } ти дължи
+widget-you-owe = Дължиш на { $name }
+widget-list-empty = Няма проекти
+widget-label-balance = Баланс на проект
+widget-label-list = Моите проекти
+app-fault-title = Counted спря да отговаря
+app-fault-reload = Презареди
+boot-old-title = Този браузър е твърде стар за Counted
+boot-old-continue = Продължи въпреки това
+engine-old-title = Обнови Android System WebView, за да използваш Counted
+error-certificate = Не може да се установи защитена връзка. Провери датата и часа на телефона или опитай друга мрежа.
+undo = Отмени
+category-group-with = Групирай с…
+category-group-title = Групирай „{ $name }“
+category-group-confirm = Групирай
+category-group-joined = „{ $name }“ се брои към „{ $parent }“
+category-group-count =
+    { $count ->
+        [one] { $count } категория
+       *[other] { $count } категории
+    }
+category-group-head = основна
+category-group-about = За групирането
+category-group-about-body = Категориите се групират само в статистиката. Проектите запазват имената си.
+category-group-separate = Отдели
+category-group-separate-name = Отдели „{ $name }“
+category-group-separate-all = Отдели всички
+category-group-separated = „{ $name }“ е отделена
+category-group-separated-all =
+    { $count ->
+        [one] { $count } отделена категория
+       *[other] { $count } отделени категории
+    }
+category-group-counted = брои се към „{ $name }“
+category-group-counted-title = Във Всички проекти се брои към
+category-group-only-you = Виждаш го само ти
+charts-own-projects =
+    { $count ->
+        [one] { $count } проект
+       *[other] { $count } проекта
+    }
+bulk-select = Избери
+bulk-selected =
+    { $count ->
+        [one] { $count } избран
+       *[other] { $count } избрани
+    }
+bulk-all = Всички
+bulk-none = Никои
+bulk-category-title = Категория · { $count }
+bulk-category-done =
+    { $count ->
+        [one] { $count } разход · { $category }
+       *[other] { $count } разхода · { $category }
+    }

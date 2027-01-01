@@ -204,10 +204,21 @@ html[data-plat="android"] .toggle {
   --size: 32px;
 }
 
+/* The knob on the platform's curve instead of daisyUI's `ease`: UISwitch's spring, M3 standard. */
+html[data-plat] .toggle {
+  transition: color var(--motion-settle), grid-template-columns var(--motion-fade) var(--ease-snappy);
+}
+
 /* iOS: a button dims while pressed, as a UIButton does. Android keeps daisyUI's darken. Rows get
    `.row-press` (native-feel.css). */
+html[data-plat="ios"] .btn {
+  transition-property: color, background-color, border-color, box-shadow, opacity;
+}
+
+/* Dims at once and fades back on release, as a UIButton does. */
 html[data-plat="ios"] .btn:active:not(:disabled, .btn-disabled) {
   opacity: 0.6;
+  transition: none;
 }
 
 /* Edge to edge: `main` only clears the offline banner. The page's scroller runs from the top of the
@@ -229,7 +240,7 @@ main {
 .app-container {
   padding-top: var(--sat);
   padding-bottom: calc(7rem + var(--sab));
-  height: calc(100dvh - var(--offline-bar));
+  height: calc(var(--screen-h) - var(--offline-bar));
   border-radius: 1.5rem;
   background-color: var(--color-base-200);
 }
@@ -255,7 +266,7 @@ main {
 /* The welcome page clears the status bar itself, and is exactly one screen tall: its text scrolls,
    its button never leaves the screen, whatever the font and display size (backlog 49.1). */
 .safe-page {
-  height: calc(100dvh - var(--offline-bar));
+  height: calc(var(--screen-h) - var(--offline-bar));
   padding-top: calc(1.5rem + var(--sat));
 }
 
@@ -263,7 +274,7 @@ main {
    expression inline with the visual viewport's scroll subtracted: 100dvh is the layout viewport,
    which does not shrink for the keyboard, so without it the sheet's header leaves the screen. */
 .modal-box {
-  max-height: calc(100dvh - var(--sat) - var(--offline-bar) - var(--sab) - 1rem);
+  max-height: calc(var(--screen-h) - var(--sat) - var(--offline-bar) - var(--sab) - 1rem);
 }
 
 /* The sheet's grabber and drag. The full-width sheet, its home-indicator inset and its slide-in are
@@ -322,8 +333,11 @@ main {
   }
   .modal-bottom .modal-box[data-sheet-drag="settling"] {
     transition:
-      transform var(--motion-settle) var(--ease-spring),
-      box-shadow var(--motion-settle) var(--ease-spring);
+      transform var(--sheet-settle, var(--motion-settle)) var(--ease-spring),
+      box-shadow var(--sheet-settle, var(--motion-settle)) var(--ease-spring);
+  }
+  .modal-bottom[data-sheet-drag="settling"] {
+    transition: background-color var(--sheet-settle, var(--motion-settle)) var(--ease-spring);
   }
   .modal-bottom[data-sheet-drag] {
     background-color: oklch(0% 0 0 / calc(0.4 * var(--sheet-scrim, 1)));
@@ -397,7 +411,7 @@ html[data-plat="ios"] .safe-bottom-fab {
    push, then snapped. And the incoming shell has to cover the dimmed `.page-exiting` under it, or
    the strip of dim below the outgoing page's box shows until the overlay is thrown away. */
 .page-shell {
-  min-height: calc(100dvh - var(--offline-bar));
+  min-height: calc(var(--screen-h) - var(--offline-bar));
   background-color: var(--color-base-200);
 }
 
@@ -407,6 +421,12 @@ html[data-plat="ios"] .safe-bottom-fab {
 main {
   overflow-x: hidden;
   overflow-x: clip;
+}
+
+/* M3's shared axis and fade-through take both shells near opacity 0 at the 30% stop: the root
+   behind them is `base-100`, a brightness pulse over a `base-200` page, plainest in dark mode. */
+html[data-plat="android"] main {
+  background-color: var(--color-base-200);
 }
 
 .page-exiting {
@@ -450,6 +470,23 @@ html[data-plat="ios"] .page-exiting[data-nav="fwd"]::after {
   animation: ios-dim-in var(--motion-push) var(--ease-standard) forwards;
 }
 
+/* The leading shadow of the page sliding over: on a `::before` whose opacity animates, so the push
+   stays on the compositor instead of re-rasterising the whole shell for a `box-shadow` each frame.
+   The shell is its containing block for as long as its transform lasts; the outgoing `back` page is
+   `position: fixed`. */
+html[data-plat="ios"] .page-shell[data-nav="fwd"]:not(.page-exiting)::before,
+html[data-plat="ios"] .page-exiting[data-nav="back"]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  box-shadow: -8px 0 24px oklch(30% 0.02 60 / 0.18);
+  pointer-events: none;
+}
+
+html[data-plat="ios"] .page-shell[data-nav="fwd"]:not(.page-exiting)::before {
+  animation: ios-shadow-out var(--motion-push) var(--ease-standard) forwards;
+}
+
 /* The interactive swipe back (page_transition.rs): a pushed-away page is parked hidden under the
    live one, shown while the edge strip drags the live shell off it, and faded out over the fresh
    page once the back lands. Its transform and dim come inline from the drag, at UIKit's pop
@@ -466,7 +503,7 @@ html[data-plat="ios"] .page-exiting.page-parent::after {
   inset: 0;
   background-color: #000;
   animation: none;
-  opacity: var(--swipe-dim, 0.1);
+  opacity: 0.1;
 }
 
 html[data-plat="ios"] .page-exiting.page-peek {
@@ -484,8 +521,22 @@ html[data-plat="ios"] .page-swiping {
 }
 
 html[data-plat="ios"] .page-swipe-settling,
-html[data-plat="ios"] .page-swipe-settling::after {
-  transition: transform var(--motion-move) var(--ease-standard), opacity var(--motion-move) var(--ease-standard);
+html[data-plat="ios"] .page-swipe-settling > .page-dim {
+  transition: transform var(--swipe-settle, var(--motion-move)) var(--ease-standard), opacity var(--swipe-settle, var(--motion-move)) var(--ease-standard);
+}
+
+/* While a swipe peeks at it, the parent is dimmed by one element whose opacity the finger writes,
+   so a move restyles one box and not the whole parked page. */
+html[data-plat="ios"] .page-exiting.page-peek::after {
+  content: none;
+}
+
+html[data-plat="ios"] .page-dim {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background-color: #000;
+  pointer-events: none;
 }
 
 /* No input while an exit overlay animates (page_transition.rs sets the attribute): a second
@@ -508,14 +559,12 @@ html[data-nav-busy] .safe-bottom-dock > * {
 }
 
 @keyframes ios-push-in {
-  from {
-    transform: translateX(100%);
-    box-shadow: -8px 0 24px oklch(30% 0.02 60 / 0.18);
-  }
-  to {
-    transform: translateX(0);
-    box-shadow: -8px 0 24px oklch(30% 0.02 60 / 0);
-  }
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+
+@keyframes ios-shadow-out {
+  to { opacity: 0; }
 }
 
 @keyframes ios-push-out {
@@ -529,14 +578,8 @@ html[data-nav-busy] .safe-bottom-dock > * {
 }
 
 @keyframes ios-pop-out {
-  from {
-    transform: translateX(0);
-    box-shadow: -8px 0 24px oklch(30% 0.02 60 / 0.18);
-  }
-  to {
-    transform: translateX(100%);
-    box-shadow: -8px 0 24px oklch(30% 0.02 60 / 0.18);
-  }
+  from { transform: translateX(0); }
+  to { transform: translateX(100%); }
 }
 
 @keyframes ios-dim-in {
@@ -614,6 +657,29 @@ html[data-plat="android"] .page-exiting[data-nav="predictive"] {
   0% { opacity: 1; transform: translateX(0); }
   30% { opacity: 0; }
   100% { opacity: 0; transform: translateX(30px); }
+}
+
+/* The confirm, put back by sheet_drag.rs like a sheet: a 150ms fade, its scrim with it. */
+.confirm-dialog.sheet-closing {
+  visibility: visible;
+  opacity: 1;
+  background-color: oklch(0% 0 0 / 0.4);
+  animation: sheet-scrim-out var(--motion-quick) var(--ease-exit) forwards;
+}
+
+.confirm-dialog.sheet-closing > .modal-box {
+  scale: 1;
+  opacity: 1;
+  animation: dialog-out var(--motion-quick) var(--ease-exit) forwards;
+}
+
+.confirm-dialog.sheet-closing-stacked {
+  background-color: transparent;
+  animation: none;
+}
+
+@keyframes dialog-out {
+  to { opacity: 0; }
 }
 
 @keyframes m3-fade-in {
@@ -787,7 +853,8 @@ html[data-plat="android"] .ptr[data-state="done"] .ptr-indicator {
    is lifted a step (native-feel.css) and keeps a hairline: the scrim darkens the page by only a
    few percent, an edge the eye loses. */
 [data-theme="counted-dark"] .page-shell,
-[data-theme="counted-dark"] .app-container {
+[data-theme="counted-dark"] .app-container,
+[data-theme="counted-dark"][data-plat="android"] main {
   background-color: oklch(15% 0.008 165);
 }
 [data-theme="counted-dark"] .safe-bottom-dock .shadow-soft,

@@ -152,14 +152,14 @@ input[type="date"] {
 }
 
 .app-container {
-  height: calc(100dvh - 1rem);
+  height: calc(var(--screen-h) - 1rem);
   border-radius: 1.5rem;
   background-color: var(--color-base-200);
 }
 
 /* The /demo bar (demo_page.rs, h-10) sits above the page in the flow. */
 body:has(#demo-bar) .app-container {
-  height: calc(100dvh - 3.5rem);
+  height: calc(var(--screen-h) - 3.5rem);
 }
 
 /* The sticky AppHeader bleeds over the container's p-4, or scrolled content shows through the
@@ -174,8 +174,27 @@ body:has(#demo-bar) .app-container {
   top: -1rem;
 }
 
+/* A desktop window zoomed to 400 % is about 160px high: the header scrolls away instead of holding
+   half of it. By the pointer too, since a phone with its keyboard up is as short. */
+@media (max-height: 20rem) and (hover: hover) and (pointer: fine) {
+  .app-container > header.nav-material {
+    position: static;
+  }
+}
+
 .modal-box {
-  max-height: calc(100dvh - 1rem);
+  max-height: calc(var(--screen-h) - 1rem);
+}
+
+/* daisyUI keeps room for a scrollbar in the root and again in each open modal: beside classic
+   scrollbars a sheet stood 30px short of the right edge. */
+.modal.modal-open {
+  scrollbar-gutter: auto;
+}
+@media (width < 40rem) {
+  :root {
+    scrollbar-gutter: auto;
+  }
 }
 
 /* The page sits inside the safe area sideways (`viewport-fit=cover` in index.html lets it reach a

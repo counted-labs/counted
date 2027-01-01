@@ -173,6 +173,8 @@ async fn reset_request(token: &str, start: &RecoveryStart, name: &str, new_passw
     let (public_key, private) = generate_keypair();
     let seed = generate_kem_seed();
     let invalid = || ServerFnError::new(errors::INVALID_PAYLOAD);
+    let keys = NewPublicKeys { public_key, kem_public_key: kem_public_key(&seed) };
+    let identity = crate::auth::identity_key::fresh(start.account_id, &master, &keys.public_key, &keys.kem_public_key).ok_or_else(invalid)?;
     let request = RequestReset {
         token: token.to_string(),
         new_proof,
@@ -181,9 +183,10 @@ async fn reset_request(token: &str, start: &RecoveryStart, name: &str, new_passw
         display_name: encrypt_padded_json(&master, &name.trim().to_string()).map_err(ServerFnError::new)?,
         private_key: wrap_key(&master, WrapUse::PrivateKey, &private).ok_or_else(invalid)?,
         kem_private_key: wrap_kem_seed(&master, &seed).ok_or_else(invalid)?,
-        keys: NewPublicKeys { public_key, kem_public_key: kem_public_key(&seed) },
+        keys,
         lang: crate::i18n::try_current_lang(),
         expected_amk_epoch: Some(start.amk_epoch),
+        identity: identity.into(),
     };
     Ok((request, pw_key, master))
 }
@@ -339,6 +342,7 @@ mod tests {
             keys: NewPublicKeys { public_key: vec![1; 32], kem_public_key: vec![2; 8] },
             lang: None,
             expected_amk_epoch: Some(3),
+            identity: Default::default(),
         };
         let at = DateTime::from_unix_millis(1_000_000).unwrap();
         let run = |answers: Vec<Result<DateTime, ServerFnError>>| {
@@ -451,6 +455,37 @@ mod tests {
         }
         let wrong = undo_request("a@b.c".into(), vec![1; 32], &generate_key(), &retired, None, None).unwrap_err();
         assert!(crate::auth::account_key::is_account_key_changed(&wrong), "{wrong:?}");
+    }
+
+    /// Backlog 0.1055: an undone reset, or a recovery with a retired generation, brings that
+    /// generation's keypair back with its master key wrapped unmarked at the current epoch plus one,
+    /// above a pin past epoch 0. A sign-in on it keeps "Securing...": no keypair was replaced.
+    #[test]
+    fn a_restored_generation_keeps_securing_its_keypair_not_replaced() {
+        use crate::auth::credentials::sign_in_key;
+        use crate::held_writes::securing_at_sign_in;
+        let (pw, recovered_pw, master) = (generate_key(), generate_key(), generate_key());
+        let retired = retired_at(3, &pw, &master);
+        let id = retired.account_id;
+        let served = |epoch: i32, amk_wrap: Option<shared::EncryptedPair>| Account {
+            id,
+            amk_epoch: epoch,
+            amk_wrap,
+            public_key: retired.public_key.clone(),
+            private_key: retired.private_key.clone(),
+            ..Default::default()
+        };
+        let (undo, _) = undo_request("a@b.c".into(), vec![1; 32], &pw, &retired, Some(2), None).expect("built");
+        for (typed, wrap) in [(pw, Some(undo.amk_wrap)), (recovered_pw, wrap_amk(&recovered_pw, id, 4, &master))] {
+            let mut state = crate::common::LocalStorageState::default();
+            securing_at_sign_in(&mut state, &served(2, crate::crypto::wrap_amh(&pw, id, 2, &master)), Some(2), true, None, &master);
+            assert_eq!(state.securing, vec![id]);
+            let restored = served(4, wrap);
+            let key = sign_in_key(&restored, &typed, Some(2), &[]).expect("signs in on the restored generation");
+            assert_eq!(key, master);
+            securing_at_sign_in(&mut state, &restored, Some(2), false, None, &key);
+            assert_eq!(state.securing, vec![id], "the retired keypair is back, none replaced");
+        }
     }
 
     /// Backlog 0.552 (b2), 37.135: the generation a compromise rotation retired may hold the marked

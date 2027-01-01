@@ -36,6 +36,10 @@ pub struct RowExpense {
     pub emoji: String,
     pub category: ShownCategory,
     pub date: Date,
+    /// Each category the amount counts for, `category` first with what the others leave (F1).
+    pub counted: Vec<(ShownCategory, f64)>,
+    /// The name of the card or account it was paid with, which the search matches (F3).
+    pub wallet_name: Option<String>,
 }
 
 impl From<DecryptedExpense> for RowExpense {
@@ -52,7 +56,14 @@ impl RowExpense {
         // vanishing unexplained is worse than being filed under the day it was entered.
         let date = Date::parse_ymd(&expense.date)
             .unwrap_or_else(|| expense.created_at.date());
-        Self { expense, emoji, category, date }
+        let counted = crate::expenses::helpers::category_parts::split(None, expense.amount, &expense.parts)
+            .into_iter()
+            .map(|(id, amount)| match id {
+                None => (category.clone(), amount),
+                Some(id) => (categories.resolve(Some(id), &expense.name), amount),
+            })
+            .collect();
+        Self { expense, emoji, category, date, counted, wallet_name: None }
     }
 }
 
@@ -124,10 +135,18 @@ pub struct ProjectData {
     pub budgets: shared::Budgets,
     /// The personal project's ceilings on its own categories, by id; empty anywhere else.
     pub budgets_custom: std::collections::BTreeMap<String, f64>,
+    /// The personal project's dated budgets for the whole month, oldest first; empty anywhere else.
+    pub budget_totals: Vec<shared::DatedBudget>,
+    /// The day the personal project's month starts on (B5); 1 anywhere else.
+    pub month_start: u32,
+    /// F5: the month the carry was switched on, while it is on; `None` anywhere else.
+    pub rollover_from: Option<shared::time::Date>,
     /// A shared project's default share counts by participant row (backlog 16.23); empty in the
     /// personal project.
     pub default_shares: std::collections::BTreeMap<i32, u32>,
     pub categories: ProjectCategories,
+    /// The personal project's cards and accounts (F3), archived ones included; empty anywhere else.
+    pub wallets: Vec<crate::expenses::helpers::wallets::Wallet>,
     /// Expenses whose payload would not open or parse, left out of every figure. Not zero means the
     /// totals are partial, which the page has to say rather than present them as the whole project.
     pub unreadable_expenses: usize,
@@ -169,8 +188,12 @@ impl Default for ProjectData {
             personal: false,
             budgets: Default::default(),
             budgets_custom: Default::default(),
+            budget_totals: Vec::new(),
+            month_start: 1,
+            rollover_from: None,
             default_shares: Default::default(),
             categories: Default::default(),
+            wallets: Vec::new(),
             unreadable_expenses: 0,
             project_unreadable: false,
             loaded: false,
@@ -261,6 +284,7 @@ pub fn build(key: Option<[u8; 32]>, live: Option<&LiveData>, personal_project: O
     let payload = project.and_then(|p| crate::crypto::decrypt_json::<shared::ProjectPayload>(&k, &p.payload).ok());
     let personal = personal_project == Some(live.project_id);
     let categories = payload.as_ref().map(ProjectCategories::from_payload).unwrap_or_default();
+    let wallets = payload.as_ref().filter(|_| personal).map(|p| crate::expenses::helpers::wallets::wallets(&p.extra)).unwrap_or_default();
     let directory = Directory::build();
 
     // Only the payments of expenses the page lists: the rest used to move balances by rows nobody
@@ -312,7 +336,13 @@ pub fn build(key: Option<[u8; 32]>, live: Option<&LiveData>, personal_project: O
 
     ProjectData {
         project_id: Some(live.project_id),
-        expenses: decrypted.into_iter().map(|e| RowExpense::new(e, &categories)).collect(),
+        expenses: decrypted
+            .into_iter()
+            .map(|e| {
+                let wallet_name = e.wallet.as_deref().and_then(|id| wallets.iter().find(|w| w.id == id)).map(|w| w.name.clone());
+                RowExpense { wallet_name, ..RowExpense::new(e, &categories) }
+            })
+            .collect(),
         payments,
         users: live.users.clone(),
         directory,
@@ -331,8 +361,12 @@ pub fn build(key: Option<[u8; 32]>, live: Option<&LiveData>, personal_project: O
         personal,
         budgets: payload.as_ref().filter(|_| personal).map(|p| p.budgets()).unwrap_or_default(),
         budgets_custom: payload.as_ref().filter(|_| personal).map(|p| p.budgets_custom()).unwrap_or_default(),
+        budget_totals: payload.as_ref().filter(|_| personal).map(|p| p.budget_totals()).unwrap_or_default(),
+        month_start: payload.as_ref().filter(|_| personal).map_or(1, |p| p.month_start()),
+        rollover_from: payload.as_ref().filter(|_| personal).and_then(|p| p.rollover_from()),
         default_shares: payload.as_ref().filter(|p| !personal && !p.is_personal()).map(|p| p.default_shares_map()).unwrap_or_default(),
         categories,
+        wallets,
         unreadable_expenses,
         project_unreadable: project.is_some() && payload.is_none(),
         loaded: true,

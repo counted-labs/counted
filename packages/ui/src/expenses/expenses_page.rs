@@ -8,13 +8,13 @@ use crate::common::persist::is_demo;
 use crate::ids::ParticipantId;
 use crate::common::{
     copy_text, haptic, Haptic, is_mobile, key_offer_shown, leave_project_and_forget, pending, read_from_ls, InviteRetry,
-    remove_project, scheme_link_for, share_link_for, share_message, share_note, update_project_fresh, write_to_ls, AppHeader, ConfirmModal, Flash,
-    LocalStorageState, ProjectKey, PullToRefresh, Queue, LEAVE_CONFIRM_MESSAGE,
+    remove_project, InAppBrowserNotice, scheme_link_for, share_link_for, share_message, share_note, update_project_fresh, write_to_ls, AppHeader, ConfirmModal, Flash,
+    LocalStorageState, MeAnswered, ProjectKey, PullToRefresh, Queue, LEAVE_CONFIRM_MESSAGE,
     LEAVE_CONFIRM_TITLE, LEAVE_UNSENT,
 };
 use crate::common::offline_queue::{dropped_with_project, forget_project};
 use crate::expenses::rotation_sheets::{NewLink, ProjectRotation};
-use crate::expenses::helpers::my_spending::load_ledgers;
+use crate::expenses::helpers::my_spending::{keep_rules, load_ledgers, park_rules};
 use crate::expenses::my_spending::{CountedGroup, CountedGroupsSheet};
 use crate::preferences::{push_counted, uncounted_projects};
 use crate::projects::personal_cards::is_personal_dto;
@@ -27,12 +27,12 @@ use crate::expenses::group_security::{recreate_prefill, security_access, AdminAc
 use crate::expenses::project_header::ProjectHeader;
 use crate::friends::friends_service::{invitee_emails, Invitee};
 use crate::friends::InviteFriendsModal;
-use crate::icons::{CloseIcon, ICON_INLINE};
+use crate::icons::{ChartIcon, CloseIcon, ICON_HEADER, ICON_INLINE};
 use crate::projects::{AddProjectModal, GroupPrefill, JoinProjectModal};
 use crate::decrypted::{pickable_users, project_name, status_edit, user_name};
 use crate::server_fault::{banner, Banner, ServerFaultBanner, ToRedoList};
 use crate::expenses::project_states::{
-    ExpensesSkeleton, MissingKeyScreen, NoLocalDataScreen, Spinner,
+    MissingKeyScreen, NoLocalDataScreen, ProjectSkeleton, Spinner,
 };
 use crate::expenses::project_stats::ProjectStats;
 use crate::expenses::tabs::project_tabs::{tab_id, ProjectTabs, Tab, TABPANEL_ID};
@@ -44,6 +44,9 @@ use crate::route::Route;
 
 /// Set by "Payer" on the projects page: the project whose page opens on its Remboursements tab.
 pub static OPEN_REIMBURSEMENTS: GlobalSignal<Option<Uuid>> = Signal::global(|| None);
+
+/// Set by a widget's + (`counted://add/<id>`): the project whose expense form opens once it loads.
+pub static OPEN_ADD: GlobalSignal<Option<Uuid>> = Signal::global(|| None);
 
 /// A key change being confirmed, with the key and roster it started from: both outlive the switch,
 /// which replaces the page's key and reloads its rows while the new-link sheet is still open.
@@ -61,6 +64,7 @@ pub fn ExpensesPage(project_id: Uuid) -> Element {
     let mut ls_ctx = use_context::<Signal<LocalStorageState>>();
     let mut flash = use_context::<Signal<Option<Flash>>>();
     let auth_ctx = use_context::<Signal<Option<shared::Account>>>();
+    let tab_root = crate::common::use_personal_tab()() == Some(project_id);
     let mut stored_tab = use_context::<ProjectStore>().tab;
     let active_tab = move || stored_tab().filter(|(id, _)| *id == project_id).map_or(Tab::Expenses, |(_, t)| t);
     let mut select_tab = move |t: Tab| stored_tab.set(Some((project_id, t)));
@@ -69,12 +73,16 @@ pub fn ExpensesPage(project_id: Uuid) -> Element {
             *OPEN_REIMBURSEMENTS.write() = None;
             select_tab(Tab::Reimbursements);
         }
+        if OPEN_ADD() == Some(project_id) {
+            select_tab(Tab::Expenses);
+        }
     });
     let mut show_transfer_modal = use_signal(|| false);
     let mut show_edit_modal = use_signal(|| false);
     let mut recreate: Signal<Option<GroupPrefill>> = use_signal(|| None);
     let mut show_invite_modal = use_signal(|| false);
     let mut show_switch = use_signal(|| false);
+    let close_switch = use_callback(move |_: ()| show_switch.set(false));
     let mut invite_retry = use_context::<Signal<Option<InviteRetry>>>();
     let mut retry_invitees: Signal<Vec<Invitee>> = use_signal(Vec::new);
     let mut show_leave_confirm = use_signal(|| false);
@@ -101,6 +109,7 @@ pub fn ExpensesPage(project_id: Uuid) -> Element {
     let mut key_ctx = use_context::<ProjectKey>().0;
     let account_key_ctx = use_context::<Signal<Option<[u8; 32]>>>();
     let mut show_counted_groups = use_signal(|| false);
+    let mut wallets_open = use_signal(|| false);
     let mut show_members = use_signal(|| false);
     let mut show_add_members = use_signal(|| false);
     let mut members_added = use_signal(|| 0u32);
@@ -111,9 +120,21 @@ pub fn ExpensesPage(project_id: Uuid) -> Element {
         let d = store.data.read();
         d.personal.then_some(d.project_id).flatten()
     });
+    let auth_answered = use_context::<Signal<MeAnswered>>();
     let mut ledgers_res = use_resource(move || async move {
         match personal_id() {
-            Some(id) => Some(Arc::new(load_ledgers(id).await)),
+            Some(id) => {
+                let account = auth_ctx.peek().as_ref().map(|a| a.id);
+                let (ledgers, rules) = load_ledgers(id, account).await;
+                match (rules, auth_ctx.peek().as_ref()) {
+                    (Some(rules), Some(now)) if account.is_none_or(|a| a == now.id) => {
+                        keep_rules(now.id, rules);
+                    }
+                    (Some(rules), None) if !auth_answered.peek().0 => park_rules(rules),
+                    _ => {}
+                }
+                Some(Arc::new(ledgers))
+            }
             None => None,
         }
     });
@@ -182,6 +203,7 @@ pub fn ExpensesPage(project_id: Uuid) -> Element {
                 PullToRefresh { on_refresh: move |_| sync.restart(), busy: pending(&sync) }
                 AppHeader {
                     back_button_route: Route::ProjectsPage {},
+                    back: !tab_root,
                     title: "Counted",
                     brand: true,
                     sticky: true,
@@ -322,6 +344,7 @@ pub fn ExpensesPage(project_id: Uuid) -> Element {
                 on_refresh: move |_| {
                     sync.restart();
                     if personal {
+                        crate::common::recent::forget_all();
                         ledgers_res.restart();
                     }
                 },
@@ -334,8 +357,11 @@ pub fn ExpensesPage(project_id: Uuid) -> Element {
                 on_history: move |_| { nav.push(Route::ProjectHistoryPage { project_id }); },
                 on_recurring: move |_| { nav.push(Route::RecurringPage { project_id }); },
                 on_edit: move |_| show_edit_modal.set(true),
-                on_leave: move |_| show_leave_confirm.set(true),
-                on_status: move |status: ProjectStatus| {
+                on_leave: (!personal).then(|| EventHandler::new(move |_| show_leave_confirm.set(true))),
+                on_statistics: (!personal).then(|| EventHandler::new(move |_| {
+                    nav.push(Route::GroupChartsPage { project_id });
+                })),
+                on_status: (!personal).then(|| EventHandler::new(move |status: ProjectStatus| {
                     spawn(async move {
                         let edit = |stored: &ProjectDto| status_edit(&key, stored, &status);
                         if let Err(e) = update_project_fresh(project_id, edit).await {
@@ -343,10 +369,10 @@ pub fn ExpensesPage(project_id: Uuid) -> Element {
                         }
                         sync.restart();
                     });
-                },
+                })),
                 on_export_json: move |_| export_all(export::download_json),
                 on_export_csv: move |_| export_all(export::download_csv),
-                badge: personal.then(|| tid!("personal-badge")),
+                tab_root,
                 on_share: share_link,
                 on_invite: invite,
                 on_forget: forget_project,
@@ -354,6 +380,7 @@ pub fn ExpensesPage(project_id: Uuid) -> Element {
                 counted,
                 on_counted: counted.is_some().then(|| EventHandler::new(move |on: bool| set_counted(project_id, on))),
                 on_counted_groups: personal.then(|| EventHandler::new(move |_| show_counted_groups.set(true))),
+                on_wallets: (personal && ls_ctx.read().f2a_floor).then(|| EventHandler::new(move |_| wallets_open.set(true))),
                 on_members: (!personal).then(|| EventHandler::new(move |_| show_members.set(true))),
                 security,
             }
@@ -545,16 +572,27 @@ pub fn ExpensesPage(project_id: Uuid) -> Element {
                             UserSelectionModal {
                                 users: pickable.clone(),
                                 project_id,
-                                on_close: move |_| show_switch.set(false),
+                                on_close: close_switch,
                             }
                         }
 
                         if !personal {
-                            div { class: "flex justify-center",
+                            div { class: "flex items-center",
+                                div { class: "flex-1" }
                                 crate::badges::members::MembersButton {
                                     users: pickable.clone(),
                                     encryption_key: key,
                                     on_open: move |_| show_members.set(true),
+                                }
+                                div { class: "flex-1 flex justify-end pl-3",
+                                    button {
+                                        id: "project-charts",
+                                        r#type: "button",
+                                        class: "btn btn-circle size-11 min-h-11 shrink-0 border-0 bg-base-100 shadow-soft text-base-content/70",
+                                        aria_label: tid!("nav-charts"),
+                                        onclick: move |_| { nav.push(Route::GroupChartsPage { project_id }); },
+                                        ChartIcon { size: ICON_HEADER }
+                                    }
                                 }
                             }
                             if show_members() {
@@ -585,6 +623,10 @@ pub fn ExpensesPage(project_id: Uuid) -> Element {
                                     },
                                 }
                             }
+                        }
+
+                        if share_link.is_some() {
+                            InAppBrowserNotice { project_id, encryption_key: key }
                         }
 
                         if d.shows_gain_rule_notice() && !gain_rule_notice_seen {
@@ -631,6 +673,7 @@ pub fn ExpensesPage(project_id: Uuid) -> Element {
                                     ledgers,
                                     ledgers_loading,
                                     on_share: share_link,
+                                    wallets_open,
                                 }
                             },
                             Tab::Balance => rsx! {
@@ -745,7 +788,7 @@ pub fn ExpensesPage(project_id: Uuid) -> Element {
                         }
                     } else {
                         rsx! {
-                            ExpensesSkeleton {}
+                            ProjectSkeleton {}
                         }
                     }
                 }

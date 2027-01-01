@@ -102,6 +102,7 @@ pub fn BadgesPage() -> Element {
                                 class: "toggle toggle-primary",
                                 checked: !current.off,
                                 onchange: move |e| {
+                                    haptic(Haptic::Toggle(e.checked()));
                                     set_off(state, !e.checked());
                                     if let (Some(account), Some(key)) = (auth.peek().clone(), account_key.peek().as_ref().copied()) {
                                         crate::preferences::push_badges(auth, &account, key);

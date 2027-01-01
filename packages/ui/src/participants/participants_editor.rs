@@ -158,7 +158,8 @@ pub fn ParticipantsEditor(props: ParticipantsEditorProps) -> Element {
         }
 
         // A drop-up: with the keyboard open the field sits at the bottom of what is visible, so a
-        // list below it opened out of sight (seen on a phone). Above, it always shows.
+        // list below it opened out of sight (seen on a phone). With no room above, boot.js drops it
+        // below instead.
         div { class: "relative",
         div { class: "flex gap-2",
             label { class: "input flex-1",
@@ -249,7 +250,7 @@ pub fn ParticipantsEditor(props: ParticipantsEditorProps) -> Element {
                                     onmousedown: move |e| e.prevent_default(),
                                     disabled: !s.ready,
                                     class: if selected { "w-full flex items-center gap-3 px-2.5 py-2 rounded-field text-left bg-primary/10" } else { "w-full flex items-center gap-3 px-2.5 py-2 rounded-field text-left disabled:opacity-60" },
-                                    onclick: move |_| add_option(Pick::Friend(friend.clone())),
+                                    onclick: move |_| add_option(Pick::Friend(Box::new(friend.clone()))),
                                     Avatar { initials: initial(&s.friend.email), size: SizeClass::W9 }
                                     span { class: "flex flex-col min-w-0 flex-1",
                                         span { class: "font-semibold truncate",
@@ -315,7 +316,7 @@ pub fn ParticipantsEditor(props: ParticipantsEditorProps) -> Element {
                             onpointerdown: move |e| e.prevent_default(),
                             onmousedown: move |e| e.prevent_default(),
                             class: "btn btn-sm btn-outline border-base-300 rounded-full pl-1 gap-2 font-semibold",
-                            onclick: move |_| add_chip(Pick::Friend(f.clone())),
+                            onclick: move |_| add_chip(Pick::Friend(Box::new(f.clone()))),
                             Avatar { initials: initial(&f.email), size: SizeClass::W7 }
                             "{email_local_part(&f.email)}"
                         }
@@ -349,7 +350,7 @@ pub fn ParticipantsEditor(props: ParticipantsEditorProps) -> Element {
                 on_close: move |_| show_picker.set(false),
                 on_pick: move |chosen: Vec<Friend>| {
                     for f in chosen {
-                        add(Pick::Friend(f));
+                        add(Pick::Friend(Box::new(f)));
                     }
                     show_picker.set(false);
                 },

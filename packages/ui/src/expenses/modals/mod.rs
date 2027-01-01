@@ -1,6 +1,8 @@
 mod add_expense_modal;
 mod amount_input;
 mod amount_operator_bar;
+mod category_parts_editor;
+pub(crate) mod paid_with;
 mod edit_expense_modal;
 mod edit_project_modal;
 pub(crate) mod expense_form;

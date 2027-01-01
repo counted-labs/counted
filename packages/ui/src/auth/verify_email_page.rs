@@ -2,10 +2,10 @@ use dioxus::prelude::*;
 use crate::tid;
 use shared::Account;
 
-use crate::auth::credentials::{remember_account_key, verify_and_sign_in};
+use crate::auth::account_key::remember;
+use crate::auth::credentials::verify_and_sign_in;
 use crate::auth::verify_link::{send_new_link, use_link_state, LinkState};
 use crate::common::{error_key, error_message, next_paint, Flash, LocalStorageState};
-use crate::preferences::sync_personal_project;
 use crate::route::Route;
 
 #[component]
@@ -19,7 +19,7 @@ pub fn VerifyEmailPage(token: String) -> Element {
     let mut sent = use_signal(|| false);
     let mut auth_ctx = use_context::<Signal<Option<Account>>>();
     let mut account_enc_key_ctx = use_context::<Signal<Option<[u8; 32]>>>();
-    let mut ls_ctx = use_context::<Signal<LocalStorageState>>();
+    let ls_ctx = use_context::<Signal<LocalStorageState>>();
     let mut flash = use_context::<Signal<Option<Flash>>>();
     let nav = use_navigator();
 
@@ -33,12 +33,12 @@ pub fn VerifyEmailPage(token: String) -> Element {
             next_paint().await;
             match verify_and_sign_in(token_val, &password_val).await {
                 Ok((account, account_key)) => {
-                    ls_ctx.set(remember_account_key(&account, &account_key));
-                    let account = sync_personal_project(account, account_key, ls_ctx).await;
+                    remember(ls_ctx, &account, &account_key);
                     account_enc_key_ctx.set(Some(account_key));
                     auth_ctx.set(Some(account));
                     flash.set(Some(Flash::ok(tid!("verify-email-welcome"))));
                     *crate::friends::AFTER_VERIFICATION.write() = true;
+                    crate::common::mark_dock_hop(crate::common::DockHop::TabRoot);
                     nav.push(Route::ProjectsPage {});
                 }
                 Err(e) if error_key(&e) == "error-invalid-link" => {

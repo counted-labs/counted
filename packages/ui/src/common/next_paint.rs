@@ -15,7 +15,7 @@ pub async fn next_paint() {
     dioxus::prelude::document::eval(next_paint_js()).await.ok();
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::next_paint_js;
 

@@ -91,6 +91,13 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "friend_qr_photo"
+path = "fuzz_targets/friend_qr_photo.rs"
+test = false
+doc = false
+bench = false
+
 [workspace]
 
 [patch.crates-io]
@@ -98,3 +105,4 @@ tao = { path = "../../../vendor/tao" }
 jni-macros = { path = "../../../vendor/jni-macros" }
 dioxus-server = { path = "../../../vendor/dioxus-server" }
 dioxus-web = { path = "../../../vendor/dioxus-web" }
+dioxus-fullstack = { path = "../../../vendor/dioxus-fullstack" }

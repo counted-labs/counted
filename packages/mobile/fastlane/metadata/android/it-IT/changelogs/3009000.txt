@@ -1,0 +1,7 @@
+• La barra in basso cambia: Progetti, Personale e Amici. Le statistiche sono in alto in Progetti e in ogni progetto, le impostazioni in alto a destra
+• Il budget mensile ti mostra quanto puoi spendere al giorno, cosa è in arrivo e a che punto sei in ogni categoria
+• Cambia la categoria di più spese in una volta sola
+• Raggruppa le categorie nelle statistiche
+• Un promemoria serale ti aiuta a segnare le spese
+• I tuoi amici vedono il nome che scegli
+• Piccole correzioni e miglioramenti

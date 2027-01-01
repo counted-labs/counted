@@ -1,0 +1,7 @@
+• Donja traka se mijenja: Projekti, Lično i Prijatelji. Statistika je na vrhu stranice Projekti i svakog projekta, a postavke u gornjem desnom uglu
+• Mjesečni budžet pokazuje koliko možeš potrošiti dnevno, šta te uskoro čeka i svaku kategoriju
+• Promijeni kategoriju više troškova odjednom
+• Grupiši kategorije u statistici
+• Večernji podsjetnik ti pomaže da bilježiš troškove
+• Prijatelji vide ime koje odabereš
+• Manje ispravke i poboljšanja

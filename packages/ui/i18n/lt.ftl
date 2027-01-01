@@ -26,6 +26,25 @@ nav-main = Pagrindinė navigacija
 nav-projects = Projektai
 nav-charts = Statistika
 nav-settings = Nustatymai
+nav-personal = Asmeninės
+nav-friends-requests = { $count ->
+    [one] { $count } užklausa
+    [few] { $count } užklausos
+    [many] { $count } užklausos
+   *[other] { $count } užklausų
+}
+nav-friends-codes = { $count ->
+    [one] { $count } tikrintinas kodas
+    [few] { $count } tikrintini kodai
+    [many] { $count } tikrintino kodo
+   *[other] { $count } tikrintinų kodų
+}
+settings-waiting = reikia užbaigti
+dock-notice-title = Apatinė juosta keičiasi
+dock-notice-personal = Skirtukas Asmeninės
+dock-notice-friends = Skirtukas Draugai
+dock-notice-charts = Puslapio Projektai ir kiekvieno projekto viršuje
+dock-notice-settings = Puslapio Projektai viršuje dešinėje
 
 ### Connectivity
 
@@ -145,6 +164,7 @@ error-invalid-kdf-salt = Šifravimo nustatymai netinkami. Atnaujink programėlę
 error-mixed-project-batch = Šie dalyviai ne visi priklauso tam pačiam projektui.
 error-invalid-payload = Ši programėlės versija išsiuntė duomenis, kurių serveris nepriima. Atnaujink ją ir bandyk dar kartą.
 error-invalid-public-key = Tavo šifravimo raktas netinkamas. Atnaujink programėlę ir bandyk dar kartą.
+error-display-name-stale = Tavo vardas pakeistas kitame įrenginyje. Bandyk dar kartą.
 error-payment-methods-stale = Tavo mokėjimo duomenys pakeisti kitame įrenginyje. Įkelk iš naujo ir bandyk dar kartą.
 
 ### Auth
@@ -331,14 +351,10 @@ projects-add = Pridėti projektą
 projects-create = Sukurti projektą
 projects-personal-expense = Asmeninė išlaida
 personal-expense-banner = Pridėta prie Mano išlaidų
-personal-create-action = Sukurti
 personal-create-signup = Sukurti paskyrą
-personal-sheet-title = Tavo asmeninis projektas
-personal-sheet-intro = Kad užsirašytum, ką išleidi vienas. Rodomas kartu su tavo grupėmis Statistikoje.
-personal-sheet-point-alone = Vienas narys: tu, su paskyros vardu. Be bendrinimo nuorodos.
-personal-sheet-point-encrypted = Šifruojamas tavo įrenginiuose, kaip ir kiti projektai.
-personal-sheet-point-stats = Tavo dalys grupėse Statistikoje pridedamos prie šių išlaidų.
 personal-default-name = Mano išlaidos
+personal-start-line = Užšifruotos tavo įrenginiuose.
+personal-start-action = Sukurti „Mano išlaidos“
 my-spending-prev-month = Ankstesnis mėnuo
 my-spending-next-month = Kitas mėnuo
 my-spending-spent = Išleidai
@@ -361,17 +377,31 @@ counted-groups-converted = { $from }, perskaičiuota į { $to }
 counted-groups-encrypted = Šis pasirinkimas užšifruotas tavo paskyra ir seka tave tavo įrenginiuose.
 counted-groups-empty = Šiame įrenginyje dar nėra grupių.
 counted-save-failed = Nepavyko išsaugoti šio pasirinkimo. Bandyk dar kartą.
-tab-budget = Biudžetas
-budget-title = Biudžetai
-budget-manage = Tvarkyti
 budget-left = Liko { $amount }
 budget-over = Viršyta { $amount }
 budget-empty = Biudžeto nėra
-budget-empty-hint = Nustatyk ribą kiekvienai kategorijai. Tavo dalys grupėse taip pat skaičiuojamos.
 budget-define = Nustatyti biudžetą
-budget-sheet-title = Mėnesio biudžetai
-budget-sheet-intro = Tavo daliai: asmeninės ir grupės. Palik tuščią, kad nesektum kategorijos.
+budget-sheet-title = Biudžetas
 budget-average = Vid. per paskutinius 3 mėn.: { $amount }
+budget-month = Mėnesio biudžetas
+budget-per-day = apie { $amount } per dieną
+budget-month-start = Mėnesio pradžios diena
+off-budget = Už biudžeto ribų
+off-budget-undo = Grąžinti į biudžetą
+budget-rollover = Perkelti likutį į kitą mėnesį
+carry-spent = { $amount } įskaičiuota
+month-day = { $month } { $day } d.
+budget-upcoming = Netrukus
+budget-by-category = Pagal kategoriją
+budget-ceilings =
+    { $count ->
+        [0] Nėra ribų
+        [one] { $count } riba
+        [few] { $count } ribos
+        [many] { $count } ribos
+       *[other] { $count } ribų
+    }
+my-spending-groups-read = Įtraukta { $read } iš { $total } grupių
 budget-for = Biudžetas { $category }
 budget-alert = Įspėti ties 80 %
 budget-alert-hint = Skaičiuojama šiame įrenginyje
@@ -379,6 +409,8 @@ budget-invalid = Neteisinga suma: { $category }.
 budget-offline = Biudžetus galima išsaugoti tik prisijungus. Prisijunk ir bandyk dar kartą.
 budget-alert-near = { $category }: { $percent } % mėnesio biudžeto
 budget-alert-over = { $category }: mėnesio biudžetas viršytas
+budget-total-near = { $percent } % mėnesio biudžeto
+budget-total-over = Mėnesio biudžetas viršytas
 my-spending-search-summary =
     { $count ->
         [one] { $count } rezultatas
@@ -635,6 +667,7 @@ expense-sent-by = išsiuntė
 
 expense-name-required = Pavadinimas privalomas.
 expense-amount-not-positive = Suma turi būti didesnė nei 0.
+expense-amount-unclear = Neaiški suma. Patikrink raudonąją.
 expense-no-payer = Pasirink bent vieną mokėtoją.
 expense-no-debtor = Pasirink bent vieną skolininką.
 expense-invalid-date = Ši data negalioja.
@@ -724,6 +757,7 @@ history-description-changed = Aprašymas: „{ $from }“ → „{ $to }“
 
 field-amount = Suma
 expense-name-placeholder = Restoranas, maisto prekės…
+name-suggestions = Pasiūlymai
 expense-actions = Išlaidos veiksmai
 expense-your-share = Tavo dalis
 expense-your-share-value = Tavo dalis: { $amount } { $currency }
@@ -759,6 +793,8 @@ export = Eksportuoti
 export-json = Eksportuoti JSON
 export-csv = Eksportuoti CSV
 share-link = Bendrinti
+copy-link = Kopijuoti nuorodą
+in-app-browser = Tęsk savo naršyklėje: ši programėlė gali prarasti projektą.
 copy-link-failed = Nepavyko nukopijuoti nuorodos
 open-in-app = Atidaryti programėlėje
 not-found-title = Puslapis nerastas
@@ -1014,7 +1050,7 @@ notifications-empty = Nieko naujo
 notifications-reminder = Tavo skola { $amount } projekte { $project }
 
 friends-title = Draugai
-friends-anonymous-body = Draugai saugomi su tavo paskyra. Prisijunk, kad galėtum pridėti žmonių ir kviesti juos į savo projektus nebendrindamas nuorodos.
+friends-signedout-title = Pakviesk draugus be nuorodos
 friends-add-title = Pridėti draugą
 friends-add-from-project = Pridėti kaip draugą
 friends-status-friend = Draugai
@@ -1191,6 +1227,35 @@ occurrence-auto-next = Pridėta automatiškai iš pasikartojančios išlaidos. K
 occurrence-auto-stopped = Pridėta automatiškai iš pasikartojančios išlaidos, kuri jau sustabdyta.
 occurrence-manage = Tvarkyti
 estimate-badge = Patvirtinti
+planned-badge = Planuota
+catch-up-add = Pridėti: { $day }
+evening-reminder-offer = Priminimas { $time }?
+evening-reminder-no = Ne, ačiū
+evening-reminder-yes = Taip
+evening-reminder-title = Vakarinis priminimas
+evening-reminder-time = Priminimo laikas
+evening-reminder-text = Ar šiandien turėjai išlaidų?
+category-parts-title = Kelios kategorijos
+category-parts-single = Tik viena
+category-parts-add = Kategorija
+category-parts-too-much = Kategorijų suma pasiekia arba viršija visą sumą.
+category-parts-row = { $category } · { $count } kategorijos
+wallets-title = Kortelės ir sąskaitos
+wallets-unspecified = Nenurodyta
+wallets-groups = Grupės
+wallets-error-too-many = Daugiausia aštuonios: pirma suarchyvuok vieną.
+wallet-sheet-title = Kortelė ar sąskaita
+wallet-deferred = Atidėtas nurašymas
+wallet-debit-day = Nurašoma dieną
+wallet-debit-on = Bus nurašyta { $month } { $day } d.
+wallet-paid-with = Mokėta iš
+wallet-archive = Archyvuoti
+wallets-offline = Korteles ir sąskaitas galima tvarkyti tik prisijungus. Prisijunk ir bandyk dar kartą.
+wallets-error-name = Suteik pavadinimą.
+wallets-error-missing = Per tą laiką tai pasikeitė. Uždaryk ir bandyk dar kartą.
+history-wallet-added = Pridėta kortelė ar sąskaita: { $name }
+history-wallet-edited = Pakeista kortelė ar sąskaita: { $name }
+history-wallet-archived = Suarchyvuota kortelė ar sąskaita: { $name }
 expense-pending = Laukia
 estimate-title = Sumą reikia patvirtinti.
 estimate-body = Pridėta su ankstesne suma. Įvesk tikrąją, kai ją sužinosi.
@@ -1305,6 +1370,7 @@ reset-submit-request = Atkurti mano paskyrą iš naujo
 reset-requested = Atlikta. Naujas slaptažodis veiks nuo { $when }. Iki tol dabartinis slaptažodis veikia ir gali tai atšaukti.
 reset-pending-already = Atkūrimas jau laukia iki { $when }. Naujas prašymas pradeda 72 valandas iš naujo.
 recovered-done = Tavo paskyra atgauta. Kiti įrenginiai atjungti.
+session-ended = Sesija baigėsi. Prisijunk iš naujo: tavo projektai tebėra čia.
 login-reset-undoable = Šį slaptažodį per pastarąsias 30 dienų pakeitė atkūrimas. Jei to neprašei, atšauk: paskyra grįš tokia, kokia buvo.
 login-undo-reset = Atšaukti atkūrimą
 reset-undone = Atkūrimas atšauktas. Paskyra vėl tokia, kokia buvo.
@@ -1378,6 +1444,11 @@ store-retry = Bandyti dar kartą
 store-reset = Atkurti šį telefoną
 store-reset-warning = Projektai, neišsaugoti paskyroje, bus prarasti visam laikui.
 store-reset-confirm = Atkurti ir juos prarasti
+store-memory-title = Šis telefonas negali apsaugoti tavo duomenų
+store-memory-body = Counted jame nieko neišsaugo. Prisijunk kaskart, kai atveri programėlę, ir tavo projektai bus čia.
+set-aside-title = Rasta trūkstamų projektų: { $count }
+set-aside-delete-title = Ištrinti šiuos projektus?
+set-aside-delete-message = Šis įrenginys jų neteks visam laikui.
 project-rotated-open-link = Atidaryti nuorodą
 rotation-remove-title = Pašalinti { $name } iš projekto?
 rotation-rotate-title = Pakeisti projekto raktą?
@@ -1446,17 +1517,12 @@ manifest-key-change = Raktas keičiamas
 manifest-member-check = Laukiama nario
 history-key-changed = Projekto raktas pakeistas
 history-member-removed = { $name } nebedalyvauja projekte
+history-claim-converted = Paskyros susiejimas atnaujintas: { $name }
 project-rotated-row-hint = Raktas pakeistas. Paprašyk naujos nuorodos.
 
 ## Settings and Friends redesign (docs/plans/friends-settings-redesign.md)
 settings-group-sharing = Bendrinimas
 settings-group-help = Pagalba ir informacija
-settings-friends-changed = { $count ->
-    [one] { $count } kodas pasikeitė
-    [few] { $count } kodai pasikeitė
-    [many] { $count } kodo pasikeitė
-   *[other] { $count } kodų pasikeitė
-}
 settings-recovery-key-created = Sukurtas
 settings-recovery-key-missing = Reikia sukurti
 settings-recovery-key-replacing = Laukiama pakeitimo
@@ -1468,7 +1534,6 @@ account-delete-hint = Iš karto ir visam laikui.
 settings-open-source = Atvirasis kodas, AGPL-3.0
 settings-upsell-short = Be paskyros tavo projektai lieka šiame įrenginyje. Su paskyra jie keliauja su tavimi visur, užšifruoti.
 settings-locked-group = Su paskyra
-settings-locked-friends-short = Kviesk be nuorodos
 settings-locked-payment-short = Mato tie, kurie tau skolingi
 payment-methods-title = Mokėjimo būdai
 payment-methods-row-hint = Bendrinami su draugais
@@ -1485,7 +1550,7 @@ payment-method-masked = { $kind }, baigiasi { $last }
 friends-to-check = Reikia patikrinti
 friends-code-changed-row = Jo kodas pasikeitė
 friends-own-code = Tavo saugos kodas
-friends-own-code-hint = Tavo draugai mato šį kodą šalia tavo adreso. Jei jis sutampa su jų kodu, jie kviečia tave ir nieką kitą.
+friends-own-code-hint = Tavo draugai mato šį kodą, kai atidaro tavo puslapį. Jei pas juos jis toks pat, jie tikrai kviečia tave.
 friends-received = Gautos
 friends-received-on = Gauta { $date }
 friends-pending = Laukiama
@@ -1494,6 +1559,18 @@ friends-accept-label = Priimti { $email } užklausą
 friends-decline-label = Atmesti { $email } užklausą
 friends-send = Siųsti
 friends-sent-hint = Dar neturi paskyros? Pranešk jam: žinutė kviečia užsiregistruoti šiuo adresu.
+friends-add-shares = Šis žmogus matys tavo vardą ir adresą: { $name }, { $email }
+friends-shared-projects = Bendri projektai
+friends-shared-count = { $count ->
+    [one] { $count } bendras projektas
+    [few] { $count } bendri projektai
+   *[other] { $count } bendrų projektų
+}
+friends-shared-all = Rodyti viską
+friends-name-pending = Vardo dar nėra
+settings-name-title = Tavo vardas
+name-shared-hint = Tavo draugai mato šį vardą
+name-not-shown = Šio vardo parodyti negalima. Pakeisk jį.
 friends-mail-checkbox = Taip pat išsiųsti kvietimą el. paštu
 friends-mail-helper = El. laiškas nėra šifruojamas nuo galo iki galo ir bus apdorojamas mūsų paslaugų teikėjo. Tavo adresas bus matomas išsiųstame laiške.
 friends-mail-learn-more = Sužinoti daugiau
@@ -1514,6 +1591,16 @@ friends-key-changed-hint-short = Patikrinkite šį kodą kartu, ne per šią pro
 friends-kem-changed-title = Jo raktas buvo pakeistas
 friends-kem-changed-body = Pasikeitė postkvantinė jo rakto dalis, bet ne jo kodas. Paskyros apsaugojimas keičia abu, todėl kažkas galėjo pakeisti šį raktą. Kvietimai su juo lieka užblokuoti.
 friends-kem-changed-hint = Gali jį pašalinti, tada išsiųsti naują užklausą: jo raktas bus vėl prisegtas.
+friends-key-unsigned-body = Jo raktai neatitinka jo kodo. Kvietimai su juo lieka užblokuoti.
+friends-compare-again = Palygink dar kartą
+friends-verified = Patvirtinta
+friends-verified-hint = Bet koks rakto pasikeitimas paprašys tavęs palyginti dar kartą.
+friends-qr = QR kodas
+friends-qr-scan = Skenuok jų QR
+friends-qr-match = Kodai sutampa
+friends-qr-mark = Pažymėti kaip patvirtintą
+friends-qr-mismatch = Kodai skiriasi
+friends-qr-none = Kodas nerastas
 friends-pending-sheet = Užklausa išsiųsta, laukiama.
 friends-withdraw-row = Atšaukti užklausą
 friends-empty-title = Draugų dar nėra
@@ -1522,8 +1609,6 @@ friends-requests-empty-title = Užklausų nėra
 friends-requests-empty-body = Čia rodomos gautos ir išsiųstos užklausos.
 friends-code-hidden = Tavo kodas paslėptas.
 friends-code-hidden-body = Tavo paskyrai pateiktas raktas neatitinka šio įrenginio. Kvietimai čia išjungti.
-notifications-manage-friends = Tvarkyti mano draugus
-notifications-friend-request-on = Draugystės užklausa · { $date }
 
 ### Link preview
 
@@ -1756,7 +1841,9 @@ onboarding-track = Sekti savo išlaidas
 personal-signedout-title = Tavo išlaidos, tik tau
 personal-signedout-line = Nemokamoje šifruotoje paskyroje.
 personal-signedout-login = Jau turiu paskyrą
-projects-create-personal = Sukurti savo asmeninį projektą
+me-sign-in-title = Prisijunk iš naujo
+me-sign-in-line = Kad atvertum savo išlaidas šiame įrenginyje.
+me-restart = Pradėti iš naujo
 add-project-currency-fixed = Nustatoma kuriant.
 add-project-next = Toliau
 add-project-people-title = Dalyviai
@@ -1871,3 +1958,85 @@ santa-nav-help = Pagalba
 santa-open-app = Atidaryti programėlę
 santa-copied-mark = Nukopijuota
 santa-copy-short = Kopijuoti
+widget-pick = Pasirink projektą
+widget-pick-action = Pasirinkti
+widget-gone = Projektas nepasiekiamas
+widget-new-month = Naujas mėnuo
+widget-open = Atidaryti
+widget-sheet-title = Valdiklis
+widget-hide-amounts = Slėpti sumas
+widget-amounts-hidden = Sumos paslėptos
+widget-you = Tu
+widget-pays-next = moka
+widget-more =
+    { $count ->
+        [one] +{ $count } narys
+        [few] +{ $count } nariai
+        [many] +{ $count } nario
+       *[other] +{ $count } narių
+    }
+widget-owes-you = { $name } tau turi sumokėti
+widget-you-owe = Tu turi sumokėti: { $name }
+widget-list-empty = Projektų nėra
+widget-label-balance = Projekto balansas
+widget-label-list = Mano projektai
+app-fault-title = Counted nebeatsako
+app-fault-reload = Įkelti iš naujo
+boot-old-title = Ši naršyklė per sena Counted
+boot-old-continue = Vis tiek tęsti
+engine-old-title = Atnaujink Android System WebView, kad galėtum naudoti Counted
+error-certificate = Nepavyksta saugiai prisijungti. Patikrink telefono datą ir laiką arba išbandyk kitą tinklą.
+undo = Anuliuoti
+category-group-with = Grupuoti su…
+category-group-title = Grupuoti „{ $name }“
+category-group-confirm = Grupuoti
+category-group-joined = „{ $name }“ skaičiuojama kartu su „{ $parent }“
+category-group-count =
+    { $count ->
+        [one] { $count } kategorija
+        [few] { $count } kategorijos
+        [many] { $count } kategorijos
+       *[other] { $count } kategorijų
+    }
+category-group-head = pagrindinė
+category-group-about = Apie grupavimą
+category-group-about-body = Kategorijos grupuojamos tik statistikoje. Projektai išlaiko savo pavadinimus.
+category-group-separate = Atskirti
+category-group-separate-name = Atskirti „{ $name }“
+category-group-separate-all = Atskirti visas
+category-group-separated = „{ $name }“ atskirta
+category-group-separated-all =
+    { $count ->
+        [one] { $count } kategorija atskirta
+        [few] { $count } kategorijos atskirtos
+        [many] { $count } kategorijos atskirtos
+       *[other] { $count } kategorijų atskirta
+    }
+category-group-counted = skaičiuojama kartu su „{ $name }“
+category-group-counted-title = Rodinyje „Visi projektai“ skaičiuojama kartu su
+category-group-only-you = Tai matai tik tu
+charts-own-projects =
+    { $count ->
+        [one] { $count } projektas
+        [few] { $count } projektai
+        [many] { $count } projekto
+       *[other] { $count } projektų
+    }
+bulk-select = Pažymėti
+bulk-selected =
+    { $count ->
+        [one] { $count } pažymėta
+        [few] { $count } pažymėtos
+        [many] { $count } pažymėtos
+       *[other] { $count } pažymėtų
+    }
+bulk-all = Visos
+bulk-none = Nė viena
+bulk-category-title = Kategorija · { $count }
+bulk-category-done =
+    { $count ->
+        [one] { $count } išlaida · { $category }
+        [few] { $count } išlaidos · { $category }
+        [many] { $count } išlaidos · { $category }
+       *[other] { $count } išlaidų · { $category }
+    }

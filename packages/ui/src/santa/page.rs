@@ -387,7 +387,10 @@ fn PeopleStep(draft: Signal<Draft>, on_back: EventHandler<()>, on_next: EventHan
                 r#type: "checkbox",
                 class: "toggle toggle-primary",
                 checked: d.organiser_in,
-                onchange: move |e| draft.write().organiser_in = e.checked(),
+                onchange: move |e| {
+                    haptic(Haptic::Toggle(e.checked()));
+                    draft.write().organiser_in = e.checked();
+                },
             }
         }
         if d.organiser_in {

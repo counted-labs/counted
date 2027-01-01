@@ -5,8 +5,7 @@ use crate::tid;
 use shared::{Account as AccountData, UpsertAccountProject};
 
 use crate::common::{adopt_project_key, parse_share_link, LocalStorageState, NativeClipboardReader, SheetBar, SheetFooter, SHEET_TITLE};
-use crate::crypto::{claim_token, wrap_key, WrapUse};
-use crate::route::Route;
+use crate::crypto::claim_token;
 
 /// Brings a shared project link into the app by hand - the counterpart of the native deep link,
 /// and the only path available when the link arrives somewhere the OS cannot hand to the app
@@ -53,7 +52,7 @@ pub fn JoinProjectModal(props: JoinProjectModalProps) -> Element {
 
     let clipboard_ctx = use_context::<Option<NativeClipboardReader>>();
 
-    let nav = use_navigator();
+    let open_project = crate::common::use_open_project();
     let auth_ctx = use_context::<Signal<Option<AccountData>>>();
     let account_key_ctx = use_context::<Signal<Option<[u8; 32]>>>();
     let ls_ctx = use_context::<Signal<LocalStorageState>>();
@@ -70,7 +69,7 @@ pub fn JoinProjectModal(props: JoinProjectModalProps) -> Element {
         }
 
         let is_auth = auth_ctx().is_some();
-        let escrowed = account_key_ctx().and_then(|ak| wrap_key(&ak, WrapUse::Escrow(project_id), &key));
+        let (escrowed, amk_epoch, amk_account) = crate::auth::account_key::escrow(&crate::common::read_from_ls(), account_key_ctx().as_ref(), project_id, &key);
         let token = claim_token(&key).to_vec();
         let on_close = props.on_close;
         spawn(async move {
@@ -78,7 +77,7 @@ pub fn JoinProjectModal(props: JoinProjectModalProps) -> Element {
             // fragment to read it back from (MemoryHistory), so ExpensesPage resolves it from here.
             let adopted = adopt_project_key(ls_ctx, project_id, key).await;
             on_close.call(());
-            nav.push(Route::ExpensesPage { project_id });
+            open_project.call(project_id);
             if is_auth && adopted {
                 // user_id is None - the user identifies themselves via UserSelectionModal, which is
                 // also what attaches the claim label. Nothing to claim here yet.
@@ -89,7 +88,8 @@ pub fn JoinProjectModal(props: JoinProjectModalProps) -> Element {
                     key: escrowed,
                     claim_label: None,
                     claim_token: Some(token),
-                    amk_epoch: crate::auth::account_key::held_amk_epoch(),
+                    amk_epoch,
+                    amk_account,
                 }))
                 .await;
                 crate::auth::account_key::note(&written);

@@ -2,7 +2,7 @@
 //! request sends, how a boxed project key is opened and kept. See `docs/plans/friends.md`.
 
 use api::friends::friends_controller::{
-    accept_request, delete_request, get_friends, remove_friend, request_by_email,
+    accept_request, delete_request, friends_in_projects, get_friends, remove_friend, request_by_email,
     request_from_project, update_friend_pins,
 };
 use api::friends::invitations_controller::{delete_invitation, get_invitations, invite_batch};
@@ -11,11 +11,11 @@ use dioxus::fullstack::Json;
 use dioxus::prelude::{ReadableExt, ServerFnError, Signal};
 use shared::{
     Account, BatchProject, CreatableProjectInvitation, EncryptedPair, Friend, FriendRequestByEmail,
-    FriendRequestFromProject, FriendsView, IncomingFriendRequest, ProjectDto, ProjectInvitation, UpdateFriendPins,
+    FriendRequestFromProject, FriendsView, ProjectDto, ProjectPeople, ProjectInvitation, UpdateFriendPins,
 };
 use uuid::Uuid;
 
-use crate::common::{adopt_project_key, answered, is_invitation_gone_error, is_rate_limited, update_ls_if_changed, LocalStorageState};
+use crate::common::{adopt_project_key, answered, is_invitation_gone_error, is_rate_limited, recent, update_ls_if_changed, LocalStorageState};
 use crate::crypto::{
     claim_token, decrypt, encrypt_padded_json_within, key_fingerprint, open_kem_seed, open_wrap, public_key_of,
     unwrap_key, WrapUse,
@@ -23,7 +23,11 @@ use crate::crypto::{
 use crate::hybrid::{kem_public_key, open_auth, seal_auth, KEM_SEED_LENGTH};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use serde::{Deserialize, Serialize};
+use shared::time::DateTime;
 use shared::HybridBox;
+use super::friend_names::{open_friend_name, open_request_name};
+use super::name_exchange::{self, NamesDue};
+use super::shown_name::shown_name;
 use std::collections::BTreeMap;
 use crate::decrypted::decrypt_project;
 use super::friend_pins;
@@ -50,6 +54,8 @@ pub struct FriendRow {
     pub id: Uuid,
     pub account_id: Uuid,
     pub email: String,
+    /// The name they chose, once they sent it and it may be shown.
+    pub name: Option<String>,
     /// `None` when the friend has not logged in on a build that makes a keypair yet - they cannot
     /// be invited until they do.
     pub fingerprint: Option<String>,
@@ -61,11 +67,39 @@ pub struct FriendRow {
     pub new_key: Option<Vec<u8>>,
     /// The ML-KEM key now served, pinned with `new_key`. The code covers only the X25519 key.
     pub new_kem_key: Option<Vec<u8>>,
+    /// The identity key now served, its `keys_sig` verifying over `new_key` and `new_kem_key`
+    /// (SPEC 9.2), pinned with them.
+    pub new_identity_key: Option<Vec<u8>>,
+    /// The served identity key does not sign the served encryption keys: no comparison can vouch
+    /// for them, so nothing is offered but removal.
+    pub unsigned: bool,
+    /// The device pinned the F2a floor: a new identity key's code is the 128-bit one.
+    pub f2a_floor: bool,
+    /// The opt-in Verified mark (SPEC 9.2), synced: any change of key is compared again.
+    pub verified: bool,
+    /// The synced record holds a pin for this friend, so the mark can be set.
+    pub verifiable: bool,
+    /// The friend QR (SPEC 9.2), once this row and the account's own show the 128-bit code.
+    pub qr: Option<String>,
+    /// The key the shown code and QR are over: Verified marks the pin only while it holds that key.
+    pub compared: Option<friend_pins::Compared>,
 }
 
 impl FriendRow {
+    /// What the row is titled with: their name, else their address.
+    pub fn shown(&self) -> &str {
+        self.name.as_deref().unwrap_or(&self.email)
+    }
+
+    pub fn named_address(&self) -> String {
+        named_address(self.name.as_deref(), &self.email)
+    }
+
     pub fn new_fingerprint(&self) -> Option<String> {
-        self.new_key.as_deref().map(key_fingerprint)
+        match self.new_identity_key.as_deref().filter(|_| self.f2a_floor) {
+            Some(identity) => Some(crate::v2_identity::friend_code(identity)),
+            None => self.new_key.as_deref().map(key_fingerprint),
+        }
     }
 
     /// Only the ML-KEM half changed: the X25519 key is still the pinned one, so the code reads as
@@ -73,6 +107,29 @@ impl FriendRow {
     /// written once, so this is never a legitimate change and is never trusted.
     pub fn kem_only_change(&self) -> bool {
         self.key_changed && self.fingerprint.is_some()
+    }
+}
+
+/// Someone in the middle of a sentence: a name is never said without its address.
+pub fn named_address(name: Option<&str>, email: &str) -> String {
+    name.map(|n| format!("{n}, {email}")).unwrap_or_else(|| email.to_string())
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct RequestRow {
+    pub id: Uuid,
+    pub email: String,
+    pub name: Option<String>,
+    pub created_at: DateTime,
+}
+
+impl RequestRow {
+    pub fn shown(&self) -> &str {
+        self.name.as_deref().unwrap_or(&self.email)
+    }
+
+    pub fn named_address(&self) -> String {
+        named_address(self.name.as_deref(), &self.email)
     }
 }
 
@@ -94,7 +151,7 @@ pub struct FriendsLists {
     /// A served public key, X25519 or ML-KEM, is not the one behind this device's private keys.
     pub key_mismatch: bool,
     pub friends: Vec<FriendRow>,
-    pub incoming: Vec<IncomingFriendRequest>,
+    pub incoming: Vec<RequestRow>,
     pub outgoing: Vec<OutgoingRow>,
     /// The server mails invitations: only then is the checkbox offered.
     pub invite_mail: bool,
@@ -111,21 +168,33 @@ pub fn friend_row(f: &Friend, changed: &[Uuid]) -> FriendRow {
         id: f.id,
         account_id: f.account_id,
         email: f.email.clone(),
+        name: None,
         fingerprint: f.public_key.as_deref().map(key_fingerprint),
         key_changed: changed.contains(&f.account_id),
         new_key: None,
         new_kem_key: None,
+        new_identity_key: None,
+        unsigned: false,
+        f2a_floor: false,
+        verified: false,
+        verifiable: false,
+        qr: None,
+        compared: f.public_key.as_deref().map(|k| friend_pins::Compared::X25519(friend_pins::key_hash(k))),
     }
 }
 
 /// After the two friends read the new code to each other: the served keys become the pins. A
 /// device cannot tell a rotation from a substitution, so only a person comparing codes can. The
-/// code does not cover the ML-KEM key: one substituted here leaves this friend's invitations at
-/// X25519 strength, never below the classical box (security-fixes §5 c).
-pub fn trust_key(state: &mut LocalStorageState, account_id: Uuid, key: &[u8], kem_key: Option<&[u8]>) {
+/// 80-bit code does not cover the ML-KEM key: one substituted here leaves this friend's invitations
+/// at X25519 strength, never below the classical box (security-fixes §5 c). `identity_key`, the one
+/// whose `keys_sig` signs both, is pinned with them; only removing the friend takes its pin off.
+pub fn trust_key(state: &mut LocalStorageState, account_id: Uuid, key: &[u8], kem_key: Option<&[u8]>, identity_key: Option<&[u8]>) {
     state.friend_keys.insert(account_id, URL_SAFE_NO_PAD.encode(key));
     if let Some(kem_key) = kem_key {
         state.friend_kem_keys.insert(account_id, URL_SAFE_NO_PAD.encode(kem_key));
+    }
+    if let Some(identity) = identity_key {
+        state.friend_identity_keys.insert(account_id, friend_pins::key_hash(identity));
     }
     if let Some((account, _)) = friend_pins::held_master(state) {
         friend_pins::trusted(state, account, account_id);
@@ -154,41 +223,146 @@ fn pin(pins: &mut BTreeMap<Uuid, String>, synced: Option<&str>, removed_in_sync:
     changed
 }
 
+/// Whether the served `keys_sig` signs the served encryption keys under the served identity key
+/// (SPEC 9.2); `None` for a friend served no identity key.
+pub fn keys_signed(friend: &Friend) -> Option<bool> {
+    let identity = friend.identity_public_key.as_deref()?;
+    Some(match (&friend.public_key, &friend.kem_public_key, &friend.keys_sig) {
+        (Some(x25519), Some(kem), Some(sig)) => shared::account_keys::keys_sig_verifies(friend.account_id, x25519, kem, identity, sig),
+        _ => false,
+    })
+}
+
+fn withhold(friend: &mut Friend) -> bool {
+    friend.public_key = None;
+    friend.kem_public_key = None;
+    true
+}
+
+/// Differs from this device's pin or from the synced one, as [`pin`] judges, without pinning.
+fn moved(pins: &BTreeMap<Uuid, String>, synced: Option<&str>, account_id: Uuid, served: Option<&[u8]>) -> bool {
+    let Some(key) = served else { return false };
+    let differs_from_synced = synced.is_some_and(|h| h != friend_pins::key_hash(key));
+    pins.get(&account_id).is_some_and(|p| *p != URL_SAFE_NO_PAD.encode(key)) || differs_from_synced
+}
+
 /// Pins each friend's X25519 and ML-KEM keys the first time they are served, and takes off a key
 /// that differs from its pin, returning those friends. Both keys are written once and only a
 /// verified account can be a friend, so a changed key is the server's substitution: without its
 /// key, the friend is neither boxed to nor opened from.
 /// `account`, the account whose synced pins this device merged, when it holds its master key.
+///
+/// From the F2a build the identity key is pinned the same way, on first sight over the keys
+/// already pinned (SPEC 9.2, a formula change is not a key change), and the encryption keys are
+/// taken only under its `keys_sig`. A new identity key, or none once one was pinned, is held until
+/// the code matches. New encryption keys under the pinned identity key are taken with no prompt
+/// only once the code shown covers that key, from the F2a floor, and never for a Verified friend.
 pub fn pin_keys(state: &mut LocalStorageState, account: Option<Uuid>, friends: &mut [Friend]) -> Vec<Uuid> {
     let mut changed = Vec::new();
     for friend in friends {
-        let synced = account.and_then(|a| friend_pins::synced_pin(state, a, friend.account_id)).cloned().unwrap_or_default();
-        let removed = account.is_some_and(|a| friend_pins::removed_in_sync(state, a, friend.account_id));
-        let x25519_changed = pin(&mut state.friend_keys, synced.x25519.as_deref(), removed, friend.account_id, &mut friend.public_key);
-        let kem_changed = pin(&mut state.friend_kem_keys, synced.kem.as_deref(), removed, friend.account_id, &mut friend.kem_public_key);
-        if x25519_changed || kem_changed {
-            changed.push(friend.account_id);
+        let id = friend.account_id;
+        let synced = account.and_then(|a| friend_pins::synced_pin(state, a, id)).cloned().unwrap_or_default();
+        let removed = account.is_some_and(|a| friend_pins::removed_in_sync(state, a, id));
+        let pinned_identity = state.friend_identity_keys.get(&id).cloned();
+        let held = match keys_signed(friend) {
+            None if pinned_identity.is_some() || synced.identity.is_some() => withhold(friend),
+            None => pin_both(state, &synced, removed, friend),
+            Some(false) => withhold(friend),
+            Some(true) => {
+                let served = friend_pins::key_hash(friend.identity_public_key.as_deref().unwrap_or_default());
+                let identity_moved = match &pinned_identity {
+                    Some(local) => *local != served || synced.identity.as_ref().is_some_and(|s| *s != served) || removed,
+                    None => synced.identity.as_ref().is_some_and(|s| *s != served),
+                };
+                let covered = state.f2a_floor && (pinned_identity.is_some() || synced.identity.is_some());
+                if identity_moved {
+                    withhold(friend)
+                } else if covered {
+                    take_signed(state, account, &synced, friend)
+                } else {
+                    let held = pin_both(state, &synced, removed, friend);
+                    if held && pinned_identity.is_none() {
+                        withhold(friend)
+                    } else {
+                        state.friend_identity_keys.insert(id, served);
+                        held
+                    }
+                }
+            }
+        };
+        if held {
+            changed.push(id);
         }
     }
     changed
 }
 
+fn pin_both(state: &mut LocalStorageState, synced: &friend_pins::FriendPin, removed: bool, friend: &mut Friend) -> bool {
+    let x25519_changed = pin(&mut state.friend_keys, synced.x25519.as_deref(), removed, friend.account_id, &mut friend.public_key);
+    let kem_changed = pin(&mut state.friend_kem_keys, synced.kem.as_deref(), removed, friend.account_id, &mut friend.kem_public_key);
+    x25519_changed || kem_changed
+}
+
+/// The encryption keys under the identity key the code covers: taken, the record following, but
+/// for a friend marked Verified, who is compared again.
+fn take_signed(state: &mut LocalStorageState, account: Option<Uuid>, synced: &friend_pins::FriendPin, friend: &mut Friend) -> bool {
+    let id = friend.account_id;
+    let keys_moved = moved(&state.friend_keys, synced.x25519.as_deref(), id, friend.public_key.as_deref())
+        || moved(&state.friend_kem_keys, synced.kem.as_deref(), id, friend.kem_public_key.as_deref());
+    let holder = friend_pins::held_master(state).map(|(a, _)| a);
+    if keys_moved && holder.is_some_and(|a| friend_pins::is_verified(state, a, id)) {
+        return withhold(friend);
+    }
+    let (Some(x25519), Some(kem), Some(identity)) = (&friend.public_key, &friend.kem_public_key, &friend.identity_public_key) else {
+        return withhold(friend);
+    };
+    let known = !keys_moved && state.friend_keys.contains_key(&id) && state.friend_kem_keys.contains_key(&id) && state.friend_identity_keys.contains_key(&id);
+    if known {
+        return false;
+    }
+    state.friend_keys.insert(id, URL_SAFE_NO_PAD.encode(x25519));
+    state.friend_kem_keys.insert(id, URL_SAFE_NO_PAD.encode(kem));
+    state.friend_identity_keys.insert(id, friend_pins::key_hash(identity));
+    if let (true, Some(account)) = (keys_moved, account) {
+        friend_pins::trusted(state, account, id);
+    }
+    false
+}
+
 /// What a device does with the friends list it is served: the account's synced pins merged first,
 /// so a new device trusts no served key the record does not vouch for, then every key checked,
 /// then what this device pinned queued for the record. Returns the friends whose key changed.
+/// A record that does not open adds nothing and is queued nothing, the list possibly another
+/// account's (backlog 0.1047), its keys still checked against the pins this device opened before.
 pub fn check_served(state: &mut LocalStorageState, held: Option<(Uuid, [u8; 32])>, view: &mut FriendsView) -> Vec<Uuid> {
-    let Some((account, remote)) = held.and_then(|(a, m)| Some((a, friend_pins::open(&m, a, view.pins.as_ref())?))) else {
-        return pin_keys(state, None, &mut view.friends);
-    };
-    friend_pins::absorb(state, account, &remote);
+    let Some((account, master)) = held else { return pin_keys(state, None, &mut view.friends) };
+    let remote = friend_pins::open(&master, account, view.pins.as_ref());
+    if let Some(remote) = &remote {
+        friend_pins::absorb(state, account, remote);
+    }
+    let synced = state.friend_pins.get(&account).cloned();
     let changed = pin_keys(state, Some(account), &mut view.friends);
     let ids: Vec<Uuid> = view.friends.iter().map(|f| f.account_id).collect();
-    friend_pins::reconcile(state, account, &ids);
+    match (remote, synced) {
+        (Some(remote), _) => {
+            friend_pins::reconcile(state, account, &ids);
+            let vouched: Vec<(Uuid, Uuid)> = view.friends.iter().filter(|f| state.friends_vouched.contains(&f.id)).map(|f| (f.id, f.account_id)).collect();
+            let marked = friend_pins::mark_mine(state, account, &remote, &vouched.iter().map(|(_, a)| *a).collect::<Vec<_>>());
+            state.friends_vouched.retain(|id| !vouched.iter().any(|(f, a)| f == id && marked.contains(a)));
+        }
+        (None, Some(synced)) => {
+            state.friend_pins.insert(account, synced);
+        }
+        (None, None) => {
+            state.friend_pins.remove(&account);
+        }
+    }
     changed
 }
 
 /// The friends list checked, the friends whose key changed, and the list as served.
 async fn pinned_view(ls_ctx: Signal<LocalStorageState>) -> Result<(FriendsView, Vec<Uuid>, Vec<Friend>), ServerFnError> {
+    let since = recent::since();
     let mut view = get_friends().await?;
     let served = view.friends.clone();
     let held = friend_pins::held_master(&ls_ctx.peek());
@@ -196,15 +370,57 @@ async fn pinned_view(ls_ctx: Signal<LocalStorageState>) -> Result<(FriendsView, 
     update_ls_if_changed(ls_ctx, |state| changed = check_served(state, held, &mut view));
     if let Some((account, master)) = held {
         write_pins(&mut Served(ls_ctx), account, master, view.pins.clone()).await;
+        if let Some(pins) = settled_pins(&ls_ctx.peek(), account) {
+            recent::keep(&LAST_CHECKED, account, since, Checked { view: view.clone(), changed: changed.clone(), served: served.clone(), pins });
+        }
     }
     Ok((view, changed, served))
+}
+
+/// The friends list this device last checked and wrote the pin record for, with the pins as the
+/// write left them: a page or sheet opened within [`recent::REUSE_MS`] takes it instead of reading
+/// and rewriting both again (backlog 0.823, 0.850). The record is written at every check, a change
+/// or none, so the server cannot tell a compared code from a load (37.36): the check is skipped
+/// whole, never the write alone, and only while this device's pins are as that check left them.
+#[derive(Clone)]
+struct Checked {
+    view: FriendsView,
+    changed: Vec<Uuid>,
+    served: Vec<Friend>,
+    pins: PinState,
+}
+
+type PinState = (Option<friend_pins::PinSync>, BTreeMap<Uuid, String>, BTreeMap<Uuid, String>, BTreeMap<Uuid, String>, bool);
+
+fn pin_state(state: &LocalStorageState, account: Uuid) -> PinState {
+    (state.friend_pins.get(&account).cloned(), state.friend_keys.clone(), state.friend_kem_keys.clone(), state.friend_identity_keys.clone(), state.f2a_floor)
+}
+
+/// `None` while a change waits for the record: a write the device owes is never reused away.
+fn settled_pins(state: &LocalStorageState, account: Uuid) -> Option<PinState> {
+    let pins = pin_state(state, account);
+    pins.0.as_ref().is_none_or(|s| s.pending.is_empty()).then_some(pins)
+}
+
+thread_local! {
+    static LAST_CHECKED: std::cell::RefCell<Option<recent::Recent<Checked>>> = const { std::cell::RefCell::new(None) };
+}
+
+fn still_checked(state: &LocalStorageState, kept: impl FnOnce(Uuid) -> Option<Checked>) -> Option<Checked> {
+    let (account, _) = friend_pins::held_master(state)?;
+    kept(account).filter(|c| c.pins == pin_state(state, account))
+}
+
+fn checked_recently(ls_ctx: Signal<LocalStorageState>) -> Option<Checked> {
+    still_checked(&ls_ctx.peek(), |account| recent::reuse(&LAST_CHECKED, Some(account)))
 }
 
 trait PinStore {
     fn state(&self) -> LocalStorageState;
     fn update(&mut self, f: impl FnOnce(&mut LocalStorageState));
-    async fn put(&mut self, pins: EncryptedPair, expected_iv: Option<String>) -> Result<(), ServerFnError>;
+    async fn put(&mut self, pins: EncryptedPair, expected_iv: Option<String>, amk_epoch: i32, amk_account: Option<Uuid>) -> Result<(), ServerFnError>;
     async fn fetch(&mut self) -> Result<Option<EncryptedPair>, ServerFnError>;
+    async fn session(&mut self) -> Result<Option<Uuid>, ServerFnError>;
 }
 
 struct Served(Signal<LocalStorageState>);
@@ -218,8 +434,8 @@ impl PinStore for Served {
         update_ls_if_changed(self.0, f)
     }
 
-    async fn put(&mut self, pins: EncryptedPair, expected_iv: Option<String>) -> Result<(), ServerFnError> {
-        let sent = update_friend_pins(Json(UpdateFriendPins { pins, expected_iv, amk_epoch: crate::auth::account_key::held_amk_epoch() })).await;
+    async fn put(&mut self, pins: EncryptedPair, expected_iv: Option<String>, amk_epoch: i32, amk_account: Option<Uuid>) -> Result<(), ServerFnError> {
+        let sent = update_friend_pins(Json(UpdateFriendPins { pins, expected_iv, amk_epoch: Some(amk_epoch), amk_account })).await;
         crate::auth::account_key::note(&sent);
         sent
     }
@@ -227,29 +443,36 @@ impl PinStore for Served {
     async fn fetch(&mut self) -> Result<Option<EncryptedPair>, ServerFnError> {
         get_friends().await.map(|v| v.pins)
     }
+
+    async fn session(&mut self) -> Result<Option<Uuid>, ServerFnError> {
+        api::auth::auth_controller::me().await.map(|signed_in| signed_in.map(|a| a.id))
+    }
 }
 
 /// Writes the record while it is still the one this device merged, at every friends list and
 /// with nothing to change too, so a compared code or a Verified mark looks like any load (backlog
 /// 37.36). When another device wrote in between, merges what landed and writes again, at most
 /// [`PIN_WRITE_TRIES`] times while the stored record keeps moving (backlog 37.39): a refusal over the
-/// same record is the server's word, and the next friends list tries again.
+/// same record is the server's word, and the next friends list tries again. Nothing is written once
+/// `master` is not the key held, the record then written by the next list under the key held then.
 async fn write_pins(store: &mut impl PinStore, account: Uuid, master: [u8; 32], mut stored: Option<EncryptedPair>) {
+    let mut session_is_ours = None;
     for _ in 0..PIN_WRITE_TRIES {
-        let Some(remote) = friend_pins::open(&master, account, stored.as_ref()) else { return };
+        let Some(remote) = remote_of(store, account, &master, stored.as_ref(), &mut session_is_ours).await else { return };
         let state = store.state();
+        let Some(amk_epoch) = crate::auth::account_key::epoch_of(&state, &master) else { return };
         let out = friend_pins::compose(&state, account, &remote);
         let before = state.friend_pins.get(&account).cloned().unwrap_or_default();
         let Ok(pins) = friend_pins::seal(&master, account, &out) else { return };
         let expected_iv = stored.as_ref().map(|p| p.iv.clone());
-        match store.put(pins, expected_iv).await {
+        match store.put(pins, expected_iv, amk_epoch, Some(account)).await {
             Ok(()) => return store.update(|state| friend_pins::written(state, account, &before, &out)),
             Err(e) if is_friend_pins_stale(&e) => {
                 let Ok(fresh) = store.fetch().await else { return };
                 if fresh == stored {
                     return;
                 }
-                let Some(remote) = friend_pins::open(&master, account, fresh.as_ref()) else { return };
+                let Some(remote) = remote_of(store, account, &master, fresh.as_ref(), &mut session_is_ours).await else { return };
                 store.update(|state| friend_pins::absorb(state, account, &remote));
                 stored = fresh;
             }
@@ -258,14 +481,38 @@ async fn write_pins(store: &mut impl PinStore, account: Uuid, master: [u8; 32], 
     }
 }
 
+/// The stored record as this device writes over it. One `master` does not open counts as absent, and
+/// an absent one is written only while the session, asked once per write, is still `account`'s, not
+/// one another tab moved (backlogs 0.1047, 0.1048).
+async fn remote_of(
+    store: &mut impl PinStore,
+    account: Uuid,
+    master: &[u8; 32],
+    stored: Option<&EncryptedPair>,
+    session_is_ours: &mut Option<bool>,
+) -> Option<friend_pins::FriendPins> {
+    if let Some(remote) = stored.and_then(|pair| friend_pins::open(master, account, Some(pair))) {
+        return Some(remote);
+    }
+    let ours = match *session_is_ours {
+        Some(ours) => ours,
+        None => *session_is_ours.insert(matches!(store.session().await, Ok(Some(id)) if id == account)),
+    };
+    ours.then(friend_pins::FriendPins::default)
+}
+
 const PIN_WRITE_TRIES: usize = 3;
 
 fn is_friend_pins_stale(e: &ServerFnError) -> bool {
     matches!(e, ServerFnError::ServerError { code: 409, message, .. } if message == shared::errors::FRIEND_PINS_STALE)
 }
 
-/// The only way the friends list is read: every key checked against this device's pins.
+/// The only way the friends list is read: every key checked against this device's pins, or the
+/// list [`Checked`] recently. The friends page's `load` always reads it again.
 pub async fn get_pinned_friends(ls_ctx: Signal<LocalStorageState>) -> Result<(FriendsView, Vec<Uuid>), ServerFnError> {
+    if let Some(c) = checked_recently(ls_ctx) {
+        return Ok((c.view, c.changed));
+    }
     pinned_view(ls_ctx).await.map(|(view, changed, _)| (view, changed))
 }
 
@@ -284,7 +531,7 @@ pub fn to_lists(
         my_fingerprint: my_private.map(|p| key_fingerprint(&public_key_of(&p))),
         key_mismatch,
         friends: view.friends.iter().map(|f| friend_row(f, changed)).collect(),
-        incoming: view.incoming.clone(),
+        incoming: view.incoming.iter().map(|r| RequestRow { id: r.id, email: r.requester_email.clone(), name: None, created_at: r.created_at }).collect(),
         outgoing: view
             .outgoing
             .iter()
@@ -302,16 +549,120 @@ pub async fn load(
     account_key: Option<[u8; 32]>,
     account: Account,
     raw_ok: bool,
-) -> Result<FriendsLists, ServerFnError> {
-    let (view, changed, served) = pinned_view(ls_ctx).await?;
+    reuse: bool,
+) -> Result<(FriendsLists, Option<NamesDue>), ServerFnError> {
+    let held_for = |_: &Checked| friend_pins::held_master(&ls_ctx.peek()).is_some_and(|(a, _)| a == account.id);
+    let kept = reuse.then(|| checked_recently(ls_ctx)).flatten().filter(held_for);
+    let read = kept.is_none();
+    let (view, changed, served) = match kept {
+        Some(c) => (c.view, c.changed, c.served),
+        None => pinned_view(ls_ctx).await?,
+    };
+    if read {
+        update_ls_if_changed(ls_ctx, |state| name_exchange::prune(state, &view));
+    }
     let served: BTreeMap<Uuid, Friend> = served.into_iter().map(|f| (f.account_id, f)).collect();
     let mut lists = to_lists(&view, &changed, account_key.as_ref(), Some(&account), raw_ok);
+    let state = crate::common::read_from_ls();
     for row in lists.friends.iter_mut().filter(|r| r.key_changed) {
-        let served = served.get(&row.account_id);
-        row.new_key = served.and_then(|f| f.public_key.clone());
-        row.new_kem_key = served.and_then(|f| f.kem_public_key.clone());
+        let Some(served) = served.get(&row.account_id) else { continue };
+        held_row(row, served, &state);
     }
-    Ok(lists)
+    show_v2_codes(&mut lists, &served, &account, &state);
+    show_marks(&mut lists, &state);
+    let own = account_key.and_then(|k| Some((k, own_keys(&account, &k, raw_ok)?)));
+    if let Some((_, own)) = &own {
+        show_names(&mut lists, &view, own, account.id, &state);
+    }
+    let now = DateTime::now_utc().unix_millis();
+    let due = own.filter(|_| read).and_then(|(key, own)| name_exchange::due(&view, &changed, &own, &account, &key, &state, now));
+    Ok((lists, due))
+}
+
+/// The names this device opens and may show, friends then sorted by what their row is titled with.
+/// The name of a request is anyone's word, so a Verified friend never wears it.
+pub fn show_names(lists: &mut FriendsLists, view: &FriendsView, own: &OwnKeys, me: Uuid, state: &LocalStorageState) {
+    for row in lists.friends.iter_mut() {
+        let Some(friend) = view.friends.iter().find(|f| f.id == row.id) else { continue };
+        let sent = || open_friend_name(own, me, friend, state.friend_keys.get(&friend.account_id)?);
+        let asked = || open_request_name(own, me, friend.id, friend.request_name.as_ref().filter(|_| !row.verified)?);
+        row.name = sent().or_else(asked).and_then(|n| shown_name(&n));
+    }
+    for row in lists.incoming.iter_mut() {
+        let request = view.incoming.iter().find(|r| r.id == row.id).and_then(|r| r.name.as_ref());
+        row.name = request.and_then(|n| open_request_name(own, me, row.id, n)).and_then(|n| shown_name(&n));
+    }
+    lists.friends.sort_by_cached_key(|f| (f.shown().to_lowercase(), f.email.clone()));
+}
+
+/// From the F2a floor (SPEC 9.2 "When the shape changes"), the 128-bit code of each identity key
+/// this device pinned, the account's own included; the 80-bit code stays for everyone else.
+pub fn show_v2_codes(lists: &mut FriendsLists, served: &BTreeMap<Uuid, Friend>, account: &Account, state: &LocalStorageState) {
+    if !state.f2a_floor {
+        return;
+    }
+    let own = account
+        .identity_key
+        .as_ref()
+        .filter(|_| lists.my_fingerprint.is_some())
+        .map(|own| own.identity_public_key.as_slice())
+        .filter(|own| state.identity_pins.get(&account.id).is_some_and(|p| p.epoch == account.amk_epoch && p.key == crate::auth::identity_key::key_hash(own)));
+    if let Some(own) = own {
+        lists.my_fingerprint = Some(crate::v2_identity::friend_code(own));
+    }
+    for row in lists.friends.iter_mut() {
+        row.f2a_floor = true;
+        let Some(friend) = served.get(&row.account_id).filter(|_| !row.key_changed && !row.unsigned) else { continue };
+        let Some(identity) = friend.identity_public_key.as_deref().filter(|_| keys_signed(friend) == Some(true)) else { continue };
+        let hash = friend_pins::key_hash(identity);
+        if state.friend_identity_keys.get(&row.account_id) == Some(&hash) {
+            row.fingerprint = Some(crate::v2_identity::friend_code(identity));
+            row.qr = own.map(|own| crate::v2_identity::friend_qr(own, identity));
+            row.compared = Some(friend_pins::Compared::Identity(hash));
+        }
+    }
+}
+
+/// The Verified mark of each friend, from the record this device last merged.
+pub fn show_marks(lists: &mut FriendsLists, state: &LocalStorageState) {
+    let Some((account, _)) = friend_pins::held_master(state) else { return };
+    for row in lists.friends.iter_mut() {
+        row.verified = friend_pins::is_verified(state, account, row.account_id);
+        row.verifiable = friend_pins::synced_pin(state, account, row.account_id).is_some();
+    }
+}
+
+/// The Verified mark set or cleared from `row`'s sheet: set only on the key that sheet showed.
+pub fn mark_row(state: &mut LocalStorageState, row: &FriendRow, verified: bool) -> bool {
+    let Some((account, _)) = friend_pins::held_master(state) else { return false };
+    friend_pins::mark_verified(state, account, row.account_id, verified, row.compared.as_ref())
+}
+
+/// A removed friend's pins, so one added again is pinned afresh (SPEC 9.2).
+pub fn forget_pins(state: &mut LocalStorageState, account_id: Uuid) {
+    state.friend_keys.remove(&account_id);
+    state.friend_kem_keys.remove(&account_id);
+    state.friend_identity_keys.remove(&account_id);
+}
+
+/// What a held row offers to compare: the served keys, the identity key only when its `keys_sig`
+/// signs them, and nothing (`unsigned`, removal only) where no comparison can tell a substitute:
+/// keys it does not sign, no identity key served once one was pinned, or before the floor a new
+/// identity key over the pinned X25519 key, whose 80-bit code is the one already compared.
+pub fn held_row(row: &mut FriendRow, served: &Friend, state: &LocalStorageState) {
+    let id = served.account_id;
+    let synced = friend_pins::held_master(state).and_then(|(a, _)| friend_pins::synced_pin(state, a, id)).and_then(|p| p.identity.clone());
+    let pinned = state.friend_identity_keys.get(&id).cloned().or(synced);
+    let signed = keys_signed(served);
+    let same_x25519 = served.public_key.as_ref().is_some_and(|k| state.friend_keys.get(&id) == Some(&URL_SAFE_NO_PAD.encode(k)));
+    let new_identity = served.identity_public_key.as_deref().is_some_and(|k| pinned.as_ref().is_some_and(|p| *p != friend_pins::key_hash(k)));
+    row.unsigned = signed == Some(false) || (signed.is_none() && pinned.is_some()) || (new_identity && same_x25519 && !state.f2a_floor);
+    if row.unsigned {
+        return;
+    }
+    row.new_key = served.public_key.clone();
+    row.new_kem_key = served.kem_public_key.clone();
+    row.new_identity_key = served.identity_public_key.clone().filter(|_| signed == Some(true));
 }
 
 /// A label is a JSON string, so a co-member's participant name never decrypts as a bare key
@@ -320,7 +671,7 @@ fn write_label(account_key: &[u8; 32], text: &str) -> Result<shared::EncryptedPa
     encrypt_padded_json_within(account_key, &text, shared::MAX_FRIEND_LABEL_LENGTH).map_err(ServerFnError::new)
 }
 
-fn read_label(plain: String) -> String {
+pub(super) fn read_label(plain: String) -> String {
     serde_json::from_str::<String>(&plain).unwrap_or(plain)
 }
 
@@ -342,12 +693,20 @@ pub fn plain_message(text: &str) -> String {
 /// The response is the same whether or not the address has an account; so is what this returns.
 /// `send_mail` also asks the server to email an invitation; `lang` picks its language.
 pub async fn add_by_email(email: &str, account_key: &[u8; 32], send_mail: bool, lang: String) -> Result<(), ServerFnError> {
-    let email = email.trim().to_string();
-    let label = write_label(account_key, &email)?;
-    let request = FriendRequestByEmail { email, label, amk_epoch: crate::auth::account_key::held_amk_epoch(), send_mail, lang: Some(lang) };
+    let request = by_email(&crate::common::read_from_ls(), email, account_key, send_mail, lang);
+    crate::auth::account_key::note(&request);
+    let request = request?;
     let sent = once_more_unanswered(|| request_by_email(Json(request.clone())), crate::common::sleep(RESEND_WAIT_MS)).await;
     crate::auth::account_key::note(&sent);
+    recent::forget_all();
     sent
+}
+
+fn by_email(state: &LocalStorageState, email: &str, account_key: &[u8; 32], send_mail: bool, lang: String) -> Result<FriendRequestByEmail, ServerFnError> {
+    let email = email.trim().to_string();
+    let label = write_label(account_key, &email)?;
+    let (amk_epoch, amk_account) = crate::auth::account_key::amk_named_in(state, account_key)?;
+    Ok(FriendRequestByEmail { email, label, amk_epoch, amk_account, send_mail, lang: Some(lang) })
 }
 
 const RESEND_WAIT_MS: u32 = 1_000;
@@ -377,26 +736,34 @@ pub async fn add_from_project(
 ) -> Result<(), ServerFnError> {
     let label = write_label(account_key, participant_name)?;
     let claim_tag = crate::common::claim_tags::in_store(project_id, Some(user_id), crate::common::claim_tags::held_tag);
-    let sent = request_from_project(Json(FriendRequestFromProject { claim_tag, project_id, user_id: Some(user_id), label, amk_epoch: crate::auth::account_key::held_amk_epoch() })).await;
+    let (amk_epoch, amk_account) = crate::auth::account_key::amk_named_for(account_key)?;
+    let sent = request_from_project(Json(FriendRequestFromProject { claim_tag, project_id, user_id: Some(user_id), label, amk_epoch, amk_account })).await;
     crate::auth::account_key::note(&sent);
+    recent::forget_all();
     sent
 }
 
-pub async fn accept(id: Uuid) -> Result<(), ServerFnError> {
-    crate::common::request_once::send_same("accept_request", id, accept_request).await
+pub async fn accept(ls_ctx: Signal<LocalStorageState>, id: Uuid) -> Result<(), ServerFnError> {
+    name_exchange::vouch(ls_ctx, [id]);
+    let sent = crate::common::request_once::send_same("accept_request", id, accept_request).await;
+    recent::forget_all();
+    sent
 }
 
 pub async fn decline_or_withdraw(id: Uuid) -> Result<(), ServerFnError> {
-    crate::common::request_once::send_same("delete_request", id, delete_request).await
+    let sent = crate::common::request_once::send_same("delete_request", id, delete_request).await;
+    recent::forget_all();
+    sent
 }
 
 /// Drops the pin too, so the friend added again is pinned afresh: the way out once codes compared
 /// in person match.
 pub async fn remove(ls_ctx: Signal<LocalStorageState>, id: Uuid, account_id: Uuid) -> Result<(), ServerFnError> {
-    removal_done(remove_friend(id).await)?;
+    let sent = remove_friend(id).await;
+    recent::forget_all();
+    removal_done(sent)?;
     update_ls_if_changed(ls_ctx, |state| {
-        state.friend_keys.remove(&account_id);
-        state.friend_kem_keys.remove(&account_id);
+        forget_pins(state, account_id);
         if let Some((account, _)) = friend_pins::held_master(state) {
             friend_pins::forgotten(state, account, account_id);
         }
@@ -411,6 +778,28 @@ fn removal_done(sent: Result<(), ServerFnError>) -> Result<(), ServerFnError> {
         Err(ServerFnError::ServerError { code: 404, message, .. }) if message == shared::errors::FRIEND_REQUEST_NOT_FOUND => Ok(()),
         sent => sent,
     }
+}
+
+type InProjects = recent::Recent<(BatchProject, Vec<ProjectPeople>)>;
+
+thread_local! {
+    static IN_PROJECTS: std::cell::RefCell<Option<InProjects>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Who takes part in the projects `asked`, those this device holds with the account, read once within
+/// [`recent::REUSE_MS`] for the same projects under the same keys.
+pub async fn people_in_projects(asked: BatchProject, account: Uuid, reuse: bool) -> Result<Vec<ProjectPeople>, ServerFnError> {
+    if asked.ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let since = recent::since();
+    let kept = reuse.then(|| recent::reuse(&IN_PROJECTS, Some(account))).flatten().filter(|(a, _)| *a == asked);
+    if let Some((_, found)) = kept {
+        return Ok(found);
+    }
+    let found = friends_in_projects(Json(asked.clone())).await?;
+    recent::keep(&IN_PROJECTS, account, since, (asked, found.clone()));
+    Ok(found)
 }
 
 /// This account's private key, opened with the account key. `None` for an account with no keypair
@@ -553,6 +942,7 @@ fn invitation_for(sender: &Sender, project_id: Uuid, invitee: &Invitee, hybrid: 
 /// Returns those that were not sent - no private key on this device, no key on theirs, a refusal,
 /// or a request that failed as a whole.
 pub async fn invite_each(
+    ls_ctx: Signal<LocalStorageState>,
     project_id: Uuid,
     invitees: &[Invitee],
     sender: Option<Sender>,
@@ -561,6 +951,7 @@ pub async fn invite_each(
     let Some(sender) = sender else {
         return Unsent { failed: invitees.to_vec(), waiting: Vec::new() };
     };
+    name_exchange::vouch(ls_ctx, invitees.iter().map(|i| i.friend.id));
     let (mut boxed, mut unsent) = (Vec::new(), Unsent::default());
     for invitee in invitees {
         let hybrid = match box_for(&sender, project_id, &invitee.friend, project_key, invitee.participant) {
@@ -653,11 +1044,39 @@ pub fn open_invitation(inv: &ProjectInvitation, opener: &Opener, friends: &[Frie
     Some(Unsealed { key, from_email: sender.email.clone(), participant })
 }
 
+/// The invitations as served and the projects read for them, opened again at each reuse.
+#[derive(Clone)]
+struct Invited {
+    invitations: Vec<ProjectInvitation>,
+    batch: (Vec<Uuid>, Vec<Option<Vec<u8>>>),
+    projects: Vec<ProjectDto>,
+}
+
+thread_local! {
+    static INVITED: std::cell::RefCell<Option<recent::Recent<Invited>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The projects read for the same boxes opened the same way: a friend's key checked differently
+/// since opens other boxes, whose projects are read again.
+fn kept_projects(kept: Option<&Invited>, batch: &BatchProject) -> Option<Vec<ProjectDto>> {
+    kept.filter(|k| k.batch.0 == batch.ids && k.batch.1 == batch.tokens).map(|k| k.projects.clone())
+}
+
+/// `reuse`: the invitations read for `account` within [`recent::REUSE_MS`] stand, until an
+/// accept or a decline forgets them.
 pub async fn load_invitations(
     ls_ctx: Signal<LocalStorageState>,
+    account: Uuid,
     opener: Option<Opener>,
+    reuse: bool,
 ) -> Result<Vec<OpenedInvitation>, ServerFnError> {
-    let invitations = get_invitations().await?;
+    let since = recent::since();
+    let kept = reuse.then(|| recent::reuse(&INVITED, Some(account))).flatten();
+    let invitations = match &kept {
+        Some(k) => k.invitations.clone(),
+        None => get_invitations().await?,
+    };
+    let served = invitations.clone();
     let friends = match opener.is_some() && !invitations.is_empty() {
         true => get_pinned_friends(ls_ctx).await?.0.friends,
         false => Vec::new(),
@@ -674,17 +1093,28 @@ pub async fn load_invitations(
         .collect();
     let boxed: Vec<(ProjectInvitation, Option<[u8; 32]>)> = unsealed.iter().map(|(i, o)| (i.clone(), o.as_ref().map(|o| o.key))).collect();
     let batch = opened_batch(&boxed);
-    let projects = match batch.ids.is_empty() {
-        true => Vec::new(),
-        false => get_projects_by_ids(Json(batch)).await.unwrap_or_default(),
+    let projects = match kept_projects(kept.as_ref(), &batch) {
+        Some(projects) => projects,
+        None if batch.ids.is_empty() => Vec::new(),
+        None => match get_projects_by_ids(Json(batch.clone())).await {
+            Ok(projects) => projects,
+            Err(_) => return Ok(opened_all(unsealed, &[])),
+        },
     };
-    Ok(unsealed
+    if kept.is_none() {
+        recent::keep(&INVITED, account, since, Invited { invitations: served, batch: (batch.ids, batch.tokens), projects: projects.clone() });
+    }
+    Ok(opened_all(unsealed, &projects))
+}
+
+fn opened_all(unsealed: Vec<(ProjectInvitation, Option<Unsealed>)>, projects: &[ProjectDto]) -> Vec<OpenedInvitation> {
+    unsealed
         .into_iter()
         .map(|(invitation, opened)| {
             let participant = opened.as_ref().and_then(|o| o.participant);
-            OpenedInvitation { participant, ..opened_invitation(invitation, opened.map(|o| o.key), &projects) }
+            OpenedInvitation { participant, ..opened_invitation(invitation, opened.map(|o| o.key), projects) }
         })
-        .collect())
+        .collect()
 }
 
 /// The invited projects, each with the token of the key its box holds: that key is not in the store
@@ -736,7 +1166,9 @@ fn after_adoption(deleted: Result<(), ServerFnError>) -> Result<(), ServerFnErro
 }
 
 pub async fn decline_invitation(id: Uuid) -> Result<(), ServerFnError> {
-    crate::common::request_once::send_same("delete_invitation", id, delete_invitation).await
+    let sent = crate::common::request_once::send_same("delete_invitation", id, delete_invitation).await;
+    recent::forget_all();
+    sent
 }
 
 #[cfg(any(test, fuzzing))]
@@ -780,13 +1212,60 @@ pub(crate) fn open_hostile(raw: bool, data: &[u8]) -> Option<[u8; 32]> {
         created_at: shared::time::DateTime::default(),
         user_id: None,
     };
-    let friend = Friend { id: Uuid::nil(), account_id: HOSTILE_FROM, email: String::new(), public_key: Some(from_public), kem_public_key: None };
+    let friend = Friend { id: Uuid::nil(), account_id: HOSTILE_FROM, email: String::new(), public_key: Some(from_public), ..Default::default() };
     let opener = Opener { account_id: HOSTILE_TO, x25519: recipient, kem_seed: Some(seed) };
     open_invitation(&inv, &opener, &[friend]).map(|o| o.key)
 }
 
 #[cfg(test)]
+#[path = "friend_identity_tests.rs"]
+mod identity_tests;
+
+#[cfg(test)]
 mod tests {
+    #[test]
+    fn a_checked_list_is_reused_only_while_the_pins_are_as_its_write_left_them() {
+        use super::{friend_pins, settled_pins, still_checked, Checked};
+        let (account, friend) = (uuid::Uuid::new_v4(), uuid::Uuid::new_v4());
+        let mut state = crate::common::LocalStorageState {
+            account_key_owner: Some(account),
+            account_key: Some(crate::crypto::key_to_fragment(&crate::crypto::generate_key())),
+            ..Default::default()
+        };
+        state.friend_keys.insert(friend, "a".into());
+        let checked = Checked { view: shared::FriendsView::default(), changed: vec![friend], served: vec![], pins: settled_pins(&state, account).unwrap() };
+        let asked = std::cell::Cell::new(None);
+        let reused = still_checked(&state, |a| {
+            asked.set(Some(a));
+            Some(checked.clone())
+        });
+        assert_eq!(reused.map(|c| c.changed), Some(vec![friend]));
+        assert_eq!(asked.get(), Some(account), "kept for the account whose master key is held");
+        assert!(still_checked(&crate::common::LocalStorageState::default(), |_| Some(checked.clone())).is_none(), "no master key held");
+
+        let mut trusted = state.clone();
+        trusted.friend_keys.insert(friend, "b".into());
+        assert!(still_checked(&trusted, |_| Some(checked.clone())).is_none(), "a key trusted since");
+
+        let mut marked = state.clone();
+        marked.friend_pins.entry(account).or_default().seen.insert(friend, friend_pins::FriendPin { gen: 1, x25519: Some("h".into()), ..Default::default() });
+        assert!(friend_pins::mark_verified(&mut marked, account, friend, true, Some(&friend_pins::Compared::X25519("h".into()))));
+        assert!(still_checked(&marked, |_| Some(checked.clone())).is_none(), "a Verified mark set since");
+        assert!(settled_pins(&marked, account).is_none(), "a change the record still owes is never kept");
+    }
+
+    #[test]
+    fn invitations_reuse_the_projects_read_for_the_same_boxes_only() {
+        use super::{kept_projects, Invited};
+        let (project, other) = (uuid::Uuid::new_v4(), uuid::Uuid::new_v4());
+        let kept = Invited { invitations: vec![], batch: (vec![project], vec![Some(vec![1])]), projects: vec![] };
+        let batch = |ids: Vec<uuid::Uuid>, token: u8| shared::BatchProject { ids, tokens: vec![Some(vec![token])] };
+        assert!(kept_projects(Some(&kept), &batch(vec![project], 1)).is_some());
+        assert!(kept_projects(Some(&kept), &batch(vec![other], 1)).is_none(), "another box opened");
+        assert!(kept_projects(Some(&kept), &batch(vec![project], 2)).is_none(), "another key in the box");
+        assert!(kept_projects(None, &batch(vec![project], 1)).is_none());
+    }
+
     /// The key is held once the delete runs: a row the sender withdrew, or another of this account's
     /// devices accepted first, is an accept that landed, not "This invitation no longer exists".
     #[test]
@@ -821,7 +1300,7 @@ mod tests {
     use shared::OutgoingFriendRequest;
 
     fn friend(public_key: Option<Vec<u8>>) -> Friend {
-        Friend { id: Uuid::new_v4(), account_id: Uuid::new_v4(), email: "bob@x.io".into(), public_key, kem_public_key: None }
+        Friend { id: Uuid::new_v4(), account_id: Uuid::new_v4(), email: "bob@x.io".into(), public_key, ..Default::default() }
     }
 
     fn sends(answers: Vec<Result<(), ServerFnError>>) -> (Result<(), ServerFnError>, usize) {
@@ -919,8 +1398,7 @@ mod tests {
                 label: encrypt(&account_key, "carol@x.io").unwrap(),
                 created_at: DateTime::default(),
             }],
-            invite_mail: false,
-            pins: None,
+            ..Default::default()
         };
         assert_eq!(to_lists(&view, &[], Some(&account_key), None, true).outgoing[0].label, "carol@x.io");
         assert_eq!(to_lists(&view, &[], None, None, true).outgoing[0].label, "");
@@ -1192,7 +1670,7 @@ mod tests {
         let mut rotated = [Friend { public_key: Some(vec![2; 32]), ..alice.clone() }];
         assert_eq!(pin_keys(&mut pins, None, &mut rotated.clone()), vec![alice.account_id]);
 
-        trust_key(&mut pins, alice.account_id, &[2; 32], None);
+        trust_key(&mut pins, alice.account_id, &[2; 32], None, None);
         assert!(pin_keys(&mut pins, None, &mut rotated).is_empty());
         assert_eq!(rotated[0].public_key, Some(vec![2; 32]));
     }
@@ -1248,7 +1726,7 @@ mod tests {
 
         let rotated = Friend { public_key: Some(new.clone()), ..alice.clone() };
         assert_eq!(check_served(&mut phone, held, &mut FriendsView { friends: vec![rotated.clone()], ..Default::default() }), vec![alice.account_id]);
-        trust_key(&mut phone, alice.account_id, &new, None);
+        trust_key(&mut phone, alice.account_id, &new, None, None);
         let record = friend_pins::compose(&phone, account, &friend_pins::FriendPins::default());
         let stored = Some(friend_pins::seal(&master, account, &record).unwrap());
 
@@ -1259,7 +1737,7 @@ mod tests {
 
         let mut view = FriendsView { friends: vec![rotated.clone()], pins: stored.clone(), ..Default::default() };
         assert_eq!(check_served(&mut laptop, held, &mut view), vec![alice.account_id], "the new key is not taken on the record's word");
-        trust_key(&mut laptop, alice.account_id, &new, None);
+        trust_key(&mut laptop, alice.account_id, &new, None, None);
         let mut view = FriendsView { friends: vec![rotated], pins: stored, ..Default::default() };
         assert!(check_served(&mut laptop, held, &mut view).is_empty());
         assert_eq!(view.friends[0].public_key, Some(new));
@@ -1292,19 +1770,21 @@ mod tests {
         assert_eq!(phone.friend_keys[&alice.account_id], URL_SAFE_NO_PAD.encode(alice.public_key.as_ref().unwrap()), "nor is it pinned");
     }
 
-    /// A record the device cannot open is neither trusted nor written over: the device keeps to
-    /// its own pins, as before the record existed.
+    /// A record the device cannot open is not trusted: the device keeps to its own pins, as before
+    /// the record existed, and queues nothing from a list that may be another account's (backlog 0.1048).
     #[test]
-    fn a_record_that_does_not_open_is_neither_trusted_nor_written_over() {
+    fn a_record_that_does_not_open_is_not_trusted() {
         let (account, master) = (Uuid::new_v4(), generate_key());
         let alice = friend(Some(generate_keypair().0));
-        let foreign = friend_pins::seal(&generate_key(), account, &friend_pins::FriendPins::default()).unwrap();
+        let forged = friend_pins::FriendPin { gen: 9, x25519: Some(friend_pins::key_hash(&generate_keypair().0)), ..Default::default() };
+        let under_another = friend_pins::FriendPins { friends: [(alice.account_id, forged)].into(), ..Default::default() };
+        let foreign = friend_pins::seal(&generate_key(), account, &under_another).unwrap();
         let mut device = holding(account, &master);
         let mut view = FriendsView { friends: vec![alice.clone()], pins: Some(foreign), ..Default::default() };
 
         assert!(check_served(&mut device, Some((account, master)), &mut view).is_empty());
-        assert!(device.friend_pins.is_empty(), "nothing queued for a record it would overwrite");
-        assert!(device.friend_keys.contains_key(&alice.account_id));
+        assert!(device.friend_pins.is_empty(), "nothing taken or queued from it");
+        assert_eq!(device.friend_keys[&alice.account_id], URL_SAFE_NO_PAD.encode(alice.public_key.as_ref().unwrap()), "the served key pinned, not the forged one");
     }
 
     fn invitation(project_id: Uuid) -> ProjectInvitation {
@@ -1346,7 +1826,7 @@ mod tests {
             status: None,
             extra: Default::default(),
         };
-        ProjectDto {
+        ProjectDto { chain: None,
             id,
             payload: crate::crypto::encrypt_json(key, &payload).unwrap(),
             status: shared::ProjectStatus::Ongoing,
@@ -1420,7 +1900,7 @@ mod tests {
         let account_id = Uuid::new_v4();
         Member {
             opener: Opener { account_id, x25519, kem_seed: Some(seed) },
-            friend: Friend { id: Uuid::new_v4(), account_id, email: email.into(), public_key: Some(public), kem_public_key: Some(crate::hybrid::kem_public_key(&seed)) },
+            friend: Friend { id: Uuid::new_v4(), account_id, email: email.into(), public_key: Some(public), kem_public_key: Some(crate::hybrid::kem_public_key(&seed)), ..Default::default() },
         }
     }
 
@@ -1562,7 +2042,7 @@ mod tests {
         assert_eq!(served[0].kem_public_key, None);
         assert!(box_for(&sender_of(&alice), Uuid::new_v4(), &served[0], &generate_key(), None).is_err());
 
-        trust_key(&mut state, bob.friend.account_id, bob.friend.public_key.as_deref().unwrap(), Some(&substitute));
+        trust_key(&mut state, bob.friend.account_id, bob.friend.public_key.as_deref().unwrap(), Some(&substitute), None);
         let mut trusted = [Friend { kem_public_key: Some(substitute.clone()), ..bob.friend.clone() }];
         assert!(pin_keys(&mut state, None, &mut trusted).is_empty(), "pinned once the codes were compared");
     }
@@ -1599,7 +2079,10 @@ mod tests {
         refuse: bool,
         alternating: Vec<Option<EncryptedPair>>,
         puts: usize,
+        epochs: Vec<i32>,
         fetches: usize,
+        session: Option<Option<Uuid>>,
+        sessions_asked: usize,
     }
 
     impl PinStore for FakeStore {
@@ -1611,11 +2094,16 @@ mod tests {
             f(&mut self.device)
         }
 
-        async fn put(&mut self, pins: EncryptedPair, expected_iv: Option<String>) -> Result<(), ServerFnError> {
+        async fn put(&mut self, pins: EncryptedPair, expected_iv: Option<String>, amk_epoch: i32, amk_account: Option<Uuid>) -> Result<(), ServerFnError> {
             self.puts += 1;
+            self.epochs.push(amk_epoch);
             assert!(self.puts < 50, "a write loop with no bound");
             if self.offline {
                 return Err(ServerFnError::new("offline"));
+            }
+            let session = self.session.unwrap_or_else(|| friend_pins::held_master(&self.device).map(|(account, _)| account));
+            if amk_account.is_some_and(|named| Some(named) != session) {
+                return Err(ServerFnError::ServerError { message: shared::errors::ACCOUNT_KEY_CHANGED.into(), code: 409, details: None });
             }
             let stale = || Err(ServerFnError::ServerError { message: shared::errors::FRIEND_PINS_STALE.into(), code: 409, details: None });
             if self.refuse {
@@ -1637,6 +2125,11 @@ mod tests {
                 return Ok(self.alternating[self.fetches % self.alternating.len()].clone());
             }
             Ok(self.stored.clone())
+        }
+
+        async fn session(&mut self) -> Result<Option<Uuid>, ServerFnError> {
+            self.sessions_asked += 1;
+            Ok(self.session.unwrap_or_else(|| friend_pins::held_master(&self.device).map(|(account, _)| account)))
         }
     }
 
@@ -1671,10 +2164,128 @@ mod tests {
         assert_eq!(second.ct.len(), first.ct.len());
         assert_eq!(friend_pins::open(&master, account, Some(&first)), friend_pins::open(&master, account, Some(&second)));
 
-        assert!(friend_pins::mark_verified(&mut phone.device, account, alice.account_id, true));
+        assert!(friend_pins::mark_verified(&mut phone.device, account, alice.account_id, true, Some(&friend_pins::Compared::X25519(friend_pins::key_hash(alice.public_key.as_ref().unwrap())))));
         load_list(&mut phone, account, master, std::slice::from_ref(&alice));
         assert_eq!(phone.stored.as_ref().unwrap().ct.len(), first.ct.len(), "a Verified mark reseals to the same length");
         assert!(phone.device.friend_pins[&account].pending.is_empty());
+    }
+
+    /// Backlog 0.1032: a record sealed under a master key the store replaced while the list loaded
+    /// is not written; the next list writes it under the key held then.
+    #[test]
+    fn a_record_under_a_replaced_master_key_is_not_written() {
+        let (account, replaced, current) = (Uuid::new_v4(), generate_key(), generate_key());
+        let alice = friend(Some(generate_keypair().0));
+        let mut device = holding(account, &replaced);
+        device.remember_account_key(account, 2, crate::crypto::key_to_fragment(&current));
+        let mut phone = FakeStore { device, ..Default::default() };
+        load_list(&mut phone, account, replaced, std::slice::from_ref(&alice));
+        assert_eq!((phone.puts, phone.stored.is_none()), (0, true));
+
+        load_list(&mut phone, account, current, std::slice::from_ref(&alice));
+        assert_eq!(phone.epochs, vec![2]);
+        assert!(friend_pins::open(&current, account, phone.stored.as_ref()).is_some());
+    }
+
+    /// Backlog 0.1045: a tab whose cookie another tab moved to B, B's key not stored, is served B's
+    /// friends list with no record yet. Once it follows B it holds no key of A, so nothing goes to
+    /// B's slot sealed under A's key, which B's devices trust nothing from (0.1048).
+    #[test]
+    fn a_tab_whose_cookie_names_another_account_writes_no_record_under_the_first_key() {
+        let (a, a_key, b, b_key) = (Uuid::new_v4(), generate_key(), Uuid::new_v4(), generate_key());
+        let alice = friend(Some(generate_keypair().0));
+        let mut tab = FakeStore { device: holding(a, &a_key), ..Default::default() };
+        assert_eq!(crate::auth::account_key::follow(&mut tab.device, &Account { id: b, ..Default::default() }), None);
+        if let Some((account, master)) = friend_pins::held_master(&tab.device) {
+            load_list(&mut tab, account, master, std::slice::from_ref(&alice));
+        }
+        assert_eq!(tab.puts, 0, "nothing sent once it follows B");
+        assert!(tab.stored.is_none() || friend_pins::open(&b_key, b, tab.stored.as_ref()).is_some(), "B's slot holds a record B cannot open");
+    }
+
+    /// Backlog 0.1048 (a): a record sealed under A's key already in B's slot counts as absent. B's
+    /// devices take nothing from it, check served keys against the pins they opened before, and
+    /// reseal their own over it, so B's pins sync again.
+    #[test]
+    fn a_record_the_held_key_cannot_open_counts_as_absent_and_is_resealed_over() {
+        let (a, a_key, b, b_key) = (Uuid::new_v4(), generate_key(), Uuid::new_v4(), generate_key());
+        let (alice, carol) = (friend(Some(generate_keypair().0)), friend(Some(generate_keypair().0)));
+        let alice_hash = friend_pins::key_hash(alice.public_key.as_ref().unwrap());
+        let mut phone = FakeStore { device: holding(b, &b_key), ..Default::default() };
+        load_list(&mut phone, b, b_key, std::slice::from_ref(&alice));
+        let seen_before = phone.device.friend_pins[&b].seen.clone();
+
+        let forged = friend_pins::FriendPin { gen: 9, x25519: Some(friend_pins::key_hash(&generate_keypair().0)), ..Default::default() };
+        let under_a = friend_pins::FriendPins { friends: [(alice.account_id, forged)].into(), ..Default::default() };
+        let foreign = Some(friend_pins::seal(&a_key, a, &under_a).unwrap());
+        phone.stored = foreign.clone();
+        let puts = phone.puts;
+        assert!(load_list(&mut phone, b, b_key, &[alice.clone(), carol.clone()]).is_empty());
+        assert_eq!(phone.puts - puts, 1, "resealed over the record B cannot open");
+        let record = opened(&phone, b, &b_key);
+        assert_eq!(record.friends[&alice.account_id], seen_before[&alice.account_id], "B's own pin, not the one under A's key");
+        assert_eq!(seen_before[&alice.account_id].x25519, Some(alice_hash));
+        assert!(!record.friends.contains_key(&carol.account_id), "nothing queued from a list served with it");
+        load_list(&mut phone, b, b_key, &[alice.clone(), carol.clone()]);
+        assert!(opened(&phone, b, &b_key).friends[&carol.account_id].is_live(), "the next list syncs again");
+
+        let mut laptop = holding(b, &b_key);
+        laptop.friend_pins.insert(b, friend_pins::PinSync { seen: seen_before, ..Default::default() });
+        let substituted = Friend { public_key: Some(generate_keypair().0), ..alice.clone() };
+        let mut view = FriendsView { friends: vec![substituted], pins: foreign, ..Default::default() };
+        assert_eq!(check_served(&mut laptop, Some((b, b_key)), &mut view), vec![alice.account_id], "the pins this device opened before still hold");
+        assert_eq!(view.friends[0].public_key, None);
+        assert!(!laptop.friend_keys.contains_key(&alice.account_id), "the served key is not pinned on first sight");
+    }
+
+    /// Backlogs 0.1047, 0.1048: a record the held key cannot open, or none, is written only while the
+    /// session names the account that key is for, asked once per list. A tab another tab moved to B
+    /// leaves B's record, or B's empty slot, as it is.
+    #[test]
+    fn a_record_that_does_not_open_or_is_absent_is_not_written_for_another_session() {
+        let (a, a_key, b, b_key) = (Uuid::new_v4(), generate_key(), Uuid::new_v4(), generate_key());
+        let alice = friend(Some(generate_keypair().0));
+        let b_record = Some(friend_pins::seal(&b_key, b, &friend_pins::FriendPins::default()).unwrap());
+        for (stored, session) in [(b_record.clone(), Some(b)), (b_record, None), (None, Some(b))] {
+            let mut tab = FakeStore { device: holding(a, &a_key), stored: stored.clone(), session: Some(session), ..Default::default() };
+            load_list(&mut tab, a, a_key, std::slice::from_ref(&alice));
+            assert_eq!((tab.puts, &tab.stored, tab.sessions_asked), (0, &stored, 1), "B's slot kept, session {session:?}");
+        }
+
+        let junk = || Some(friend_pins::seal(&generate_key(), a, &friend_pins::FriendPins::default()).unwrap());
+        let mut phone = FakeStore { device: holding(a, &a_key), stored: junk(), refuse: true, alternating: vec![junk(), junk()], ..Default::default() };
+        load_list(&mut phone, a, a_key, std::slice::from_ref(&alice));
+        assert_eq!((phone.puts, phone.sessions_asked), (PIN_WRITE_TRIES, 1), "records that keep moving and never open: the session asked once");
+    }
+
+    /// Backlogs 0.1047, 0.1050: B's slot holds a record sealed under A's key, which A's key opens, so
+    /// no session is asked. The write names A, and the server, the session being B's, refuses it.
+    #[test]
+    fn a_record_written_for_another_session_is_refused_for_the_account_it_names() {
+        let (a, a_key, b) = (Uuid::new_v4(), generate_key(), Uuid::new_v4());
+        let alice = friend(Some(generate_keypair().0));
+        let under_a = Some(friend_pins::seal(&a_key, a, &friend_pins::FriendPins::default()).unwrap());
+        let mut tab = FakeStore { device: holding(a, &a_key), stored: under_a.clone(), session: Some(Some(b)), ..Default::default() };
+        load_list(&mut tab, a, a_key, std::slice::from_ref(&alice));
+        assert_eq!((tab.puts, tab.sessions_asked), (1, 0), "sent unasked, the record opening under A's key");
+        assert_eq!(tab.stored, under_a, "B's slot kept as it was");
+
+        let mut own = FakeStore { device: holding(a, &a_key), stored: under_a.clone(), session: Some(Some(a)), ..Default::default() };
+        load_list(&mut own, a, a_key, std::slice::from_ref(&alice));
+        assert_ne!(own.stored, under_a, "A's own session takes it");
+    }
+
+    /// Backlog 0.1047: a tab whose cookie another tab moved to B while the store still holds A's
+    /// key (that sign-in stored none, or the store takes no write) sends a friend request under A's
+    /// key at A's epoch, which B's may equal: nothing on the device stops it. It names A, so the
+    /// server refuses it for B's session.
+    #[test]
+    fn a_friend_request_under_a_key_names_the_account_it_is_held_for() {
+        let (a, a_key) = (Uuid::new_v4(), generate_key());
+        let request = by_email(&holding(a, &a_key), " carol@x.io ", &a_key, false, "en".into()).unwrap();
+        assert_eq!((request.email.as_str(), request.amk_epoch), ("carol@x.io", Some(0)), "the store holds A's key: it goes out");
+        assert_eq!(serde_json::to_value(&request).unwrap()["amkAccount"], serde_json::json!(a));
+        assert!(by_email(&holding(a, &generate_key()), "carol@x.io", &a_key, false, "en".into()).is_err(), "a key no longer held sends nothing");
     }
 
     /// Two devices load the list at once and the phone's "The code matches" lands first: the
@@ -1691,7 +2302,7 @@ mod tests {
         phone.stored = laptop.stored.clone();
 
         let new = generate_keypair().0;
-        trust_key(&mut phone.device, alice.account_id, &new, None);
+        trust_key(&mut phone.device, alice.account_id, &new, None, None);
         let rotated = Friend { public_key: Some(new.clone()), ..alice.clone() };
         load_list(&mut phone, account, master, std::slice::from_ref(&rotated));
         let puts = laptop.puts;
@@ -1705,9 +2316,10 @@ mod tests {
     }
 
     /// No write loop: offline, the rewrite is tried once and nothing is cleared; refused over the
-    /// record it read, it waits for the next list; a record that does not open is never written.
+    /// record it read, it waits for the next list; a record that does not open is written over once
+    /// (backlog 0.1048).
     #[test]
-    fn a_rewrite_that_fails_is_tried_once_and_a_record_that_does_not_open_is_left() {
+    fn a_rewrite_that_fails_is_tried_once_and_a_record_that_does_not_open_is_written_over() {
         let (account, master) = (Uuid::new_v4(), generate_key());
         let alice = friend(Some(generate_keypair().0));
         let mut phone = FakeStore { device: holding(account, &master), ..Default::default() };
@@ -1715,7 +2327,7 @@ mod tests {
         let stored = phone.stored.clone();
 
         phone.offline = true;
-        assert!(friend_pins::mark_verified(&mut phone.device, account, alice.account_id, true));
+        assert!(friend_pins::mark_verified(&mut phone.device, account, alice.account_id, true, Some(&friend_pins::Compared::X25519(friend_pins::key_hash(alice.public_key.as_ref().unwrap())))));
         load_list(&mut phone, account, master, std::slice::from_ref(&alice));
         assert_eq!((phone.puts, &phone.stored), (2, &stored));
         assert_eq!(phone.device.friend_pins[&account].pending.get(&alice.account_id), Some(&true), "still queued");
@@ -1727,7 +2339,8 @@ mod tests {
 
         let mut locked = FakeStore { device: holding(account, &master), stored: Some(EncryptedPair { ct: "AAAA".into(), iv: "AAAA".into() }), ..Default::default() };
         load_list(&mut locked, account, master, std::slice::from_ref(&alice));
-        assert_eq!(locked.puts, 0);
+        assert_eq!(locked.puts, 1);
+        assert!(friend_pins::open(&master, account, locked.stored.as_ref()).is_some());
     }
 
     /// Backlog 37.38: a replayed removal flags the friend for one friends list, whether or not the

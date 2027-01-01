@@ -1,2 +1,4 @@
-"NSCameraUsageDescription" = "For å lese en kvittering og fylle ut utgiften. Bildet analyseres på telefonen din, sendes aldri og lagres ikke.";
+"NSCameraUsageDescription" = "For å lese en kvittering eller en venns QR-kode. Bildet analyseres på telefonen din, sendes aldri og lagres ikke.";
 "NSPhotoLibraryUsageDescription" = "For å lese en kvittering du allerede har tatt bilde av. Bildet analyseres på telefonen din, sendes aldri og lagres ikke.";
+"Dépense perso" = "Personlig utgift";
+"Scanner un ticket" = "Skann en kvittering";

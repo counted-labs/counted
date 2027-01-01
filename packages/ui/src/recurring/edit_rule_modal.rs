@@ -62,6 +62,7 @@ pub fn EditRuleModal(
     let next = next_date(&rule.payload).unwrap_or(today);
     let rotation = rule.payload.next;
 
+    let past_names = use_hook(|| crate::expenses::helpers::name_suggestions::project_past_names(project_id, None));
     let expense_name = use_signal(|| t.name.clone());
     let date_str = use_signal(|| next.ymd());
     let total_amount = use_signal(|| t.amount);
@@ -145,6 +146,7 @@ pub fn EditRuleModal(
     rsx! {
         ExpenseForm {
             categories: categories_of(project_id),
+            past_names: past_names.clone(),
             manage_categories: Some(project_id),
             title: tid!("recurring-edit-title"),
             submit_label: tid!("save"),

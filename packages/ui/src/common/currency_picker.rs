@@ -186,6 +186,7 @@ mod tests {
         assert_eq!(found("hungarian"), ["HUF"]);
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn every_currency_has_a_message() {
         let ids = crate::i18n::locale_ids("en");

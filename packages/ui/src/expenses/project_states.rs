@@ -78,6 +78,45 @@ pub fn ExpensesSkeleton() -> Element {
     }
 }
 
+/// A group's first open: its members, totals, tabs and chips drawn from the same boxes the page
+/// uses, so the rows stay where they will be once the data lands.
+#[component]
+pub fn ProjectSkeleton() -> Element {
+    rsx! {
+        div { class: "flex items-center", aria_hidden: "true",
+            div { class: "flex-1" }
+            div { class: "skeleton h-10 w-28 rounded-full" }
+            div { class: "flex-1 flex justify-end pl-3",
+                div { class: "skeleton size-11 rounded-full" }
+            }
+        }
+        div { class: "stats bg-base-100 shadow-soft w-full flex-shrink-0", style: "grid-template-columns: 1fr 1fr;", aria_hidden: "true",
+            for _ in 0..2u8 {
+                div { class: "stat",
+                    div { class: "stat-title text-xs", span { class: "skeleton block h-4 w-16" } }
+                    div { class: "stat-value text-xl font-display", span { class: "skeleton block h-7 w-20" } }
+                    div { class: "stat-desc", span { class: "skeleton block h-4 w-8" } }
+                }
+            }
+        }
+        div { class: "tabs tabs-box bg-base-300 shadow-none grid", aria_hidden: "true",
+            span { class: "tab invisible" }
+        }
+        div { class: "flex flex-col gap-4", aria_hidden: "true",
+            div { class: "flex items-start gap-2 pb-1",
+                div { class: "skeleton size-8 shrink-0" }
+                for width in ["w-16", "w-28", "w-24"] {
+                    div { class: "skeleton h-8 {width} rounded-full shrink-0" }
+                }
+            }
+            div { class: "flex flex-col",
+                h2 { class: "list-header", span { class: "skeleton block h-4 w-24" } }
+                ExpenseRowsSkeleton {}
+            }
+        }
+    }
+}
+
 #[component]
 pub fn ExpenseRowsSkeleton() -> Element {
     rsx! {

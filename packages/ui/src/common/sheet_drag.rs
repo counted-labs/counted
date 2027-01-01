@@ -47,7 +47,8 @@ pub fn use_sheet_drag() {}
 /// `.modal`, `--sheet-drag` on the box and `--sheet-scrim` on the `.modal`. `main.css` draws them.
 ///
 /// **Slide-out.** Every close (✕, backdrop, Android back, Done, a write that closes the form)
-/// unmounts the sheet in Rust at once, so the removed `.modal-bottom` is caught in the shared
+/// unmounts the sheet in Rust at once, so the removed `.modal-bottom` (or HTML confirm, which fades
+/// for `motion-quick`) is caught in the shared
 /// observer's `removedNodes` and put back on `body` for the length of `sheet-out`, the way
 /// `page_transition.rs` keeps an outgoing page. The node itself, not a clone, so typed values stay
 /// on screen; stripped of every `data-dioxus-id` (Dioxus recycles freed ids) and every `id` (no
@@ -68,6 +69,8 @@ const SHEET_DRAG_JS: &str = r#"
   var RUBBER = 0.55;
   var MEDIUM = 0.5;
   var MIN_DETENT = 48;
+  var SPEED_WINDOW_MS = 80;
+  var releaseSpeed = 0;
   var narrow = window.matchMedia('(max-width: 639.98px)');
   var g = null;
 
@@ -121,9 +124,25 @@ const SHEET_DRAG_JS: &str = r#"
     box.style.removeProperty('--sheet-drag');
     delete modal.dataset.sheetDrag;
     modal.style.removeProperty('--sheet-scrim');
+    box.style.removeProperty('--sheet-settle');
+    modal.style.removeProperty('--sheet-settle');
+  }
+
+  // A throw toward the rest settles at the finger's speed, never slower than a release with no
+  // speed toward it, which takes the token's 300ms; 200ms at the fastest.
+  function settleMs(box, to) {
+    var v = releaseSpeed;
+    releaseSpeed = 0;
+    var d = to - (parseFloat(box.style.getPropertyValue('--sheet-drag')) || 0);
+    var toward = d > 0 ? v : -v;
+    if (!(toward > 0)) return 300;
+    return Math.round(Math.min(300, Math.max(200, 2.25 * Math.abs(d) / toward)));
   }
 
   function settle(box, modal, to, done) {
+    var ms = settleMs(box, to);
+    box.style.setProperty('--sheet-settle', ms + 'ms');
+    modal.style.setProperty('--sheet-settle', ms + 'ms');
     box.dataset.sheetDrag = 'settling';
     modal.dataset.sheetDrag = 'settling';
     box.style.setProperty('--sheet-drag', to + 'px');
@@ -136,7 +155,7 @@ const SHEET_DRAG_JS: &str = r#"
       done();
     }
     box.addEventListener('transitionend', finish);
-    setTimeout(finish, 350);
+    setTimeout(finish, ms + 50);
   }
 
   // Settles on a stop; at the medium one the box then takes its medium height in the same frame
@@ -210,7 +229,7 @@ const SHEET_DRAG_JS: &str = r#"
       if (!box || box.closest('.modal') !== modal || box.dataset.sheetDrag === 'settling') return;
       var t = e.touches[0];
       g = { modal: modal, box: box, target: e.target, x: t.clientX, y: t.clientY,
-            lastY: t.clientY, lastT: e.timeStamp, v: 0, raw: 0, base: 0, mid: null, dragging: false,
+            lastY: t.clientY, lastT: e.timeStamp, track: [], v: 0, raw: 0, base: 0, mid: null, dragging: false,
             locked: modal.hasAttribute('data-sheet-locked') || modal.hasAttribute('data-sheet-dirty'),
             guarded: !modal.hasAttribute('data-sheet-locked') && modal.hasAttribute('data-sheet-dirty') };
     }, { capture: true, passive: true });
@@ -244,7 +263,10 @@ const SHEET_DRAG_JS: &str = r#"
       else if (g.locked && raw > g.base) off = g.base + band(raw - g.base, h);
       else off = raw;
       g.raw = raw;
-      g.v = (t.clientY - g.lastY) / Math.max(1, e.timeStamp - g.lastT);
+      g.track.push({ y: t.clientY, t: e.timeStamp });
+      while (g.track.length > 2 && e.timeStamp - g.track[0].t > SPEED_WINDOW_MS) g.track.shift();
+      var first = g.track[0];
+      g.v = (t.clientY - first.y) / Math.max(1, e.timeStamp - first.t);
       g.lastY = t.clientY;
       g.lastT = e.timeStamp;
       g.box.style.setProperty('--sheet-drag', off + 'px');
@@ -258,6 +280,7 @@ const SHEET_DRAG_JS: &str = r#"
       g = null;
       if (!s.dragging) return;
       var h = s.box.offsetHeight, recent = e.timeStamp - s.lastT < 100;
+      releaseSpeed = recent ? s.v : 0;
       var to;
       if (e.type !== 'touchend') to = s.base;
       else if (s.v < -FLING && recent) to = 0;
@@ -278,11 +301,37 @@ const SHEET_DRAG_JS: &str = r#"
     initDetent(modal);
   }
 
+  // Content swapped inside an open sheet (a step of a choice, a section shown) moves its top edge:
+  // it glides there instead of jumping. Not while a finger, the slide-in, a detent or the keyboard
+  // changes the height: those carry their own motion.
+  function follow(modal) {
+    var box = modal.querySelector(':scope > .modal-box');
+    if (!box || typeof ResizeObserver === 'undefined') return;
+    var last = { h: box.offsetHeight, pad: box.style.paddingBottom, detent: box.getAttribute('data-sheet-detent') };
+    new ResizeObserver(function () {
+      var now = { h: box.offsetHeight, pad: box.style.paddingBottom, detent: box.getAttribute('data-sheet-detent') };
+      var moved = now.h - last.h;
+      var own = now.pad === last.pad && now.detent === last.detent;
+      last = now;
+      if (!moved || !own || reduce.matches || !narrow.matches || !modal.classList.contains('modal-open')) return;
+      if (box.hasAttribute('data-sheet-drag') || (window._countedKeyboard && window._countedKeyboard.up())) return;
+      if (box.getAnimations().some(function (a) { return a.animationName === 'sheet-in'; })) return;
+      var ease = getComputedStyle(document.documentElement).getPropertyValue('--ease-standard').trim() || 'ease';
+      var ms = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--motion-move')) || 250;
+      box.animate([{ translate: '0 ' + moved + 'px' }, { translate: '0 0' }], { duration: ms, easing: ease });
+    }).observe(box);
+  }
+
   function scan() {
     document.querySelectorAll('.modal-bottom').forEach(function (m) {
       if (m._countedSheetDrag) return;
       m._countedSheetDrag = true;
+      var others = Array.from(document.querySelectorAll('.modal.modal-open, .modal.sheet-closing'));
+      if (m.classList.contains('modal-open') && others.some(function (o) { return o !== m; })) {
+        m.setAttribute('data-scrim-held', '');
+      }
       attach(m);
+      follow(m);
       if (window._countedKeyboard) window._countedKeyboard.restyle();
     });
   }
@@ -320,14 +369,15 @@ const SHEET_DRAG_JS: &str = r#"
   }
 
   function closed(records) {
-    if (!reduce.matches && narrow.matches) {
+    if (!reduce.matches) {
       for (var i = 0; i < records.length; i++) {
         var host = records[i].target;
         if (!(host instanceof Element) || !host.isConnected || host.closest('.page-exiting')) continue;
         var removed = records[i].removedNodes;
         for (var j = 0; j < removed.length; j++) {
           var old = removed[j];
-          if (!(old instanceof Element) || !old.classList.contains('modal-bottom')) continue;
+          if (!(old instanceof Element)) continue;
+          if (!(old.classList.contains('modal-bottom') && narrow.matches) && !old.classList.contains('confirm-dialog')) continue;
           if (!old.classList.contains('modal-open') || old.hasAttribute('data-sheet-gone')) continue;
           slideOut(old);
         }

@@ -25,7 +25,7 @@ pub(crate) fn make_user(key: &[u8; 32], id: i32, name: &str) -> User {
 }
 
 pub(crate) fn make_project(key: &[u8; 32], id: Uuid, name: &str, currency: &str) -> ProjectDto {
-    ProjectDto {
+    ProjectDto { chain: None,
         id,
         payload: encrypt_json(
             key,
@@ -57,7 +57,7 @@ pub(crate) fn make_expense(
     expense_type: ExpenseType,
     date: &str,
 ) -> Expense {
-    Expense {
+    Expense { chain: None,
         id,
         author_id: Some(1),
         project_id: Uuid::nil(),
@@ -94,7 +94,7 @@ pub(crate) fn make_expense_with_category(
     name: &str,
     category: &str,
 ) -> Expense {
-    Expense {
+    Expense { chain: None,
         id,
         author_id: Some(1),
         project_id: Uuid::nil(),

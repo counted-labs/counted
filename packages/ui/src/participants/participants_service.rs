@@ -24,7 +24,7 @@ pub enum NameError {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Pick {
-    Friend(Friend),
+    Friend(Box<Friend>),
     Guest(String),
 }
 
@@ -125,7 +125,7 @@ pub fn apply_pick(drafts: &mut Vec<DraftParticipant>, pick: Pick, taken: &[Strin
                 return Ok(());
             }
             let name = unique_friend_name(&friend.email, taken);
-            drafts.push(DraftParticipant { name, friend: Some(friend) });
+            drafts.push(DraftParticipant { name, friend: Some(*friend) });
         }
     }
     Ok(())
@@ -169,7 +169,7 @@ pub fn picks(query: &str, suggestions: &[Suggestion]) -> Vec<Pick> {
     suggestions
         .iter()
         .filter(|s| s.ready)
-        .map(|s| Pick::Friend(s.friend.clone()))
+        .map(|s| Pick::Friend(Box::new(s.friend.clone())))
         .chain((!query.trim().is_empty()).then(|| Pick::Guest(query.trim().to_string())))
         .collect()
 }
@@ -197,7 +197,7 @@ mod tests {
             account_id: Uuid::new_v4(),
             email: email.into(),
             public_key: ready.then(|| vec![1; 32]),
-            kem_public_key: None,
+            ..Default::default()
         }
     }
 
@@ -230,11 +230,11 @@ mod tests {
         assert_eq!(apply_pick(&mut drafts, Pick::Guest("tom".into()), &taken), Err(NameError::Taken("tom".into())));
         assert!(drafts.is_empty());
 
-        apply_pick(&mut drafts, Pick::Friend(friend("tom.bernard@x.io", true)), &taken).unwrap();
+        apply_pick(&mut drafts, Pick::Friend(Box::new(friend("tom.bernard@x.io", true))), &taken).unwrap();
         assert_eq!(drafts[0].name, "Tom.bernard");
 
         let taken = names(&["Tom", "Tom.bernard"]);
-        apply_pick(&mut drafts, Pick::Friend(friend("tom.bernard@y.io", true)), &taken).unwrap();
+        apply_pick(&mut drafts, Pick::Friend(Box::new(friend("tom.bernard@y.io", true))), &taken).unwrap();
         assert_eq!(drafts[1].name, "Tom 2");
     }
 
@@ -242,8 +242,8 @@ mod tests {
     fn the_same_friend_is_added_once() {
         let f = friend("marie@x.io", true);
         let mut drafts = vec![];
-        apply_pick(&mut drafts, Pick::Friend(f.clone()), &[]).unwrap();
-        apply_pick(&mut drafts, Pick::Friend(f), &names(&["Marie"])).unwrap();
+        apply_pick(&mut drafts, Pick::Friend(Box::new(f.clone())), &[]).unwrap();
+        apply_pick(&mut drafts, Pick::Friend(Box::new(f)), &names(&["Marie"])).unwrap();
         assert_eq!(drafts.len(), 1);
         assert_eq!(invite_count(&drafts), 1);
     }

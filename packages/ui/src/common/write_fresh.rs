@@ -199,9 +199,10 @@ pub enum Park {
     /// A remove whose row changed since the user deleted it: delete anyway ([`adopt`]) or keep.
     ChangedSinceRemoved(Seen),
     /// An entry with a row and no `base` (a 3.4.0 entry parked by 3.4.1), or a write with no
-    /// `base_rev` whose `base` or row is of the old format and not as its user saw it: the whole row
-    /// against `mine`. `mine` is `None` for a remove, which is also parked so over an old-format
-    /// row holding the payload of `base` but not as seen, when the entry or the read has no `rev`.
+    /// `base_rev`, or served at it, whose `base` or row is of the old format and not as its user saw
+    /// it: the whole row against `mine`. `mine` is `None` for a remove, which is also parked so over
+    /// an old-format row holding the payload of `base` but not as seen, unless both `rev`s are
+    /// known and differ.
     NoBase { seen: Seen, mine: Option<Payload> },
 }
 
@@ -562,8 +563,9 @@ fn merged(entry: &Entry, kind: Kind, base: &Payload, seen: Seen, mine: &Payload,
 
 /// A legacy row's money is in its `payments` rows, which no comparison of payloads sees. So the
 /// intent is sent whole, unmerged, only onto the row exactly as its user saw it ([`as_seen`]). An
-/// intent that is legacy too would make the server drop those rows. A row not as seen is refused at
-/// a `base_rev`, and with none waits for its user as an entry with no `base` does.
+/// intent that is legacy too would make the server drop those rows. A row not as seen is refused
+/// to an entry with a `base_rev` when served at another `rev` or with none, and otherwise waits for
+/// its user as an entry with no `base` does.
 fn onto_legacy(entry: &Entry, kind: Kind, base: &Payload, seen: Seen, mine: &Payload, check: &impl Fn(&Payload) -> Vec<Group>) -> Step {
     if legacy(mine) {
         return Step::Done(Outcome::Refused(Refusal::Legacy));
@@ -579,28 +581,26 @@ fn onto_legacy(entry: &Entry, kind: Kind, base: &Payload, seen: Seen, mine: &Pay
     Step::Write { seen, payload: mine.clone(), changed }
 }
 
-/// The row exactly as its user saw it: the same payload, and either the pair the entry holds as
-/// `base`, byte for byte, or the `rev` it names. The server changes an expense's `payments` only
-/// with a write of its payload, which every client seals anew under a random iv, and which moves
-/// `rev`; a key change reseals the payload, which only makes the pair differ.
+/// The row exactly as its user saw it: the same payload under the pair the entry holds as `base`,
+/// byte for byte. The server changes an expense's `payments` only with a write of its payload,
+/// which every client seals anew under a random iv. A `rev` proves nothing: a restore can serve the
+/// row at the `base_rev` with other `payments`, and a key change reseals it at that `rev`.
 fn as_seen(entry: &Entry, base: &Payload, seen: &Seen) -> bool {
-    let same_pair = entry.base.as_ref() == Some(&seen.pair);
-    let same_rev = matches!((entry.base_rev, seen.rev), (Some(a), Some(b)) if a == b);
-    differing_keys(base, &seen.payload).is_empty() && (same_pair || same_rev)
+    differing_keys(base, &seen.payload).is_empty() && entry.base.as_ref() == Some(&seen.pair)
 }
 
 fn not_as_seen(entry: &Entry, seen: Seen, mine: Option<&Payload>) -> Outcome {
     match entry.base_rev {
-        Some(_) => Outcome::Refused(Refusal::Legacy),
-        None => Outcome::Parked(Park::NoBase { seen, mine: mine.cloned() }),
+        Some(rev) if seen.rev != Some(rev) => Outcome::Refused(Refusal::Legacy),
+        _ => Outcome::Parked(Park::NoBase { seen, mine: mine.cloned() }),
     }
 }
 
 /// Rule 5: deleted only as the user saw it. An `eid` or `slot` present on both sides with two
 /// values names another entity, refused; one added or dropped since is a change like any other. A
 /// legacy row with the payload of `base` but not as seen ([`as_seen`]) is never refused for a
-/// remove: with both revisions known they differ, so a write landed since and it is asked as
-/// changed; with one unknown it is confirmed like an entry with no `base`.
+/// remove: with both revisions known and different, a write landed since and it is asked as
+/// changed; otherwise no write is known and it is confirmed like an entry with no `base`.
 fn removed(entry: &Entry, base: &Payload, seen: Seen) -> Step {
     let differing = differing_keys(base, &seen.payload);
     let other_entity = [EID, SLOT].into_iter().any(|k| differing.contains(k) && base.contains_key(k) && seen.payload.contains_key(k));
@@ -612,7 +612,7 @@ fn removed(entry: &Entry, base: &Payload, seen: Seen) -> Step {
     }
     if legacy(&seen.payload) && !as_seen(entry, base, &seen) {
         return Step::Done(Outcome::Parked(match (entry.base_rev, seen.rev) {
-            (Some(_), Some(_)) => Park::ChangedSinceRemoved(seen),
+            (Some(a), Some(b)) if a != b => Park::ChangedSinceRemoved(seen),
             _ => Park::NoBase { seen, mine: None },
         }));
     }

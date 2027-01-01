@@ -9,6 +9,8 @@ pub enum Haptic {
     /// `<select>` or date picker, which tick on their own, and never on the dock (UITabBar and
     /// Material's navigation bar are silent).
     Selection,
+    /// A switch turned on (`true`) or off.
+    Toggle(bool),
     /// A tap on a trigger: a menu or sheet opening, the FAB. Silent on Android, where Material
     /// controls do not buzz on a plain tap.
     Light,
@@ -19,6 +21,7 @@ pub enum Haptic {
     /// An outcome. Never after an action the user confirmed themselves, a delete included: that
     /// is neither a success nor a warning (D5 in docs/plans/motion.md).
     Success,
+    Warning,
     Error,
 }
 
@@ -46,6 +49,17 @@ pub fn haptic(kind: Haptic) {
     }
 }
 
+/// Plays Error each time a form shows a refused submit inline. A toast plays its own, so this is
+/// only for an error that stays in the sheet.
+pub fn use_error_haptic(error: dioxus::prelude::Signal<Option<String>>) {
+    use dioxus::prelude::ReadableExt;
+    dioxus::prelude::use_effect(move || {
+        if error.read().is_some() {
+            haptic(Haptic::Error);
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -56,5 +70,36 @@ mod tests {
     fn haptic_without_a_player_is_a_noop() {
         haptic(Haptic::Light);
         haptic(Haptic::Error);
+    }
+
+    use dioxus::prelude::*;
+    use std::cell::{Cell, RefCell};
+
+    thread_local! {
+        static PLAYED: RefCell<Vec<Haptic>> = const { RefCell::new(Vec::new()) };
+        static FORM_ERROR: Cell<Option<Signal<Option<String>>>> = const { Cell::new(None) };
+    }
+
+    #[component]
+    fn Form() -> Element {
+        let error = use_signal(|| None);
+        use_error_haptic(error);
+        FORM_ERROR.with(|e| e.set(Some(error)));
+        rsx! { "{error:?}" }
+    }
+
+    #[test]
+    fn a_form_plays_error_once_per_refused_submit_and_nothing_when_it_clears() {
+        set_haptics_player(Arc::new(|kind| PLAYED.with(|p| p.borrow_mut().push(kind))));
+        let mut dom = VirtualDom::new(Form);
+        dom.rebuild_in_place();
+        for step in [Some("a"), None, Some("b"), Some("b")] {
+            dom.in_runtime(|| FORM_ERROR.with(|e| e.get().unwrap()).set(step.map(String::from)));
+            dom.render_immediate_to_vec();
+            let mut work = std::pin::pin!(dom.wait_for_work());
+            let _ = std::future::Future::poll(work.as_mut(), &mut std::task::Context::from_waker(std::task::Waker::noop()));
+        }
+        let errors = PLAYED.with(|p| p.borrow().iter().filter(|k| **k == Haptic::Error).count());
+        assert_eq!(errors, 3);
     }
 }

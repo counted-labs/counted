@@ -203,20 +203,79 @@ pub fn init_entries_from_payments(
         .collect()
 }
 
-/// Accepts the decimal comma (FR mobile keyboards) and a chain of `/`, `*`, `+` and `-` without
-/// parentheses, `*` and `/` binding tighter.
-/// `None` means empty or mid-typing - callers must then touch nothing, or Dioxus rewrites `value`
-/// and clobbers the keystroke in progress.
+/// Accepts the decimal comma (FR mobile keyboards), thousands separators, the digits of other
+/// scripts, and a chain of `/`, `*`, `+` and `-` without parentheses, `*` and `/` binding tighter.
+/// `None` means empty, mid-typing or unreadable - callers must then touch nothing, or Dioxus
+/// rewrites `value` and clobbers the keystroke in progress.
 pub fn parse_amount(raw: &str) -> Option<f64> {
-    let s = raw.trim().replace(',', ".");
-    if s.is_empty() {
+    let s = in_ascii(raw);
+    if s.trim().is_empty() {
         return None;
     }
     parse_plain(&s).or_else(|| evaluate_expression(&s)).filter(|v| shared::is_valid_amount(*v))
 }
 
+/// An exchange rate: a lone separator is always the decimal one, and nothing groups thousands.
+pub fn parse_rate(raw: &str) -> Option<f64> {
+    in_ascii(raw).trim().replace(',', ".").parse::<f64>().ok().filter(|v| shared::is_valid_rate(*v))
+}
+
+const ZEROS: [u32; 7] = [0x0660, 0x06F0, 0x0966, 0x09E6, 0x0A66, 0x0E50, 0xFF10];
+
+fn in_ascii(raw: &str) -> String {
+    raw.chars()
+        .map(|c| match c {
+            '\u{2212}' => '-',
+            '٫' => '.',
+            '٬' | '\u{2019}' => '\'',
+            c if c.is_whitespace() => ' ',
+            c => ZEROS
+                .iter()
+                .find_map(|zero| (c as u32).checked_sub(*zero).filter(|d| *d < 10))
+                .and_then(|d| char::from_digit(d, 10))
+                .unwrap_or(c),
+        })
+        .collect()
+}
+
+/// One number. With both `.` and `,` the last one is the decimal; one that repeats groups
+/// thousands, as do a space and an apostrophe; one alone is the decimal. A grouping that does not
+/// hold (`12 50`) makes the number unreadable, never 1250.
 fn parse_plain(s: &str) -> Option<f64> {
-    s.trim().parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.0)
+    let s = s.trim();
+    let decimal = match (s.rfind('.'), s.rfind(',')) {
+        (Some(dot), Some(comma)) => Some(dot.max(comma)),
+        (Some(at), None) | (None, Some(at)) => (s.matches(['.', ',']).count() == 1).then_some(at),
+        (None, None) => None,
+    };
+    let (whole, fraction) = match decimal {
+        Some(at) => (&s[..at], &s[at + 1..]),
+        None => (s, ""),
+    };
+    if whole.is_empty() && fraction.is_empty() || !fraction.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let digits = ungrouped(whole)?;
+    format!("{digits}.{fraction}").parse::<f64>().ok().filter(|v| v.is_finite())
+}
+
+/// The digits of a whole part, its groups checked: by three, or by two before a last three (India).
+fn ungrouped(whole: &str) -> Option<String> {
+    let separator = whole.chars().find(|c| !c.is_ascii_digit());
+    let Some(separator) = separator else {
+        return Some(if whole.is_empty() { "0".into() } else { whole.into() });
+    };
+    if !matches!(separator, ' ' | '\'' | '.' | ',') {
+        return None;
+    }
+    let groups: Vec<&str> = whole.split(separator).collect();
+    let (first, rest) = groups.split_first()?;
+    let (last, middle) = rest.split_last()?;
+    let grouped = last.len() == 3
+        && (middle.iter().all(|g| g.len() == 3) && (1..=3).contains(&first.len())
+            || middle.iter().all(|g| g.len() == 2) && (1..=2).contains(&first.len()));
+    let digits = groups.concat();
+    (grouped && digits.bytes().all(|b| b.is_ascii_digit())).then_some(digits)
 }
 
 const OPERATORS: [char; 4] = ['/', '*', '+', '-'];
@@ -248,15 +307,24 @@ fn evaluate_expression(s: &str) -> Option<f64> {
 }
 
 pub fn is_expression(s: &str) -> bool {
-    s.contains(OPERATORS)
+    in_ascii(s).contains(OPERATORS)
+}
+
+/// A finished draft no amount can be read from: it stays in the field and stops the save. Empty,
+/// or ending on an operator, is only unfinished and settles to the value left behind.
+pub fn is_unclear(draft: &str) -> bool {
+    let s = in_ascii(draft);
+    let s = s.trim();
+    !s.is_empty() && !s.ends_with(OPERATORS) && parse_amount(s).is_none()
 }
 
 /// The field text after tapping an operator key: appended after a number, swapped for a trailing
 /// operator, refused when there is nothing to operate on.
 pub fn with_operator(shown: &str, op: char) -> Option<String> {
+    let shown = in_ascii(shown);
     let base = shown.trim_end_matches(OPERATORS);
     let last_operand = base.rsplit(OPERATORS).next().unwrap_or_default();
-    parse_plain(&last_operand.replace(',', ".")).map(|_| format!("{base}{op}"))
+    parse_plain(last_operand).map(|_| format!("{base}{op}"))
 }
 
 /// What an amount field displays: the keystrokes as typed while they still mean `value`, the
@@ -272,9 +340,10 @@ pub fn amount_field_text(draft: Option<&str>, value: f64, comma: bool) -> String
 }
 
 /// Blur swaps the text for the number unless it is a plain one: an expression settles to its
-/// result, and a draft that does not parse ("", "-") shows the value it left behind.
+/// result, and an unfinished draft ("", "-") shows the value it left behind. An unclear one stays:
+/// the value behind it is not what was typed.
 pub fn keeps_draft_on_blur(draft: &str) -> bool {
-    !is_expression(draft) && parse_amount(draft).is_some()
+    is_unclear(draft) || !is_expression(draft) && parse_amount(draft).is_some()
 }
 
 /// The rate the form is actually converting at: what the user typed, else the InforEuro one.
@@ -285,7 +354,7 @@ pub fn keeps_draft_on_blur(draft: &str) -> bool {
 pub fn effective_rate(typed: &str, auto_rate: Option<f64>) -> Option<f64> {
     match typed.trim() {
         "" => auto_rate.filter(|r| shared::is_valid_rate(*r)),
-        raw => parse_amount(raw).filter(|r| shared::is_valid_rate(*r)),
+        raw => parse_rate(raw),
     }
 }
 
@@ -918,6 +987,51 @@ mod tests {
         assert!(!keeps_draft_on_blur(""));
         assert!(!keeps_draft_on_blur("-"));
         assert!(!keeps_draft_on_blur("250/3"));
+        assert!(!keeps_draft_on_blur("250/"));
+        assert!(keeps_draft_on_blur("12 50"));
+        assert!(keeps_draft_on_blur("2-5"));
+    }
+
+    #[test]
+    fn parse_amount_reads_thousands_separators() {
+        for (typed, amount) in [
+            ("1 200", 1200.0), ("1\u{a0}200,50", 1200.5), ("1\u{202f}234\u{202f}567", 1_234_567.0), ("1'200", 1200.0),
+            ("1\u{2019}200.50", 1200.5), ("1.234,56", 1234.56), ("1,200.50", 1200.5), ("1.234.567", 1_234_567.0),
+            ("1,234,567.89", 1_234_567.89), ("12,34,567", 1_234_567.0), ("1 200+50", 1250.0), ("1,5+2.5", 4.0),
+            ("12.", 12.0), (".5", 0.5), ("1 200,", 1200.0),
+        ] {
+            assert_eq!(parse_amount(typed), Some(amount), "{typed}");
+            assert!(!is_unclear(typed), "{typed}");
+        }
+    }
+
+    #[test]
+    fn parse_amount_reads_other_digits() {
+        assert_eq!(parse_amount("٥٠"), Some(50.0));
+        assert_eq!(parse_amount("۱۲٫۵"), Some(12.5));
+        assert_eq!(parse_amount("١٬٢٠٠٫٥٠"), Some(1200.5));
+        assert_eq!(parse_amount("१२"), Some(12.0));
+        assert_eq!(parse_amount("10\u{2212}4"), Some(6.0));
+        assert_eq!(with_operator("٥٠", '+'), Some("50+".into()));
+    }
+
+    #[test]
+    fn an_unreadable_amount_is_unclear_and_never_guessed() {
+        for typed in ["12 50", "1 2", "1.23.4", "1,2,3", "1 234,567.00", "1 200 5", "1.234 567", "abc", "1e5", "12 50+3", "250/0", "2-5", "."] {
+            assert_eq!(parse_amount(typed), None, "{typed}");
+            assert!(is_unclear(typed), "{typed}");
+        }
+        for typed in ["", "  ", "-", "250/", "1+2+"] {
+            assert!(!is_unclear(typed), "{typed:?} is unfinished");
+        }
+    }
+
+    #[test]
+    fn a_rate_keeps_its_lone_separator_as_the_decimal() {
+        assert_eq!(parse_rate("1.085"), Some(1.085));
+        assert_eq!(parse_rate("1,085"), Some(1.085));
+        assert_eq!(parse_rate("1.234,5"), None);
+        assert_eq!(parse_rate("0"), None);
     }
 
     #[test]

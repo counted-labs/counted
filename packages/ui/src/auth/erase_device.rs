@@ -148,6 +148,8 @@ pub fn erase_device_stores() {
     erase_queue();
     remove_quarantined_ls();
     crate::badges::clear_store();
+    crate::widgets::clear();
+    crate::evening_reminder::clear();
     clear_fx();
     crate::v2_owed::OwedSet::erase();
     crate::common::request_once::forget_all();
@@ -157,6 +159,7 @@ pub fn erase_device_stores() {
         crate::common::store_theme(theme);
     }
     forget_decrypted();
+    crate::manifest_rows::forget();
 }
 
 #[cfg(test)]
@@ -294,27 +297,36 @@ mod tests {
             show_archived: true,
             personal_after_sign_in: true,
             push_asked: true,
+            dock_notice_seen: Some(true),
             cached_projects_list: Some(vec![]),
             account_key: Some("k".into()),
             language: Some("fr".into()),
             personal_project: Some(Uuid::new_v4()),
+            personal_project_owner: Some(account),
             typed_wrap_accounts: vec![account],
             friend_keys: [(account, "k".into())].into(),
+            friends_vouched: [account].into(),
+            names_asked: [(account, 1)].into(),
             friend_kem_keys: [(account, "k".into())].into(),
+            friend_identity_keys: [(account, "h".into())].into(),
+            f2a_floor: true,
             friend_pins: [(account, Default::default())].into(),
             account_key_owner: Some(account),
             account_key_epoch: Some(1),
             amk_epoch_pins: [(account, 1)].into(),
+            identity_pins: [(account, crate::auth::identity_key::IdentityPin { epoch: 1, key: "h".into() })].into(),
             previous_account_keys: [(account, vec![crate::common::local_storage::PreviousAccountKey { key: "k0".into(), epoch: 0 }])].into(),
             membership_epochs: [(account, 1)].into(),
             pending_creations: vec![crate::common::PendingCreation { project_id: Uuid::new_v4(), key: "k".into(), creator_secret: None, account: None, sent_at: 0 }],
             held_rotations: vec![crate::held_writes::HeldRotation { project_id: Uuid::new_v4(), removee: None, reset: false }],
             securing: vec![account],
+            securing_keys: [(account, crate::held_writes::SecuringKey { epoch: 1, public_key: vec![1; 32] })].into(),
             password_held: vec![account],
             recovery_held: vec![account],
             account_faults: [(account, 1)].into(),
             held_rpk: [(account, shared::EncryptedPair { ct: "c".into(), iv: "i".into() })].into(),
             dismissed_notices: vec![shared::UndeliveredNotice { kind: "password_changed".into(), at: shared::time::DateTime::now_utc() }],
+            category_groups: vec![vec![crate::categories::groups::CategoryRef { project: Uuid::new_v4(), id: "c-00000001".into() }]],
         };
 
         assert_eq!(erased(&state), LocalStorageState { language: Some("fr".into()), ..Default::default() });

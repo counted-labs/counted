@@ -30,6 +30,7 @@ const coverage: Record<string, Coverage> = {
   'PUT /api/v1/auth/keypair/wrap': { pending: 'A3: refused unless the public key is the stored one' },
   'GET /api/v1/auth/me': { tested: ['A1', 'A6'] },
   'PUT /api/v1/auth/kem-key': { pending: 'A1, and write-once: a second key is refused' },
+  'PUT /api/v1/auth/identity-key': { tested: ['A1', 'A11'] },
   'PUT /api/v1/auth/password': { pending: 'refused without the current password proof; ends every other session' },
   'GET /api/v1/auth/rotation-set': { pending: 'A1: only the caller’s own escrow rows and labels' },
   'PUT /api/v1/auth/recovery-key': { pending: 'A1; a replacement waits 72 hours' },
@@ -52,12 +53,18 @@ const coverage: Record<string, Coverage> = {
 
   'POST /api/v1/friends/requests': { tested: ['A1', 'A2'] },
   'POST /api/v1/friends/requests/from-project': { pending: 'A2 through a project participant' },
-  'GET /api/v1/friends': { tested: ['A1', 'A2'] },
+  'GET /api/v1/friends': { tested: ['A1', 'A2', 'A11'] },
   'GET /api/v1/friends/in-project/{project_id}': { tested: ['A1'] },
   'POST /api/v1/friends/requests/{id}/accept': { tested: ['A1', 'A2'] },
   'DELETE /api/v1/friends/requests/{id}': { tested: ['A1', 'A2'] },
   'DELETE /api/v1/friends/{id}': { tested: ['A1'] },
   'PUT /api/v1/friends/pins': { tested: ['A1'] },
+  'POST /api/v1/friends/requests/keys': { tested: ['A1', 'A2'] },
+  'PUT /api/v1/friends/requests/names': { tested: ['A1', 'A2'] },
+  'POST /api/v1/friends/requests/stock': { tested: ['A1'] },
+  'PUT /api/v1/friends/names': { tested: ['A1', 'A2'] },
+  'POST /api/v1/friends/in-projects': { tested: ['A1'] },
+  'PUT /api/v1/auth/display-name': { tested: ['A1'] },
   'POST /api/v1/mail/unsubscribe': { tested: ['A9'] },
 
   'GET /api/v1/distinctions/keys': { publicByDesign: 'the public verification keys, same answer for everyone' },
@@ -71,6 +78,7 @@ const coverage: Record<string, Coverage> = {
   'DELETE /api/v1/projects/invitations/{id}': { tested: ['A1'] },
 
   'GET /api/v1/fx/rates': { publicByDesign: 'public exchange rates, same answer for everyone' },
+  'GET /api/v1/fx/months': { publicByDesign: 'every month of public exchange rates, no parameter, same answer for everyone' },
   'GET /api/v1/projects/{project_id}/history': { tested: ['B2', 'B5'] },
 
   'GET /api/v1/projects/{project_id}/expenses/{expense_id}/payments': { tested: ['B2'] },
@@ -99,6 +107,7 @@ const coverage: Record<string, Coverage> = {
   'GET /api/v1/account/rotation-boxes': { pending: 'A1: only boxes addressed to the caller' },
   'POST /api/v1/account/rotation-boxes/done': { pending: 'only the caller’s own box' },
   'PUT /api/v1/account/projects/member-key': { pending: 'A1: only for a project the caller is a member of' },
+  'PUT /api/v1/account/projects/member-keys': { pending: 'A1: only into the caller’s own memberships, each under a token that opens the project (api test member_keys_batch)' },
 
   'PUT /api/v1/push/token': { pending: 'A4: a token registers for the caller only' },
   'POST /api/v1/push/unregister': { pending: 'A4' },

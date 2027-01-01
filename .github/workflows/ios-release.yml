@@ -1,17 +1,15 @@
-# The fallback for codemagic.yaml when Codemagic runs out of minutes: the same scripts/ios-release.sh
-# on a GitHub-hosted Mac (free on this public repository), from a release tag, uploaded to
-# TestFlight. Run by hand from the Actions tab; nothing starts it. The app-store environment holds
-# the signing material and waits for a maintainer's approval before the job can read it, and each
-# secret reaches only the step that needs it: the keychain and the profile arrive after the Rust
-# build, so no dependency's build script runs beside them. No cache, so no cached dx can be planted.
+# The iOS store build: scripts/ios-release.sh on a GitHub-hosted Mac (free on this public
+# repository), uploaded to TestFlight. Run on the ref it is started from: a release tag vX.Y.Z, which
+# the GitLab release pipeline dispatches once the mirror holds it, or a test/<branch> that
+# `make ios-testflight` pushed, which skips the App Store release notes. The app-store environment
+# holds the signing material and waits for a maintainer's approval before the job can read it, and
+# each secret reaches only the step that needs it: the keychain and the profile arrive after the
+# Rust build, so no dependency's build script runs beside them. No cache, so no cached dx can be
+# planted.
 name: ios-release
 
 on:
   workflow_dispatch:
-    inputs:
-      tag:
-        description: Release tag to build and upload (vX.Y.Z)
-        required: true
 
 permissions:
   contents: read
@@ -20,8 +18,8 @@ concurrency: ios-release
 
 jobs:
   testflight:
-    runs-on: macos-26
-    timeout-minutes: 180
+    runs-on: xcode-27
+    timeout-minutes: 240
     environment: app-store
     defaults:
       run:
@@ -30,17 +28,19 @@ jobs:
     env:
       SQLX_OFFLINE: "true"
     steps:
-      - name: Clone the tag
+      - name: Clone the ref
         working-directory: ${{ github.workspace }}
-        env:
-          TAG: ${{ inputs.tag }}
         run: |
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "ERROR: $TAG is not a vX.Y.Z tag" >&2; exit 1; }
-          git clone -q --depth 1 --branch "$TAG" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" src
+          [[ "$GITHUB_REF_TYPE:$GITHUB_REF_NAME" =~ ^(tag:v[0-9]+\.[0-9]+\.[0-9]+|branch:test/.+)$ ]] \
+            || { echo "ERROR: $GITHUB_REF_TYPE $GITHUB_REF_NAME is neither a vX.Y.Z tag nor a test/ branch" >&2; exit 1; }
+          git clone -q --depth 1 --branch "$GITHUB_REF_NAME" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" src
+          [ "$(git -C src rev-parse HEAD)" = "$GITHUB_SHA" ] \
+            || { echo "ERROR: $GITHUB_REF_NAME is no longer $GITHUB_SHA, the commit this run was started and approved on" >&2; exit 1; }
+          git -C src log -1 --format='Building %H (%s)'
 
       - name: Select Xcode
         run: |
-          sudo xcode-select -s /Applications/Xcode_26.6.app
+          sudo xcode-select -s /Applications/Xcode_27.2.app
           xcodebuild -version
 
       - name: Check App Store version
@@ -51,6 +51,7 @@ jobs:
         run: bash scripts/ios-release.sh check
 
       - name: Set App Store release notes
+        if: github.ref_type == 'tag'
         continue-on-error: true
         env:
           APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
@@ -122,6 +123,21 @@ jobs:
             --bundle-version "$BUILD" --bundle-short-version-string "$SHORT_VERSION" \
             --apiKey "$APP_STORE_CONNECT_KEY_IDENTIFIER" --apiIssuer "$APP_STORE_CONNECT_ISSUER_ID"
           node scripts/asc.mjs wait-build "$BUILD"
+
+      # A release goes to external testers after Beta App Review, as Codemagic's
+      # submit_to_testflight did; a test branch stays with internal testers. The build is uploaded
+      # by now, so a refused submission is an annotation to act on, not a failed release.
+      - name: Submit for Beta App Review
+        if: github.ref_type == 'tag'
+        continue-on-error: true
+        env:
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+          APP_STORE_CONNECT_KEY_IDENTIFIER: ${{ secrets.APP_STORE_CONNECT_KEY_IDENTIFIER }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: |
+          BUILD=$(cat /tmp/ios_build_number)
+          node scripts/asc.mjs submit-beta "$BUILD" \
+            || { echo "::error::Build $BUILD is in TestFlight but not submitted for Beta App Review: App Store Connect, TestFlight, the build, Submit for Review"; exit 1; }
 
       - name: Remove the signing material
         if: always()

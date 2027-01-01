@@ -28,7 +28,8 @@ pub fn back_armed() -> bool {
 /// instead of navigating: it clicks that sheet's own `.modal-backdrop`, so the sheet closes exactly
 /// as a tap outside it does, unsaved-changes prompt included. A sheet on a later step marks its
 /// back arrow `data-sheet-back` (`SheetBar`'s `on_back`), and the press takes that step back
-/// instead. The shared observer
+/// instead. With no sheet open, a mode that takes over the page (a selection of expenses) is left
+/// the same way, by its button marked `data-back-exit`. The shared observer
 /// (`window._countedObserve`) re-evaluates whenever the DOM changes, because sheets open and close
 /// without any route change.
 ///
@@ -88,6 +89,7 @@ pub fn NavigationSync() -> Element {
                         const open = document.querySelectorAll('.modal.modal-open'); \
                         return open.length ? open[open.length - 1] : null; \
                     }; \
+                    const exit = function() { return document.querySelector('[data-back-exit]'); }; \
                     const setArmed = function(armed) { window._dioxusBackArmed = armed; }; \
                     const report = function() { \
                         const armed = !!window._dioxusBackArmed; \
@@ -103,7 +105,7 @@ pub fn NavigationSync() -> Element {
                             window._countedSheetOpen = sheetOpen; \
                             dioxus.send(sheetOpen ? 'sheet-open' : 'sheet-closed'); \
                         } \
-                        const want = !!window._routeArmed || sheetOpen; \
+                        const want = !!window._routeArmed || sheetOpen || !!exit(); \
                         if (!ios) { setArmed(want); return; } \
                         if (window._dioxusSyntheticBack) { return; } \
                         if (want && !window._dioxusBackArmed) { \
@@ -123,6 +125,7 @@ pub fn NavigationSync() -> Element {
                         const backdrop = sheet && Array.from(sheet.querySelectorAll('.modal-backdrop')) \
                             .find(function(b) { return b.closest('.modal') === sheet; }); \
                         if (backdrop) { backdrop.click(); window._syncBack(); return; } \
+                        if (!sheet && exit()) { exit().click(); window._syncBack(); return; } \
                         if (document.documentElement.hasAttribute('data-nav-busy')) { \
                             window._countedBackHeld = (window._countedBackHeld || 0) + 1; \
                             return; \

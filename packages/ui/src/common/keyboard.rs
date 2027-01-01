@@ -203,11 +203,16 @@ const KEYBOARD_JS: &str = r#"
     if (!(k > 0 || o > 0)) {
       box.style.removeProperty('max-height');
       box.style.removeProperty('padding-bottom');
+      box.style.removeProperty('margin-bottom');
       trace('style', box.id + ' rest');
       return;
     }
-    box.style.maxHeight = 'calc(100dvh - ' + o + 'px - var(--sat) - var(--offline-bar) - var(--sab) - 1rem)';
-    if (narrow.matches && box.parentElement && box.parentElement.classList.contains('modal-bottom')) {
+    var sheet = narrow.matches && box.parentElement && box.parentElement.classList.contains('modal-bottom');
+    // The sheet's padding already spans the home indicator; a centred dialog is lifted by its margin.
+    var below = !sheet ? k + 'px' : k > 0 ? '0px' : 'var(--sab)';
+    box.style.maxHeight = 'calc(var(--screen-h) - ' + o + 'px - var(--sat) - var(--offline-bar) - ' + below + ' - 1rem)';
+    box.style.marginBottom = sheet ? '' : k + 'px';
+    if (sheet) {
       box.style.paddingBottom = 'max(calc(var(--sab) - ' + o + 'px), ' + k + 'px)';
     } else {
       box.style.removeProperty('padding-bottom');

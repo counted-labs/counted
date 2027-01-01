@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The widgets' names in the launcher's list, from widget-label-balance and widget-label-list in
+     packages/ui/i18n (checked by widgets::tests::android_labels_follow_the_ftl). -->
+<resources>
+    <string name="widget_label_balance">Project balance</string>
+    <string name="widget_label_list">My projects</string>
+</resources>

@@ -208,8 +208,9 @@ pub async fn save_payment_methods(
         Some(kept) => kept,
         None => {
             let shared = project_copies(&methods, &read_from_ls().projects);
+            let (amk_epoch, amk_account) = crate::auth::account_key::amk_named_for(&key).map_err(|e| SaveFailure::Other(crate::common::error_message(&e)))?;
             let pair = encrypt_padded_json_within(&key, &PaymentMethods { methods }, shared::MAX_PAYMENT_METHODS_LENGTH).map_err(SaveFailure::Other)?;
-            (uuid::Uuid::new_v4(), UpdatePaymentMethods { account: pair, shared, expected_iv, amk_epoch: crate::auth::account_key::held_amk_epoch(), per_project: PER_PROJECT })
+            (uuid::Uuid::new_v4(), UpdatePaymentMethods { account: pair, shared, expected_iv, amk_epoch, amk_account, per_project: PER_PROJECT })
         }
     };
     let pair = update.account.clone();
@@ -233,7 +234,8 @@ pub async fn refill_project_copies(fresh: &Account, account_key: &[u8; 32]) -> R
         return Ok(());
     }
     let expected_iv = Some(pair.iv.clone());
-    match put(UpdatePaymentMethods { account: pair, shared, expected_iv, amk_epoch: crate::auth::account_key::held_amk_epoch(), per_project: PER_PROJECT }, None).await {
+    let (amk_epoch, amk_account) = crate::auth::account_key::amk_named_for(account_key).map_err(|e| crate::common::error_message(&e))?;
+    match put(UpdatePaymentMethods { account: pair, shared, expected_iv, amk_epoch, amk_account, per_project: PER_PROJECT }, None).await {
         Ok(()) | Err(SaveFailure::Stale) => Ok(()),
         Err(SaveFailure::NotEverywhere(_, e) | SaveFailure::Other(e)) => Err(e),
     }

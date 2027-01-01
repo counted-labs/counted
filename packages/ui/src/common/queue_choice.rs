@@ -651,7 +651,8 @@ fn merge_kind(slot: Slot) -> merge::Kind {
 
 /// An entry with no `base` (a 3.4.0 entry parked by 3.4.1): every editable group in which the row
 /// and the user's values differ is asked, as both sides changed it. So is an entry with no
-/// `base_rev` whose `base` or row is of the old format and not as its user saw it: the version its
+/// `base_rev`, or whose row is served at it, whose `base` or row is of the old format and not as its
+/// user saw it: the version its
 /// picks make has the row read as `base`, its pair, which the replay writes while that pair is served.
 pub fn unbased(slot: Slot, seen: Seen, mine: &Payload, own: &OpKind, check: impl Fn(&Payload) -> Vec<Group>, sealer: &impl Sealer) -> Option<Basis> {
     let mut mine = mine.clone();

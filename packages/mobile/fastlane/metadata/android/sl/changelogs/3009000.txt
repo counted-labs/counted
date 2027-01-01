@@ -1,0 +1,7 @@
+• Spodnja vrstica se spreminja: Projekti, Osebno in Prijatelji. Statistika je na vrhu strani Projekti in vsakega projekta, nastavitve pa zgoraj desno
+• Mesečni proračun ti pokaže, koliko lahko porabiš na dan, kaj prihaja in vsako kategorijo posebej
+• Spremeni kategorijo več stroškov hkrati
+• Združi kategorije v statistiki
+• Večerni opomnik ti pomaga beležiti stroške
+• Prijatelji vidijo ime, ki ga izbereš
+• Manjši popravki in izboljšave

@@ -205,9 +205,16 @@ async fn step(io: &impl Io, project_id: Uuid, draw: Draw, signed_out: bool) -> b
 }
 
 pub(super) fn signed_out() -> bool {
+    known_signed_out() == Some(true)
+}
+
+/// `None` until `me()` has answered in this run; the demo is never signed out.
+pub(super) fn known_signed_out() -> Option<bool> {
+    if super::persist::is_demo() {
+        return Some(false);
+    }
     let answered = try_consume_context::<Signal<super::MeAnswered>>().is_some_and(|m| m.peek().0);
-    let no_account = try_consume_context::<Signal<Option<shared::Account>>>().is_some_and(|a| a.peek().is_none());
-    answered && no_account && !super::persist::is_demo()
+    answered.then(|| try_consume_context::<Signal<Option<shared::Account>>>().is_some_and(|a| a.peek().is_none()))
 }
 
 /// The membership step of a project's sync on a device without an account.

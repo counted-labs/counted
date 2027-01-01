@@ -111,7 +111,7 @@ fn restored<T: Retained>(action: &Action) -> Option<(Uuid, T)> {
     (stored.owner == owner() && !swept(*at, now())).then(|| T::restored(json).map(|r| (*id, r))).flatten()
 }
 
-#[cfg(any(test, fuzzing))]
+#[cfg(any(all(test, not(target_arch = "wasm32")), fuzzing))]
 fn unnamed(name: &str) -> Option<Action> {
     let mut action = [0; 32];
     for (i, b) in action.iter_mut().enumerate() {
@@ -120,7 +120,7 @@ fn unnamed(name: &str) -> Option<Action> {
     (named(&action) == name).then_some(action)
 }
 
-#[cfg(any(test, fuzzing))]
+#[cfg(any(all(test, not(target_arch = "wasm32")), fuzzing))]
 pub(crate) fn read_store() -> Stored {
     let stored: Stored = persist::read_session_json(STORE);
     for action in stored.kept.keys().filter_map(|name| unnamed(name)) {
@@ -189,6 +189,11 @@ pub fn kept<T: Retained>(action: &Action) -> Option<(Uuid, T)> {
         None if T::ACROSS_RELOAD => restored(action),
         None => None,
     }
+}
+
+/// Drops what `action` kept, as an answer that settles it would.
+pub fn discard(action: &Action) {
+    forget(action);
 }
 
 fn forget(action: &Action) {
@@ -322,6 +327,7 @@ mod tests {
         ANSWERED.with(|q| q.borrow_mut().clear());
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn refused(code: u16, message: &str) -> ServerFnError {
         ServerFnError::ServerError { message: message.to_string(), code, details: None }
     }
@@ -403,6 +409,7 @@ mod tests {
         });
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn reload() {
         KEPT.with(|k| k.borrow_mut().clear());
     }

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { request, type APIRequestContext, type APIResponse } from '@playwright/test';
 import {
   BASE_URL,
@@ -15,6 +15,7 @@ import {
   verificationToken,
   withCookie,
 } from '../lib/api';
+import { compositeKey, keysStmt } from '../lib/composite-sig';
 
 type Call = { name: string; send: (api: APIRequestContext) => Promise<APIResponse> };
 
@@ -23,6 +24,28 @@ const someId = randomUUID();
 /** ML-KEM-768 sizes (FIPS 203), as `shared::KEM_PUBLIC_KEY_LENGTH` and `KEM_CIPHERTEXT_LENGTH`. */
 const KEM_PUBLIC_KEY_LENGTH = 1184;
 const KEM_CIPHERTEXT_LENGTH = 1088;
+
+/** `shared::account_keys`: the `identity-key` v2 pair's body, 32 + 119 + 16 bytes, and `keys_sig`. */
+const IDENTITY_WRAP_BODY_LENGTH = 167;
+const KEYS_SIG_LENGTH = 3373;
+
+const base64 = (length: number) => randomBytes(length).toString('base64');
+/** `shared::NAME_BOX_LENGTH`. */
+const nameBox = () => base64(1544);
+
+function identityKeyWrite(identityPublicKey: Buffer, keysSig: number[]) {
+  return {
+    identityWrap: {
+      ct: `v2:${randomBytes(IDENTITY_WRAP_BODY_LENGTH).toString('base64')}`,
+      iv: `v2:${randomBytes(24).toString('base64')}`,
+    },
+    identityPublicKey: [...identityPublicKey],
+    keysSig,
+    amkEpoch: 0,
+  };
+}
+
+const wellFormedKey = compositeKey().publicKey;
 
 /** Every endpoint scoped to the signed-in account, with a body it accepts once signed in. */
 const accountScoped: Call[] = [
@@ -35,6 +58,12 @@ const accountScoped: Call[] = [
   { name: 'DELETE /friends/requests/{id}', send: (api) => api.delete(`/api/v1/friends/requests/${someId}`) },
   { name: 'DELETE /friends/{id}', send: (api) => api.delete(`/api/v1/friends/${someId}`) },
   { name: 'PUT /friends/pins', send: (api) => api.put('/api/v1/friends/pins', { data: pair(64) }) },
+  { name: 'POST /friends/requests/keys', send: (api) => api.post('/api/v1/friends/requests/keys', { data: { requestIds: [someId] } }) },
+  { name: 'PUT /friends/requests/names', send: (api) => api.put('/api/v1/friends/requests/names', { data: [{ requestId: someId, keyId: someId, box: nameBox() }] }) },
+  { name: 'POST /friends/requests/stock', send: (api) => api.post('/api/v1/friends/requests/stock', { data: { keypair: base64(32), stock: [], bound: [] } }) },
+  { name: 'PUT /friends/names', send: (api) => api.put('/api/v1/friends/names', { data: { nameIv: base64(24), amkEpoch: 0, names: [] } }) },
+  { name: 'POST /friends/in-projects', send: (api) => api.post('/api/v1/friends/in-projects', { data: { ids: [someId], tokens: [null] } }) },
+  { name: 'PUT /auth/display-name', send: (api) => api.put('/api/v1/auth/display-name', { data: { displayName: pair(64), expectedIv: base64(24), amkEpoch: 0 } }) },
   { name: 'GET /projects/invitations', send: (api) => api.get('/api/v1/projects/invitations') },
   { name: 'DELETE /projects/invitations/{id}', send: (api) => api.delete(`/api/v1/projects/invitations/${someId}`) },
   { name: 'GET /projects/{id}/invitations/sent', send: (api) => api.get(`/api/v1/projects/${someId}/invitations/sent`) },
@@ -45,6 +74,7 @@ const accountScoped: Call[] = [
   { name: 'PUT /auth/payment-methods', send: (api) => api.put('/api/v1/auth/payment-methods', { data: { ...pair(64), shared: [] } }) },
   { name: 'POST /distinctions/sign', send: (api) => api.post('/api/v1/distinctions/sign', { data: { badge: 1 } }) },
   { name: 'PUT /distinctions', send: (api) => api.put('/api/v1/distinctions', { data: { copies: [] } }) },
+  { name: 'PUT /auth/identity-key', send: (api) => api.put('/api/v1/auth/identity-key', { data: identityKeyWrite(wellFormedKey, bytes(KEYS_SIG_LENGTH)) }) },
   { name: 'PUT /auth/keypair', send: (api) => api.put('/api/v1/auth/keypair', { data: { publicKey: bytes(32), privateKey: pair(48) } }) },
 ];
 
@@ -81,6 +111,21 @@ test.describe('A - account boundaries', () => {
     await stale.dispose();
   });
 
+  test('A1 a name write naming another account than the session is refused as a changed key', async ({ account }) => {
+    const a = await account();
+    const b = await account();
+    const writes = [
+      (amkAccount: string) => b.api.put('/api/v1/auth/display-name', { data: { displayName: pair(64), expectedIv: base64(24), amkEpoch: 0, amkAccount } }),
+      (amkAccount: string) => b.api.put('/api/v1/friends/names', { data: { nameIv: base64(24), amkEpoch: 0, amkAccount, names: [] } }),
+    ];
+    for (const write of writes) {
+      const named = await write(a.id);
+      expect(named.status()).toBe(409);
+      expect(await named.text()).toContain('The account key changed on another device');
+      expect(await (await write(b.id)).text(), 'its own account goes on to the next check').not.toContain('The account key changed on another device');
+    }
+  });
+
   test('A2 a third account can neither withdraw nor accept a friend request between two others', async ({ account }) => {
     const a = await account();
     const b = await account();
@@ -95,6 +140,17 @@ test.describe('A - account boundaries', () => {
     expect(isRefused((await c.api.delete(`/api/v1/friends/requests/${requestOfA.id}`)).status())).toBe(true);
     expect(isRefused((await c.api.post(`/api/v1/friends/requests/${requestOfA.id}/accept`)).status())).toBe(true);
     expect((await outgoing()).map((r) => r.id), 'the request survives C').toContain(requestOfA.id);
+
+    const keys = (api: APIRequestContext) => api.post('/api/v1/friends/requests/keys', { data: { requestIds: [requestOfA.id] } });
+    expect(await json(await keys(c.api), 'C asks a key for the request of A')).toEqual([]);
+    const [issued] = await json<{ requestId: string; keyId: string; x25519: string; kem: string }[]>(await keys(a.api), 'A asks a key');
+    expect(issued.requestId).toBe(requestOfA.id);
+    expect(Buffer.from(issued.kem, 'base64')).toHaveLength(KEM_PUBLIC_KEY_LENGTH);
+    const named = [{ requestId: requestOfA.id, keyId: issued.keyId, box: nameBox() }];
+    await json(await c.api.put('/api/v1/friends/requests/names', { data: named }), 'a name from C is dropped');
+    await json(await a.api.put('/api/v1/friends/requests/names', { data: named }), 'A sends its name');
+    const incomingOfB = await json<{ incoming: { id: string; name?: unknown }[] }>(await b.api.get('/api/v1/friends'), 'B friends');
+    expect(incomingOfB.incoming[0].name, 'B left no key, so nothing it can open').toBeUndefined();
 
     const friendsOfC = await json<{ friends: unknown[] }>(await c.api.get('/api/v1/friends'), 'C friends');
     expect(friendsOfC.friends).toHaveLength(0);
@@ -216,7 +272,7 @@ test.describe('A - account boundaries', () => {
     expect(isRefused((await anon.post('/api/v1/mail/unsubscribe', { data: { token: forged } })).status())).toBe(true);
   });
 
-  test('A10 the session cookie is HttpOnly, Secure, SameSite=Lax and lasts 30 days', async ({ anon }) => {
+  test('A10 the session cookie is HttpOnly, Secure, SameSite=Lax and lasts 45 days', async ({ anon }) => {
     const email = uniqueEmail();
     const proof = bytes(32);
     await register(anon, email, proof);
@@ -232,10 +288,56 @@ test.describe('A - account boundaries', () => {
       expect(sessions, `${what} sets one session cookie`).toHaveLength(1);
       const [, ...attributes] = sessions[0].value.split(';').map((a) => a.trim().toLowerCase());
       expect(attributes, what).toEqual(
-        expect.arrayContaining(['httponly', 'secure', 'samesite=lax', 'path=/', `max-age=${30 * 24 * 60 * 60}`]),
+        expect.arrayContaining(['httponly', 'secure', 'samesite=lax', 'path=/', `max-age=${45 * 24 * 60 * 60}`]),
       );
       const lifetimeOrSite = attributes.filter((a) => /^(max-age|expires|samesite|domain)=/.test(a));
       expect(lifetimeOrSite, `${what}: no second lifetime, SameSite or Domain`).toHaveLength(2);
     }
+  });
+
+  test('A11 the identity key is written once under a keys_sig over the account keys, and friends get it without its wrap', async ({ account, anon }) => {
+    const a = await account();
+    const b = await account();
+    const x25519 = bytes(32);
+    const kem = bytes(KEM_PUBLIC_KEY_LENGTH);
+    for (const { api } of [a, b]) {
+      await json(await api.put('/api/v1/auth/keypair', { data: { publicKey: x25519, privateKey: pair(48) } }), 'keypair');
+      await json(await api.put('/api/v1/auth/kem-key', { data: { publicKey: kem, privateKey: pair(96) } }), 'KEM key');
+    }
+
+    const key = compositeKey();
+    const keysSig = [...key.sign('account-keys', keysStmt(b.id, x25519, kem))];
+    const write = identityKeyWrite(key.publicKey, keysSig);
+    const put = (api: APIRequestContext, data: object) => api.put('/api/v1/auth/identity-key', { data });
+
+    expect((await put(anon, write)).status(), 'no session').toBe(401);
+    const otherKem = [...kem];
+    otherKem[0] ^= 1;
+    const overOtherKeys = await put(b.api, identityKeyWrite(key.publicKey, [...key.sign('account-keys', keysStmt(b.id, x25519, otherKem))]));
+    expect([overOtherKeys.status(), await overOtherKeys.text()], 'a keys_sig over keys the account does not hold').toEqual([400, expect.stringContaining('SIGNATURE_INVALID')]);
+    const ofAnother = await put(a.api, write);
+    expect([ofAnother.status(), await ofAnother.text()], 'B’s keys_sig on A’s account, holding the same keys').toEqual([400, expect.stringContaining('SIGNATURE_INVALID')]);
+
+    expect((await put(b.api, write)).ok(), 'the first write').toBe(true);
+    const other = compositeKey();
+    for (const [what, again] of [
+      ['another key', identityKeyWrite(other.publicKey, [...other.sign('account-keys', keysStmt(b.id, x25519, kem))])],
+      ['the same key', write],
+    ] as const) {
+      const res = await put(b.api, again);
+      expect([res.status(), await res.text()], what).toEqual([409, expect.stringContaining('IDENTITY_KEY_STORED')]);
+    }
+    const me = await json<{ identityKey?: { identityPublicKey: number[]; keysSig: number[] } }>(await b.api.get('/api/v1/auth/me'), 'me');
+    expect([me.identityKey?.identityPublicKey, me.identityKey?.keysSig], 'the first stays').toEqual([[...key.publicKey], keysSig]);
+
+    await json(await a.api.post('/api/v1/friends/requests', { data: { email: b.email, label: pair(32) } }), 'A asks B');
+    const [incoming] = (await json<{ incoming: { id: string }[] }>(await b.api.get('/api/v1/friends'), 'B friends')).incoming;
+    await json(await b.api.post(`/api/v1/friends/requests/${incoming.id}/accept`), 'B accepts');
+    const friendOf = async (api: APIRequestContext) =>
+      (await json<{ friends: Record<string, unknown>[] }>(await api.get('/api/v1/friends'), 'friends')).friends[0];
+    const bForA = await friendOf(a.api);
+    expect(Object.keys(bForA).sort(), 'no wrap').toEqual(['accountId', 'email', 'id', 'identityPublicKey', 'kemPublicKey', 'keysSig', 'label', 'owesName', 'publicKey']);
+    expect([bForA.identityPublicKey, bForA.keysSig]).toEqual([[...key.publicKey], keysSig]);
+    expect(Object.keys(await friendOf(b.api)).sort(), 'a friend with no identity key, as before').toEqual(['accountId', 'email', 'id', 'kemPublicKey', 'owesName', 'publicKey']);
   });
 });

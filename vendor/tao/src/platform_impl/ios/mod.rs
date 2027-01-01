@@ -77,6 +77,7 @@ mod event_loop;
 mod ffi;
 mod keycode;
 mod monitor;
+mod scene;
 mod view;
 mod window;
 
@@ -91,6 +92,7 @@ pub use self::{
 };
 pub(crate) use crate::icon::NoIcon as PlatformIcon;
 pub(crate) use badge::set_badge_count;
+pub(crate) use scene::scene_callback_counts;
 
 // todo: implement iOS keyboard event
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]

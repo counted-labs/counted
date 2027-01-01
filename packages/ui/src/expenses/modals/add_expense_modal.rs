@@ -1,11 +1,14 @@
 use shared::time::{Date, DateTime};
+use crate::expenses::helpers::category_parts::{read_parts, validated, write_parts, CategoryPart};
+use crate::expenses::helpers::wallets::{last_used, live, set_wallet, wallet_of, Wallet};
+use crate::expenses::helpers::off_budget::{is_off_budget, set_off_budget};
 use dioxus::prelude::*;
 use crate::tid;
 use shared::{
     CreatableExpense, Expense, ExpensePayload, ExpenseType, HistoryAction,
     HistoryEntity, HistoryPayload, User,
 };
-use crate::entity_ids::{add_rule, new_expense, sealed_history};
+use crate::entity_ids::{add_rule, sealed_history};
 use uuid::Uuid;
 
 use crate::common::{
@@ -67,6 +70,9 @@ pub struct AddExpenseModalProps {
     /// "Mes dépenses": no payer or beneficiary sections, and no transfer.
     #[props(default)]
     pub personal: bool,
+    /// Opened away from the personal project's page: the banner says where the expense goes.
+    #[props(default)]
+    pub personal_banner: bool,
     /// The currency `initial_amount` is in, when not the project's: the form converts it.
     #[props(default)]
     pub initial_currency: Option<String>,
@@ -101,12 +107,25 @@ pub fn AddExpenseModal(props: AddExpenseModalProps) -> Element {
     let init_amount = duplicate.as_ref().map(|d| d.total).or(props.initial_amount).unwrap_or(0.0);
     let init_type = duplicate.as_ref().map(|d| d.expense_type.clone()).or_else(|| props.initial_expense_type.clone()).unwrap_or(ExpenseType::Expense);
     let typed = duplicate.as_ref().and_then(|d| d.typed.clone());
-    let initial_payer_id = props.initial_payer_id.or(props.stored_user_id);
+    let only_participant = match props.users.as_slice() {
+        [only] if props.personal => Some(only.id),
+        _ => None,
+    };
+    let initial_payer_id = props.initial_payer_id.or(props.stored_user_id).or(only_participant);
     let initial_debtor_id = props.initial_debtor_id;
 
     let expense_name = use_signal(move || init_name);
     let init_date = props.initial_date.clone().unwrap_or_else(today_iso);
-    let date_str = use_signal(move || init_date);
+    let mut date_str = use_signal(move || init_date);
+    let follows_today = props.initial_date.is_none();
+    let mut seen_day = use_signal(today_iso);
+    crate::common::returned::use_returned(0, move || {
+        let now = today_iso();
+        if follows_today && *date_str.peek() == *seen_day.peek() && *date_str.peek() != now {
+            date_str.set(now.clone());
+        }
+        seen_day.set(now);
+    });
     let total_amount = use_signal(move || init_amount);
     let expense_type = use_signal(move || init_type);
     // Starts as the project's currency, so a single-currency project behaves exactly as before -
@@ -127,6 +146,24 @@ pub fn AddExpenseModal(props: AddExpenseModalProps) -> Element {
         None => props.initial_category.clone(),
     };
     let category: Signal<Option<String>> = use_signal(move || init_category);
+    let init_parts = match (&duplicate, &props.carried) {
+        (Some(d), _) => d.parts.clone(),
+        (None, Some(c)) => read_parts(&c.extra, init_amount),
+        (None, None) => Vec::new(),
+    };
+    let parts: Signal<Vec<CategoryPart>> = use_signal(move || init_parts);
+    let floor_reached = try_use_context::<Signal<crate::common::LocalStorageState>>().is_some_and(|ls| ls.read().f2a_floor);
+    let parts_door = props.personal && floor_reached;
+    let carried_wallet = match (&duplicate, &props.carried) {
+        (Some(d), _) => d.wallet.clone(),
+        (None, Some(c)) => wallet_of(&c.extra),
+        (None, None) => None,
+    };
+    let carried_off_budget = match (&duplicate, &props.carried) {
+        (Some(d), _) => d.off_budget,
+        (None, Some(c)) => is_off_budget(&c.extra),
+        (None, None) => false,
+    };
     let payers_share_mode = use_signal(|| false);
 
     // Names for display - blank when the key is unavailable.
@@ -171,6 +208,15 @@ pub fn AddExpenseModal(props: AddExpenseModalProps) -> Element {
     let pending_ops = use_context::<Signal<Queue>>();
     let repeat: Signal<Option<Repeat>> = use_signal(|| None);
     let store = use_context::<ProjectStore>();
+    let live_wallets: Vec<Wallet> = store.data_for(props.project_id).filter(|_| parts_door).map(|d| live(&d.wallets).cloned().collect()).unwrap_or_default();
+    let wallet_door = live_wallets.len() >= 2;
+    let wallet: Signal<Option<String>> = use_signal({
+        let live_wallets = live_wallets.clone();
+        move || {
+            let picked = carried_wallet.or_else(|| store.data_for(props.project_id).and_then(|d| last_used(&d.expenses, &d.wallets)));
+            picked.filter(|id| live_wallets.iter().any(|w| &w.id == id))
+        }
+    });
     let today = store
         .recurring_for(props.project_id)
         .map(|r| r.today())
@@ -190,6 +236,7 @@ pub fn AddExpenseModal(props: AddExpenseModalProps) -> Element {
     let rate_day = use_memo(move || fx().map(|t| t.day));
 
     let project_id = props.project_id;
+    let personal = props.personal;
     let stored_user_id = props.stored_user_id;
     let users_for_author = props.users.clone();
     let currency_for_submit = props.currency.clone();
@@ -198,9 +245,8 @@ pub fn AddExpenseModal(props: AddExpenseModalProps) -> Element {
     let on_close_submit = props.on_close;
     let carried = props.carried.clone();
 
-    let on_submit = move |e: FormEvent| {
-        e.prevent_default();
-
+    let mut held_press = use_signal(|| false);
+    let submit = use_callback(move |()| {
         let key = match key_ctx() {
             Some(k) => k,
             None => {
@@ -209,6 +255,11 @@ pub fn AddExpenseModal(props: AddExpenseModalProps) -> Element {
             }
         };
 
+        if personal && payers.peek().is_empty() {
+            held_press.set(true);
+            loading.set(true);
+            return;
+        }
         let form = match validate_expense_form(
             &expense_name(),
             total_amount(),
@@ -222,6 +273,19 @@ pub fn AddExpenseModal(props: AddExpenseModalProps) -> Element {
                 return;
             }
         };
+        let kept_parts = match (parts_door, expense_type() == ExpenseType::Expense) {
+            (false, _) => None,
+            (true, false) => Some(Vec::new()),
+            (true, true) => match validated(form.total, &parts()) {
+                Ok(kept) => Some(kept),
+                Err(()) => {
+                    error_msg.set(Some(tid!("category-parts-too-much")));
+                    return;
+                }
+            },
+        };
+        let kept_wallet = if wallet_door && expense_type() == ExpenseType::Expense { wallet() } else { None };
+        let kept_off_budget = parts_door && carried_off_budget && expense_type() == ExpenseType::Expense;
         let conversion = match resolve_conversion(
             &expense_currency(),
             &currency_for_submit,
@@ -254,7 +318,7 @@ pub fn AddExpenseModal(props: AddExpenseModalProps) -> Element {
                 error_msg.set(Some(tid!("expense-invalid-date")));
                 return;
             };
-            let template = template_from_form(
+            let mut template = template_from_form(
                 &form,
                 &expense_type(),
                 category(),
@@ -263,6 +327,9 @@ pub fn AddExpenseModal(props: AddExpenseModalProps) -> Element {
                 side_from_entries(&debtors(), debtors_share_mode()),
                 r.variable,
             );
+            write_parts(&mut template.extra, kept_parts.as_deref().unwrap_or_default());
+            set_wallet(&mut template.extra, kept_wallet.as_deref());
+            set_off_budget(&mut template.extra, kept_off_budget);
             let summary = tid!("history-recurring-created", name: name_val.clone());
             let history = history(&key, Some(author_id), summary, HistoryAction::Created);
             let req = match create_request(&key, project_id, author_id, &new_payload(template, r, anchor), history) {
@@ -312,6 +379,10 @@ pub fn AddExpenseModal(props: AddExpenseModalProps) -> Element {
             tid!("history-expense-added", name: name_val.clone()),
             conversion.as_ref(),
             carried.as_ref(),
+            kept_parts.as_deref(),
+            kept_wallet.as_deref(),
+            kept_off_budget,
+            if personal { crate::entity_ids::PERSONAL_ROW_PAD } else { crate::entity_ids::ROW_PAD },
         ) {
             Ok(p) => p,
             Err(e) => {
@@ -327,12 +398,27 @@ pub fn AddExpenseModal(props: AddExpenseModalProps) -> Element {
         if !enqueue_all(pending_ops, ops) {
             return;
         }
+        crate::common::note_saved(crate::common::SavedRow::Added(op_id));
+        if personal {
+            crate::evening_reminder::note_entry(crate::common::local_time::today());
+        }
         if foreign {
             crate::badges::award(crate::badges::TOURISTE);
         }
         let row = queued_expense(&pending_ops.read(), op_id, DateTime::now_utc());
         on_created.call(row.map(|row| QueuedAdd { op_id, row }));
         on_close_submit.call(());
+    });
+    use_effect(move || {
+        if !payers.read().is_empty() && *held_press.peek() {
+            held_press.set(false);
+            loading.set(false);
+            submit.call(());
+        }
+    });
+    let on_submit = move |e: FormEvent| {
+        e.prevent_default();
+        submit.call(());
     };
 
     let title =
@@ -345,16 +431,20 @@ pub fn AddExpenseModal(props: AddExpenseModalProps) -> Element {
     } else {
         tid!("add")
     };
+    let past_names = use_hook(|| crate::expenses::helpers::name_suggestions::project_past_names(props.project_id, None));
     let (banner, banner_icon) = match props.move_banner.clone() {
         Some(b) => (Some(b), Some(rsx! { RightArrowIcon { size: 18 } })),
         None if props.duplicate.is_some() => (Some(tid!("duplicate")), Some(rsx! { DuplicateIcon { size: 18 } })),
-        None if props.personal => (Some(tid!("personal-expense-banner")), Some(rsx! { WalletIcon { size: 18 } })),
+        None if props.personal_banner => (Some(tid!("personal-default-name")), Some(rsx! { WalletIcon { size: 18 } })),
         None => (None, None),
     };
 
     rsx! {
         ExpenseForm {
             categories: categories_of(props.project_id),
+            past_names: past_names.clone(),
+            parts: parts_door.then_some(parts),
+            wallet: wallet_door.then(|| super::paid_with::WalletSlot { value: wallet, wallets: live_wallets.clone() }),
             manage_categories: Some(props.project_id),
             title,
             submit_label,
@@ -405,6 +495,10 @@ fn build_creatable_expense(
     history_summary: String,
     conversion: Option<&Conversion>,
     carried: Option<&ExpensePayload>,
+    parts: Option<&[CategoryPart]>,
+    wallet: Option<&str>,
+    off_budget: bool,
+    pad: usize,
 ) -> Result<CreatableExpense, String> {
     // `form.total` is already in the project currency - the form converts before validating, so
     // the payers and debtors below split the same number the payload records.
@@ -414,6 +508,9 @@ fn build_creatable_expense(
         payload.estimate = c.estimate;
         payload.extra = c.extra.clone();
     }
+    write_parts(&mut payload.extra, parts.unwrap_or_default());
+    set_wallet(&mut payload.extra, wallet);
+    set_off_budget(&mut payload.extra, off_budget);
     let payload = with_shares(payload, Some(author_id), &form.payers, &form.debtors);
     let history = sealed_history(
         key,
@@ -426,7 +523,7 @@ fn build_creatable_expense(
             extra: Default::default(),
         },
     )?;
-    new_expense(key, project_id, eid, payload, Some(history))
+    crate::entity_ids::new_expense_padded(key, project_id, eid, payload, Some(history), pad)
 }
 
 /// The project's own categories for the picker, when its data is the one loaded.
@@ -490,7 +587,7 @@ mod tests {
             format!("added: {name}"),
             conversion,
             None,
-        )
+         None, None, false, 256,)
         .unwrap()
     }
 
@@ -512,7 +609,7 @@ mod tests {
             "added".into(),
             None,
             Some(&carried),
-        )
+         None, None, false, 256,)
         .unwrap();
         let ep: ExpensePayload = decrypt_json(&test_key(), &ce.payload).unwrap();
         assert_eq!(ep.name, "Hotel");
@@ -521,6 +618,50 @@ mod tests {
         assert!(ep.estimate);
         assert_eq!(ep.extra["tags"], serde_json::json!(["work"]));
         assert_eq!(ep.recurring_id, None, "a moved occurrence leaves its rule behind");
+    }
+
+    #[test]
+    fn a_split_receipt_moved_to_a_group_folds_its_parts_into_the_first_and_leaves_its_card() {
+        let mut carried: ExpensePayload = decrypt_json(&test_key(), &build("x", 1.0, &[(1, 1.0)], &[(1, 1.0)]).payload).unwrap();
+        write_parts(&mut carried.extra, &crate::expenses::helpers::category_parts::tests::receipt().parts);
+        set_wallet(&mut carried.extra, Some("w-00000001"));
+        let ce = build_creatable_expense(
+            &test_key(),
+            Uuid::new_v4(),
+            &validated("Carrefour", 84.6, &[(1, 84.6)], &[(1, 84.6)]),
+            &ExpenseType::Expense,
+            Some("Nourriture".into()),
+            Uuid::nil(),
+            1,
+            "added".into(),
+            None,
+            Some(&carried),
+            None,
+            None,
+            false,
+            256,
+        )
+        .unwrap();
+        let ep: ExpensePayload = decrypt_json(&test_key(), &ce.payload).unwrap();
+        assert!(read_parts(&ep.extra, ep.amount).is_empty());
+        assert!(!ep.extra.contains_key(crate::expenses::helpers::category_parts::PARTS_KEY));
+        assert_eq!(wallet_of(&ep.extra), None, "a group expense never names a card: every member could read it");
+    }
+
+    #[test]
+    fn a_copy_out_of_the_budget_stays_out_and_a_group_add_never_says_so() {
+        let form = validated("Ordinateur", 1299.0, &[(1, 1299.0)], &[(1, 1299.0)]);
+        let add = |off| build_creatable_expense(&test_key(), Uuid::new_v4(), &form, &ExpenseType::Expense, None, Uuid::nil(), 1, "added".into(), None, None, Some(&[]), None, off, crate::entity_ids::PERSONAL_ROW_PAD).unwrap();
+        assert!(is_off_budget(&decrypt_json::<ExpensePayload>(&test_key(), &add(true).payload).unwrap().extra));
+        assert!(!decrypt_json::<ExpensePayload>(&test_key(), &add(false).payload).unwrap().extra.contains_key(crate::expenses::helpers::off_budget::KEY));
+    }
+
+    #[test]
+    fn a_personal_add_names_the_card_it_was_paid_with() {
+        let form = validated("Cinéma", 23.9, &[(1, 23.9)], &[(1, 23.9)]);
+        let ce = build_creatable_expense(&test_key(), Uuid::new_v4(), &form, &ExpenseType::Expense, None, Uuid::nil(), 1, "added".into(), None, None, Some(&[]), Some("w-00000001"), false, crate::entity_ids::PERSONAL_ROW_PAD).unwrap();
+        let ep: ExpensePayload = decrypt_json(&test_key(), &ce.payload).unwrap();
+        assert_eq!(wallet_of(&ep.extra).as_deref(), Some("w-00000001"));
     }
 
     #[test]
@@ -541,7 +682,7 @@ mod tests {
             "added".into(),
             None,
             Some(&carried),
-        )
+         None, None, false, 256,)
         .unwrap();
         let plain = crate::crypto::decrypt(&test_key(), &ce.payload).unwrap();
         assert_eq!(entity::read(&plain, Slot::Expense), Ok(Some(eid)));
@@ -573,7 +714,7 @@ mod tests {
         let side = |is_debt| duplicate_side(&users, &Directory::build(), &names, &source, 60.0, is_debt);
         let form = super::validate_expense_form("Courses", 60.0, "2026-12-18", &side(false), &side(true)).unwrap();
         let eid = Uuid::new_v4();
-        let ce = build_creatable_expense(&test_key(), eid, &form, &ExpenseType::Expense, None, Uuid::nil(), 1, "added".into(), None, None).unwrap();
+        let ce = build_creatable_expense(&test_key(), eid, &form, &ExpenseType::Expense, None, Uuid::nil(), 1, "added".into(), None, None, None, None, false, 256).unwrap();
         let plain = crate::crypto::decrypt(&test_key(), &ce.payload).unwrap();
         let ep: ExpensePayload = serde_json::from_str(&plain).unwrap();
         assert_eq!(ep.extra.keys().collect::<Vec<_>>(), vec![entity::EID, entity::SLOT]);
@@ -582,6 +723,24 @@ mod tests {
         let shares: Vec<(i32, bool, f64)> = ep.shares.unwrap().into_iter().map(|s| (s.user_id, s.is_debt, s.amount)).collect();
         assert_eq!(shares, vec![(2, false, 60.0), (1, true, 30.0), (2, true, 15.0), (3, true, 15.0)]);
         assert!(plain.len() >= 256 && plain.len().is_power_of_two(), "the size classes of a typed add");
+    }
+
+    #[test]
+    fn a_personal_add_writes_its_parts_and_pads_from_512_whatever_it_holds() {
+        let form = validated("Carrefour", 84.6, &[(1, 84.6)], &[(1, 84.6)]);
+        let sealed = |parts: Option<&[CategoryPart]>, pad| {
+            let ce = build_creatable_expense(&test_key(), Uuid::new_v4(), &form, &ExpenseType::Expense, Some("Nourriture".into()), Uuid::nil(), 1, "added".into(), None, None, parts, None, false, pad).unwrap();
+            crate::crypto::decrypt(&test_key(), &ce.payload).unwrap()
+        };
+        let parts = [CategoryPart { category: "Shopping".into(), amount: 22.5 }];
+        let split = sealed(Some(&parts), crate::entity_ids::PERSONAL_ROW_PAD);
+        let single = sealed(Some(&[]), crate::entity_ids::PERSONAL_ROW_PAD);
+        assert_eq!((split.len(), single.len()), (512, 512), "one length, split or not");
+        let ep: ExpensePayload = serde_json::from_str(&split).unwrap();
+        assert_eq!(read_parts(&ep.extra, ep.amount), parts);
+        let ep: ExpensePayload = serde_json::from_str(&single).unwrap();
+        assert!(!ep.extra.contains_key("p"));
+        assert!(sealed(None, crate::entity_ids::ROW_PAD).len().is_power_of_two(), "a group row keeps its size classes");
     }
 
     #[test]
@@ -642,7 +801,7 @@ mod tests {
             "added: x".into(),
             None,
             None,
-        )
+         None, None, false, 256,)
         .unwrap();
         assert_eq!(ce.project_id, pid);
     }

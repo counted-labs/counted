@@ -21,7 +21,8 @@ It does not prove that nothing else is broken.
 | A7 | Deleting an account needs the password's proof: a wrong proof is refused and the account stays; once the server's floor is `KEY_LIFECYCLE_FROM`, the session-only route is refused too |
 | A8 | A project invitation carries exactly one key box, the hybrid one, whatever the floor (the server refuses to start below `HYBRID_INVITATIONS_FROM`), and `hybridInvitations` is served true. The classical box, both boxes, or none are refused, by the single and the batch route |
 | A9 | Asking for an invitation mail (`sendMail`) gets the same status and body for an address with an account and one without; a forged unsubscribe token is refused by the one-click route and by the page's endpoint |
-| A10 | The session cookie set by verification and by login is `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`, with a `Max-Age` of 30 days and no other lifetime or `Domain` |
+| A10 | The session cookie set by verification and by login is `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`, with a `Max-Age` of 45 days and no other lifetime or `Domain` |
+| A11 | The account identity key's first write is refused without a session, and with a `keys_sig` that does not verify over the account's own id and two encryption keys (400 `SIGNATURE_INVALID`); once written, any other write is refused (409 `IDENTITY_KEY_STORED`) and the first stays. A friend is served the identity public key and `keys_sig`, never the wrap, and a friend with no identity key none of these fields |
 | B1 | No endpoint lists projects |
 | B2 | Holding project A's key gives nothing in project B: B's expenses, participants, payment rows, recurring rules and history cannot be read, edited, deleted or materialized through A, and a rule or history entry in A cannot name B's participants |
 | B3 | Claiming a participant, or converting a project, needs proof of the project key |

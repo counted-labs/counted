@@ -764,17 +764,21 @@ fn an_entry_whose_pairs_do_not_open_or_read_is_refused_before_any_read() {
 
     let legacy = without(&base, &["shares"]);
     for entry in [write_entry(&legacy, 3, &mine), write_entry(&base, 3, &without(&mine, &["shares"]))] {
-        let mut fake = Fake::new(&base, 3);
+        let mut fake = Fake::new(&base, 4);
         assert_eq!(run(&mut fake, &entry), Outcome::Refused(Refusal::Legacy));
         assert_eq!(fake.sent(), 0);
     }
+    let mut same_rev = Fake::new(&base, 3);
+    assert!(matches!(run(&mut same_rev, &write_entry(&legacy, 3, &mine)), Outcome::Parked(Park::NoBase { .. })), "an old-format base onto a row of today at its base_rev: no write known, its user asked");
+    assert_eq!(same_rev.sent(), 0);
 }
 
 #[test]
-fn a_legacy_row_is_removed_only_at_the_rev_the_user_saw() {
+fn a_legacy_row_is_removed_only_as_the_user_saw_it() {
     let legacy = without(&taxi(), &["shares"]);
-    let mut fake = Fake::new(&legacy, 3);
-    assert_eq!(run(&mut fake, &remove_entry(&legacy, 3)), Outcome::Landed { rev: None, sent: true });
+    let pair = seal(&legacy);
+    let mut fake = Fake::with_pair(pair.clone(), 3, Some(id(A)));
+    assert_eq!(run(&mut fake, &Entry { base: Some(pair), ..remove_entry(&legacy, 3) }), Outcome::Landed { rev: None, sent: true });
     assert_eq!(fake.deletes[0].expected_rev, Some(3));
 
     let mut moved = Fake::new(&legacy, 4);
@@ -807,8 +811,9 @@ fn a_legacy_row_is_removed_only_at_the_rev_the_user_saw() {
 fn a_write_onto_a_legacy_row_lands_whole_only_while_the_row_is_what_the_user_saw() {
     let legacy = without(&taxi(), &["shares"]);
     let mine = edit(&taxi(), json!({"name": "Bus"}));
-    let mut fake = Fake::new(&legacy, 3);
-    assert_eq!(run(&mut fake, &write_entry(&legacy, 3, &mine)), Outcome::Landed { rev: Some(4), sent: true });
+    let pair = seal(&legacy);
+    let mut fake = Fake::with_pair(pair.clone(), 3, Some(id(A)));
+    assert_eq!(run(&mut fake, &Entry { base: Some(pair), ..write_entry(&legacy, 3, &mine) }), Outcome::Landed { rev: Some(4), sent: true });
     assert_eq!(fake.writes[0].expected_rev, Some(3));
     assert_eq!(fake.writes[0].changed, vec![Group::Known("money"), Group::Known("name")]);
     assert_eq!(fake.payload(), mine);
@@ -816,16 +821,48 @@ fn a_write_onto_a_legacy_row_lands_whole_only_while_the_row_is_what_the_user_saw
     let mut moved = Fake::new(&legacy, 4);
     let mut unknown = Fake::new(&legacy, 3);
     unknown.serves_rev = false;
-    let mut renamed = Fake::new(&edit(&legacy, json!({"name": "Train"})), 3);
+    let mut renamed = Fake::new(&edit(&legacy, json!({"name": "Train"})), 4);
     for (what, fake) in [("moved", &mut moved), ("no rev", &mut unknown), ("another payload", &mut renamed)] {
         assert_eq!(run(fake, &write_entry(&legacy, 3, &mine)), Outcome::Refused(Refusal::Legacy), "{what}");
         assert_eq!(fake.sent(), 0, "{what}");
     }
+    let mut restored = Fake::new(&edit(&legacy, json!({"name": "Train"})), 3);
+    assert!(matches!(run(&mut restored, &write_entry(&legacy, 3, &mine)), Outcome::Parked(Park::NoBase { .. })), "another payload at the base_rev: no write known, its user asked");
+    assert_eq!(restored.sent(), 0);
 
     let mut fake = Fake::new(&legacy, 3);
     let still_legacy = edit(&legacy, json!({"name": "Bus"}));
     assert_eq!(run(&mut fake, &write_entry(&legacy, 3, &still_legacy)), Outcome::Refused(Refusal::Legacy), "an intent without shares would drop the payments rows");
     assert_eq!(fake.sent(), 0);
+}
+
+/// Backlog 0.920: a restore can bring a legacy row back at the `rev` its user read with other
+/// `payments`, which no payload shows, and a key change reseals it at that `rev`. Only the very pair
+/// held as `base` is the row as seen; any other pair at the same `rev` asks its user, and what they
+/// adopt is then written whole.
+#[test]
+fn a_legacy_row_back_at_the_entry_s_rev_under_another_pair_asks_its_user() {
+    let legacy = without(&taxi(), &["shares"]);
+    let mine = edit(&taxi(), json!({"name": "Bus"}));
+    let read = seal(&legacy);
+    let entry = Entry { base: Some(read.clone()), ..write_entry(&legacy, 3, &mine) };
+    let removal = Entry { base: Some(read.clone()), ..remove_entry(&legacy, 3) };
+
+    let mut restored = Fake::new(&legacy, 3);
+    assert_ne!(restored.row.as_ref().unwrap().pair, read);
+    let outcome = run(&mut restored, &entry);
+    let Outcome::Parked(Park::NoBase { seen, mine: Some(shown) }) = outcome else { panic!("the intent taken whole over payments its user never saw: {outcome:?}") };
+    assert_eq!((&seen.payload, seen.rev, &shown, restored.sent()), (&legacy, Some(3), &mine, 0));
+    let outcome = run(&mut restored, &removal);
+    assert!(matches!(&outcome, Outcome::Parked(Park::NoBase { mine: None, .. })), "deleted over payments its user never saw: {outcome:?}");
+    assert_eq!(restored.sent(), 0);
+
+    let chosen = next(&entry, adopt(&seen, Some(&mine), &sealer()).unwrap());
+    assert_eq!(run(&mut restored, &chosen), Outcome::Landed { rev: Some(4), sent: true });
+    assert_eq!(restored.payload(), mine);
+
+    let mut kept = Fake::with_pair(read, 3, Some(id(A)));
+    assert_eq!(run(&mut kept, &entry), Outcome::Landed { rev: Some(4), sent: true }, "the pair as read");
 }
 
 #[test]
@@ -1530,7 +1567,8 @@ fn old_format_cases() -> impl Strategy<Value = (Case, (bool, bool, bool, bool))>
 /// the old format, which payloads cannot compare. Such a row served under the entry's own `base`
 /// pair sends exactly the same requests with or without a `base_rev` (only the stop after another
 /// writer's change differs: refused at a `base_rev`, waiting for its user without one); served
-/// under any other pair, without a `base_rev` it sends nothing.
+/// under any other pair it sends nothing, with a `base_rev` or without, an equal `rev` proving
+/// nothing (backlog 0.920).
 fn same_without_base_rev(((picks, edits, same_rev, lose, _, remove, no_rev, gone), (old_base, old_row, old_mine, same_pair)): (Case, (bool, bool, bool, bool))) -> Result<(), TestCaseError> {
     let (base, theirs, mine) = sides(&picks);
     let old = |payload: Payload, on: bool| if on { without(&payload, &["shares"]) } else { payload };
@@ -1562,7 +1600,7 @@ fn same_without_base_rev(((picks, edits, same_rev, lose, _, remove, no_rev, gone
     match (old_format, same_pair) {
         (false, _) => prop_assert_eq!(with, without_rev),
         (true, true) => prop_assert_eq!((&with.1, &with.2, &with.3), (&without_rev.1, &without_rev.2, &without_rev.3)),
-        (true, false) => prop_assert!(without_rev.2.is_empty() && without_rev.3.is_empty(), "sent onto an old-format row it could not compare: {:?}", without_rev),
+        (true, false) => prop_assert!([&with, &without_rev].iter().all(|t| t.2.is_empty() && t.3.is_empty()), "sent onto an old-format row it could not compare: {:?} {:?}", with, without_rev),
     }
     Ok(())
 }

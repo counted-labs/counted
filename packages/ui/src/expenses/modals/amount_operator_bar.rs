@@ -1,5 +1,6 @@
 use dioxus::prelude::*;
 
+use crate::common::{haptic, Haptic};
 use crate::tid;
 
 use super::super::helpers::expense_form_helpers::{is_expression, with_operator};
@@ -29,6 +30,7 @@ pub fn AmountOperatorBar() -> Element {
         let Some((mut draft, at_focus)) = bar.peek().to_owned() else { return };
         let shown = draft.peek().clone().unwrap_or(at_focus);
         if let Some(next) = with_operator(&shown, op) {
+            haptic(Haptic::Selection);
             draft.set(Some(next));
         }
     };
@@ -45,7 +47,7 @@ pub fn AmountOperatorBar() -> Element {
             }
             button {
                 r#type: "button",
-                class: "btn btn-sm btn-ghost flex-1 text-lg",
+                class: "btn btn-sm btn-ghost flex-1 text-lg row-press",
                 id: "amount-op-add",
                 aria_label: tid!("amount-op-add"),
                 onpointerdown: move |e| e.prevent_default(),
@@ -55,7 +57,7 @@ pub fn AmountOperatorBar() -> Element {
             }
             button {
                 r#type: "button",
-                class: "btn btn-sm btn-ghost flex-1 text-lg",
+                class: "btn btn-sm btn-ghost flex-1 text-lg row-press",
                 id: "amount-op-subtract",
                 aria_label: tid!("amount-op-subtract"),
                 onpointerdown: move |e| e.prevent_default(),
@@ -65,7 +67,7 @@ pub fn AmountOperatorBar() -> Element {
             }
             button {
                 r#type: "button",
-                class: "btn btn-sm btn-ghost flex-1 text-lg",
+                class: "btn btn-sm btn-ghost flex-1 text-lg row-press",
                 id: "amount-op-multiply",
                 aria_label: tid!("amount-op-multiply"),
                 onpointerdown: move |e| e.prevent_default(),
@@ -75,7 +77,7 @@ pub fn AmountOperatorBar() -> Element {
             }
             button {
                 r#type: "button",
-                class: "btn btn-sm btn-ghost flex-1 text-lg",
+                class: "btn btn-sm btn-ghost flex-1 text-lg row-press",
                 id: "amount-op-divide",
                 aria_label: tid!("amount-op-divide"),
                 onpointerdown: move |e| e.prevent_default(),
@@ -85,7 +87,7 @@ pub fn AmountOperatorBar() -> Element {
             }
             button {
                 r#type: "button",
-                class: "btn btn-sm btn-ghost flex-1 text-lg",
+                class: "btn btn-sm btn-ghost flex-1 text-lg row-press",
                 id: "amount-op-equals",
                 aria_label: tid!("amount-op-equals"),
                 disabled: expression.is_none(),

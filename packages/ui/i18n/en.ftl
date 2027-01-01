@@ -28,6 +28,21 @@ nav-main = Main navigation
 nav-projects = Projects
 nav-charts = Statistics
 nav-settings = Settings
+nav-personal = Personal
+nav-friends-requests = { $count ->
+    [one] { $count } request
+   *[other] { $count } requests
+}
+nav-friends-codes = { $count ->
+    [one] { $count } code to check
+   *[other] { $count } codes to check
+}
+settings-waiting = to finish
+dock-notice-title = The bottom bar is changing
+dock-notice-personal = Personal tab
+dock-notice-friends = Friends tab
+dock-notice-charts = At the top of Projects and of each project
+dock-notice-settings = At the top right of Projects
 
 ### Connectivity
 
@@ -150,6 +165,7 @@ error-invalid-kdf-salt = Your encryption settings aren’t valid. Update the app
 error-mixed-project-batch = Those participants aren’t all in the same project.
 error-invalid-payload = This version of the app sent data the server couldn’t accept. Update it and try again.
 error-invalid-public-key = Your encryption key isn’t valid. Update the app and try again.
+error-display-name-stale = Your name was changed on another device. Try again.
 error-payment-methods-stale = Your payment details were changed on another device. Reload and try again.
 
 ### Auth
@@ -340,14 +356,10 @@ projects-add = Add a project
 projects-create = Create a project
 projects-personal-expense = Personal expense
 personal-expense-banner = Added to My expenses
-personal-create-action = Create
 personal-create-signup = Create an account
-personal-sheet-title = Your personal project
-personal-sheet-intro = To note what you spend on your own. It shows with your groups in Statistics.
-personal-sheet-point-alone = One member: you, with your account name. No share link.
-personal-sheet-point-encrypted = Encrypted on your devices, like your other projects.
-personal-sheet-point-stats = Your shares in groups add to these expenses in Statistics.
 personal-default-name = My expenses
+personal-start-line = Encrypted on your devices.
+personal-start-action = Create My expenses
 my-spending-prev-month = Previous month
 my-spending-next-month = Next month
 my-spending-spent = You spent
@@ -370,17 +382,29 @@ counted-groups-converted = { $from }, converted to { $to }
 counted-groups-encrypted = This choice is encrypted with your account and follows your devices.
 counted-groups-empty = No group on this device yet.
 counted-save-failed = This choice could not be saved. Try again.
-tab-budget = Budget
-budget-title = Budgets
-budget-manage = Manage
 budget-left = { $amount } left
 budget-over = Over by { $amount }
 budget-empty = No budget
-budget-empty-hint = Set a ceiling per category. Your shares in groups count too.
 budget-define = Set a budget
-budget-sheet-title = Monthly budgets
-budget-sheet-intro = On your share: personal and groups. Leave a category empty not to track it.
+budget-sheet-title = Budget
 budget-average = Avg. last 3 months: { $amount }
+budget-month = Monthly budget
+budget-per-day = about { $amount } a day
+budget-month-start = Month starts on day
+off-budget = Off budget
+off-budget-undo = Back in the budget
+budget-rollover = Carry what is left to next month
+carry-spent = { $amount } counted
+month-day = { $month } { $day }
+budget-upcoming = Coming up
+budget-by-category = By category
+budget-ceilings =
+    { $count ->
+        [0] No ceiling
+        [one] { $count } ceiling
+       *[other] { $count } ceilings
+    }
+my-spending-groups-read = { $read } of { $total } groups included
 budget-for = Budget for { $category }
 budget-alert = Warn me at 80 %
 budget-alert-hint = Worked out on this device
@@ -388,6 +412,8 @@ budget-invalid = Not an amount for { $category }.
 budget-offline = Budgets can only be saved online. Reconnect and try again.
 budget-alert-near = { $category }: { $percent } % of this month’s budget
 budget-alert-over = { $category }: this month’s budget is exceeded
+budget-total-near = { $percent } % of this month’s budget
+budget-total-over = This month’s budget is exceeded
 my-spending-search-summary =
     { $count ->
         [one] { $count } result
@@ -624,6 +650,7 @@ expense-sent-by = sent by
 
 expense-name-required = A name is required.
 expense-amount-not-positive = The amount must be greater than 0.
+expense-amount-unclear = Unclear amount. Check the one in red.
 expense-no-payer = Select at least one payer.
 expense-no-debtor = Select at least one person who owes.
 expense-invalid-date = That date isn’t valid.
@@ -713,6 +740,7 @@ history-description-changed = Description: “{ $from }” → “{ $to }”
 
 field-amount = Amount
 expense-name-placeholder = Restaurant, groceries…
+name-suggestions = Suggestions
 expense-actions = Expense actions
 expense-your-share = Your share
 expense-your-share-value = Your share: { $amount } { $currency }
@@ -746,6 +774,8 @@ export = Export
 export-json = Export JSON
 export-csv = Export CSV
 share-link = Share
+copy-link = Copy link
+in-app-browser = Continue in your browser: this app may lose the project.
 copy-link-failed = Could not copy the link
 open-in-app = Open in the app
 not-found-title = Page not found
@@ -1073,7 +1103,7 @@ privacy-collected-anon-def = when you open a project without signing in: a rando
 privacy-collected-invite-term = Hash of an invited participant’s email
 privacy-collected-invite-def = (SHA-256), written by earlier versions of the app when you invited someone by email. It is no longer collected; the hashes already stored disappear with their participant.
 privacy-collected-friends-term = Your friends
-privacy-collected-friends-def = when you use the friends list: which accounts you are friends with, a keyed hash (HMAC-SHA256) of an address you sent a request to before it had an account - a request not accepted within 30 days is deleted - and which friend you invited into which project, and as which participant of it. The name you give a request and the project key an invitation carries are encrypted on your device - the key with your friend’s public key, which we store in the clear because it is public by nature - and the server cannot read either. The private half of your own key pair is stored encrypted with your account key.
+privacy-collected-friends-def = when you use the friends list: which accounts you are friends with, a keyed hash (HMAC-SHA256) of an address you sent a request to before it had an account - a request not accepted within 30 days is deleted - and which friend you invited into which project, and as which participant of it. The name you give a request and the project key an invitation carries are encrypted on your device - the key with your friend’s public key, which we store in the clear because it is public by nature - and the server cannot read either. The name you signed up with is sent to the people you ask and to your friends, encrypted on your device for each of them. The server stores only that encrypted form. It does hand out the key a request’s name is encrypted with, so a server altered to cheat could read the name of someone sending a request; names between friends use the keys whose codes you can compare. The private half of your own key pair is stored encrypted with your account key.
 privacy-collected-invite-mail-term = Invitation emails:
 privacy-collected-invite-mail-def = when you add a friend by email with “Also email them an invitation” ticked, we email that address once, naming you by your account address. Email is not end-to-end encrypted: your address, theirs and the fact that you invited them pass through Scaleway, which keeps the recipient’s address and the subject while our sending domain is active, and through the recipient’s email provider. No expense, project or name is ever in it. We keep no address in the clear, only keyed hashes (HMAC-SHA256): for 6 months for the address, which gets at most one invitation every 6 months whoever sends it; for 3 years paired with your account, so you never email the same person twice; and, if the recipient unsubscribes, for as long as invitations exist. The basis is your request to send it and our legitimate interest in letting the people you invite hear about it; the recipient is told who sent it and can unsubscribe in one click, object or ask for erasure. To keep everything encrypted, untick the box and use “Let them know by message”: it goes from your own apps.
 privacy-collected-push-term = Notification token
@@ -1092,7 +1122,7 @@ privacy-legal-basis-body = Processing rests on performance of the contract betwe
 privacy-e2ee-title = 5. End-to-end encryption
 privacy-e2ee-a = Counted applies a
 privacy-e2ee-b = model: your encryption keys are protected by your password and never leave your device unencrypted. The server stores only encrypted blobs it is unable to read.
-privacy-e2ee-metadata = What the server does see in the clear is what it needs to run the service: your email address, which projects your account belongs to and which participant you are in each, how many expenses a project holds, when each was added and roughly how large it is, and when a project changes. It sees no name, amount, category or note, and not who paid or who owes in an expense. One caveat while the transition lasts: in a project saved by an earlier version of the app that no member has reopened since with an up-to-date version, the server still sees which participants are in each expense, which one entered it and which one made each change in the history - never who paid or who owes, nor the amounts. The first opening with an up-to-date version erases those links; backups keep them for at most 30 more days. One exception on the website: a project you import from Tricount passes through our server unencrypted on its way to your browser, which then encrypts it. It is neither stored nor logged. In up-to-date Android and iOS apps, your phone fetches it itself and our server sees none of it.
+privacy-e2ee-metadata = What the server does see in the clear is what it needs to run the service: your email address, which projects your account belongs to and which participant you are in each, how many expenses a project holds, when each was added and roughly how large it is, and when a project changes. It sees no name, amount, category or note, and not who paid or who owes in an expense. One caveat while the transition lasts: in a project saved by an earlier version of the app that no member has reopened since with an up-to-date version, the server still sees which participants are in each expense, which one entered it and which one made each change in the history - never who paid or who owes, nor the amounts. The first opening with an up-to-date version erases those links, and after 31 January 2027 they are deleted either way; backups keep them for at most 30 more days. One exception on the website: a project you import from Tricount passes through our server unencrypted on its way to your browser, which then encrypts it. It is neither stored nor logged. In up-to-date Android and iOS apps, your phone fetches it itself and our server sees none of it.
 privacy-e2ee-consequence-label = An important consequence:
 privacy-e2ee-consequence-a = if you forget your password,
 privacy-e2ee-consequence-em = nobody
@@ -1164,9 +1194,10 @@ scan-error-unreadable = Nothing readable on that receipt. Enter the expense by h
 scan-check-amount = Check the total - it wasn’t clearly printed.
 scan-take-photo = Take a photo
 scan-choose-photo = Choose a photo
-privacy-scan-title = 11. Receipt scanning
+privacy-scan-title = 11. Receipt and QR code scanning
 privacy-scan-body = On the mobile app you can photograph a receipt, or pick a photo already on your phone, to pre-fill an expense. The recognition model ships inside the app and runs on your phone: the image is held in memory, read, and discarded. No photograph and no recognised text is ever sent to our servers or to anyone else, and no network request is made to perform it.
 privacy-scan-retention = The copy your phone makes of the photo, whether you take it or pick it from your gallery, is deleted as soon as the scan ends - whether it succeeded, failed, or you backed out. Your original photo is never altered or removed. Only the fields you confirm are saved, as an ordinary expense, encrypted on your device like every other.
+privacy-scan-qr = In the app or on the web, you can also photograph the QR code on a friend's screen, or pick a photo of it on the web, to check their code. The photo is read and compared on your device, then discarded: it is never sent to our servers or to anyone else.
 expense-converted-from = Paid { $amount } { $from } · 1 { $from } = { $rate } { $to }
 project-currency = Currency
 project-currency-locked = The currency is fixed when the project is created.
@@ -1185,7 +1216,7 @@ notifications-reminder = You owe { $amount } in { $project }
 # Friends and invitations - see docs/plans/friends.md. "Request sent" is shown whether or not the
 # address has an account; nothing here may hint at which.
 friends-title = Friends
-friends-anonymous-body = Friends are kept with your account. Sign in to add people and invite them into your projects without sharing a link.
+friends-signedout-title = Invite your friends without a link
 friends-add-title = Add a friend
 friends-add-from-project = Add as friend
 friends-status-friend = Friends
@@ -1360,6 +1391,39 @@ occurrence-auto-next = Added automatically from a recurring expense. Next on { $
 occurrence-auto-stopped = Added automatically from a recurring expense that has since stopped.
 occurrence-manage = Manage
 estimate-badge = To confirm
+planned-badge = Planned
+catch-up-add = Add { $day }
+evening-reminder-offer = A reminder at { $time }?
+evening-reminder-no = No thanks
+evening-reminder-yes = Yes
+evening-reminder-title = Evening reminder
+evening-reminder-time = Reminder time
+evening-reminder-text = An expense today?
+category-parts-title = Several categories
+category-parts-single = Just one
+category-parts-add = Category
+category-parts-too-much = The categories add up to the whole amount or more.
+category-parts-row =
+    { $category } · { $count } { $count ->
+        [one] category
+       *[other] categories
+    }
+wallets-title = Cards and accounts
+wallets-unspecified = Not specified
+wallets-groups = Groups
+wallets-error-too-many = Eight at most: archive one first.
+wallet-sheet-title = Card or account
+wallet-deferred = Deferred debit
+wallet-debit-day = Taken on day
+wallet-debit-on = To be taken on { $month } { $day }
+wallet-paid-with = Paid with
+wallet-archive = Archive
+wallets-offline = Changing cards and accounts needs a connection. Reconnect and try again.
+wallets-error-name = Give it a name.
+wallets-error-missing = This changed in the meantime. Close and try again.
+history-wallet-added = Card or account added: { $name }
+history-wallet-edited = Card or account edited: { $name }
+history-wallet-archived = Card or account archived: { $name }
 expense-pending = Pending
 estimate-title = Amount to confirm.
 estimate-body = Added with the previous amount. Enter the real one when it arrives.
@@ -1472,6 +1536,7 @@ reset-submit-request = Reset my account
 reset-requested = Done. Your new password works from { $when }. Until then your current password still works and can cancel it.
 reset-pending-already = A reset is already pending until { $when }. A new request starts the 72 hours again.
 recovered-done = Your account is back. Your other devices were signed out.
+session-ended = You are signed out. Sign in again: your projects are still here.
 login-reset-undoable = This password was replaced by a reset in the last 30 days. If you did not ask for it, undo it: your account comes back as it was.
 login-undo-reset = Undo the reset
 reset-undone = The reset is undone. Your account is back as it was.
@@ -1545,6 +1610,11 @@ store-retry = Try again
 store-reset = Reset this phone
 store-reset-warning = Projects that are not saved to an account will be lost for good.
 store-reset-confirm = Reset and lose them
+store-memory-title = This phone can’t keep your data safe
+store-memory-body = Counted saves nothing on it. Sign in each time you open the app, and your projects are there.
+set-aside-title = Missing projects found: { $count }
+set-aside-delete-title = Delete these projects?
+set-aside-delete-message = This device will lose them for good.
 project-rotated-open-link = Open a link
 rotation-remove-title = Remove { $name } from the project?
 rotation-rotate-title = Change the project key?
@@ -1609,15 +1679,12 @@ manifest-key-change = Key changing
 manifest-member-check = Waiting for a member
 history-key-changed = Project key changed
 history-member-removed = { $name } is no longer part of the project
+history-claim-converted = Account link updated: { $name }
 project-rotated-row-hint = Its key changed. Ask for the new link.
 
 ## Settings and Friends redesign (docs/plans/friends-settings-redesign.md)
 settings-group-sharing = Sharing
 settings-group-help = Help and information
-settings-friends-changed = { $count ->
-    [one] 1 code changed
-   *[other] { $count } codes changed
-}
 settings-recovery-key-created = Created
 settings-recovery-key-missing = To create
 settings-recovery-key-replacing = Replacement pending
@@ -1629,7 +1696,6 @@ account-delete-hint = Immediate and permanent.
 settings-open-source = Open source, AGPL-3.0
 settings-upsell-short = Without an account, your projects stay on this device. With one, they follow you everywhere, encrypted.
 settings-locked-group = With an account
-settings-locked-friends-short = Invite without a link
 settings-locked-payment-short = Seen by those who owe you
 payment-methods-title = Payment methods
 payment-methods-row-hint = Shared with your friends
@@ -1646,7 +1712,7 @@ payment-method-masked = { $kind } ending in { $last }
 friends-to-check = To check
 friends-code-changed-row = Their code changed
 friends-own-code = Your safety code
-friends-own-code-hint = Your friends see this code next to your address. If it matches theirs, they are inviting you and nobody else.
+friends-own-code-hint = Your friends see this code when they open your page. If it is the same on theirs, they are really inviting you.
 friends-received = Received
 friends-received-on = Received on { $date }
 friends-pending = Pending
@@ -1655,6 +1721,17 @@ friends-accept-label = Accept { $email }'s request
 friends-decline-label = Decline { $email }'s request
 friends-send = Send
 friends-sent-hint = No account yet? Let them know: the message invites them to sign up with this address.
+friends-add-shares = This person will see your name and address: { $name }, { $email }
+friends-shared-projects = Shared projects
+friends-shared-count = { $count ->
+    [one] { $count } shared project
+   *[other] { $count } shared projects
+}
+friends-shared-all = Show all
+friends-name-pending = No name yet
+settings-name-title = Your name
+name-shared-hint = Your friends see this name
+name-not-shown = This name can’t be shown. Change it.
 friends-mail-checkbox = Also email them an invitation
 friends-mail-helper = Email isn’t end-to-end encrypted and will be handled by our provider. Your address will appear in the email sent.
 friends-mail-learn-more = Learn more
@@ -1675,6 +1752,16 @@ friends-key-changed-hint-short = Check this code together, outside this app. Unt
 friends-kem-changed-title = Their key was replaced
 friends-kem-changed-body = The post-quantum part of their key changed, but not their code. Securing an account changes both, so someone may have substituted this key. Invitations with them stay blocked.
 friends-kem-changed-hint = You can remove them, then send a new request: their key will be pinned again.
+friends-key-unsigned-body = Their keys don’t match their code. Invitations with them stay blocked.
+friends-compare-again = Compare again
+friends-verified = Verified
+friends-verified-hint = Any key change asks you to compare again.
+friends-qr = QR code
+friends-qr-scan = Scan their QR
+friends-qr-match = Codes match
+friends-qr-mark = Mark verified
+friends-qr-mismatch = Codes differ
+friends-qr-none = No code found
 friends-pending-sheet = Request sent, pending.
 friends-withdraw-row = Cancel the request
 friends-empty-title = No friends yet
@@ -1683,8 +1770,6 @@ friends-requests-empty-title = No requests
 friends-requests-empty-body = Requests you receive and send show up here.
 friends-code-hidden = Your code is hidden.
 friends-code-hidden-body = A key served for your account doesn't match this device. Invitations are off here.
-notifications-manage-friends = Manage my friends
-notifications-friend-request-on = Friend request · { $date }
 
 ### Link preview
 
@@ -1916,7 +2001,9 @@ onboarding-track = Track my spending
 personal-signedout-title = Your spending, just for you
 personal-signedout-line = In a free, encrypted account.
 personal-signedout-login = I already have an account
-projects-create-personal = Create my personal project
+me-sign-in-title = Sign in again
+me-sign-in-line = To open your expenses on this device.
+me-restart = Start again
 add-project-currency-fixed = Set once, at creation.
 add-project-next = Next
 add-project-people-title = Participants
@@ -2032,3 +2119,75 @@ santa-nav-help = Help
 santa-open-app = Open the app
 santa-copied-mark = Copied
 santa-copy-short = Copy
+
+widget-pick = Choose a project
+widget-pick-action = Choose
+widget-gone = Project unavailable
+widget-new-month = New month
+widget-open = Open
+widget-sheet-title = Widget
+widget-hide-amounts = Hide amounts
+widget-amounts-hidden = Amounts hidden
+widget-you = You
+widget-pays-next = pays
+widget-more =
+    { $count ->
+        [one] +{ $count } more
+       *[other] +{ $count } more
+    }
+widget-owes-you = { $name } owes you
+widget-you-owe = You owe { $name }
+widget-list-empty = No project
+widget-label-balance = Project balance
+widget-label-list = My projects
+app-fault-title = Counted stopped responding
+app-fault-reload = Reload
+boot-old-title = This browser is too old for Counted
+boot-old-continue = Continue anyway
+engine-old-title = Update Android System WebView to use Counted
+error-certificate = Can’t connect securely. Check your phone’s date and time, or try another network.
+
+undo = Undo
+category-group-with = Group with…
+category-group-title = Group “{ $name }”
+category-group-confirm = Group
+category-group-joined = “{ $name }” counted with “{ $parent }”
+category-group-count =
+    { $count ->
+        [one] { $count } category
+       *[other] { $count } categories
+    }
+category-group-head = main
+category-group-about = About grouping
+category-group-about-body = Categories are grouped in the statistics only. Projects keep their names.
+category-group-separate = Separate
+category-group-separate-name = Separate “{ $name }”
+category-group-separate-all = Separate all
+category-group-separated = “{ $name }” separated
+category-group-separated-all =
+    { $count ->
+        [one] { $count } category separated
+       *[other] { $count } categories separated
+    }
+category-group-counted = counted with “{ $name }”
+category-group-counted-title = In All projects, counted with
+category-group-only-you = Only you see this
+charts-own-projects =
+    { $count ->
+        [one] { $count } project
+       *[other] { $count } projects
+    }
+bulk-select = Select
+bulk-selected =
+    { $count ->
+        [one] { $count } selected
+       *[other] { $count } selected
+    }
+bulk-all = All
+bulk-none = None
+bulk-category-title = Category · { $count }
+bulk-category-done =
+    { $count ->
+        [one] { $count } expense · { $category }
+       *[other] { $count } expenses · { $category }
+    }

@@ -128,7 +128,7 @@ impl AddMembers {
             drafts.write().clear();
             let invited = invitees(&key, &current, &created);
             if !invited.is_empty() {
-                let unsent = invite_each(project_id, &invited, from, &key).await;
+                let unsent = invite_each(self.ls_ctx, project_id, &invited, from, &key).await;
                 if !unsent.is_empty() {
                     self.invite_retry.set(Some(InviteRetry { project_id, unsent }));
                 }
@@ -146,7 +146,7 @@ mod tests {
     use shared::Friend;
 
     fn friend(email: &str) -> Friend {
-        Friend { id: Uuid::new_v4(), account_id: Uuid::new_v4(), email: email.into(), public_key: None, kem_public_key: None }
+        Friend { id: Uuid::new_v4(), account_id: Uuid::new_v4(), email: email.into(), ..Default::default() }
     }
 
     #[test]

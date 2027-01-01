@@ -21,6 +21,8 @@ package dev.dioxus.main
 import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.ClipData
+import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -43,7 +45,6 @@ import androidx.core.view.WindowInsetsCompat
 import java.io.File
 import java.io.FileOutputStream
 import java.security.KeyStore
-import java.security.ProviderException
 import java.security.SecureRandom
 import java.util.Locale
 import javax.crypto.Cipher
@@ -71,12 +72,19 @@ internal object StoreKey {
     const val CREATED: Byte = 1
     const val LOCKED: Byte = 2
     const val LOST: Byte = 3
+    const val NONE: Byte = 4
 
     private fun keystore() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
 
     fun open(dir: File, mayCreate: Boolean): ByteArray {
-        val keystore = keystore()
         val file = File(dir, FILE)
+        val keystore = try {
+            keystore()
+        } catch (e: Exception) {
+            if (file.exists() || !mayCreate) throw e
+            Log.e("counted", "no Keystore on this phone", e)
+            return byteArrayOf(NONE)
+        }
         if (file.exists()) {
             if (!keystore.containsAlias(ALIAS)) return byteArrayOf(LOST)
             val blob = file.readBytes()
@@ -88,23 +96,41 @@ internal object StoreKey {
         if (!mayCreate) return byteArrayOf(LOST)
         // An alias with no file under it wraps nothing: left by a launch killed between the two.
         if (keystore.containsAlias(ALIAS)) keystore.deleteEntry(ALIAS)
-        val wrapping = generate()
+        // StrongBox can also fail after it made the key, when it is first used. Nothing is wrapped yet,
+        // so what a failed try left is dropped and the phone's ordinary Keystore is tried.
+        for (strongBox in listOf(true, false)) {
+            try {
+                make(dir, file, strongBox)?.let { return byteArrayOf(CREATED) + it }
+            } catch (e: Exception) {
+                Log.e("counted", "store key not made, strongBox=$strongBox", e)
+            }
+            reset(dir)
+        }
+        return byteArrayOf(NONE)
+    }
+
+    private fun make(dir: File, file: File, strongBox: Boolean): ByteArray? {
+        val wrapping = generate(strongBox)
         val key = ByteArray(32).also { SecureRandom().nextBytes(it) }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, wrapping) }
         cipher.updateAAD(AAD)
         val blob = byteArrayOf(VERSION) + cipher.iv + cipher.doFinal(key)
         val tmp = File(dir, "$FILE.tmp")
         FileOutputStream(tmp).use { it.write(blob); it.fd.sync() }
-        if (!tmp.renameTo(file)) return byteArrayOf(LOCKED)
+        if (!tmp.renameTo(file)) return null
         val back = unwrap(keystore(), file.readBytes())
-        if (back == null || !back.contentEquals(key)) return byteArrayOf(LOCKED)
+        if (back == null || !back.contentEquals(key)) return null
         debugCopy(dir, key)
-        return byteArrayOf(CREATED) + key
+        return key
     }
 
     fun reset(dir: File) {
-        val keystore = keystore()
-        if (keystore.containsAlias(ALIAS)) keystore.deleteEntry(ALIAS)
+        try {
+            val keystore = keystore()
+            if (keystore.containsAlias(ALIAS)) keystore.deleteEntry(ALIAS)
+        } catch (e: Exception) {
+            Log.e("counted", "store key alias not deleted", e)
+        }
         File(dir, FILE).delete()
         File(dir, DEBUG_FILE).delete()
     }
@@ -120,21 +146,16 @@ internal object StoreKey {
         null
     }
 
-    private fun generate(): SecretKey {
-        fun spec(strongBox: Boolean) = KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+    private fun generate(strongBox: Boolean): SecretKey {
+        val spec = KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
             .setKeySize(256)
             .apply { if (strongBox && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) setIsStrongBoxBacked(true) }
             .build()
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-        return try {
-            generator.init(spec(strongBox = true))
-            generator.generateKey()
-        } catch (e: ProviderException) {
-            generator.init(spec(strongBox = false))
-            generator.generateKey()
-        }
+        generator.init(spec)
+        return generator.generateKey()
     }
 
     // Debug builds only (the e2e APK): the harness reads the store through `run-as` and needs the key
@@ -150,6 +171,8 @@ internal object StoreKey {
 class MainActivity : WryActivity() {
     // Not FLAG_SECURE: it would also block the user's own screenshots (security-audit-2026-10-14.md L12).
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Reopened from the recent apps or rebuilt by the system: the link it once came from is over.
+        if (savedInstanceState != null || intent?.let { it.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0 } == true) intent?.data = null
         // WryActivity.onCreate runs Rust's main() again, which panics on its process-wide statics and
         // leaves a blank window: a second activity in one process restarts the process instead.
         if (rustStarted) {
@@ -161,8 +184,36 @@ class MainActivity : WryActivity() {
         if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
     }
 
+    override fun onStart() {
+        super.onStart()
+        onScreen = true
+    }
+
+    override fun onStop() {
+        onScreen = false
+        super.onStop()
+    }
+
     companion object {
         private var rustStarted = false
+        private var onScreen = false
+        private const val PAGE_GONE = "page_gone"
+        private const val PAGE_GONE_AGAIN_MS = 30_000L
+
+        // The page's process died (memory, engine crash), called from RustWebViewClient (android.mk).
+        // Rust holds the dead page, so the app starts again: at once on screen, at its next opening
+        // otherwise. A second death within seconds is left to the system, or it would loop; the time
+        // is on disk because this process ends too.
+        fun pageProcessGone(context: Context): Boolean {
+            if (onScreen) {
+                val last = File(context.filesDir, PAGE_GONE)
+                if (System.currentTimeMillis() - last.lastModified() in 0 until PAGE_GONE_AGAIN_MS) return false
+                last.writeText("1")
+                context.startActivity(Intent.makeRestartActivityTask(ComponentName(context, MainActivity::class.java)))
+            }
+            android.os.Process.killProcess(android.os.Process.myPid())
+            return true
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -277,6 +328,31 @@ class MainActivity : WryActivity() {
     } catch (e: Exception) {
         Log.e("counted", "store key reset failed", e)
         byteArrayOf()
+    }
+
+    // `ui::widgets` through packages/mobile/src/widgets.rs: the widgets placed, then a redraw once
+    // the app rewrote their store (CountedWidget.kt), off the thread Rust renders on: it unwraps the
+    // store key.
+    fun widgetIds(): IntArray = CountedWidget.ids(this)
+
+    fun hasListWidget(): Boolean = CountedListWidget.ids(this).isNotEmpty()
+
+    fun scheduleReminder(hour: Int, minute: Int, anchor: Long, title: String, text: String, ask: Boolean) {
+        EveningReminder.schedule(applicationContext, hour, minute, anchor, title, text)
+        if (ask && Build.VERSION.SDK_INT >= 33) {
+            runOnUiThread {
+                if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
+                }
+            }
+        }
+    }
+
+    fun cancelReminder() = EveningReminder.cancel(applicationContext)
+
+    fun reloadWidgets() {
+        val context = applicationContext
+        Thread { WidgetCore.reloadAll(context) }.start()
     }
 
     inner class BackBridge {

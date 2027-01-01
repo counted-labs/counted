@@ -1,0 +1,7 @@
+• Alt çubuk değişiyor: Projeler, Kişisel ve Arkadaşlar. İstatistikler Projeler sayfasının ve her projenin üstünde, ayarlar ise sağ üstte
+• Aylık bütçe günde ne kadar harcayabileceğini, yaklaşanları ve her kategoriyi gösterir
+• Birkaç harcamanın kategorisini tek seferde değiştir
+• İstatistiklerde kategorileri grupla
+• Akşam hatırlatıcısı harcamalarını kaydetmene yardım eder
+• Arkadaşların seçtiğin adı görür
+• Küçük düzeltmeler ve iyileştirmeler

@@ -5,10 +5,9 @@ use crate::tid;
 use shared::{Account, ResendVerificationPayload};
 
 use crate::{
-    auth::credentials::{remember_account_key, sign_in},
-    common::{error_key, error_message, is_email_not_verified, next_paint, AppHeader, LocalStorageState},
+    auth::{account_key::remember, credentials::sign_in},
+    common::{error_key, error_message, is_email_not_verified, mark_dock_hop, next_paint, AppHeader, DockHop, LocalStorageState},
     i18n::current_lang,
-    preferences::sync_personal_project,
     route::Route,
 };
 
@@ -43,7 +42,7 @@ fn LoginForm() -> Element {
     let nav = use_navigator();
     let mut auth_ctx = use_context::<Signal<Option<Account>>>();
     let mut account_enc_key_ctx = use_context::<Signal<Option<[u8; 32]>>>();
-    let mut ls_ctx = use_context::<Signal<LocalStorageState>>();
+    let ls_ctx = use_context::<Signal<LocalStorageState>>();
 
     let on_submit = move |e: FormEvent| {
         e.prevent_default();
@@ -65,11 +64,10 @@ fn LoginForm() -> Element {
 
             match sign_in(email_val, &password_val, lang).await {
                 Ok((account, account_key)) => {
-                    ls_ctx.set(remember_account_key(&account, &account_key));
-                    let account = sync_personal_project(account, account_key, ls_ctx).await;
-
+                    remember(ls_ctx, &account, &account_key);
                     account_enc_key_ctx.set(Some(account_key));
                     auth_ctx.set(Some(account));
+                    mark_dock_hop(DockHop::TabRoot);
                     nav.push("/");
                 }
                 Err(e) => {
@@ -100,10 +98,11 @@ fn LoginForm() -> Element {
             next_paint().await;
             match crate::auth::recovery_flow::undo_reset(email_val, &password_val, move || undo_held.set(true)).await {
                 Ok((account, account_key)) => {
-                    ls_ctx.set(remember_account_key(&account, &account_key));
+                    remember(ls_ctx, &account, &account_key);
                     account_enc_key_ctx.set(Some(account_key));
                     auth_ctx.set(Some(account));
                     flash.set(Some(crate::common::Flash::ok(tid!("reset-undone"))));
+                    mark_dock_hop(DockHop::TabRoot);
                     nav.push("/");
                 }
                 Err(e) => {

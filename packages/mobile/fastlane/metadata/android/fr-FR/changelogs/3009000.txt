@@ -1,0 +1,7 @@
+• La barre du bas change : Projets, Perso et Amis. Les statistiques sont en haut de la page d'accueil et de chaque projet, les réglages en haut à droite
+• Le budget du mois montre ce que vous pouvez dépenser par jour, ce qui arrive et chaque catégorie
+• Changez la catégorie de plusieurs dépenses d'un coup
+• Regroupez des catégories dans les statistiques
+• Un rappel le soir vous aide à noter vos dépenses
+• Vos amis voient le nom que vous choisissez
+• Petites corrections et améliorations

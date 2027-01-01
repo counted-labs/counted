@@ -1,13 +1,13 @@
 [package]
 name = "mobile"
-version = "3.8.0"
+version = "3.9.0"
 edition = "2021"
 publish = false
 
 # F-Droid's versionCode: major*1000000 + minor*1000 + patch of `version` above, bumped with it.
 # Checked by `android-fdroid-apk` in android.mk. The Play build asks the Play API instead.
 [package.metadata.android]
-version_code = 3008000
+version_code = 3009000
 
 [dependencies]
 dioxus = { workspace = true, features = ["router"] }
@@ -92,6 +92,12 @@ objc2-ui-kit = { version = "0.3", features = [
 	"UIAlertController",
 	# openURL:options:completionHandler:, the only openURL iOS 18 still honours, is gated on it.
 	"block2",
+	# The key window through the connected window scene (the scene life cycle).
+	"UIScene",
+	"UIWindowScene",
+	# The scene probe's status bar height and top hit test (debug builds).
+	"UIStatusBarManager",
+	"UIEvent",
 ] }
 objc2-foundation = { version = "0.3", features = [
 	"NSArray",
@@ -108,12 +114,19 @@ objc2-foundation = { version = "0.3", features = [
 	# The keyboard-frame observer: a block on NSNotificationCenter.
 	"NSOperation",
 	"block2",
+	# connectedScenes, walked for the key window.
+	"NSSet",
+	"NSEnumerator",
 ] }
 # Push: the permission prompt, the completion block it takes, and the hop back to the main queue
 # that registerForRemoteNotifications needs.
 objc2-user-notifications = { version = "0.3", features = [
 	"UNUserNotificationCenter",
 	"block2",
+	"UNNotificationContent",
+	"UNNotificationRequest",
+	"UNNotificationSound",
+	"UNNotificationTrigger",
 ] }
 block2 = "0.6"
 dispatch2 = "0.3"

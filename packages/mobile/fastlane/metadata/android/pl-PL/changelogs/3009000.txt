@@ -1,0 +1,7 @@
+• Dolny pasek się zmienia: Projekty, Osobiste i Znajomi. Statystyki są na górze strony Projekty i każdego projektu, a ustawienia w prawym górnym rogu
+• Budżet miesięczny pokazuje, ile możesz wydać dziennie, co nadchodzi i każdą kategorię z osobna
+• Zmień kategorię kilku wydatków naraz
+• Grupuj kategorie w statystykach
+• Wieczorne przypomnienie pomaga ci zapisywać wydatki
+• Znajomi widzą imię, które wybierzesz
+• Drobne poprawki i ulepszenia

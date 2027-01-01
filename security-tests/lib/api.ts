@@ -149,7 +149,7 @@ export async function json<T>(res: APIResponse, what: string): Promise<T> {
 export async function createProject(api: APIRequestContext): Promise<Project> {
   const key = randomBytes(32);
   const project = await json<{ id: string; keyLifecycle?: boolean }>(
-    await api.post('/api/v1/projects', { data: { payload: pair(256), claimVerifier: claimVerifier(key), demo: false } }),
+    await api.post('/api/v1/projects', { data: { id: randomUUID(), payload: pair(256), claimVerifier: claimVerifier(key), demo: false } }),
     'create project',
   );
   const withKey = { headers: tokenHeaders(key) };
@@ -157,8 +157,8 @@ export async function createProject(api: APIRequestContext): Promise<Project> {
     await api.post('/api/v1/users', {
       ...withKey,
       data: [
-        { payload: pair(), projectId: project.id },
-        { payload: pair(), projectId: project.id },
+        { payload: pair(), projectId: project.id, eid: randomUUID() },
+        { payload: pair(), projectId: project.id, eid: randomUUID() },
       ],
     }),
     'add participants',
@@ -168,6 +168,7 @@ export async function createProject(api: APIRequestContext): Promise<Project> {
       ...withKey,
       data: {
         projectId: project.id,
+        clientOpId: randomUUID(),
         payload: pair(256),
         payers: [{ userId: users[0].id, payload: pair() }],
         debtors: [{ userId: users[1].id, payload: pair() }],

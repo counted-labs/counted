@@ -1,2 +1,4 @@
-"NSCameraUsageDescription" = "Kad nuskaitytume kvitą ir iš anksto užpildytume išlaidą. Nuotrauka analizuojama tavo telefone, niekada nesiunčiama ir nesaugoma.";
+"NSCameraUsageDescription" = "Kad nuskaitytume kvitą ar draugo QR kodą. Nuotrauka analizuojama tavo telefone, niekada nesiunčiama ir nesaugoma.";
 "NSPhotoLibraryUsageDescription" = "Kad nuskaitytume jau nufotografuotą kvitą. Vaizdas analizuojamas tavo telefone, niekada nesiunčiamas ir nesaugomas.";
+"Dépense perso" = "Asmeninė išlaida";
+"Scanner un ticket" = "Nuskaityti kvitą";

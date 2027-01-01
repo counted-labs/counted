@@ -25,6 +25,8 @@ pub enum StoreKey {
     Locked,
     /// The platform says the key is gone while sealed data remains.
     Lost,
+    /// No key can be made on this phone and no store is on disk: the stores last as long as the run, never written in clear (docs/plans/device-robustness.md D2).
+    Memory,
 }
 
 pub enum KeyRequest {
@@ -76,7 +78,7 @@ fn set_state(key: StoreKey) {
 /// Whether a store may be read, written or deleted. False while locked or lost, so nothing an
 /// empty session does reaches the files the key would open.
 pub fn usable() -> bool {
-    matches!(state(), StoreKey::Plain | StoreKey::Ready { .. })
+    matches!(state(), StoreKey::Plain | StoreKey::Ready { .. } | StoreKey::Memory)
 }
 
 /// Installed by `mobile` before the first store read; asks the platform for the key at once.
@@ -108,8 +110,20 @@ pub fn reset() -> StoreKey {
     if let Some(provider) = provider() {
         provider(KeyRequest::Reset);
     }
-    resolve()
+    let key = resolve();
+    #[cfg(not(target_arch = "wasm32"))]
+    if NO_KEY.load(std::sync::atomic::Ordering::Relaxed) {
+        // Stores from before sealing, given up by this reset: left in place they would lock the app again.
+        for path in store_files(&super::persist::data_dir()) {
+            let _ = std::fs::remove_file(path);
+        }
+        return resolve();
+    }
+    key
 }
+
+/// Whether the platform's last answer was that no key can be made.
+static NO_KEY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Erase device: every sealed file goes, the platform drops its key, and a new one is made, so
 /// nothing left on the phone opens under a key that still exists.
@@ -118,13 +132,15 @@ pub fn erase() -> StoreKey {
     for path in sealed_files(&super::persist::data_dir()) {
         let _ = std::fs::remove_file(path);
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    super::persist::forget_run();
     if let Some(provider) = provider() {
         provider(KeyRequest::Reset);
     }
     resolve()
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 pub(crate) fn uninstall() {
     *PROVIDER.write().unwrap_or_else(|e| e.into_inner()) = None;
     set_state(StoreKey::Plain);
@@ -134,6 +150,29 @@ fn provider() -> Option<KeyProvider> {
     PROVIDER.read().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+fn note_no_key(answer: StoreKey) -> StoreKey {
+    NO_KEY.store(answer == StoreKey::Memory, std::sync::atomic::Ordering::Relaxed);
+    answer
+}
+
+fn store_on_disk() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    return false;
+    #[cfg(not(target_arch = "wasm32"))]
+    !store_files(&super::persist::data_dir()).is_empty()
+}
+
+/// Every store and copy set aside, sealed or not, `.lost` ones excepted.
+#[cfg(not(target_arch = "wasm32"))]
+fn store_files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    entries
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.is_file())
+        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("counted_") && n.contains(".json") && !n.ends_with(".lost")))
+        .collect()
+}
+
 fn resolve() -> StoreKey {
     let was_usable = usable();
     #[cfg(not(target_arch = "wasm32"))]
@@ -141,9 +180,10 @@ fn resolve() -> StoreKey {
     #[cfg(target_arch = "wasm32")]
     let sealed_on_disk = false;
     let key = match provider() {
-        Some(provider) => match provider(KeyRequest::Open { may_create: !sealed_on_disk }) {
+        Some(provider) => match note_no_key(provider(KeyRequest::Open { may_create: !sealed_on_disk })) {
             StoreKey::Ready { created: true, .. } if sealed_on_disk => StoreKey::Lost,
             StoreKey::Plain if sealed_on_disk => StoreKey::Lost,
+            StoreKey::Memory if store_on_disk() => StoreKey::Locked,
             other => other,
         },
         None if sealed_on_disk => StoreKey::Locked,
@@ -152,6 +192,7 @@ fn resolve() -> StoreKey {
     set_state(key);
     #[cfg(not(target_arch = "wasm32"))]
     if let StoreKey::Ready { key, created: true } = key {
+        list_plain_stores(&super::persist::data_dir(), &key);
         seal_leftovers(&super::persist::data_dir(), &key);
     }
     if !was_usable && usable() {
@@ -160,6 +201,79 @@ fn resolve() -> StoreKey {
         }
     }
     key
+}
+
+/// The plain stores found on the launch that made the key, name to SHA-256, itself sealed: one that
+/// launch could not seal (full disk, killed) is still adopted later, a planted one never.
+#[cfg(not(target_arch = "wasm32"))]
+const PLAIN_STORES: &str = "counted_plain_stores";
+
+#[cfg(not(target_arch = "wasm32"))]
+type PlainStores = std::collections::BTreeMap<String, String>;
+
+#[cfg(not(target_arch = "wasm32"))]
+fn digest(bytes: &[u8]) -> String {
+    use sha2::Digest;
+    sha2::Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn list_plain_stores(dir: &std::path::Path, key: &[u8; 32]) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let plain: PlainStores = entries
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|path| path.is_file() && path.extension().is_some_and(|x| x == "json"))
+        .filter_map(|path| Some((path.file_stem()?.to_str()?.to_string(), std::fs::read(&path).ok()?)))
+        .filter(|(_, bytes)| !is_sealed(bytes))
+        .map(|(name, bytes)| (name, digest(&bytes)))
+        .collect();
+    if !plain.is_empty() {
+        write_plain_stores(key, &plain);
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn write_plain_stores(key: &[u8; 32], plain: &PlainStores) {
+    let path = super::persist::file_for(PLAIN_STORES);
+    if plain.is_empty() {
+        let _ = std::fs::remove_file(path);
+        return;
+    }
+    let sealed = serde_json::to_vec(plain).ok().and_then(|json| seal(key, PLAIN_STORES, &json));
+    let written = sealed.is_some_and(|sealed| {
+        std::fs::File::create(&path)
+            .and_then(|mut f| {
+                std::io::Write::write_all(&mut f, &sealed)?;
+                f.sync_all()
+            })
+            .is_ok()
+    });
+    if !written {
+        dioxus::logger::tracing::error!("counted: the list of plain stores was not written");
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn plain_stores(key: &[u8; 32]) -> PlainStores {
+    std::fs::read(super::persist::file_for(PLAIN_STORES))
+        .ok()
+        .and_then(|sealed| open(key, PLAIN_STORES, &sealed))
+        .and_then(|json| serde_json::from_slice(&json).ok())
+        .unwrap_or_default()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn is_listed(key: &[u8; 32], name: &str, bytes: &[u8]) -> bool {
+    plain_stores(key).get(name).is_some_and(|listed| *listed == digest(bytes))
+}
+
+/// Once the store is sealed, so its old plain file cannot come back.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn unlist(key: &[u8; 32], name: &str) {
+    let mut plain = plain_stores(key);
+    if plain.remove(name).is_some() {
+        write_plain_stores(key, &plain);
+    }
 }
 
 /// Every file directly under `dir` that starts sealed, `.lost` ones excepted.
@@ -185,7 +299,7 @@ fn seal_leftovers(dir: &std::path::Path, key: &[u8; 32]) {
         let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
         if name.ends_with(".json.tmp") {
             let _ = std::fs::remove_file(&path);
-        } else if let Some(store) = name.strip_suffix(".json.corrupt") {
+        } else if let Some(store) = name.strip_suffix(".json.corrupt").or_else(|| name.strip_suffix(".json.corrupt2")) {
             let Ok(bytes) = std::fs::read(&path) else { continue };
             if !is_sealed(&bytes) {
                 if let Some(sealed) = seal(key, &format!("{store}.corrupt"), &bytes) {
@@ -247,6 +361,37 @@ mod tests {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn without_a_key_the_stores_last_the_run_and_nothing_reaches_the_disk() {
+        use super::super::persist::{read_json, read_raw, remove_store, write_json, write_raw};
+        with_platform(|_| StoreKey::Memory, |dir| {
+            assert_eq!(state(), StoreKey::Memory);
+            assert!(write_json("s", "s", &vec![1, 2]) && write_raw("jar", b"cookie"));
+            assert_eq!((read_json::<Vec<i32>>("s"), read_raw("jar")), (vec![1, 2], Some(b"cookie".to_vec())));
+            assert_eq!(std::fs::read_dir(dir).unwrap().count(), 0, "nothing on disk");
+            remove_store("s");
+            assert!(read_json::<Vec<i32>>("s").is_empty());
+            erase();
+            assert_eq!(read_raw("jar"), None, "an erase ends the session too");
+        });
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_store_on_disk_locks_a_phone_without_a_key_until_it_is_given_up() {
+        for bytes in [seal(&KEY, "counted_s", b"{}").unwrap(), b"{}".to_vec()] {
+            with_platform(|_| StoreKey::Memory, |dir| {
+                let store = dir.join("counted_s.json");
+                std::fs::write(&store, &bytes).unwrap();
+                assert_eq!(retry(), StoreKey::Locked, "it may open another day");
+                assert_eq!(std::fs::read(&store).unwrap(), bytes);
+                assert_eq!(reset(), StoreKey::Memory);
+                assert!(!store.exists());
+            });
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     fn create_when_allowed(may_create: bool) -> StoreKey {
         match may_create {
             true => StoreKey::Ready { key: KEY, created: true },
@@ -295,6 +440,38 @@ mod tests {
         assert_eq!(open(&KEY, "s", &sealed_after).as_deref(), Some(&b"{\"a\":1}"[..]));
         assert_eq!(planted, serde_json::Value::Null, "not believed");
         assert!(aside);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_plain_store_the_first_launch_did_not_seal_is_adopted_later_and_only_that_one() {
+        use crate::common::persist::{file_for, read_json};
+        with_platform(create_when_allowed, |dir| {
+            std::fs::write(file_for("s"), b"{\"a\":1}").unwrap();
+            std::fs::write(file_for("t"), b"{\"a\":1}").unwrap();
+            resolve();
+            assert_eq!(resolve(), StoreKey::Ready { key: KEY, created: false }, "killed before any read");
+            std::fs::write(file_for("t"), b"{\"a\":2}").unwrap();
+            assert_eq!(read_json::<serde_json::Value>("s"), serde_json::json!({ "a": 1 }));
+            assert!(is_sealed(&std::fs::read(file_for("s")).unwrap()));
+            assert_eq!(read_json::<serde_json::Value>("t"), serde_json::Value::Null, "changed since");
+            assert!(dir.join("t.json.corrupt").exists());
+            std::fs::write(file_for("s"), b"{\"a\":1}").unwrap();
+            assert_eq!(read_json::<serde_json::Value>("s"), serde_json::Value::Null, "adopted once");
+        });
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn without_the_list_a_plain_store_is_refused() {
+        use crate::common::persist::{file_for, read_json};
+        with_platform(create_when_allowed, |_| {
+            std::fs::write(file_for("s"), b"{\"a\":1}").unwrap();
+            resolve();
+            std::fs::write(file_for(PLAIN_STORES), b"{\"s\":\"planted\"}").unwrap();
+            set_state(StoreKey::Ready { key: KEY, created: false });
+            assert_eq!(read_json::<serde_json::Value>("s"), serde_json::Value::Null);
+        });
     }
 
     #[cfg(not(target_arch = "wasm32"))]

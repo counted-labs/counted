@@ -79,6 +79,9 @@ pub fn forget_left(state: &mut LocalStorageState, left: &[Uuid], rotated: &[Uuid
 ///
 /// `account_key` is `None` when this device holds a session but not the key (local store cleared,
 /// or a session from before the key was persisted): no key can be wrapped. Memberships still go up.
+/// A key `state` no longer holds counts as none, so no escrow goes out under it at the epoch of the
+/// next; the projects list then asks for the re-read that moves the tab to the key stored
+/// (`account_key::note_replaced`, backlog 0.1032).
 ///
 /// `account` is what the claim label is built from - it needs the account key too, to read
 /// `display_name` before re-encrypting it under the project key. Absent either, the claim goes up
@@ -89,6 +92,8 @@ pub fn to_push(
     account_key: Option<&[u8; 32]>,
     account: Option<&Account>,
 ) -> Vec<UpsertAccountProject> {
+    let account_key = account_key.filter(|ak| crate::auth::account_key::epoch_of(state, ak).is_some());
+    let amk_account = account_key.and_then(|ak| crate::auth::account_key::account_of(state, ak));
     let known: HashMap<Uuid, &AccountProject> =
         server.iter().map(|p| (p.project_id, p)).collect();
 
@@ -122,7 +127,12 @@ pub fn to_push(
             // participant another device of the account re-picked.
             let claim_tag = user_id.and_then(|row| super::claim_tags::own_claim_tag(local, row));
             let tag_due = claim_tag.is_some_and(|own| {
-                user_id_missing || remote.is_some_and(|r| r.user_id == user_id && super::claim_tags::repair_due(r.claim_tag, r.claim_tag_by, own))
+                user_id_missing
+                    || remote.is_some_and(|r| {
+                        r.user_id == user_id
+                            && super::claim_tags::repair_due(r.claim_tag, r.claim_tag_by, own)
+                            && !user_id.is_some_and(|row| super::claim_tags::tag_refused(local.project_id, row, own, (r.claim_tag, r.claim_tag_by)))
+                    })
             });
             // Seeding the verifier on a project that predates it, from the first key-holding
             // login: the token goes up whenever the server says the project still has none.
@@ -143,7 +153,8 @@ pub fn to_push(
                     key,
                     claim_label: label,
                     claim_token: project_key.map(|pk| claim_token(&pk).to_vec()),
-                    amk_epoch: Some(state.held_amk_epoch()),
+                    amk_epoch: Some(crate::auth::account_key::held_epoch(state)),
+                    amk_account,
                 })
             } else {
                 None
@@ -223,6 +234,22 @@ pub fn apply_pull(
     if saw_typed {
         state.saw_typed_wrap(account_id);
     }
+}
+
+/// Whether the reconciliation of the projects list would do nothing with `server`, an answer read
+/// before: nothing to forget, push, pull, refill or claim. Any change since on this device, a
+/// project joined, left, created or claimed, makes it false, and the list reads the account again
+/// (backlog 0.850).
+pub fn nothing_to_reconcile(state: &LocalStorageState, server: &[AccountProject], account: &Account, account_key: Option<&[u8; 32]>) -> bool {
+    let own_private_key = account_key.and_then(|ak| crate::friends::friends_service::my_private_key(account, ak, state.raw_wraps_ok(account.id)));
+    let mut pulled = state.clone();
+    apply_pull(&mut pulled, server, account_key, account.id, own_private_key);
+    pulled == *state
+        && !crate::auth::recovery_flow::memberships_reset(state, account)
+        && left_elsewhere(state, server, account.id).is_empty()
+        && to_push(state, server, account_key, Some(account)).is_empty()
+        && !(account_key.is_some() && account.payment_methods.is_some() && copy_missing(state, server))
+        && state.projects.iter().all(|p| p.creator_secret.is_none())
 }
 
 #[cfg(test)]
@@ -337,7 +364,8 @@ mod tests {
         let id = Uuid::new_v4();
         let account_key = generate_key();
         let project_key = generate_key();
-        let s = state(vec![local(id, None, Some(key_to_fragment(&project_key)))]);
+        let mut s = state(vec![local(id, None, Some(key_to_fragment(&project_key)))]);
+        s.remember_account_key(Uuid::nil(), 0, key_to_fragment(&account_key));
 
         let push = to_push(&s, &[], Some(&account_key), None);
         let wrapped = push[0].key.clone().expect("key is escrowed");
@@ -353,6 +381,25 @@ mod tests {
         );
 
         assert_eq!(key_of(&fresh.projects[0]), Some(project_key));
+    }
+
+    /// Backlog 0.1032: a push made with a master key the store has since replaced, at a new epoch,
+    /// escrows nothing under it; the membership still goes up, its escrow at the next push.
+    #[test]
+    fn a_push_under_a_replaced_master_key_escrows_nothing() {
+        let id = Uuid::new_v4();
+        let (replaced, current, project_key) = (generate_key(), generate_key(), generate_key());
+        let mut s = state(vec![local(id, None, Some(key_to_fragment(&project_key)))]);
+        s.remember_account_key(Uuid::nil(), 1, key_to_fragment(&replaced));
+        s.remember_account_key(Uuid::nil(), 2, key_to_fragment(&current));
+
+        let push = to_push(&s, &[], Some(&replaced), None);
+        assert_eq!(push.iter().map(|p| (p.project_id, p.key.is_some())).collect::<Vec<_>>(), vec![(id, false)]);
+
+        let push = to_push(&s, &[], Some(&current), None);
+        let escrowed = push[0].key.clone().expect("escrowed under the key held");
+        assert_eq!(push[0].amk_epoch, Some(2));
+        assert_eq!(open_wrap(&current, WrapUse::Escrow(id), &escrowed).map(|u| u.key), Some(project_key));
     }
 
     #[test]
@@ -656,6 +703,44 @@ mod tests {
         assert_eq!(pushed(&entry, served(None, None, None)), vec![(Some(4), Some(own))], "a user_id the server lacks carries its tag");
     }
 
+    /// Backlog 25.54: a tag another account holds as `own` is dropped alone and its entry accepted,
+    /// so the next load serves the same row; the tag is not sent again this session. A changed tag,
+    /// another project, a restaged answer (25.39) and a row served differently since still go up.
+    #[test]
+    fn a_tag_the_server_dropped_is_not_sent_again_this_session() {
+        use crate::common::claim_tags::{note_tags_sent, tag};
+        use shared::claim_tag::ClaimTagBy;
+        use shared::BatchUpsertResult;
+        let (id, other) = (Uuid::new_v4(), Uuid::new_v4());
+        let (secret, renewed) = ([0x3c; 32], [0x4d; 32]);
+        let server = vec![remote(id, Some(4), None), remote(other, Some(4), None)];
+        let tags = |entries: Vec<LocalStorageProject>| to_push(&state(entries), &server, None, None).into_iter().map(|p| (p.project_id, p.claim_tag)).collect::<Vec<_>>();
+        let device = vec![claiming(id, secret)];
+        let first = to_push(&state(device.clone()), &server, None, None);
+        assert_eq!(first.iter().map(|p| p.claim_tag).collect::<Vec<_>>(), vec![tag(&secret, id, 4)]);
+
+        note_tags_sent(&first, &server, &BatchUpsertResult { accepted: vec![id], ..Default::default() });
+        assert!(tags(device.clone()).is_empty(), "the dropped tag is not sent at every load");
+        assert_eq!(tags(vec![claiming(id, renewed)]), vec![(id, tag(&renewed, id, 4))], "a changed tag goes up");
+        assert_eq!(tags(vec![claiming(other, secret)]), vec![(other, tag(&secret, other, 4))], "another project goes up");
+        let mut restaged = server.clone();
+        (restaged[0].claim_tag, restaged[0].claim_tag_by) = (tag(&secret, id, 4), Some(ClaimTagBy::Restaged));
+        assert_eq!(to_push(&state(device.clone()), &restaged, None, None).len(), 1, "a row served differently since goes up");
+
+        let retried = to_push(&state(vec![claiming(other, secret)]), &server, None, None);
+        note_tags_sent(&retried, &server, &BatchUpsertResult { accepted: vec![other], identity_restaged: vec![other], ..Default::default() });
+        assert_eq!(tags(vec![claiming(other, secret)]).len(), 1, "a restaged claim tries again at the next sync");
+
+        crate::common::claim_tags::forget_tags_sent();
+        assert_eq!(tags(device.clone()).len(), 1, "the next session sends it again");
+
+        note_tags_sent(&first, &server, &BatchUpsertResult { accepted: vec![id], ..Default::default() });
+        let mut landed = server.clone();
+        (landed[0].claim_tag, landed[0].claim_tag_by) = (tag(&secret, id, 4), Some(ClaimTagBy::Own));
+        crate::common::claim_tags::settle_tags_sent(&landed);
+        assert_eq!(tags(device).len(), 1, "a tag that landed is forgotten, so its row cleared since is repaired");
+    }
+
     /// The tag on this account's row and who wrote it are kept for a device with no local identity.
     #[test]
     fn a_pull_keeps_the_claim_tag_on_the_accounts_row() {
@@ -695,6 +780,46 @@ mod tests {
                 private_key: None,
                 ..Default::default()
             }
+        }
+
+        /// Backlog 0.850: the list takes the account's projects it read under 30 s ago only while
+        /// reconciling with them would change nothing.
+        #[test]
+        fn a_kept_answer_stands_until_this_device_joins_leaves_or_claims() {
+            let (id, joined) = (Uuid::new_v4(), Uuid::new_v4());
+            let (account, account_key, key) = (account(), generate_key(), generate_key());
+            let mut s = state(vec![LocalStorageProject { synced_account: Some(account.id), ..local(id, Some(1), Some(key_to_fragment(&key))) }]);
+            s.remember_account_key(account.id, 1, key_to_fragment(&account_key));
+            let server = vec![remote(id, Some(1), wrap_key(&account_key, WrapUse::Escrow(id), &key))];
+            apply_pull(&mut s, &server, Some(&account_key), account.id, None);
+            assert!(nothing_to_reconcile(&s, &server, &account, Some(&account_key)));
+
+            let mut created = s.clone();
+            created.projects.push(local(joined, None, Some(key_to_fragment(&generate_key()))));
+            assert!(!nothing_to_reconcile(&created, &server, &account, Some(&account_key)), "a project created or joined here goes up");
+
+            let mut left = s.clone();
+            left.projects.clear();
+            assert!(!nothing_to_reconcile(&left, &server, &account, Some(&account_key)), "a project left here would come back");
+
+            assert!(!nothing_to_reconcile(&s, &[], &account, Some(&account_key)), "a project the answer no longer holds is forgotten");
+
+            let mut picked = s.clone();
+            picked.projects[0].user_id = Some(2);
+            assert!(!nothing_to_reconcile(&picked, &server, &account, Some(&account_key)), "another participant picked here");
+
+            let mut created_here = s.clone();
+            created_here.projects[0].creator_secret = Some("secret".into());
+            assert!(!nothing_to_reconcile(&created_here, &server, &account, Some(&account_key)), "a creator proof to send");
+
+            let reset = Account { membership_epoch: 1, ..account.clone() };
+            assert!(!nothing_to_reconcile(&s, &server, &reset, Some(&account_key)), "memberships reset by a recovery");
+
+            let another = generate_key();
+            let mut caught_up = s.clone();
+            caught_up.remember_account_key(account.id, 2, key_to_fragment(&another));
+            assert!(!nothing_to_reconcile(&caught_up, &server, &account, Some(&another)), "another master key wraps again");
+            assert!(nothing_to_reconcile(&caught_up, &server, &account, Some(&account_key)), "the key it replaced wraps nothing");
         }
 
         /// Audit 2026-10-19 L1: the server serves project A's escrow row as project B's.
@@ -747,7 +872,8 @@ mod tests {
             let id = Uuid::new_v4();
             let account_key = generate_key();
             let pk = generate_key();
-            let s = state(vec![local(id, None, Some(key_to_fragment(&pk)))]);
+            let mut s = state(vec![local(id, None, Some(key_to_fragment(&pk)))]);
+            s.remember_account_key(Uuid::nil(), 0, key_to_fragment(&account_key));
             let untyped = vec![remote(id, None, Some(wrap_key_untyped(&account_key, WrapUse::Escrow(id), &pk).unwrap()))];
 
             let push = to_push(&s, &untyped, Some(&account_key), Some(&account()));

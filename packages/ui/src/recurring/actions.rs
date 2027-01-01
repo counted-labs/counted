@@ -68,7 +68,7 @@ pub fn save_rule(
     mut flash: Signal<Option<Flash>>,
     on_done: impl FnOnce() + 'static,
 ) {
-    let action = request_once::action(&[b"save_rule", rule.id.as_bytes(), &rule.version.to_be_bytes(), &serde_json::to_vec(&payload).unwrap_or_default()]);
+    let action = request_once::action(&[b"save_rule", rule.id.as_bytes(), &rule.version.to_be_bytes(), rule.iv.as_bytes(), &serde_json::to_vec(&payload).unwrap_or_default()]);
     let (id, req) = match request_once::kept(&action) {
         Some(kept) => kept,
         None => {
@@ -84,7 +84,9 @@ pub fn save_rule(
     };
     spawn(async move {
         crate::common::project_token::scope(req.project_id);
-        match request_once::send(action, id, req, |r| edit_recurring_expense(Json(r))).await {
+        let sent = request_once::send(action, id, req, |r| edit_recurring_expense(Json(r))).await;
+        crate::common::recent::forget_all();
+        match sent {
             Ok(_) => {}
             Err(e) if is_recurring_stale_error(&e) => {
                 flash.set(Some(Flash::err(tid!("error-recurring-stale"))))
@@ -112,7 +114,9 @@ pub fn stop_rule(
     // Forever: the page that asked closes or navigates at once, which would cancel a scoped task.
     dioxus::core::spawn_forever(async move {
         crate::common::project_token::scope(req.project_id);
-        if let Err(e) = request_once::send(action, id, req, |r| delete_recurring_expense(Json(r))).await {
+        let sent = request_once::send(action, id, req, |r| delete_recurring_expense(Json(r))).await;
+        crate::common::recent::forget_all();
+        if let Err(e) = sent {
             flash.set(Some(Flash::err(error_message(&e))));
         }
         on_done();

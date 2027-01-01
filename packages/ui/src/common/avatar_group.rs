@@ -10,15 +10,16 @@ pub struct AvatarGroupProps {
     users: Vec<User>,
     #[props(default)]
     encryption_key: Option<[u8; 32]>,
+    #[props(default = 4)]
+    pub max: usize,
     #[props(default = SizeClass::W8)]
     size: SizeClass,
 }
 
 #[component]
 pub fn AvatarGroup(props: AvatarGroupProps) -> Element {
-    const MAX: usize = 4;
-    let shown: Vec<&User> = props.users.iter().take(MAX).collect();
-    let overflow = props.users.len().saturating_sub(MAX);
+    let shown: Vec<&User> = props.users.iter().take(props.max).collect();
+    let overflow = props.users.len().saturating_sub(props.max);
     let size = props.size;
     let everyone = props
         .users
@@ -28,7 +29,7 @@ pub fn AvatarGroup(props: AvatarGroupProps) -> Element {
         .join(", ");
 
     rsx! {
-        div { class: "avatar-group -space-x-3", role: "img", aria_label: "{everyone}",
+        div { class: "avatar-group -space-x-1.5", role: "img", aria_label: "{everyone}",
             for user in shown {
                 {
                     let name = user_name_opt(props.encryption_key.as_ref(), user);
@@ -43,8 +44,8 @@ pub fn AvatarGroup(props: AvatarGroupProps) -> Element {
             }
             if overflow > 0 {
                 div { class: "avatar avatar-placeholder",
-                    div { class: "w-8 bg-base-200 text-base-content/70 rounded-full ring-2 ring-base-100",
-                        span { class: "text-xs font-medium", "+{overflow}" }
+                    div { class: "{size.as_class()} bg-base-200 text-base-content/70 rounded-full ring-2 ring-base-100",
+                        span { class: "font-medium", "+{overflow}" }
                     }
                 }
             }

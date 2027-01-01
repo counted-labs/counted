@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A static launcher shortcut (long-press the icon). It opens counted://add, which DeepLinkListener
-     turns into the personal expense form; without a personal project it lands on the projects page,
-     whose card offers to create one. -->
+<!-- Static launcher shortcuts (long-press the icon). counted://add opens the personal expense form and
+     counted://scan the camera for it, through DeepLinkListener; without a personal project both land
+     on the projects page, whose card offers to create one. iOS has the same two as quick actions. -->
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut
         android:shortcutId="personal_expense"
@@ -12,6 +12,18 @@
         <intent
             android:action="android.intent.action.VIEW"
             android:data="counted://add"
+            android:targetPackage="fr.counted.app"
+            android:targetClass="dev.dioxus.main.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="scan_receipt"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_scan_receipt"
+        android:shortcutShortLabel="@string/shortcut_scan_receipt"
+        android:shortcutLongLabel="@string/shortcut_scan_receipt">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="counted://scan"
             android:targetPackage="fr.counted.app"
             android:targetClass="dev.dioxus.main.MainActivity" />
     </shortcut>

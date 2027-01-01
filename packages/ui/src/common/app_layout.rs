@@ -48,6 +48,28 @@ pub fn AppLayout() -> Element {
         crate::badges::evaluate(badges.0, &account, &key, &ls.read());
         crate::badges::shown::renew_if_needed(&account, &key, &ls.read());
     });
+    let holder = use_memo(move || (auth.read().as_ref().map(|a| a.id), account_key()));
+    let last_holder = use_hook(|| std::rc::Rc::new(std::cell::Cell::new((None, None))));
+    use_effect(move || {
+        let now = holder();
+        if crate::common::recent::holder_left(last_holder.replace(now), now) {
+            crate::common::recent::forget_all();
+        }
+    });
+    use_hook(|| {
+        #[cfg(target_arch = "wasm32")]
+        crate::common::web_dom::on_tab_visible(|| {
+            crate::common::recent::forget_all();
+            *crate::common::returned::RETURNS.write() += 1;
+        });
+    });
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    dioxus::mobile::use_wry_event_handler(|event, _| {
+        if let dioxus::mobile::tao::event::Event::Resumed = event {
+            crate::common::recent::forget_all();
+            *crate::common::returned::RETURNS.write() += 1;
+        }
+    });
     let replaying = use_signal(|| false);
     let retry_ms = use_signal(|| RETRY_FIRST_MS);
     let mut replay_blocked: Signal<Option<HeldKeys>> = use_signal(|| None);
@@ -60,6 +82,11 @@ pub fn AppLayout() -> Element {
     // hook-bearing function inside it would register those hooks on the first render only.
     let store = use_project_store();
     use_context_provider(|| store);
+
+    let friends = crate::friends::use_friends_store();
+    use_context_provider(|| friends);
+    crate::common::bottom_dock::use_tab_switch_provider();
+    crate::projects::use_dock_notice_decided();
 
     // SPEC §15.9.5 Q0, Q2f: the old key moves at start and on each `storage` event for it, the
     // entries of the event's new value kept until they have moved, online or not and under no lock;
@@ -119,6 +146,16 @@ pub fn AppLayout() -> Element {
 
     let route = use_route::<Route>();
     use_route_focus(&route);
+
+    // Nothing is kept on this phone: without an account, a project made here is gone at the next start.
+    let nav = use_navigator();
+    let resolved = use_context::<Signal<crate::common::AuthResolved>>();
+    use_effect(use_reactive!(|route| {
+        let kept = crate::common::store_seal::state() != crate::common::store_seal::StoreKey::Memory;
+        if !kept && resolved().0 && auth.read().is_none() && needs_account(&route) {
+            nav.replace(Route::LoginPage {});
+        }
+    }));
 
     // Elastic scrolling + pull-to-refresh gesture, one JS install for every page. No-op off mobile.
     use_overscroll();
@@ -218,7 +255,7 @@ pub fn AppLayout() -> Element {
         }
     });
 
-    rsx! {
+    let page = rsx! {
         NavigationSync {}
         // Must live inside the Router - it navigates. Both are no-ops off mobile.
         DeepLinkListener {}
@@ -250,5 +287,34 @@ pub fn AppLayout() -> Element {
         crate::held_writes::HeldRecoveryKey {}
         ChoiceSheetHost {}
         ToastHost {}
+    };
+    // A browser's translation rewraps text nodes the app still writes to, and totals stop changing.
+    // Phones have no such translation, and their page animations select `main > .page-shell`.
+    if cfg!(any(target_os = "android", target_os = "ios")) {
+        return page;
     }
+    rsx! {
+        div { id: "app-text", style: "display: contents", translate: if is_document(&route) { "yes" } else { "no" }, {page} }
+    }
+}
+
+/// Pages of plain text, which nothing rewrites.
+fn is_document(route: &Route) -> bool {
+    matches!(
+        route,
+        Route::PrivacyPage {} | Route::TermsPage {} | Route::LegalNoticePage {} | Route::LicensesPage {} | Route::HelpPage {}
+    )
+}
+
+fn needs_account(route: &Route) -> bool {
+    !is_document(route)
+        && !matches!(
+            route,
+            Route::LoginPage {}
+                | Route::RegisterPage {}
+                | Route::ForgotPasswordPage {}
+                | Route::ResetPage { .. }
+                | Route::VerifyEmailPage { .. }
+                | Route::UnsubscribePage { .. }
+        )
 }

@@ -32,7 +32,7 @@ use crate::tid;
 use crate::common::{haptic, Haptic, RowActionsEntry, RowActionsSheet};
 use crate::expenses::expense_search::Marked;
 use crate::expenses::project_actions_sheet::Row;
-use crate::icons::{DuplicateIcon, PencilIcon, RepeatIcon, TrashIcon, ICON_ACTION, ICON_HEADER};
+use crate::icons::{CheckIcon, DuplicateIcon, PencilIcon, RepeatIcon, TrashIcon, ICON_ACTION, ICON_HEADER};
 
 const EDIT_PANEL_CLASS: &str = "absolute inset-y-0 left-0 w-20 bg-info text-info-content flex items-center justify-center";
 const DELETE_PANEL_CLASS: &str = "absolute inset-y-0 right-0 w-20 bg-error text-error-content flex items-center justify-center";
@@ -177,6 +177,17 @@ pub struct ExpenseRowProps {
     pub on_delete: EventHandler<()>,
     #[props(default)]
     pub on_duplicate: EventHandler<()>,
+    /// Starts a selection with this row ticked, from the long press's sheet.
+    #[props(default)]
+    pub can_select: bool,
+    /// Saved here this many ms ago: the row holds a tint until its sheet has left.
+    #[props(default)]
+    pub saved_ms_ago: Option<i64>,
+    /// The row the open delete confirmation is about: boot.js plays its leaving.
+    #[props(default)]
+    pub deleting: bool,
+    #[props(default)]
+    pub on_select: EventHandler<()>,
 }
 
 const FOREGROUND_CLASS: &str = "relative flex items-center gap-3 p-3 bg-base-100 select-none cursor-pointer hover:bg-base-200 row-press";
@@ -202,6 +213,7 @@ pub fn ExpenseRow(props: ExpenseRowProps) -> Element {
                     span { class: "shrink-0 text-primary", title: tid!("occurrence-recurring"), aria_label: tid!("occurrence-recurring"), RepeatIcon { size: 14 } }
                 }
             }
+            if !props.subtitle.is_empty() || props.group.is_some() || props.matched_category.is_some() {
             p { class: "text-xs text-base-content/70 flex items-center gap-1.5 min-w-0",
                 if let Some(group) = props.group.clone() {
                     span { class: "badge badge-xs badge-soft badge-success font-semibold shrink-0 whitespace-nowrap", "{group}" }
@@ -209,9 +221,10 @@ pub fn ExpenseRow(props: ExpenseRowProps) -> Element {
                 span { class: "truncate",
                 "{props.subtitle}"
                 if let Some(category) = props.matched_category.clone() {
-                    Marked { text: format!(" · {category}"), words: props.highlight.clone() }
+                    Marked { text: if props.subtitle.is_empty() { category } else { format!(" · {category}") }, words: props.highlight.clone() }
                 }
                 }
+            }
             }
         }
         div { class: "shrink-0 flex items-center gap-2",
@@ -255,7 +268,7 @@ pub fn ExpenseRow(props: ExpenseRowProps) -> Element {
     };
 
     let mut actions_open = use_signal(|| false);
-    let (on_edit, on_delete, on_duplicate) = (props.on_edit, props.on_delete, props.on_duplicate);
+    let (on_edit, on_delete, on_duplicate, on_select) = (props.on_edit, props.on_delete, props.on_duplicate, props.on_select);
     let long_press = (props.can_edit || props.can_delete || props.can_duplicate).then(|| format!("long-press-expense-{}", props.expense_id));
     let actions = rsx! {
         if let Some(id) = long_press.clone() {
@@ -290,6 +303,17 @@ pub fn ExpenseRow(props: ExpenseRowProps) -> Element {
                         DuplicateIcon { size: ICON_HEADER }
                     }
                 }
+                if props.can_select {
+                    Row {
+                        id: "row-action-select",
+                        label: tid!("bulk-select"),
+                        onclick: move |_| {
+                            actions_open.set(false);
+                            on_select.call(());
+                        },
+                        CheckIcon { size: ICON_HEADER }
+                    }
+                }
                 if props.can_delete {
                     Row {
                         id: "row-action-delete",
@@ -308,6 +332,47 @@ pub fn ExpenseRow(props: ExpenseRowProps) -> Element {
     swipe_row(&props, body, onkeydown, long_press, actions)
 }
 
+/// A group's occurrence due and not yet written (plan personal-tracker-next.md B1b): counted in the
+/// month, never a row of its own, so no swipe and no actions; it opens the rule.
+#[component]
+pub fn PlannedRow(
+    name: String,
+    emoji: String,
+    group: String,
+    amount: Option<f64>,
+    currency: String,
+    of: Option<(f64, String)>,
+    on_open: EventHandler<()>,
+) -> Element {
+    rsx! {
+        li { class: "planned-row",
+            button {
+                r#type: "button",
+                class: "{FOREGROUND_CLASS} w-full text-left",
+                style: "background: repeating-linear-gradient(135deg, var(--color-base-100) 0 8px, var(--color-base-200) 8px 16px);",
+                onclick: move |_| on_open.call(()),
+                span { class: "size-10 shrink-0 flex items-center justify-center text-2xl leading-none", aria_hidden: "true", "{emoji}" }
+                span { class: "flex-1 min-w-0 flex flex-col",
+                    span { class: "font-medium line-clamp-2 wrap-anywhere", dir: "auto", "{name}" }
+                    span { class: "text-xs flex items-center gap-1.5 min-w-0",
+                        span { class: "badge badge-xs badge-soft badge-success font-semibold shrink-0 whitespace-nowrap", "{group}" }
+                        span { class: "badge badge-xs badge-soft badge-warning font-semibold shrink-0 whitespace-nowrap", {tid!("planned-badge")} }
+                        span { class: "shrink-0 text-primary", title: tid!("occurrence-recurring"), aria_label: tid!("occurrence-recurring"), RepeatIcon { size: 12 } }
+                    }
+                }
+                span { class: "shrink-0 flex flex-col items-end leading-tight",
+                    span { class: "text-sm font-semibold tabular-nums",
+                        {amount.map(|a| crate::common::amount(a, &currency)).unwrap_or_else(|| "-".to_string())}
+                    }
+                    if let Some((total, total_currency)) = of {
+                        span { class: "text-xs text-base-content/60", {tid!("my-spending-share-of", amount: crate::common::amount(total, &total_currency))} }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// No pointer listener: [`ROW_SWIPE_JS`] drives the drag and clicks a hidden commit button, present
 /// only for the directions the project status allows, which is also how the script reads them.
 #[cfg(any(target_os = "android", target_os = "ios"))]
@@ -322,7 +387,9 @@ fn swipe_row(
     rsx! {
         li {
             id: "expense-row-{props.expense_id}",
-            class: "relative overflow-hidden",
+            class: if props.saved_ms_ago.is_some() { "relative overflow-hidden row-saved" } else { "relative overflow-hidden" },
+            style: props.saved_ms_ago.map(|ms| format!("--saved-age: {ms}ms")),
+            "data-delete-pending": if props.deleting { "true" },
             if props.can_edit {
                 button { r#type: "button", class: "swipe-commit-edit", hidden: true, tabindex: "-1", onclick: move |_| on_edit.call(()) }
             }
@@ -395,7 +462,9 @@ fn swipe_row(
     rsx! {
         li {
             id: "expense-row-{expense_id}",
-            class: "relative overflow-hidden",
+            class: if props.saved_ms_ago.is_some() { "relative overflow-hidden row-saved" } else { "relative overflow-hidden" },
+            style: props.saved_ms_ago.map(|ms| format!("--saved-age: {ms}ms")),
+            "data-delete-pending": if props.deleting { "true" },
             if affordances_mounted(drag().is_some(), settling()) {
                 div {
                     id: "swipe-edit-{expense_id}",
@@ -612,19 +681,21 @@ const ROW_SWIPE_JS: &str = r#"
     var armed = Math.abs(pull) >= full(s);
     if (armed !== s.armed) {
       s.armed = armed;
+      s.li.toggleAttribute('data-armed', armed);
       if (window._countedSwipeArm) window._countedSwipeArm(armed);
     }
   }
 
   function home(s) {
     if (!s.started) return;
-    s.fg.style.transition = 'transform var(--motion-swipe) ease-out';
+    s.fg.style.transition = 'transform var(--motion-swipe-settle) var(--ease-standard)';
     s.fg.style.transform = '';
-    s.li._countedSettle = setTimeout(function () { finishSettle(s.li); }, 200);
+    s.li.removeAttribute('data-armed');
+    s.li._countedSettle = setTimeout(function () { finishSettle(s.li); }, 300);
   }
 
   function hold(s, pull) {
-    s.fg.style.transition = 'transform var(--motion-swipe) ease-out';
+    s.fg.style.transition = 'transform var(--motion-swipe-settle) var(--ease-standard)';
     s.armed = true;
     paint(s, pull);
     open = { fg: s.fg, li: s.li, w: s.w, pull: pull, started: true, armed: false };

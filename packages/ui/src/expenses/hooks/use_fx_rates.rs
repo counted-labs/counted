@@ -4,7 +4,7 @@
 //! project's, so a single-currency project never fetches - no request to the server, and therefore
 //! none from the server to InforEuro either.
 
-use api::fx::fx_controller::get_fx_rates;
+use api::fx::fx_controller::{get_fx_months, get_fx_rates};
 use dioxus::prelude::*;
 
 use crate::common::fx_cache::{self, CachedFx};
@@ -27,11 +27,19 @@ pub fn use_fx_rates(enabled: Memo<bool>) -> Memo<Option<CachedFx>> {
         }
         match get_fx_rates().await {
             Ok(rates) => {
+                let months = match get_fx_months().await {
+                    Ok(months) => months.into_iter().map(|m| (m.day, m.rates)).collect(),
+                    Err(e) => {
+                        dioxus::logger::tracing::warn!("counted: fx months unavailable: {e}");
+                        fx_cache::read_fx().map(|c| c.months).unwrap_or_default()
+                    }
+                };
                 let cached = CachedFx {
                     day: rates.day,
                     base: rates.base,
                     rates: rates.rates,
                     fetched_at: fx_cache::now_seconds(),
+                    months,
                 };
                 fx_cache::write_fx(&cached);
                 Some(cached)

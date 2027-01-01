@@ -1,7 +1,7 @@
 use dioxus::prelude::*;
 
-use super::svg::{area_path, column_path, compact, line_path, nice_scale, split_at, ticks, WIDTH};
-use crate::common::{Mascot, MascotPose, MASCOT_EMPTY};
+use super::svg::{area_path, column_path, compact, line_path, split_at, ticks, zero_scale, WIDTH};
+use crate::common::{haptic, Haptic, Mascot, MascotPose, SegmentThumb, MASCOT_EMPTY};
 use crate::tid;
 
 pub const AXIS_TEXT: &str = "font-size:10px;fill:var(--color-base-content);fill-opacity:.5";
@@ -64,15 +64,21 @@ pub fn Segmented(
         div {
             role: "radiogroup",
             aria_label: "{aria_label}",
-            class: "join w-full",
+            class: "segmented tabs tabs-box bg-base-300 shadow-none grid grid-flow-col auto-cols-fr w-full",
+            SegmentThumb { index: segments.iter().position(|s| s.active).unwrap_or(0), count: segments.len() }
             for (i , s) in segments.into_iter().enumerate() {
                 button {
                     r#type: "button",
                     role: "radio",
                     aria_checked: s.active,
                     disabled: !s.enabled,
-                    class: if s.active { "join-item btn btn-primary flex-1 min-h-11 px-1 text-sm whitespace-nowrap" } else { "join-item btn flex-1 min-h-11 px-1 text-sm whitespace-nowrap" },
-                    onclick: move |_| on_select.call(i),
+                    class: if s.active { "tab tab-active !min-h-11 min-w-0 px-1 text-sm font-semibold whitespace-nowrap" } else { "tab !min-h-11 min-w-0 px-1 text-sm text-base-content/70 whitespace-nowrap" },
+                    onclick: move |_| {
+                        if !s.active {
+                            haptic(Haptic::Selection);
+                        }
+                        on_select.call(i);
+                    },
                     "{s.label}"
                 }
             }
@@ -112,8 +118,10 @@ pub fn ColumnChart(
     let plot_w = WIDTH - PAD_L - pad_r;
     let plot_h = H - PAD_T - PAD_B;
     let max = columns.iter().map(|c| c.value).fold(0.0, f64::max);
-    let (step, top) = nice_scale(max, 4.0);
-    let y = move |v: f64| PAD_T + plot_h - v / top * plot_h;
+    let min = columns.iter().map(|c| c.value).fold(0.0, f64::min);
+    let (step, low, high) = zero_scale(min, max, 4.0);
+    let y = move |v: f64| PAD_T + plot_h - (v - low) / (high - low) * plot_h;
+    let base = y(0.0);
     let band = plot_w / columns.len().max(1) as f64;
     let bar_w = 24f64.min(band - 4.0).max(2.0);
     let right = WIDTH - pad_r;
@@ -124,7 +132,7 @@ pub fn ColumnChart(
             class: "w-full h-auto overflow-visible",
             role: "img",
             "aria-label": "{aria_label}",
-            for t in ticks(0.0, top, step) {
+            for t in ticks(low, high, step) {
                 line {
                     x1: "{PAD_L}",
                     x2: "{right}",
@@ -144,11 +152,10 @@ pub fn ColumnChart(
             for (i , c) in columns.iter().enumerate() {
                 {
                     let x = PAD_L + i as f64 * band + (band - bar_w) / 2.0;
-                    let top_y = y(c.value);
-                    let height = PAD_T + plot_h - top_y;
+                    let end = y(c.value);
                     rsx! {
-                        if c.value > 0.0 {
-                            path { d: column_path(x, top_y, bar_w, height), fill: "{color}" }
+                        if let Some(d) = column_path(x, bar_w, base, end) {
+                            path { class: if end > base { "column-grow down" } else { "column-grow" }, d, fill: "{color}" }
                         }
                         if !c.label.is_empty() {
                             text {
@@ -162,7 +169,7 @@ pub fn ColumnChart(
                         if let Some(label) = &c.value_label {
                             text {
                                 x: "{x + bar_w / 2.0:.2}",
-                                y: "{top_y - 5.0:.2}",
+                                y: "{end - 5.0:.2}",
                                 text_anchor: "middle",
                                 style: STRONG_TEXT,
                                 "{label}"
@@ -216,13 +223,7 @@ pub fn LineChart(
     let plot_h = H - PAD_T - PAD_B;
     let max = values.iter().copied().fold(0.0, f64::max);
     let min = values.iter().copied().fold(0.0, f64::min);
-    let (step, low, high) = if signed {
-        let (step, _) = nice_scale(max - min, 4.0);
-        (step, (min / step).floor() * step, (max / step).ceil().max(1.0) * step)
-    } else {
-        let (step, top) = nice_scale(max, 5.0);
-        (step, 0.0, top)
-    };
+    let (step, low, high) = zero_scale(min, max, if signed { 4.0 } else { 5.0 });
     let y = move |v: f64| PAD_T + plot_h - (v - low) / (high - low) * plot_h;
     let n = values.len();
     let x = move |i: usize| {

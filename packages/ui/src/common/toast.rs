@@ -4,8 +4,9 @@ use std::rc::Rc;
 
 use dioxus::prelude::*;
 
-use crate::common::{haptic, sleep, Flash, Haptic};
+use crate::common::{ended_sessions, haptic, sleep, Flash, FlashKind, Haptic};
 use crate::icons::CheckIcon;
+use crate::tid;
 
 /// How long a toast stays on screen. Errors linger longer than successes - a failure needs more
 /// reading time.
@@ -13,6 +14,8 @@ const SUCCESS_MS: u32 = 4000;
 const ERROR_MS: u32 = 7000;
 /// The exit transition on `.app-toast[data-leaving]` (native-feel.css), plus a frame.
 const EXIT_MS: u32 = 220;
+/// A toast a finger holds stays until it lets go.
+const HELD_POLL_MS: u32 = 100;
 
 #[derive(Clone, PartialEq, Debug)]
 struct Shown {
@@ -24,19 +27,21 @@ struct Shown {
 /// How a toast reads: its `data-kind`, and whether the polite live region speaks it (a failure is an
 /// `alert` instead).
 fn kind_of(flash: &Flash) -> (&'static str, bool) {
-    match (flash.neutral, flash.success) {
-        (true, _) => ("neutral", true),
-        (false, true) => ("success", true),
-        (false, false) => ("error", false),
+    match flash.kind {
+        FlashKind::Neutral => ("neutral", true),
+        FlashKind::Success => ("success", true),
+        FlashKind::Warning => ("warning", true),
+        FlashKind::Error => ("error", false),
     }
 }
 
 /// A success or a failure is felt; a neutral toast tells and asks nothing, so it is silent.
 fn toast_haptic(flash: &Flash) -> Option<Haptic> {
-    match (flash.neutral, flash.success) {
-        (true, _) => None,
-        (false, true) => Some(Haptic::Success),
-        (false, false) => Some(Haptic::Error),
+    match flash.kind {
+        FlashKind::Neutral => None,
+        FlashKind::Success => Some(Haptic::Success),
+        FlashKind::Warning => Some(Haptic::Warning),
+        FlashKind::Error => Some(Haptic::Error),
     }
 }
 
@@ -55,9 +60,26 @@ impl Toasts {
     fn push(&mut self, flash: Flash) {
         let on_screen = self.shown.as_ref().is_some_and(|s| !s.leaving && s.flash == flash);
         if !on_screen && self.waiting.back() != Some(&flash) {
-            self.waiting.push_back(flash);
+            let interrupts = flash.undo.is_none() && matches!(flash.kind, FlashKind::Error | FlashKind::Warning);
+            let shown = self.shown.as_ref().filter(|s| !s.leaving && s.flash.undo.is_some()).map(|s| (s.id, s.flash.clone()));
+            let queued = self.waiting.pop_back_if(|f| f.undo.is_some());
+            let undoable = queued.or(shown.as_ref().map(|(_, f)| f.clone())).filter(|_| interrupts);
+            if self.waiting.back() != Some(&flash) {
+                self.waiting.push_back(flash);
+            }
+            self.waiting.extend(undoable);
+            if let Some((id, _)) = shown {
+                self.leave(id);
+            }
         }
         self.advance();
+    }
+
+    fn drop_undos(&mut self) {
+        self.waiting.retain(|f| f.undo.is_none());
+        if let Some(id) = self.shown.as_ref().filter(|s| s.flash.undo.is_some()).map(|s| s.id) {
+            self.leave(id);
+        }
     }
 
     /// Starts the exit of toast `id`. False when it is not the one shown or already leaving.
@@ -97,12 +119,19 @@ impl Toasts {
 pub fn ToastHost() -> Element {
     let mut flash = use_context::<Signal<Option<Flash>>>();
     let mut toasts = use_signal(Toasts::default);
+    let mut held = use_signal(|| false);
 
     // The context is a mailbox: drained here, so the same message raised twice is two writes.
     use_effect(move || {
         if let Some(f) = flash() {
             flash.set(None);
             toasts.write().push(f);
+        }
+    });
+
+    use_effect(move || {
+        if ended_sessions() > 0 {
+            toasts.write().drop_undos();
         }
     });
 
@@ -120,12 +149,19 @@ pub fn ToastHost() -> Element {
         if started.replace(id) == id {
             return;
         }
-        let success = shown.flash.success;
+        let stays = shown.flash.undo.is_some() && toasts.peek().waiting.is_empty();
+        let success = shown.flash.kind == FlashKind::Success;
         if let Some(kind) = toast_haptic(&shown.flash) {
             haptic(kind);
         }
+        if stays {
+            return;
+        }
         spawn(async move {
             sleep(if success { SUCCESS_MS } else { ERROR_MS }).await;
+            while *held.peek() {
+                sleep(HELD_POLL_MS).await;
+            }
             toasts.write().leave(id);
         });
     });
@@ -137,18 +173,24 @@ pub fn ToastHost() -> Element {
                 key: "{s.id}",
                 class: "app-toast",
                 "data-kind": kind_of(&s.flash).0,
+                "data-undo": if s.flash.undo.is_some() { "true" },
                 "data-leaving": if s.leaving { "true" },
                 // A success is spoken by the permanent live region below: a region inserted
                 // together with its text is often not announced. `alert` is, on insertion.
                 role: if !kind_of(&s.flash).1 { "alert" },
-                aria_hidden: if kind_of(&s.flash).1 { "true" },
+                aria_hidden: if kind_of(&s.flash).1 && s.flash.undo.is_none() { "true" },
+                onpointerdown: move |_| held.set(true),
+                onpointerup: move |_| held.set(false),
+                onpointercancel: move |_| held.set(false),
+                onpointerleave: move |_| held.set(false),
                 onclick: move |event| {
                     event.stop_propagation();
+                    held.set(false);
                     toasts.write().leave(s.id);
                 },
-                if !s.flash.neutral {
+                if s.flash.kind != FlashKind::Neutral {
                     span { class: "app-toast-icon", aria_hidden: "true",
-                        if s.flash.success {
+                        if s.flash.kind == FlashKind::Success {
                             CheckIcon { size: 18 }
                         } else {
                             "!"
@@ -156,6 +198,20 @@ pub fn ToastHost() -> Element {
                     }
                 }
                 span { class: "min-w-0 flex-1", "{s.flash.msg}" }
+                if let Some(undo) = s.flash.undo.clone() {
+                    button {
+                        id: "toast-undo",
+                        r#type: "button",
+                        class: "app-toast-action",
+                        onclick: move |event| {
+                            event.stop_propagation();
+                            if toasts.write().leave(s.id) {
+                                undo.run();
+                            }
+                        },
+                        {tid!("undo")}
+                    }
+                }
             }
         }
         div { class: "sr-only", role: "status", aria_live: "polite", aria_atomic: "true",
@@ -179,6 +235,7 @@ mod tests {
         assert_eq!(toast_haptic(&Flash::neutral("a")), None);
         assert_eq!(toast_haptic(&Flash::ok("a")), Some(Haptic::Success));
         assert_eq!(toast_haptic(&Flash::err("a")), Some(Haptic::Error));
+        assert_eq!(toast_haptic(&Flash::warn("a")), Some(Haptic::Warning));
     }
 
     #[test]
@@ -186,6 +243,7 @@ mod tests {
         assert_eq!(kind_of(&Flash::neutral("a")), ("neutral", true));
         assert_eq!(kind_of(&Flash::ok("a")), ("success", true));
         assert_eq!(kind_of(&Flash::err("a")), ("error", false));
+        assert_eq!(kind_of(&Flash::warn("a")), ("warning", true), "a budget warning is no alert");
     }
 
     #[test]
@@ -207,6 +265,73 @@ mod tests {
         t.leave(3);
         t.gone(3);
         assert_eq!(shown(&t), None);
+    }
+
+    #[test]
+    fn an_undoable_toast_gives_way_to_the_next_one() {
+        let mut t = Toasts::default();
+        t.push(Flash::undoable("12 moved", || ()));
+        assert_eq!(shown(&t), Some((1, "12 moved", false)));
+        t.push(Flash::undoable("12 moved", || ()));
+        assert_eq!(shown(&t), Some((1, "12 moved", true)), "the same words undo something else");
+        t.gone(1);
+        assert_eq!(shown(&t), Some((2, "12 moved", false)));
+    }
+
+    #[test]
+    fn an_undoable_toast_comes_back_after_a_failure_nobody_asked_for() {
+        let mut t = Toasts::default();
+        t.push(Flash::undoable("12 moved", || ()));
+        t.push(Flash::err("offline"));
+        t.push(Flash::err("offline"));
+        t.push(Flash::warn("budget"));
+        t.gone(1);
+        assert_eq!(shown(&t), Some((2, "offline", false)));
+        t.leave(2);
+        t.gone(2);
+        t.leave(3);
+        t.gone(3);
+        assert_eq!(shown(&t), Some((4, "12 moved", false)));
+        assert!(t.waiting.is_empty());
+    }
+
+    #[test]
+    fn an_undo_already_run_does_not_come_back() {
+        let mut t = Toasts::default();
+        t.push(Flash::undoable("12 moved", || ()));
+        t.leave(1);
+        t.push(Flash::err("offline"));
+        t.gone(1);
+        t.leave(2);
+        t.gone(2);
+        assert_eq!(shown(&t), None);
+    }
+
+    #[test]
+    fn a_new_success_replaces_an_undo_that_was_waiting() {
+        let mut t = Toasts::default();
+        t.push(Flash::undoable("12 moved", || ()));
+        t.push(Flash::err("offline"));
+        t.push(Flash::undoable("3 moved", || ()));
+        t.gone(1);
+        t.leave(2);
+        t.gone(2);
+        assert_eq!(shown(&t), Some((3, "3 moved", false)));
+        assert!(t.waiting.is_empty());
+    }
+
+    #[test]
+    fn no_undo_outlives_its_session() {
+        let mut t = Toasts::default();
+        t.push(Flash::undoable("12 moved", || ()));
+        t.push(Flash::err("offline"));
+        t.drop_undos();
+        t.gone(1);
+        assert_eq!((shown(&t), t.waiting.len()), (Some((2, "offline", false)), 0));
+        let mut t = Toasts::default();
+        t.push(Flash::undoable("12 moved", || ()));
+        t.drop_undos();
+        assert_eq!(shown(&t), Some((1, "12 moved", true)));
     }
 
     #[test]

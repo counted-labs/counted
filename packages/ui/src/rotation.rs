@@ -209,7 +209,7 @@ mod tests {
     use crate::crypto::{encrypt_padded_json, generate_key};
 
     fn project(key: &[u8; 32], plaintext: &str) -> ProjectDto {
-        ProjectDto {
+        ProjectDto { chain: None,
             id: Uuid::nil(),
             payload: encrypt(key, plaintext).unwrap(),
             status: shared::ProjectStatus::Ongoing,

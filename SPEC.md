@@ -530,7 +530,37 @@ floor allows (section 1).
   warning, and a session restored from the cookie runs no key check at all beyond the epoch.
   Every write of a blob under the master key names the epoch it was made under; the server refuses
   a stale one with 409 `ACCOUNT_KEY_CHANGED` **[Not independently verified]**, and the device then
-  catches up with the wrap served or asks for the password again.
+  catches up with the wrap served or asks for the password again. The epoch is read from the
+  device's store with the key the blob is sealed under, never after: a write whose key the store
+  no longer holds, replaced while the write was being made or by another tab, is not sent: an
+  escrow goes up at the next sync under the key held then, a tab holding a replaced key re-reads
+  the account and takes the key stored for it, and a held key change goes once more at its next
+  resend, so no blob goes out under a replaced key at the epoch of the next (backlog 0.1032).
+  A key the store did not take when it was opened (a store that does not read, or a full one that
+  held no key) is kept for that run with the epoch it was opened at, and names that epoch while the
+  store holds no key or an older key of the same account, a sign-out write having failed too
+  (backlog 0.1037). It is then the key held for the friend pins, the sealed `rpk` and the compromise
+  rotation too, and one of the keys a marked wrap at its epoch may give back (backlog 0.1040); once the store holds another key, at an equal or higher epoch or of another
+  account, or pins the account above that epoch, it names none (backlog 0.1036).
+  A tab whose session another tab moved to another account, seen when the re-read of a refused
+  write, a start or the re-read after an hour away names that account (the latest asked of them
+  to answer), follows it as a sign-in would, a tab holding no key included, and never logs it
+  out: the first account's key is set aside, no longer the key held, the one this run did not
+  store dropped, its held changes, recovery key on show, personal project and session memory
+  dropped, and the key stored for the account named taken, none when the store holds none or a
+  key of it that opens nothing new. So nothing goes to that account under the first account's
+  key and no pin is raised from an epoch this device has not opened (backlogs 0.1034, 0.1045).
+  Until the tab learns of the move, which no check of the device's store sees in time, every write
+  the epoch is checked on, but a password change and a recovery key's setting, also names the account whose key it is under (`amkAccount`), and the
+  server refuses one naming another account than the session's with 409 `ACCOUNT_KEY_CHANGED`,
+  which the tab settles as any refused write, following the session; a build before the field
+  names none and is checked on the epoch alone (backlog 0.1047). The friend pin record also waits
+  for `me` over an empty slot or one the key does not open (9.2 rule 7). A held key change
+  the server refuses so while the store still holds the key it went under, another device having
+  changed the key, waits until a re-read of the account asked after the refusal has answered, a
+  re-read answering after a later one settling nothing (backlog 0.1038), asked again each minute
+  while none does, then goes once more under the key held then; refused again, it leaves the queue
+  with its message (backlog 0.1035).
 - **Password change.** The request carries the current proof, a new proof over the same
   `login_salt`, a new `kdf_salt` and the master key wrapped under the new password key. At epoch 0
   the account first moves to a fresh master key: every account blob is decrypted and the same
@@ -542,7 +572,31 @@ floor allows (section 1).
   the commit is refused with the rotation's `ROTATION_INCOMPLETE`, the set fetched again, never
   cleared unseen; a blob that does not open is sent as missing and cleared. Past epoch 0 only
   `amk_wrap` changes. The keypair is kept, so friend codes do not change. Other sessions are
-  deleted **[Not independently verified]**.
+  deleted **[Not independently verified]**. **No held routine change past epoch 0** (decided by
+  the owner on 2026-12-24, backlog 0.801 (b)): past epoch 0 a routine change is no pinned fact
+  (15.10.7 A1), so the honest server never holds one back; a device answered there with a hold, 503
+  `NOT_DURABLE` or 409 `PINNED_WRITES_FROZEN`, keeps nothing to send again and says the change did
+  not go through, its sheet asking for it again, and a routine change held at epoch 0 is not sent
+  again once the account is served past epoch 0, shown to redo from that read on (backlog 0.833).
+  Sent again, it would wrap the master key it holds under its new password unmarked, over the marked wrap another device's held
+  compromise rotation may have written meanwhile (below), which a hostile server that kept its
+  session takes, landing a fresh device signing in with that password on the key the thief holds. A
+  held compromise rotation, whole at epoch 0 or past its password change, is still sent again
+  (15.10.7 A5). This closes the resend only: the change made again, like any routine change, is
+  taken over a gap the server withholds from that device (15.10.9, "A routine change over a
+  withheld gap"). A held routine change served as its own landing, its answer and every confirm
+  read lost, is taken as landed and nothing is sent: at epoch 1 under the `kdf_salt` it drew, its
+  wrap opening under its new password key, at or above the pin, to a key that opens the account and
+  its keypair, which only this device drew (backlog 0.835). A re-read that would sign the device
+  out first, a refused write's or `me()`'s, takes it as landed by the same test instead, never
+  waiting for the next resend (backlog 0.1029). A held compromise rotation served as its own
+  landing is taken as landed by that test too, past the epoch it was sent at rather than at 1, its
+  keypair the new one; it shows the recovery key it made, drawn once and held in memory for every
+  send, when the account serves that key in effect, its wrap opening to the landed key, or a
+  replacement pending with none in effect, the state that rotation leaves, taken on the server's
+  word as at a landing seen at once since the pending wrap is not served (backlog 0.1031), and no
+  key otherwise (backlog 0.1027). A held change is never sent again below the pin: it waits, as
+  the account fault of 15.10.7 A5 says.
 - **Compromise rotation** ("Someone may know my password"): a flow that changes the password and
   always moves to a fresh master key, with a fresh X25519 key and ML-KEM-768 key, in one request
   until the device's build carries the compromise commit of 15.10.5, the server's switch is on and
@@ -617,7 +671,10 @@ floor allows (section 1).
   opens the flow moves to a fresh master key, which nobody but the rotating device has held, so its
   wrap is `amk`, unmarked, and other devices take it rather than wait for nothing, as ProVerif `g17` holds (a change to a fresh master
   key, its wrap unmarked); v1's `new_wrap` marks only a change that drew no fresh key, and on a hold
-  reply at epoch 0 v1 sends no routine change, the whole change held (`compromise_or_hold`, backlog 0.48). The mark
+  reply at epoch 0 v1 sends no routine change, the whole change held (`compromise_or_hold`, backlog 0.48), and
+  while a device shows "Securing..." a routine change on it says "Securing..." and sends nothing, as
+  on a marked wrap, so it never takes the place of the rotation held in memory (backlog 0.834); a routine change held
+  before it is not to redo meanwhile, the rotation's new password taking its place (backlog 0.1028). The mark
   covers the wraps the flow writes, not those written before it: a password the user goes back to,
   one that wrapped the old master key before the compromise, has an unmarked wrap a hostile server
   may still hold (15.10.9, "A password used again").
@@ -632,7 +689,19 @@ floor allows (section 1).
   above, and so is a held key that opens no served private key. It learns no key it lacked, so a
   thief holding the old password gains nothing, and an earlier gap's marked wrap under a password used
   again is refused by the pin (ProVerif `g31` to `g36`). A sign-in on a marked wrap with the held
-  key marks "Securing..." on that device, one on an unmarked wrap above the pin ends it there. While
+  key marks "Securing..." on that device, one on an unmarked wrap above the pin ends it there, with
+  any routine change held before it (backlog 0.1028), but above a pin at epoch 0: the whole change
+  held there marked nothing, and another device's routine change moves the account to epoch 1 too,
+  so only the held rotation's own landing, under the `kdf_salt` it drew and opening under its new
+  password's key, ends it; "Securing..." otherwise stays, its finish offered (backlog 0.1049). The
+  mark notes the public key and epoch served when it is first set, public values, and above a pin
+  past epoch 0 the unmarked wrap ends it only when it serves another public key whose private key
+  the key signed in with opens: a restored generation (a recovery with a retired generation, a
+  reset undone) can bring back, under an unmarked wrap at the epoch plus one, the keypair the mark
+  noted, and "Securing..." stays (backlog 0.1055). A mark noted at epoch 0 keeps the epoch-0 rule
+  whatever the pin later becomes: the password in place there is the one the rotation replaces,
+  which the thief holds, so a server with the thief could serve a keypair of its own. A mark set
+  before 0.1055 noted nothing and keeps the rules above. While
   a device shows "Securing...", a plain sign-out sets the master key aside rather than dropping it
   (11), and Erase this device warns that the device can then no longer finish. The login page's
   "Securing..." names the way out: the device used, or the recovery key when the account has one,
@@ -1267,7 +1336,11 @@ writes the account identity key, its wrap and `keys_sig` (15.8.1) and pins frien
 from its release, but shows the 128-bit code, the account's own included, only once it has pinned
 the F2a floor (15.10), and the 80-bit code until then: while builds older than F2a are admitted,
 this account and a friend on one of them show the same form, and every pin is in place when the
-shape changes. The QR (backlog 37.57) may come in a later build.
+shape changes. The QR is drawn on the friend's sheet once both codes there are the 128-bit ones, dark
+modules on a light quiet zone of four whatever the theme (backlog 0.810). The app reads it from a photo
+(backlog 0.840): the camera of the receipt scan on a phone, a file input on the web, decoded on the
+device and compared with the QR it draws from both pins; a match only offers Verified, anything else
+marks nothing, and the photo is never sent.
 
 **A formula change is not a key change.** Moving from the old code to the new one flags no friend,
 counts nothing, moves no pin and takes no key off: the keys pinned before stay pinned, and the
@@ -1276,7 +1349,14 @@ identity key is pinned on first sight as below. A real change is told by key:
 - a new identity key, which only a compromise rotation or a reset makes (7.5), changes the code: it
   is taken off that friend on this device as below, until "The code matches";
 - new encryption keys under the same pinned identity key, their `keys_sig` verifying, are taken
-  with no prompt, but for a friend marked "Verified" (below);
+  with no prompt, but for a friend marked "Verified" (below), once the device shows that friend
+  the 128-bit code; before, the code shown covers the X25519 key alone and the keys keep its hold
+  (backlog 0.38: a comparison of the 80-bit code never vouched for the identity key, pinned on
+  first sight);
+- where no comparison can tell a substitute, the friend is held with removal only, as for a
+  changed ML-KEM key alone: encryption keys `keys_sig` does not sign, no identity key served once
+  one was pinned, and, while the 80-bit code is shown, a new identity key over the pinned X25519
+  key (backlog 0.38, review of build.friendcode38); removing the friend takes the pins off;
 - from the F2b floor, a new identity key a counted revocation carries moves the account's one pin
   along its chain (15.8.1, decided by the owner on 2026-12-22, backlog 0.540 (a1), after an
   industry benchmark of 2026-12-19, in docs/research/reviews/, not in this mirror), which ends the
@@ -1306,12 +1386,13 @@ a friend's keys on the word of the account's other devices rather than the serve
 
 ```
 pins_key = HKDF-SHA256(salt = account id (16 bytes), ikm = account master key, info = "counted-friend-pins-v1")
-record   = XChaCha20-Poly1305(pins_key, JSON {"friends": {<friend account id>: {"gen", "x25519", "kem", "verified", "identity"?, "chain"?}}})
+record   = XChaCha20-Poly1305(pins_key, JSON {"friends": {<friend account id>: {"gen", "x25519", "kem", "verified", "mine", "identity"?, "chain"?}}, "marked"})
 chain    = [["<b64url SHA-256 of an account identity key>", "counted" | "held" | "moved"], ...]
 ```
 
 `x25519` and `kem` are the base64url SHA-256 of the pinned keys; an entry with no `x25519` is a
-friend removed. The JSON is padded as in 5.3, but to at least 320 bytes per entry and 64 more per
+friend removed. `mine` says that the user
+chose this friend and `marked` that the record says so of every entry (9.4). The JSON is padded as in 5.3, but to at least 320 bytes per entry and 64 more per
 chain key beyond the first, so its length follows how many friends and chain keys the record holds
 and never what their entries say; fields a build does not know are written back
 untouched, so the identity key of the F2a build joins the entry without a new record. The record
@@ -1335,8 +1416,8 @@ the friends list is served, in this order:
 3. **Union.** A friend pinned on the device that the record lacks, or holds as removed from before
    the friendship was made again, is added, and so is an ML-KEM pin the entry lacks under the same
    X25519 pin. Such a first-sight pin yields to an entry another device wrote first.
-4. **Deliberate changes win.** "The code matches", a removal and the Verified mark are written at
-   the next `gen` over whatever the record holds by then.
+4. **Deliberate changes win.** "The code matches", a removal, the Verified mark and `mine` are written
+   at the next `gen` over whatever the record holds by then.
 5. **Concurrent writes.** A write refused because the stored nonce moved is merged with what landed
    and sent again, for as long as the stored record keeps changing; refused over the same record,
    the device waits for the next friends list. An entry the device saw that the record has lost or
@@ -1345,7 +1426,13 @@ the friends list is served, in this order:
    writes the record each time the friends list is served, resealed under a fresh nonce whether or
    not rules 1 to 5 changed anything, so a write does not tell the server that a code was compared
    or a Verified mark switched. A write that fails is not retried before the next friends list.
-7. A record that does not open under the device's key is neither trusted nor written over.
+7. A record that does not open under the device's key is never trusted and counts as absent
+   (decided by the owner on 2026-12-31, backlog 0.1048 (a)): the device takes nothing from it and
+   queues nothing from the list served with it, which may be another account's (7.5), checks the
+   served keys against the entries it opened before, and writes those over it. Over such a record or
+   into an empty slot it writes only once the session still names the account (`me`, asked once
+   per friends list), so a tab another tab moved leaves that account's slot alone. It marks no
+   friend as the user's own choice (9.4) from such a list, the choice waiting for a record that opens.
 
 **The synced chain** (decided by the owner on 2026-12-22, backlog 0.606 (b'), after an industry
 benchmark of that day, in docs/research/reviews/, not in this mirror). From the F2b floor `chain`
@@ -1384,6 +1471,48 @@ name) under the account key, as a JSON string padded within the cap (5.3), so it
 a bare key fragment (section 7.3). Labels written by clients before 3.2.6, and by later clients up
 to mobile 3.2.7 and web v1.24.3 while the server reported `typed_wraps` false, are bare text,
 unpadded.
+
+### 9.4 The registered name
+
+The name an account registered with is sealed on its device for the people it asks and for its
+friends; the server only ever holds boxes of one length. Not deployed at the time of writing.
+
+**On a request.** Each account leaves up to 5 single-use key pairs' public halves on the server
+([`friend_names.rs`](packages/ui/src/friends/friend_names.rs)). Nothing of a secret is stored, each being
+derived again from the account's own private keys and the random id of the pair:
+
+```
+seed     = HKDF-SHA256(salt = account id (16 bytes), ikm = X25519 private key || ML-KEM seed,
+                       info = "counted-request-key-v1" || key id, 96 bytes)
+x25519   = seed[0..32]        kem seed = seed[32..96]
+box      = seal(x25519, kem, "counted-request-name-v1" || request id || key id, plaintext)
+plaintext = JSON {"use": "request-name", "name"}, padded with spaces to 384 bytes
+```
+
+`seal` is the box of 9.1 without a sender key. For each sent request the server hands out a key
+never handed out before: one the recipient left for that request, else one of its stock the first
+time the request asks, else a **decoy**, a key pair the server makes and whose secret it drops. An
+address with no account, a declined request and an account with no key left all get a decoy, by the
+same statements writing the same number of rows, and the answers do not differ. A recipient whose
+device cannot open a name leaves one more key for that request.
+
+**Between friends.** Each side seals its name to the other's pinned keys with `seal_auth` (9.1), under
+the context `"counted-friend-name-v1" || request id || sender account id || recipient account id` and
+`"use": "friend-name"`, and it opens only with the pinned X25519 key of that friend. It is sealed
+again when either key pair or the name changes.
+
+**To whom.** A row the server serves proves nothing, so a device seals a name only for a request whose
+label opens under the account key, and only for a friend the user chose: `mine` in the synced pins
+(9.2), set by accepting, by "The code matches", by the Verified mark and by an invitation to a project,
+or the user's own label on that request naming that friend's address. Every friend of a record without
+`marked`, so from before this was built, is taken as chosen, once.
+
+**What it does not give.** The server hands out the keys of a request. One that cheats can give its
+own, or keep a decoy's secret, and read the name of whoever sends the request, and neither side can
+tell: an app able to tell would also learn whether the address has an account. No key, amount or
+project name is ever sealed to such a key. The name of a request is not signed, so it is shown as a
+hint beside the whole address and never on a friend marked Verified; a name is whatever its owner
+typed, and only a compared code says who someone is.
 
 ## 10. Recurring rules
 
@@ -2817,7 +2946,11 @@ claimant's `member_ref` in `b64url`; `claimTagBy`; `admin`; and the `claim-label
    §2.6). An `own` tag is the account's claim, which its own device maps and through which alone a
    removal resolves the account; a `converted` or `restaged` one is only preselected in the picker of a
    device with no local identity, one tap writing it as its own (backlog 25.38 (a)). Until the F2b
-   floor the state and the stored hash are the server's word.
+   floor the state and the stored hash are the server's word. A member's conversion of another
+   account's claim (participant-tag.md §3) sends with each tag a sealed `HistoryPayload`, action
+   `updated`, entity `project`, naming the participant in its summary and the converter's
+   participant as its actor, and a device with no participant converts nothing; the server stores it
+   only with a row the tag converts (backlog 25.35).
 5. **What F2b signs of them** (decided by the owner on 2026-12-11). From the F2b floor the three claim
    pairs are signed blobs (15.4.1), and:
    - a claim counts only through a claim-label version signed (15.4.1) by the account its AAD names,
@@ -3005,15 +3138,16 @@ with the AAD `field("counted/v2/device-list") || field(u64_be(rev))`:
 The synced friend pins (9.2) take the slot `friend-pins` in the table of 15.2, their plaintext that of
 9.2, `rev` in place of `expected_iv`.
 
-**A reset request** (`RequestReset`, `lib.rs`:1059-1078, built with a fresh master key and keypairs in
+**A reset request** (`RequestReset`, `lib.rs`:1209-1234, built with a fresh master key and keypairs in
 [`recovery_flow.rs`](packages/ui/src/auth/recovery_flow.rs):168-189) carries none of the account's v2
-key material today. From the F2a floor it also carries, under the new master key: `identityWrap`, the
+key material from a build below F2a; the server takes the three identity fields below from 2026-12-23
+(backlog 0.761). From the F2a floor it also carries, under the new master key: `identityWrap`, the
 `identity-key` pair of a fresh seed (15.8.1), `identityPublicKey` and `keysSig`, the `keys_sig` of
 9.2 over the new encryption keys, these three from the F2a build (backlog 0.564 (d)); `accountFormat`, the account's
 format entry F and its signature under that key (15.5.1); `recoveryRecord`, with neither `current`
 nor `pending` (a reset leaves no recovery key, `recovery_repository.rs`:500-502) and with
 `replacedIdentityKeys` holding the identity public key the server served before the reset, which
-`RecoveryStart` (`lib.rs`:1008) then serves; `deviceList`, the resetting install's entry alone; and,
+`RecoveryStart` (`lib.rs`:1160) then serves; `deviceList`, the resetting install's entry alone; and,
 from the F2a build, `gapRecord`, `none` (above, backlog 0.605 (c)).
 `apply_reset` puts them in place with the keypair, a second request replaces them with the queued
 keys (backlog 0.96), and an undone reset brings the retired ones back. The blobs with `rev` carry
@@ -4325,20 +4459,37 @@ with the master key they belong to, as they copy the recovery record (15.2.1): `
 holds the three as `accounts` does, all or none, so an undone reset or a restored generation never
 comes back with no key while own devices pinned one at its epoch (15.10.7 A5).
 **Old builds** (decided by the owner on 2026-12-22, backlog 0.602 (b+), after an industry benchmark
-of that day, in docs/research/reviews/, not in this mirror). Three requests change what the key
+of that day, in docs/research/reviews/, not in this mirror). Four requests change what the key
 binds and come from builds below F2a, still admitted, with none of the three fields: the password
-change at `amk_epoch` 0, which moves to a fresh master key, the compromise rotation's one request
-(7.5) and the reset request (15.2.1). On an account with an identity public key stored the server
-refuses each of them without the three fields with 400 `CLIENT_OUTDATED`, v1's answer to a request
-lacking a field, which every build since 2026-09-13 shows as "update the app"; on an account with
-none it takes them as v1 does. While a reset requested without the three fields is pending, it
+change at `amk_epoch` 0, which moves to a fresh master key, the first recovery key at `amk_epoch` 0,
+which moves to one the same way (7.5; the fourth, as amended by backlog 0.770, under the same
+rule), the compromise rotation's one request (7.5) and the reset request (15.2.1). On an account
+with an identity public key stored the server refuses each of them without the three fields with
+400 `CLIENT_OUTDATED`, v1's answer to a request lacking a field, which every build since 2026-09-13
+shows as "update the app"; on an account with none it takes them as v1 does. With the three fields
+(backlog 0.761) the reset request and the compromise rotation carry a new key, `keys_sig` over the
+new encryption keys, which the commit or the reset puts in place, and the two moves off epoch 0
+carry the stored key with its wrap resealed, `keys_sig` over the keys they keep, refused with 409
+`IDENTITY_KEY_STORED` for another key, since only a compromise rotation or a reset replaces it, or,
+on an account with none, make its first write, a password holder's, as `PUT /auth/identity-key` a
+session's; the reset and the compromise rotation carrying the stored key, signed again over the new
+keys by a holder of the old seed, are refused with 400 `INVALID_PAYLOAD`, and the first recovery
+key at epoch 0 carries no new keypair (400 `INVALID_PAYLOAD`), only the compromise rotation
+replacing the encryption keys; a
+`keys_sig` that does not verify is 400 `SIGNATURE_INVALID` in all four, and a request carrying
+some of the three but not all is 400 `INVALID_PAYLOAD`. A reset request's three wait with its
+queued keys and go with them when a second request replaces those. While a reset requested without the three fields is pending, it
 refuses the first write of an identity key with 403 `RESET_BLOCKS_KEY_CHANGE`, since the queued
 keys would orphan it 72 hours later; the device writes none and tries again at a later sync, once
 the reset has run or been cancelled. So an old build never leaves the wrap under a replaced master
 key, nor `keys_sig` over replaced encryption keys, the fault no F2a device may heal: a routine
 change past epoch 0 and a recovery keep the master key and are taken as before. Apple keeps ADP and
 Contact Key Verification off until every signed-in device meets the floor, and Signal's server
-refuses clients below a minimum version.
+refuses clients below a minimum version. Until every store serves an F2a build the server takes no first identity key
+(decided by the owner on 2026-12-23, backlog 0.790): `PUT /auth/identity-key` on an account with none
+is 403 `IDENTITY_KEY_NOT_YET`, which the device reads as "write nothing" and tries again at its next
+sign-in or start, and a reset request, a compromise rotation or a move off epoch 0 lands without the
+key it carries; an account with a key keeps every rule above.
 
 **The account's own pin** (decided by the owner on 2026-12-22, backlog 0.550 (a), after an
 industry benchmark of 2026-12-19, in docs/research/reviews/, not in this mirror). A device of the
@@ -4643,8 +4794,10 @@ lexicographically, `e` first: within one epoch `mepoch` never goes down, and a m
 verified epoch beats any `mepoch` pinned under an older one. Every client, the web included, pins
 for each project the (`e`, `mepoch`, `mac`) of the highest manifest it accepted, and that manifest's
 `ext`, which tells whether it carried a provisional set's copy (15.8.2, backlog 0.237); at an equal pair a
-manifest with another `mac` is a fork and is refused. The pin is written in the same local write as
-the manifest and the rows it checked (15.10.7, "When a pin is written", backlog 0.530 (b')). The pair stops a poisoned pin (review
+manifest with another `mac` is a fork and is refused. The pin is written no later than the manifest and
+the rows it checked: the batch read writes them in one write, the project page writes the pin first and
+the rows with the record of their check (backlog 0.822) after it, and shows none of them before the pin's
+write returns (15.10.7, "When a pin is written", backlog 0.530 (b'), 0.940 (a)). The pair stops a poisoned pin (review
 2026-12-11): a removed member who holds K_e could MAC a manifest at e with `mepoch` 2^63 - 1 while
 the server withholds the rotation, and a pin on `mepoch` alone would then refuse the honest
 manifest at m for good; under the pair, the first manifest at m that verifies replaces it. A
@@ -5710,8 +5863,8 @@ so the rule has no grace window, as TUF (specification §5.6) and RFC 9162 (§11
 with no chain** (decided by the owner on 2026-12-22, backlog 0.589 (a), after an industry benchmark
 of 2026-12-19, in docs/research/reviews/, not in this mirror, in place of the fault above for this
 case alone): a row at its entry's `rev` and `fmt` whose version hash the entry's MAC does not give,
-served with no chain ("The chain served with a carried row" below), but a row under a sealed entry
-(below), is unreadable, that row alone,
+served with no chain ("The chain served with a carried row" below), a row under a sealed entry
+(below) included, is unreadable, that row alone,
 as a garbage MAC makes it, and not a server fault: only a key holder writes an entry, so such a MAC
 is a rebuilder's act, and a server withholding a chain only makes a row unreadable, as bad bytes
 do; a `rev` or `fmt` mismatch stays the fault. TUF and Uptane refuse the one artifact and keep their
@@ -5724,8 +5877,10 @@ when carried, at a key the carrying request's head lists, as "the server or the 
 it cannot open is carried" above, backlog 0.223 (b), 0.312 (b')). A row under a sealed entry
 ("A sealed entry" above, backlog 0.331 (d)) is compared on the bytes served, its `rev` and `fmt`
 as any row's: a device that opens it and finds neither its version hash nor its stored bytes
-under the entry's MAC has a server fault as above, and one that cannot open it shows it as
-unreadable; a reseal of such a row (15.10.6) is checked instead against the kept copy served
+under the entry's MAC shows it as unreadable, that row alone, as a row with no chain (decided by
+the owner on 2026-12-24, backlog 0.800 (a): the entry's bytes do not tell a sealed entry from
+another, and a server swapping them only denies the row, as withholding a chain does), and one
+that cannot open it shows it as unreadable too; a reseal of such a row (15.10.6) is checked instead against the kept copy served
 beside it, and one that does not hold is reported as "the server or the resealer", never a server
 fault, a reader lacking the copy's key showing it unchecked (as amended by backlog 0.370 (a),
 15.10.6).
@@ -5828,6 +5983,27 @@ the s that the counted rotation entry of its `e` binds (`Rotation::binds`,
 The F2a reader ([`manifest_read.rs`](packages/ui/src/manifest_read.rs), backlog 0.430), which has no
 roster or keyring reader yet, passes `check_secret` no bound s (`bound` `None`) and `check_anchor` no
 `live` and `open` false, so it opens no window and refuses no s, until the F2b reader wires them.
+A manifest served with a project row its held key does not open is checked by `check_unopened`
+against the pin and the floor alone: below them, or at them with another `mac`, refused, since no
+key change brings it back, else `Wait`. Before either, a project row whose `key_epoch` is below the
+device's key epoch pin is the server fault of 15.10.7 A5, whether the held key opens it or not, on
+the page's read (`server_fault::judge`) and the batch's (`judge_in`) alike, against the pin its
+request was made under, since a key change followed meanwhile raises it: on the page an answer at or
+above that pin and below the raised one is superseded, as below, and in the batch it is judged under
+the key its request was sent under, against the pins as below, the server fault there and
+superseded otherwise
+(backlog 0.960, 0.992, 0.990, until 2026-12-27 against the store's pin there, the batch's under the
+key held when it landed, a wait for the key change), so an older epoch's
+snapshot above the manifest pin, which `check_unopened` alone would wait on, is refused too
+(backlog 0.941, until 2026-12-26 a wait), and that fault ends any wait for a key change the page
+showed (backlog 0.950). An answer serving no manifest, or one below the higher of the pin and the
+floor that another read of the project raised while the request was out, is no rollback when it
+holds against the pin and floor the request was made under (read again before a batch resent after
+a 429), refused there for nothing but a newer writer: it is
+superseded, the device records nothing for it and takes none of its rows, the page asking once
+again and the batch keeping its cached rows; any other answer is judged against the store's pin
+and floor, so one below the pin its request was made under, or at the raised pin with another
+`mac`, stays the server fault and no pin lowers (backlog 0.951, until 2026-12-26 the fault).
 On a refusal `on_refusal` decides. On `Wait` and `Window` no entry is read, the kept list and the
 pins stay as they are, and a device holding a pin takes none of the rows served against its kept
 list: it keeps showing the rows it last checked, applies no served row of a listed slot that differs
@@ -5858,9 +6034,10 @@ GET /api/v1/projects/{project_id}/history?mepoch=<p>&before=<id>        // no be
 p is the `mepoch` of the manifest the device accepted with the rows, `before` the smallest
 `HistoryEntry.id` of the page before, each a plain decimal integer from 1 to 2^63 - 1. The answer is
 v1's array of `HistoryEntry`, at most 500, its `id`s strictly descending and each below `before`; a
-page that breaks that order is a server fault, as a row twice is. A device names p in every
-`history` read of a project for which it holds a manifest pin, and none in any other, which gets
-v1's read. The server answers 409 `HISTORY_MOVED` when, and only when, a rebuild above p came
+page that breaks that order is a server fault, as a row twice is. The device's pager is `Pager`
+([`v2_history_pages.rs`](packages/ui/src/v2_history_pages.rs), backlog 0.174), which no build calls
+yet (backlog 0.785). A device names p in every `history` read of a project for which it holds a
+manifest pin, and none in any other, which gets v1's read. The server answers 409 `HISTORY_MOVED` when, and only when, a rebuild above p came
 between (above). Every rebuild moves s (15.6), so a `HISTORY_MOVED` after which the manifest the
 device next accepts has the s of the manifest at p, with no rollback, is a server fault (A5), and a
 server cannot keep the device re-reading forever without one. A p above the stored `mepoch`, or in a
@@ -6287,7 +6464,29 @@ parsed for a MAC. `expectedMepoch` on the wire is the `expected_mepoch` of the t
 **The web's list** (decided by the owner on 2026-12-22, backlog 0.580 (a)). The web keeps no list,
 so it names no `listSince` and takes the whole list at every sync, about 85 bytes per listed row,
 116 in `b64`, for every project of a batch, an unchanged one included, kept in memory only, on which
-it also builds its writes ("The web writer's root" above).
+it also builds its writes ("The web writer's root" above). An answer carrying no expense rows or no payments, v1's
+"unchanged", is taken only if the rows it would then show, the page's own at that version first,
+else a cache claiming it, hash to rows compared with this very manifest's list at that
+`data_version` (decided by the owner on 2026-12-24, backlog 0.822 (c)). The fact is a record of
+the manifest's pin, the `data_version` and a SHA-256 of the expense rows and payments: kept in
+memory since the app started, and stored beside the pin, in the store `drop_caches` never sheds,
+in the very write that caches those rows, so a write that fails, or lands without its caches,
+leaves no record standing for rows the cache does not hold (backlog 0.821). Otherwise the same
+request is sent again once with no known version, and a second such answer is the server fault of
+"Rows against entries" (backlog 0.580, [`manifest_rows.rs`](packages/ui/src/manifest_rows.rs)). A
+restart or a sign-out keeps the stored record with the cache, so neither asks again; a cache
+dropped to free the quota, cleared by a key change or replaced leaves it standing for nothing, the
+first two already told by a request claiming no version; an erase takes it with the rest of the
+store. The memory's records, digests with no plaintext, outlive a sign-out with the rows the page
+keeps, while the lists go with what the device decrypted, so a project whose cache claims no
+version, the web's past its ceiling, asks again only after a restart or an erase, when its request
+claims no version anyway (backlog 0.861). The page draws such an answer on the rows that hash to a
+record as it draws them, not on the cache the judge read before: one replaced since stands for
+nothing and every row is asked again (backlog 0.860). The memory keeps a record for each reader of
+a project, the page's and the batch's, and an answer with no expense rows keeps the one it was taken
+on, so a batch landing between the page's take and its draw evicts nothing (backlog 0.1043). The
+native F2a reader runs the same code
+(backlog 0.745).
 
 #### 15.8.3 Roster entries
 
@@ -7290,8 +7489,17 @@ code is its own: not the 404 of a row that is gone, and not
 the row again". A creation names no `expected_rev` and stores 1. A batch of participant writes is
 applied whole or not at all: one stale or missing row refuses it.
 
+`STALE_REV`'s attempts and backoff, which other rules borrow, are two layers. Within a replay the
+writer reads the row again, merges and sends at most three times in a row, with no wait, each
+attempt after a fresh read. A write still refused after the third stays queued, the replay ends
+waiting, and the queue is replayed again after 5 s, the wait doubling up to 5 minutes and back to
+5 s once a replay ends with nothing waiting.
+
 A rule's writes keep `expected_version` and its refusal `RECURRING_STALE`, which shipped clients
-match.
+match. From 3.9.0 an edit and a materialization also name `expected_iv`, the `iv` of the payload
+they were built on, and are refused the same way when it is not the stored payload's: a restore
+that lost writes leaves `version` where the restore point had it, so a writer holding a later one
+could otherwise land at an equal `version` over a payload it never read.
 
 A write without `expected_rev`, from a client before 3.4.1, keeps the check and the refusal it has
 today: `expected_iv` and `PROJECT_STALE` for the project row, none for a participant or an
@@ -7646,8 +7854,8 @@ An `arrive` follows the `remove` it names in `of`:
   nothing else, or moves it anyway, which writes the `remove`'s next version as any choice does.
   If the original is gone,
   it parks the `arrive` with `"gone": "row"`: deleted wins, and its user discards it. If the
-  read would ask its user to confirm (the `remove` has no `base`, or the row is of the old format
-  and the entry or the read has no `rev`), it parks the `remove`, which its user can only discard.
+  read would ask its user to confirm (the `remove` has no `base`, or the row is of the old format,
+  not under the pair held as `base`, and no `rev` other than its `base_rev` is known), it parks the `remove`, which its user can only discard.
   If the read is refused for good, the `remove` is refused in this build and listed (Q9), and
   nothing is sent. If it is not answered, or answered unreachable, rotating, 5xx, 426 or 429,
   nothing is written and the attempt is made again later.
@@ -7745,13 +7953,15 @@ too. How the two versions are merged is the client's policy and no part of the f
 What the replay does depends on `base`, `intent` and the row read, not on whether `base_rev` is
 present, with one exception. An expense whose shares are still in its `payments` rows, which
 payloads cannot compare, is written whole, or deleted, only onto the row its user saw: the same
-payload, and either the very pair the entry holds as `base`, with the same `ct` and `iv`, or a
-`rev` equal to its `base_rev`. Every write of an expense's `payments` also writes its payload
-under a fresh `iv`, so a pair held as `base` that is served again means the row was not written
-since, with or without a `base_rev`. Otherwise a `write` with a `base_rev` is refused and one
-without waits for its user. Such a `remove` waits for its user: asked as changed when the payload
-differs, or when the row is served with a `rev` other than its `base_rev`, and asked to confirm
-when the entry or the read has no `rev`, so that no write is known. A `remove` of any expense
+payload under the very pair the entry holds as `base`, with the same `ct` and `iv`. Every write of
+an expense's `payments` also writes its payload under a fresh `iv`, so a pair held as `base` that
+is served again means the row was not written since, with or without a `base_rev`. A `rev` equal
+to its `base_rev` under another pair does not: a restore can bring the row back at that `rev`
+with other `payments`, and a key change reseals it at that `rev` (backlog 0.920). Otherwise a
+`write` with a `base_rev` is refused when its row is served at another `rev` or with none, and any
+other waits for its user. Such a `remove` waits for its user: asked as changed when the payload
+differs, or when both `rev`s are known and differ, and asked to confirm otherwise, so that no
+write is known. A `remove` of any expense
 whose row holds another `eid` or `slot` than its `base` is refused. The request names as
 `expected_rev` the `rev` of the row the replay read, never `base_rev`; read from a server that
 serves none, it names none and is checked as a write from a client before 3.4.1 (15.9.3).
@@ -9454,8 +9664,8 @@ detect a log that went backwards and refuse it, and none repairs it.
   a restore); any other goes through only if its password proof would cancel the
   reset under the age rule of 7.5, and then cancels it; otherwise it is refused (backlog 0.64). A
   reset found at or below the account's epoch is a fault: dropped, never applied, and its owner told.
-  The recovery copy-back writes those
-  tables only by appending. A whole-database replace defeats the triggers, and devices catch it
+  The recovery copy-back (`scripts/wal-recover.sh copyback`, backlog 0.595) writes those
+  tables only by appending, with the triggers on. A whole-database replace defeats the triggers, and devices catch it
   under A5.
 - **A4. The operator freeze.** A recovery that may have lost a tail writes a freeze row into the
   recovered database before the server starts (`scripts/wal-recover.sh`). Every pinned-write
@@ -9500,7 +9710,11 @@ detect a log that went backwards and refuse it, and none repairs it.
   one-tap "To redo" list for its user to make again after the replacement. It never redoes,
   re-uploads, carries or jumps. A write refused with 409 `PINNED_WRITES_FROZEN` or 503 `NOT_DURABLE`
   is shown as queued, with a clock, never as an error, and sent again by itself after `Retry-After`,
-  the wait doubling up to 15 minutes since a project key change rereads and reseals every row.
+  the wait doubling up to 15 minutes since a project key change rereads and reseals every row; a
+  routine password change past epoch 0 is the exception, said not to have gone through and never
+  sent again, and so is one held at epoch 0 and served past it, shown to redo, but for its own
+  landing, taken as landed, as a held compromise rotation's own landing is, before any re-read
+  signs the device out (7.5, backlog 0.801 (b), 0.835, 0.1027, 0.1029).
 - **A6. Rotation entries are consecutive.** With no jump and no redo, each rotation entry in roster
   order names a new epoch exactly one above the one before (15.10.4, counted rotation entries).
 
@@ -9521,13 +9735,23 @@ holds keep the exact re-upload of the F2a plan.
 
 **When a pin is written** (decided by the owner on 2026-12-22, backlog 0.530 (b'), after an industry
 benchmark of 2026-12-19, in docs/research/reviews/, not in this mirror), so that IA2 holds across a
-restart. A device writes a raised pin to its local store in the same write as what it pins (the
-version, the manifest with the rows it checked, the keys), and shows, writes or reads nothing more
-for that project or account before that write returns; a write that must shed data sheds the cached
+restart. A device writes a raised pin to its local store no later than what it pins (the version,
+the manifest with the rows it checked, the keys): in the same write, or, for the project page's
+manifest read, in a write of its own before the rows and the record of their check (decided by the
+owner on 2026-12-26, backlog 0.940 (a)); a crash between the two leaves the pin raised and the rows
+not stored, read again at the next read, which the crash schedules of 15.10.10 check. It shows,
+writes or reads nothing more for that project or account before the pin's write returns; a write that must shed data sheds the cached
 rows and keeps the pins; if the write fails, the read is not taken and the user is told, as Q2c
 (15.9.5). A browser crash or power loss before the platform has the write on disk can lower a pin to
 the last write it kept, a residual the server cannot time: native builds sync the store's directory
-after the rename from the build of backlog 0.560, and a durable web store is backlog 0.561.
+after the rename from the build of backlog 0.560, and a durable web store is backlog 0.561. A build
+from before the manifest pin (backlog 0.430) put back over a later one rewrites the store without
+the manifest pin and floor, which it does not know: the next read is a first read, as with no pin
+(15.8.2), and detection of a manifest rollback (A5) is lost unseen until a manifest is pinned
+again (backlog 0.746). On Android only a downgrade install does it (`adb install -d`, the store
+refusing a lower `versionCode` without wiping the data), a residual of the device's holder; on the
+web the server picks the build, so a rollback deploy does it, a residual of the operator, whose
+server already chooses the code the web client runs.
 
 **When a restore really loses entries.** Devices at or below the restored state notice nothing.
 Devices that synced past it show the banner and the lost facts. With the freeze nothing is written
@@ -9734,6 +9958,16 @@ column that `preflight-invariants.sql` takes for ciphertext, so its row is writt
   signed rotation entry and keep a device on K_n, as today; the pin stops a rollback, not a delay.
   From the F2b floor the head and verifier checks detect it and the member self-heals, which
   publishes no key; nothing prevents it.
+- **A routine change over a withheld gap** (7.5, backlog 0.801): a hostile server that withholds a
+  compromise rotation's marked wrap from another device of the account, serving it the account as
+  before the gap at the same epoch, which its pin takes, receives that device's routine change, its
+  wrap of the old master key under the new password unmarked, and keeps it, so a fresh device
+  signing in with that password lands on the key the thief holds. 0.801 (b) ends only the resend of
+  a held change; the honest server refuses the change, the gap's password change having ended every
+  other session and replaced the proof it carries, and the gap record of 7.5, from F2a, tells a
+  device that reads it, unless the server serves an older one ("An older gap
+  record" below). Kept as a residual, closed by F2b's signed entries (decided by the owner on
+  2026-12-24, backlog 0.832 (a)). Not modelled.
 - **A marked wrap served for good** (7.5, backlog 0.552 (b2)): a hostile server can keep serving the
   marked wrap of a compromise rotation's password change, and withhold its commit, to a device that
   signs in with the new password; a device that did not hold the old master key waits
@@ -9743,8 +9977,8 @@ column that `preflight-invariants.sql` takes for ciphertext, so its row is writt
   the thief holds, as before the gap, with "Securing..." shown. A user whose rotating device is lost
   in that gap, and every other device that held the old master key with it, has the recovery key or
   a reset as the way out. A device whose user types the old password can be served the thief's
-  unmarked wrap above its pin (the residual of "A password used again" below), which also ends its
-  "Securing..." mark. At epoch 0 there is no such denial:
+  unmarked wrap above its pin (the residual of "A password used again" below), which with a keypair
+  of its own also ends its "Securing..." mark (backlog 0.1055). At epoch 0 there is no such denial:
   the change that opens the flow wraps a fresh master key, unmarked (7.5, backlog 0.607).
 - **A password used again** (7.5, backlog 0.607): the mark covers only the wraps a compromise
   rotation writes. A user who later goes back to a password that wrapped the old master key before
@@ -10332,8 +10566,50 @@ The signed log head stays for later, with roster head codes (14.6).
   a raised pin written to the device's local store with its raise, failing when that write comes in
   a later step, a fork replaces the pin, an older master key's pins are dropped at a reset or the
   clear `key_epoch` sets the pin; when a raised pin is written is stated beside IA2 (15.10.7,
-  backlog 0.530 (b')), its property test over crash schedules still owed: the store as memory and
-  disk, a crash at any step, no pin lowering and the disk never holding a version above its pin.
+  backlog 0.530 (b')), its property test over crash schedules **checked on 2026-12-26** (extended 2026-12-28 and 2026-12-29) for the
+  manifest pin and the key epoch pin of the F2a reads, the page's (`take`) and the batch's of two
+  projects (`take_batch`, `judge_in`, `judge_moved`), the second pinned from the start one time in
+  two, with up to two of the page's reads of either, honest or not or waiting for a member (the
+  record a read with the window open makes, written by the model: F2a never opens it, backlog 0.210),
+  during the batch's ask-again await, that ask-again failing, and another read of the project while
+  the page's or the batch's request is out, one time in two for a batch request made with no pin while
+  a key change is followed
+  (`no_crash_schedule_lowers_the_pin_on_disk_or_shows_a_row_before_its_pin`,
+  backlog 37.10, 48 schedules in a plain `cargo test`, 512 in `model-check`, both from one seed),
+  and the batch's await drawn on its own as often, P maybe past a followed key change and maybe waiting
+  for either kind, its first round's write lost, with one to three reads during the await, refused
+  lists among them, and in both an answer ahead of a followed key change two epochs on
+  (`no_await_schedule_drops_the_batchs_lost_fault_or_puts_its_record_back`, backlog 0.1018): the
+  store as memory and disk, the key change followed between reads or while the page's or the
+  batch's request is out, any write failing whole or keeping only the store without its caches, a crash after any step, neither pin on disk lowering and the manifest
+  pin never forking, no row of a device with a pin shown before its manifest's pin is on disk (one
+  with a floor alone reads as 15.7) nor from a read it refused, no row served below the key epoch
+  pin taken and that read the server fault unless its write failed or a healthy read of the project
+  since lifted it, with no wait for a key change left beside it, an honest answer at or above the
+  pin and floor its request was made under never the server fault nor a wait for a key change and a
+  signed one below them always, as one at or above them whose rows are refused and a manifest forged
+  to a store holding a pin or a floor, the batch's first-round record kept when that round's write fails, its
+  ask-again failing too, and its fault where none stood beside whatever another read left during
+  the await, a wait written, swapped for the other kind or cleared, none of which lifts it (the
+  serial order of the batch then a read that writes or swaps a wait, or of a read that clears it then the batch, backlog 0.1010, 0.1017), a healthy read before that wait included, which leaves no trace on the store beside it: the serial order of
+  that read, the batch, then the wait, the batch spanning both (backlog 0.1005, not a bug), never put
+  back over a wait or fault another read wrote or lifted then (backlog 0.990, 0.991, 0.993, 0.994, 0.1004), an unchanged answer taken only on the rows it would
+  show, the page's own first, when they were checked at its manifest this session or recorded
+  beside the pin, and no record of checked rows on disk above its pin; at 512 failing when a failed pin
+  write still shows the rows, held rows are taken unchecked, either read reads `key_epoch` only
+  once the key opens the row, the page's own rows are not the ones checked, the write without
+  caches stores the state from before it, the batch shows rows its failed write did not store or
+  of a read it refused, judges nothing again once a pin moved during its await, does not read
+  the store again after it, judges an answer from before a followed key change under no key or
+  without the store's pin, puts its first-round record back over another read's, or writes nothing
+  after a failed ask-again, and in the lib run when the page's key epoch fault leaves a wait for the
+  key change, either read or `judge_moved` judges an answer against the pin the store holds when it
+  lands, an answer below the pin its request was made under is superseded (backlog 0.950,
+  0.951), or the batch's lost first-round fault is dropped beside a wait another read wrote
+  (backlog 0.1004; at 512 too since 0.1005), swapped for the other kind, a member wait for a key
+  change after a followed one included (0.1010, 0.1018, at 512 too), or cleared
+  lifting nothing (0.1017, at 512 too since 0.1018). Still owed: the page's cache write called rather than copied (backlog
+  0.862), and the row pins of 15.4 and the keyring pin, which no F2a code raises yet.
   The account's own keys (`g`, 2026-12-19, backlog 0.550, 0.552): a device of the account counts
   the recovery record its compromise rotation signed again, and none the thief signed under the
   old master key once every wrap of it under the new password is marked, failing without the mark.
@@ -10413,10 +10689,21 @@ The signed log head stays for later, with roster head codes (14.6).
   entry with no row each end in the same state with those rows flagged (backlog 0.144), and a row at
   its entry's `rev` and `fmt` with
   another version hash and no `chain` served is unreadable, that row alone, the project's state
-  unchanged (backlog 0.589 (a)), but a row under a sealed entry whose version hash and stored bytes
-  both fail its MAC ending in the server-fault state (backlog 0.331 (d)), and one whose served
+  unchanged (backlog 0.589 (a)), as is a row under a sealed entry whose version hash and stored bytes
+  both fail its MAC (backlog 0.331 (d), as 0.800 (a) amended it), and one whose served
   chain fails is unreadable and reported as "The report" says (`check_carried`,
-  `reported_carries`); and api tests for 409
+  `reported_carries`). **Checked on 2026-12-26** for the F2a reader (`manifest_read.rs`,
+  `no_manifest_schedule_lowers_a_pin_or_shows_a_row_the_pin_refuses`, backlog 37.10): over random
+  schedules of honest, older, forked, hidden, replayed and forged manifests, none served, manifests
+  at an older or a later epoch, refused lists, deltas and rows, a key change and the answer asked
+  again, through `judge` and `record`, no pin lowers or forks, every refusal on a pinned device but
+  a newer writer's hidden manifest (`UpdateApp`) is the server fault with no row taken, an older
+  epoch's snapshot below the pin included, which the device's key does not open (`check_unopened`,
+  until 2026-12-26 a wait), a manifest a key holder MACed above the pin is taken, `mepoch` 2^63 - 1
+  replaced at the next epoch, and a taken read blanks only the replayed row, each failing under its
+  mutation (no fork check, a pinned refusal read as 15.7, the pin on `mepoch` alone, an entry with
+  no row unchecked); neither a carried row's chain nor a row under a sealed entry is in the
+  schedule. Still owed: the api tests for 409
   `STALE_MANIFEST` on a stale `expected_mepoch` and on a first manifest while one is stored, 409
   `ID_TAKEN` for a `history` id already listed, an entry for a row of an unlisted slot
   (`member-key`, `sig`, `roster-sealed`, `keyring`, `keyring-fill`) refused with 400
@@ -12988,7 +13275,8 @@ extension map of 15.5.2, the version hash of a version with no `sig` pair and `k
 15.8.3, the format entries of 15.5.1 and the signature pair of 15.4.1 are pinned above, and so are
 six decisions of 2026-12-14 with their code: the tombstone's `ext` (backlog 37.54 (b)), the update
 state (37.62 (a), with 37.64 (ii) (c)), a kind 2 over a v2 row (37.60 (a)), an admin vouch after a demotion (37.55 (b), with 37.64 (i) (a)),
-a vouch replayed after a removal (37.58 (a)) and the friend QR's text (37.56 (b)), and three
+a vouch replayed after a removal (37.58 (a)) and the friend QR's text (37.56 (b)), its symbol one
+alphanumeric segment, version 5 at level M, read back by a second decoder (37.57 (a)), and three
 reader rules of the membership slots with their code: a version after their tombstone (0.151 (b)), a
 third-party tombstone counted against the removal that ended its instance (0.164 (a)) and a re-joined
 account taking its rows back (0.181 (d)), and two of 2026-12-16 with their code: a third-party
@@ -13018,8 +13306,6 @@ and the succession (37.63 (a), 37.65 (c) with 37.71, 37.66 (a), 37.67 (c) with (
     backlog 0.166 (a), (b'), with 0.177 (a) and 0.179 (a));
   - in the api tests, no key boxed to an instance a `leave` ended (15.8.3, backlog 37.59 (a), with
     37.63 (a)); the device's side is pinned above, "A leave, its burn and the succession";
-  - a test that the QR encoder writes the friend QR pinned above as one alphanumeric segment,
-    version 5 at level M (9.2, backlog 37.57 (a));
   - in the api tests, `FORMAT_NEWER` for a v1 write of a listed slot, a removal and a key change from
     below F2b in a manifested project, a leave and a stripped claim label from it applied, and a
     payment save answering per project (15.5, backlog 0.158 (a), 0.168 (a), 0.161 (a)); a leave with
@@ -13115,7 +13401,7 @@ and the succession (37.63 (a), 37.65 (c) with 37.71, 37.66 (a), 37.67 (c) with (
     answered with the whole list, marked (15.8.2, backlog 0.173 (d));
   - `history` pages newest first by keyset `before`, at most 500 rows, done once every listed key
     is fetched, and in the api tests `HISTORY_MOVED` only after a rebuild above p (15.8.2, backlog
-    0.174 (d));
+    0.174 (d)); the device's half in `v2_history_pages_tests.rs` (backlog 0.174);
   - the conversion's participant rows and project row staged in parts and applied at once (15.2.1,
     15.5, backlog 0.175 (d), 0.202 (b)); the set's bytes and the conversion of a v1
     `"removed":true` into it are pinned above ("The removed set and the payment-method copy");
@@ -13597,7 +13883,7 @@ docs/research/tamarin/pins.spthy, on 2026-12-19), the rest still owed.
 | Project token | [`packages/ui/src/common/project_token.rs`](packages/ui/src/common/project_token.rs) |
 | Proof of creator | [`packages/ui/src/common/creator_proof.rs`](packages/ui/src/common/creator_proof.rs) |
 | Key rotation, member-key directory, rotation boxes | [`packages/ui/src/rotation.rs`](packages/ui/src/rotation.rs), [`packages/ui/src/rotation_flow.rs`](packages/ui/src/rotation_flow.rs), [`packages/api/src/projects/rotation_controller.rs`](packages/api/src/projects/rotation_controller.rs) |
-| Friends, invitations, synced pins | [`packages/ui/src/friends/friends_service.rs`](packages/ui/src/friends/friends_service.rs), [`packages/ui/src/friends/friend_pins.rs`](packages/ui/src/friends/friend_pins.rs) |
+| Friends, invitations, synced pins | [`packages/ui/src/friends/friends_service.rs`](packages/ui/src/friends/friends_service.rs), [`packages/ui/src/friends/friend_pins.rs`](packages/ui/src/friends/friend_pins.rs), [`packages/ui/src/friends/friend_names.rs`](packages/ui/src/friends/friend_names.rs) |
 | Payment methods | [`packages/ui/src/payment_methods.rs`](packages/ui/src/payment_methods.rs) |
 | Recurring rules | [`packages/ui/src/recurring/`](packages/ui/src/recurring) |
 | Hostile-input property tests and fuzz targets | [`packages/ui/src/common/hostile.rs`](packages/ui/src/common/hostile.rs), [`packages/ui/src/fuzz.rs`](packages/ui/src/fuzz.rs), [`packages/ui/fuzz`](packages/ui/fuzz) |

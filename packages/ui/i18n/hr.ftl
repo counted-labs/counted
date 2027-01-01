@@ -26,6 +26,23 @@ nav-main = Glavna navigacija
 nav-projects = Projekti
 nav-charts = Statistika
 nav-settings = Postavke
+nav-personal = Osobno
+nav-friends-requests = { $count ->
+    [one] { $count } zahtjev
+    [few] { $count } zahtjeva
+   *[other] { $count } zahtjeva
+}
+nav-friends-codes = { $count ->
+    [one] { $count } kod za provjeru
+    [few] { $count } koda za provjeru
+   *[other] { $count } kodova za provjeru
+}
+settings-waiting = za dovršiti
+dock-notice-title = Donja traka se mijenja
+dock-notice-personal = Kartica Osobno
+dock-notice-friends = Kartica Prijatelji
+dock-notice-charts = Na vrhu stranice Projekti i svakog projekta
+dock-notice-settings = U gornjem desnom kutu stranice Projekti
 
 ### Connectivity
 
@@ -144,6 +161,7 @@ error-invalid-kdf-salt = Postavke šifriranja nisu valjane. Ažuriraj aplikaciju
 error-mixed-project-batch = Ti sudionici nisu svi u istom projektu.
 error-invalid-payload = Ova verzija aplikacije poslala je podatke koje poslužitelj ne prihvaća. Ažuriraj je i pokušaj ponovno.
 error-invalid-public-key = Tvoj ključ za šifriranje nije valjan. Ažuriraj aplikaciju i pokušaj ponovno.
+error-display-name-stale = Tvoje je ime promijenjeno na drugom uređaju. Pokušaj ponovno.
 error-payment-methods-stale = Tvoji podaci za plaćanje promijenjeni su na drugom uređaju. Osvježi i pokušaj ponovno.
 
 ### Auth
@@ -330,14 +348,10 @@ projects-add = Dodaj projekt
 projects-create = Stvori projekt
 projects-personal-expense = Osobni trošak
 personal-expense-banner = Dodano u Moje troškove
-personal-create-action = Izradi
 personal-create-signup = Izradi račun
-personal-sheet-title = Tvoj osobni projekt
-personal-sheet-intro = Za bilježenje onoga što trošiš sam. Prikazuje se s tvojim grupama u Statistici.
-personal-sheet-point-alone = Jedan član: ti, s imenom tvog računa. Bez poveznice za dijeljenje.
-personal-sheet-point-encrypted = Šifrirano na tvojim uređajima, kao i ostali projekti.
-personal-sheet-point-stats = Tvoji udjeli u grupama pribrajaju se ovim troškovima u Statistici.
 personal-default-name = Moji troškovi
+personal-start-line = Šifrirani na tvojim uređajima.
+personal-start-action = Stvori „Moji troškovi“
 my-spending-prev-month = Prethodni mjesec
 my-spending-next-month = Sljedeći mjesec
 my-spending-spent = Potrošio si
@@ -360,17 +374,30 @@ counted-groups-converted = { $from }, preračunato u { $to }
 counted-groups-encrypted = Ovaj je izbor šifriran tvojim računom i prati tvoje uređaje.
 counted-groups-empty = Još nema grupe na ovom uređaju.
 counted-save-failed = Ovaj izbor nije moguće spremiti. Pokušaj ponovno.
-tab-budget = Proračun
-budget-title = Proračuni
-budget-manage = Upravljaj
 budget-left = Preostalo { $amount }
 budget-over = Prekoračeno za { $amount }
 budget-empty = Nema proračuna
-budget-empty-hint = Postavi gornju granicu po kategoriji. Tvoji udjeli u grupama također se računaju.
 budget-define = Postavi proračun
-budget-sheet-title = Mjesečni proračuni
-budget-sheet-intro = Na tvoj udio: osobno i grupe. Ostavi prazno da ne pratiš kategoriju.
+budget-sheet-title = Proračun
 budget-average = Prosj. zadnja 3 mjeseca: { $amount }
+budget-month = Mjesečni proračun
+budget-per-day = oko { $amount } dnevno
+budget-month-start = Mjesec počinje dana
+off-budget = Izvan budžeta
+off-budget-undo = Vrati u budžet
+budget-rollover = Prenesi ostatak u sljedeći mjesec
+carry-spent = { $amount } uračunato
+month-day = { $day }. { $month }
+budget-upcoming = Uskoro
+budget-by-category = Po kategoriji
+budget-ceilings =
+    { $count ->
+        [0] Nema granica
+        [one] { $count } granica
+        [few] { $count } granice
+       *[other] { $count } granica
+    }
+my-spending-groups-read = Uključene grupe: { $read } od { $total }
 budget-for = Proračun { $category }
 budget-alert = Upozori me na 80 %
 budget-alert-hint = Izračunato na ovom uređaju
@@ -378,6 +405,8 @@ budget-invalid = Neispravan iznos za { $category }.
 budget-offline = Proračuni se spremaju samo uz vezu. Ponovno se poveži i pokušaj opet.
 budget-alert-near = { $category }: { $percent } % mjesečnog proračuna
 budget-alert-over = { $category }: mjesečni proračun prekoračen
+budget-total-near = { $percent } % mjesečnog proračuna
+budget-total-over = Mjesečni proračun prekoračen
 my-spending-search-summary =
     { $count ->
         [one] { $count } rezultat
@@ -624,6 +653,7 @@ expense-sent-by = poslao/la
 
 expense-name-required = Naziv je obavezan.
 expense-amount-not-positive = Iznos mora biti veći od 0.
+expense-amount-unclear = Nejasan iznos. Provjeri onaj u crvenom.
 expense-no-payer = Odaberi barem jednog platitelja.
 expense-no-debtor = Odaberi barem jednu osobu koja duguje.
 expense-invalid-date = Taj datum nije valjan.
@@ -712,6 +742,7 @@ history-description-changed = Opis: „{ $from }” → „{ $to }”
 
 field-amount = Iznos
 expense-name-placeholder = Restoran, namirnice…
+name-suggestions = Prijedlozi
 expense-actions = Radnje troška
 expense-your-share = Tvoj udio
 expense-your-share-value = Tvoj udio: { $amount } { $currency }
@@ -746,6 +777,8 @@ export = Izvezi
 export-json = Izvezi JSON
 export-csv = Izvezi CSV
 share-link = Podijeli
+copy-link = Kopiraj poveznicu
+in-app-browser = Nastavi u svom pregledniku: ova aplikacija može izgubiti projekt.
 copy-link-failed = Poveznica se nije mogla kopirati
 open-in-app = Otvori u aplikaciji
 not-found-title = Stranica nije pronađena
@@ -997,7 +1030,7 @@ notifications-empty = Ništa novo
 notifications-reminder = Duguješ { $amount } u { $project }
 
 friends-title = Prijatelji
-friends-anonymous-body = Prijatelji su vezani uz tvoj račun. Prijavi se za dodavanje osoba i pozivanje u projekte bez dijeljenja poveznice.
+friends-signedout-title = Pozovi prijatelje bez poveznice
 friends-add-title = Dodaj prijatelja
 friends-add-from-project = Dodaj kao prijatelja
 friends-status-friend = Prijatelji
@@ -1173,6 +1206,39 @@ occurrence-auto-next = Automatski dodano iz ponavljajućeg troška. Sljedeći { 
 occurrence-auto-stopped = Automatski dodano iz ponavljajućeg troška koji je u međuvremenu prekinut.
 occurrence-manage = Upravljaj
 estimate-badge = Za potvrdu
+planned-badge = Planirano
+catch-up-add = Dodaj: { $day }
+evening-reminder-offer = Podsjetnik u { $time }?
+evening-reminder-no = Ne, hvala
+evening-reminder-yes = Da
+evening-reminder-title = Večernji podsjetnik
+evening-reminder-time = Vrijeme podsjetnika
+evening-reminder-text = Neki trošak danas?
+category-parts-title = Više kategorija
+category-parts-single = Samo jedna
+category-parts-add = Kategorija
+category-parts-too-much = Kategorije zajedno dosežu ili premašuju cijeli iznos.
+category-parts-row =
+    { $category } · { $count } { $count ->
+        [few] kategorije
+       *[other] kategorija
+    }
+wallets-title = Kartice i računi
+wallets-unspecified = Nije navedeno
+wallets-groups = Grupe
+wallets-error-too-many = Najviše osam: prvo nešto arhiviraj.
+wallet-sheet-title = Kartica ili račun
+wallet-deferred = Odgođeno terećenje
+wallet-debit-day = Terećenje dana
+wallet-debit-on = Terećenje { $day }. { $month }
+wallet-paid-with = Plaćeno s
+wallet-archive = Arhiviraj
+wallets-offline = Za upravljanje karticama i računima potrebna je veza. Ponovno se poveži i pokušaj opet.
+wallets-error-name = Daj naziv.
+wallets-error-missing = Ovo se u međuvremenu promijenilo. Zatvori i pokušaj ponovno.
+history-wallet-added = Dodana kartica ili račun: { $name }
+history-wallet-edited = Izmijenjena kartica ili račun: { $name }
+history-wallet-archived = Arhivirana kartica ili račun: { $name }
 expense-pending = Na čekanju
 estimate-title = Iznos za potvrdu.
 estimate-body = Dodano s prethodnim iznosom. Unesi pravi kad ga saznaš.
@@ -1286,6 +1352,7 @@ reset-submit-request = Ponovno postavi moj račun
 reset-requested = Gotovo. Nova lozinka radi od { $when }. Do tada trenutna lozinka radi i može to otkazati.
 reset-pending-already = Ponovno postavljanje već čeka do { $when }. Novi zahtjev pokreće 72 sata ispočetka.
 recovered-done = Račun je vraćen. Ostali uređaji su odjavljeni.
+session-ended = Odjavljen si. Prijavi se ponovno: tvoji su projekti i dalje ovdje.
 login-reset-undoable = Ovu je lozinku u posljednjih 30 dana zamijenilo ponovno postavljanje. Ako ga nisi tražio, poništi ga: račun se vraća kakav je bio.
 login-undo-reset = Poništi ponovno postavljanje
 reset-undone = Ponovno postavljanje je poništeno. Račun je kao prije.
@@ -1359,6 +1426,11 @@ store-retry = Pokušaj ponovno
 store-reset = Resetiraj ovaj telefon
 store-reset-warning = Projekti koji nisu spremljeni na računu bit će zauvijek izgubljeni.
 store-reset-confirm = Resetiraj i izgubi ih
+store-memory-title = Ovaj telefon ne može zaštititi tvoje podatke
+store-memory-body = Counted na njega ništa ne sprema. Prijavi se svaki put kad otvoriš aplikaciju i tvoji su projekti tu.
+set-aside-title = Pronađeni projekti koji nedostaju: { $count }
+set-aside-delete-title = Izbrisati ove projekte?
+set-aside-delete-message = Ovaj će ih uređaj trajno izgubiti.
 project-rotated-open-link = Otvori poveznicu
 rotation-remove-title = Ukloniti { $name } iz projekta?
 rotation-rotate-title = Promijeniti ključ projekta?
@@ -1423,16 +1495,12 @@ manifest-key-change = Ključ se mijenja
 manifest-member-check = Čeka se član
 history-key-changed = Ključ projekta promijenjen
 history-member-removed = { $name } više nije dio projekta
+history-claim-converted = Poveznica s računom ažurirana: { $name }
 project-rotated-row-hint = Ključ je promijenjen. Zatraži novu poveznicu.
 
 ## Settings and Friends redesign (docs/plans/friends-settings-redesign.md)
 settings-group-sharing = Dijeljenje
 settings-group-help = Pomoć i informacije
-settings-friends-changed = { $count ->
-    [one] { $count } kod promijenjen
-    [few] { $count } koda promijenjena
-   *[other] { $count } kodova promijenjeno
-}
 settings-recovery-key-created = Izrađen
 settings-recovery-key-missing = Treba izraditi
 settings-recovery-key-replacing = Zamjena na čekanju
@@ -1444,7 +1512,6 @@ account-delete-hint = Odmah i trajno.
 settings-open-source = Otvoreni kod, AGPL-3.0
 settings-upsell-short = Bez računa tvoji projekti ostaju na ovom uređaju. S računom te prate svugdje, šifrirani.
 settings-locked-group = S računom
-settings-locked-friends-short = Pozovi bez poveznice
 settings-locked-payment-short = Vide ga oni koji ti duguju
 payment-methods-title = Načini plaćanja
 payment-methods-row-hint = Dijeljeno s prijateljima
@@ -1461,7 +1528,7 @@ payment-method-masked = { $kind } koji završava na { $last }
 friends-to-check = Za provjeru
 friends-code-changed-row = Njegov kod se promijenio
 friends-own-code = Tvoj sigurnosni kod
-friends-own-code-hint = Tvoji prijatelji vide ovaj kod pored tvoje adrese. Ako se podudara s njihovim, pozivaju tebe i nikoga drugog.
+friends-own-code-hint = Tvoji prijatelji vide ovaj kod kad otvore tvoju stranicu. Ako je isti i kod njih, stvarno pozivaju tebe.
 friends-received = Primljeno
 friends-received-on = Primljeno { $date }
 friends-pending = Na čekanju
@@ -1470,6 +1537,18 @@ friends-accept-label = Prihvati zahtjev od { $email }
 friends-decline-label = Odbij zahtjev od { $email }
 friends-send = Pošalji
 friends-sent-hint = Još nema račun? Javi joj: poruka je poziva da se registrira s ovom adresom.
+friends-add-shares = Ova osoba vidjet će tvoje ime i adresu: { $name }, { $email }
+friends-shared-projects = Zajednički projekti
+friends-shared-count = { $count ->
+    [one] { $count } zajednički projekt
+    [few] { $count } zajednička projekta
+   *[other] { $count } zajedničkih projekata
+}
+friends-shared-all = Prikaži sve
+friends-name-pending = Još nema imena
+settings-name-title = Tvoje ime
+name-shared-hint = Tvoji prijatelji vide ovo ime
+name-not-shown = Ovo se ime ne može prikazati. Promijeni ga.
 friends-mail-checkbox = Pošalji i pozivnicu e-mailom
 friends-mail-helper = E-pošta nije end-to-end šifrirana i obrađivat će je naš pružatelj usluge. Tvoja će se adresa pojaviti u poslanoj poruci.
 friends-mail-learn-more = Saznaj više
@@ -1490,6 +1569,16 @@ friends-key-changed-hint-short = Provjerite ovaj kod zajedno, izvan ove aplikaci
 friends-kem-changed-title = Njegov ključ je zamijenjen
 friends-kem-changed-body = Postkvantni dio njegova ključa promijenio se, ali njegov kod nije. Zaštita računa mijenja oboje, pa je netko možda podmetnuo ovaj ključ. Pozivnice s njim ostaju blokirane.
 friends-kem-changed-hint = Možeš ga ukloniti, a zatim poslati novi zahtjev: njegov ključ bit će ponovno prikvačen.
+friends-key-unsigned-body = Njegovi ključevi ne odgovaraju njegovu kodu. Pozivnice s njim ostaju blokirane.
+friends-compare-again = Usporedi ponovno
+friends-verified = Provjereno
+friends-verified-hint = Svaka promjena ključa traži da ponovno usporediš.
+friends-qr = QR kod
+friends-qr-scan = Skeniraj njihov QR
+friends-qr-match = Kodovi se podudaraju
+friends-qr-mark = Označi provjerenim
+friends-qr-mismatch = Kodovi se razlikuju
+friends-qr-none = Kod nije pronađen
 friends-pending-sheet = Zahtjev poslan, na čekanju.
 friends-withdraw-row = Otkaži zahtjev
 friends-empty-title = Još nema prijatelja
@@ -1498,8 +1587,6 @@ friends-requests-empty-title = Nema zahtjeva
 friends-requests-empty-body = Ovdje se prikazuju zahtjevi koje primaš i šalješ.
 friends-code-hidden = Tvoj kod je skriven.
 friends-code-hidden-body = Ključ poslan za tvoj račun ne odgovara ovom uređaju. Pozivnice su ovdje isključene.
-notifications-manage-friends = Upravljaj mojim prijateljima
-notifications-friend-request-on = Zahtjev za prijateljstvo · { $date }
 
 ### Link preview
 
@@ -1732,7 +1819,9 @@ onboarding-track = Prati svoje troškove
 personal-signedout-title = Tvoji troškovi, samo za tebe
 personal-signedout-line = U besplatnom, šifriranom računu.
 personal-signedout-login = Već imam račun
-projects-create-personal = Izradi moj osobni projekt
+me-sign-in-title = Prijavi se ponovno
+me-sign-in-line = Da otvoriš svoje troškove na ovom uređaju.
+me-restart = Počni ispočetka
 add-project-currency-fixed = Određuje se pri stvaranju.
 add-project-next = Dalje
 add-project-people-title = Sudionici
@@ -1847,3 +1936,79 @@ santa-nav-help = Pomoć
 santa-open-app = Otvori aplikaciju
 santa-copied-mark = Kopirano
 santa-copy-short = Kopiraj
+widget-pick = Odaberi projekt
+widget-pick-action = Odaberi
+widget-gone = Projekt nije dostupan
+widget-new-month = Novi mjesec
+widget-open = Otvori
+widget-sheet-title = Widget
+widget-hide-amounts = Sakrij iznose
+widget-amounts-hidden = Iznosi skriveni
+widget-you = Ti
+widget-pays-next = plaća
+widget-more =
+    { $count ->
+        [one] +{ $count } član
+        [few] +{ $count } člana
+       *[other] +{ $count } članova
+    }
+widget-owes-you = { $name } ti duguje
+widget-you-owe = Duguješ: { $name }
+widget-list-empty = Nema projekata
+widget-label-balance = Stanje projekta
+widget-label-list = Moji projekti
+app-fault-title = Counted više ne odgovara
+app-fault-reload = Učitaj ponovno
+boot-old-title = Ovaj je preglednik prestar za Counted
+boot-old-continue = Svejedno nastavi
+engine-old-title = Ažuriraj Android System WebView za korištenje aplikacije Counted
+error-certificate = Sigurna veza nije moguća. Provjeri datum i vrijeme na telefonu ili pokušaj s drugom mrežom.
+undo = Poništi
+category-group-with = Grupiraj s…
+category-group-title = Grupiraj „{ $name }”
+category-group-confirm = Grupiraj
+category-group-joined = „{ $name }” se računa s kategorijom „{ $parent }”
+category-group-count =
+    { $count ->
+        [one] { $count } kategorija
+        [few] { $count } kategorije
+       *[other] { $count } kategorija
+    }
+category-group-head = glavna
+category-group-about = O grupiranju
+category-group-about-body = Kategorije se grupiraju samo u statistici. Projekti zadržavaju svoje nazive.
+category-group-separate = Odvoji
+category-group-separate-name = Odvoji „{ $name }”
+category-group-separate-all = Odvoji sve
+category-group-separated = „{ $name }” odvojena
+category-group-separated-all =
+    { $count ->
+        [one] { $count } kategorija odvojena
+        [few] { $count } kategorije odvojene
+       *[other] { $count } kategorija odvojeno
+    }
+category-group-counted = računa se s „{ $name }”
+category-group-counted-title = U prikazu „Svi projekti” računa se s
+category-group-only-you = Vidiš samo ti
+charts-own-projects =
+    { $count ->
+        [one] { $count } projekt
+        [few] { $count } projekta
+       *[other] { $count } projekata
+    }
+bulk-select = Odaberi
+bulk-selected =
+    { $count ->
+        [one] { $count } odabran
+        [few] { $count } odabrana
+       *[other] { $count } odabranih
+    }
+bulk-all = Sve
+bulk-none = Ništa
+bulk-category-title = Kategorija · { $count }
+bulk-category-done =
+    { $count ->
+        [one] { $count } trošak · { $category }
+        [few] { $count } troška · { $category }
+       *[other] { $count } troškova · { $category }
+    }

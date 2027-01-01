@@ -10,7 +10,8 @@ use crate::tid;
 pub fn StoreLocked(lost: bool, on_retry: EventHandler<()>, on_reset: EventHandler<()>) -> Element {
     let mut confirming = use_signal(|| false);
     rsx! {
-        div { class: "container app-container bg-base-100 min-h-dvh max-w-md mx-auto p-4 flex flex-col justify-center",
+        div { class: "container app-container bg-base-100 max-w-md mx-auto overflow-y-auto", style: "height: var(--screen-h)",
+        div { class: "min-h-full p-4 flex flex-col justify-center",
             div { id: "store-locked", role: "alert", class: "rounded-box border border-warning/50 bg-base-100 p-4 flex flex-col gap-2.5",
                 div { class: "flex items-center gap-2.5",
                     span { class: "text-warning shrink-0", KeyIcon { size: 22 } }
@@ -50,6 +51,33 @@ pub fn StoreLocked(lost: bool, on_retry: EventHandler<()>, on_reset: EventHandle
                             onclick: move |_| confirming.set(true),
                             {tid!("store-reset")}
                         }
+                    }
+                }
+            }
+        }
+        }
+    }
+}
+
+/// The phone can make no key (`StoreKey::Memory`): said once per run, before the app, which then
+/// asks for an account (`AppLayout`), since anything else would be gone at the next start.
+#[component]
+pub fn StoreMemory(on_continue: EventHandler<()>) -> Element {
+    rsx! {
+        div { class: "container app-container bg-base-100 max-w-md mx-auto overflow-y-auto", style: "height: var(--screen-h)",
+            div { class: "min-h-full p-4 flex flex-col justify-center",
+                div { id: "store-memory", role: "alert", class: "rounded-box border border-warning/50 bg-base-100 p-4 flex flex-col gap-2.5",
+                    div { class: "flex items-center gap-2.5",
+                        span { class: "text-warning shrink-0", KeyIcon { size: 22 } }
+                        h1 { class: "font-display font-bold text-[1.0625rem] leading-snug", {tid!("store-memory-title")} }
+                    }
+                    p { class: "text-sm text-base-content/80 leading-snug", {tid!("store-memory-body")} }
+                    button {
+                        id: "store-memory-continue",
+                        r#type: "button",
+                        class: "btn btn-primary",
+                        onclick: move |_| on_continue.call(()),
+                        {tid!("login-title")}
                     }
                 }
             }

@@ -18,7 +18,7 @@ use crate::common::{
     LocalStorageState, RATE_LIMIT_RETRY_MS,
 };
 use crate::expenses::helpers::my_spending::cache_sync;
-use crate::crypto::{claim_token, claim_verifier, decrypt_json, encrypt_padded_json, generate_key, wrap_key, WrapUse};
+use crate::crypto::{claim_token, claim_verifier, decrypt_json, encrypt_padded_json, generate_key};
 use crate::entity_ids::{add_participants, landed_participants, new_expense, new_participant_with};
 use crate::expenses::helpers::expense_modal_helpers::with_shares;
 use crate::projects::import_json::ImportPlan;
@@ -36,8 +36,9 @@ pub enum ImportFailure {
 }
 
 const MAX_BATCH_ROWS: usize = 500;
-/// Leaves room under nginx's `client_max_body_size 1m` for the JSON around the payloads.
-const BATCH_BODY_BUDGET: usize = 768 * 1024;
+/// An upload has 75 s in all (docs/dioxus-overrides.md §21): this one lands from 28 kbit/s. Far under
+/// nginx's `client_max_body_size 1m`.
+const BATCH_BODY_BUDGET: usize = 256 * 1024;
 const WIDEST_ID: i32 = i32::MAX;
 const PARTICIPANT_IDS: u8 = 0;
 const ENTRY_IDS: u8 = 1;
@@ -299,14 +300,16 @@ pub async fn prime_cache(ls_ctx: Signal<LocalStorageState>, project_id: Uuid, ke
 /// Step 7, after the first try or a resume: the escrow for an account, the badge.
 pub async fn finish_import(project_id: Uuid, key: [u8; 32], signed_in: bool, account_key: Option<[u8; 32]>) {
     if signed_in {
+        let (escrow, amk_epoch, amk_account) = crate::auth::account_key::escrow(&crate::common::read_from_ls(), account_key.as_ref(), project_id, &key);
         let escrowed = upsert_account_project(Json(UpsertAccountProject {
             claim_tag: None,
-            key: account_key.and_then(|ak| wrap_key(&ak, WrapUse::Escrow(project_id), &key)),
+            key: escrow,
             project_id,
             user_id: None,
             claim_label: None,
             claim_token: Some(claim_token(&key).to_vec()),
-            amk_epoch: crate::auth::account_key::held_amk_epoch(),
+            amk_epoch,
+            amk_account,
         }))
         .await;
         crate::auth::account_key::note(&escrowed);

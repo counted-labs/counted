@@ -109,7 +109,7 @@ pub fn KeyDisplay(key_text: String, email: String) -> Element {
     rsx! {
         div { class: "flex flex-col gap-3",
             p { class: "text-sm text-base-content/70", {tid!("recovery-key-body")} }
-            div { id: "recovery-key-text", class: "grid grid-cols-4 gap-2 font-mono text-center bg-base-200 rounded-box p-3 select-all",
+            div { id: "recovery-key-text", class: "grid gap-2 font-mono text-center bg-base-200 rounded-box p-3 select-all", style: "grid-template-columns: repeat(auto-fit, minmax(6ch, 1fr))",
                 for (i, group) in key_text.split(' ').enumerate() {
                     span { key: "{i}", class: "text-sm tracking-wider", "{group}" }
                 }

@@ -1,4 +1,5 @@
 use dioxus::prelude::*;
+use crate::common::{haptic, Haptic};
 use shared::{Account, PaymentMethod};
 use uuid::Uuid;
 
@@ -292,7 +293,10 @@ pub fn PaymentMethodSheet(
                                 role: "switch",
                                 class: "toggle toggle-primary",
                                 checked: current.shared,
-                                onchange: move |e| draft.write().shared = e.checked(),
+                                onchange: move |e| {
+                                    haptic(Haptic::Toggle(e.checked()));
+                                    draft.write().shared = e.checked();
+                                },
                             }
                         }
                     }

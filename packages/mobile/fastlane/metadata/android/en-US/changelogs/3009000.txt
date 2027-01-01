@@ -1,0 +1,7 @@
+• The bottom bar changes: Projects, Personal and Friends. Stats sit at the top of Projects and of each project, settings at the top right
+• The monthly budget shows how much you can spend per day, what's coming up and each category
+• Change the category of several expenses at once
+• Group categories together in the stats
+• An evening reminder helps you log your expenses
+• Your friends see the name you choose
+• Small fixes and improvements

@@ -62,7 +62,7 @@ pub fn progress(p: &RecurringPayload) -> Option<(u32, u32)> {
     total(&p.rule).map(|t| (p.next.min(t), t))
 }
 
-fn counts(r: &DecryptedRule) -> bool {
+pub(crate) fn counts(r: &DecryptedRule) -> bool {
     state(&r.payload) == RuleState::Active && r.payload.template.expense_type() == ExpenseType::Expense
 }
 
@@ -201,6 +201,7 @@ mod tests {
         DecryptedRule {
             id: Uuid::new_v4(),
             version: 0,
+            iv: String::new(),
             author_id: Some(1),
             created_at: DateTime::default(),
             payload: RecurringPayload {

@@ -9,6 +9,7 @@
 //   node scripts/asc.mjs check-version    (fails unless `version` is above every approved one)
 //   node scripts/asc.mjs build-number     (the next CFBundleVersion)
 //   node scripts/asc.mjs wait-build <n>   (until App Store Connect lists build n)
+//   node scripts/asc.mjs submit-beta <n>  (build n, once processed, to Beta App Review)
 //
 // APP_STORE_CONNECT_PRIVATE_KEY (the .p8 contents, or a path to it), APP_STORE_CONNECT_KEY_IDENTIFIER
 // and APP_STORE_CONNECT_ISSUER_ID - the names Codemagic's app_store group uses (see docs/ios.md).
@@ -189,6 +190,32 @@ async function waitBuild(number) {
         if (Date.now() > end) fail(`build ${number} did not appear in App Store Connect within 20 minutes`);
         await new Promise((r) => setTimeout(r, 30_000));
     }
+}
+
+// What Codemagic's `submit_to_testflight` did: Beta App Review, so external groups get the build
+// once Apple approves it. Apple takes a submission only for a VALID build, after its processing.
+async function submitBeta(number) {
+    if (!/^\d+$/.test(number ?? "")) fail("usage: asc.mjs submit-beta <build number>");
+    const end = Date.now() + 90 * 60_000;
+    let build;
+    for (;;) {
+        const { data } = await call("GET", `/builds?filter[app]=${APP_ID}&filter[version]=${number}&limit=1&fields[builds]=version,processingState`);
+        build = data[0];
+        const processing = build?.attributes.processingState;
+        if (processing === "INVALID" || processing === "FAILED") fail(`build ${number} is ${processing} in App Store Connect - Apple's email says why`);
+        if (processing === "VALID") break;
+        if (Date.now() > end) fail(`build ${number} still ${processing ?? "missing"} after 90 minutes`);
+        await new Promise((r) => setTimeout(r, 60_000));
+    }
+    const { data: submitted } = await call("GET", `/betaAppReviewSubmissions?filter[build]=${build.id}`);
+    if (submitted.length > 0) {
+        console.log(`build ${number} is already in Beta App Review (${submitted[0].attributes.betaReviewState})`);
+        return;
+    }
+    const { data: submission } = await call("POST", "/betaAppReviewSubmissions", {
+        data: { type: "betaAppReviewSubmissions", relationships: { build: { data: { type: "builds", id: build.id } } } },
+    });
+    console.log(`build ${number} submitted for Beta App Review (${submission.attributes.betaReviewState})`);
 }
 
 // One gallery per device folder of gen-store-screenshots.ps1; each goes to every slot its size fits.
@@ -447,6 +474,9 @@ switch (command) {
     case "wait-build":
         await waitBuild(process.argv[3]);
         break;
+    case "submit-beta":
+        await submitBeta(process.argv[3]);
+        break;
     default:
-        fail("usage: asc.mjs release-notes | listing | check-version | build-number | wait-build <n>");
+        fail("usage: asc.mjs release-notes | listing | check-version | build-number | wait-build <n> | submit-beta <n>");
 }

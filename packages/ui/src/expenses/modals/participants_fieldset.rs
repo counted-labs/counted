@@ -67,6 +67,7 @@ pub fn ParticipantsFieldset(props: ParticipantsFieldsetProps) -> Element {
                                     if share_mode() == shares {
                                         return;
                                     }
+                                    haptic(Haptic::Selection);
                                     share_mode.set(shares);
                                     switch_share_mode(&mut entries.write(), total(), shares, &defaults);
                                 }
@@ -118,7 +119,7 @@ pub fn ParticipantsFieldset(props: ParticipantsFieldsetProps) -> Element {
                                         aria_label: tid!("participants-shares-for", name: name.clone()),
                                         value: shares_val,
                                         oninput: move |raw: String| {
-                                            let v = parse_amount(&raw).unwrap_or(0.0);
+                                            let Some(v) = parse_amount(&raw) else { return };
                                             let t = total();
                                             let mut e = entries.write();
                                             if let Some(entry) = e.get_mut(i) {

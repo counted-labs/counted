@@ -164,6 +164,7 @@ pub enum OnRefusal {
 }
 
 /// A row a write request carries, as the server stores it once applied.
+#[derive(Clone, Copy)]
 pub struct Row<'a> {
     pub slot: &'a str,
     pub id: Option<Id>,
@@ -767,6 +768,15 @@ pub fn check_anchor(pinned: Option<Pin>, floor: Option<Pin>, project: Uuid, curr
     }
 }
 
+/// SPEC §15.8.2: a manifest served with rows the device's current key does not open, checked
+/// without a key against the higher of the pin and the floor: below it, or at it with another
+/// `mac`, refused, since no key change brings a pair below the pin back; else [`Checked::Wait`]
+/// until the device follows the key change.
+pub fn check_unopened(pinned: Option<Pin>, floor: Option<Pin>, project: Uuid, manifest: &Manifest, mac: &[u8; 32]) -> Result<Checked, Refused> {
+    well_formed(project, manifest)?;
+    against_pin(pinned, floor, Pin { epoch: manifest.epoch, mepoch: manifest.mepoch, mac: *mac, ext: manifest.ext.clone() }).map(|_| Checked::Wait)
+}
+
 fn well_formed(project: Uuid, manifest: &Manifest) -> Result<(), Refused> {
     if manifest.epoch > MAX_EPOCH || manifest.s > manifest.epoch || !(1..=MAX_REV).contains(&manifest.mepoch) || Provisional::read(&manifest.ext, manifest.epoch, manifest.s).is_err() {
         return Err(Refused::Malformed);
@@ -1285,6 +1295,71 @@ fn addressed(owner: Option<&Owner>, entry: &Entry, s: u32) -> bool {
 /// `lists_key` (`Keyring::lists_key`, through the keyring's own heads), lists `epoch` as a key.
 pub fn reported_carries(carried: &Carried, epoch: u32, lists_key: impl Fn(u32, u32) -> Option<bool>) -> Vec<u32> {
     carried.carries.iter().copied().filter(|c| lists_key(*c, epoch) == Some(true)).collect()
+}
+
+/// A listed row a reader holds, as served: `opened`, the version hash when it opens the row; `epoch`,
+/// the epoch the row is at, which each carry is judged at.
+pub struct ServedRow<'a> {
+    pub row: Row<'a>,
+    pub epoch: u32,
+    pub opened: Option<[u8; 32]>,
+    pub stored: Stored<'a>,
+}
+
+/// What a reader does with a listed row: `Read`, with the carries it reports as "the server or the
+/// rebuilder"; `Unreadable`, shown as such and no fault; `Resealer`, a resealed row whose chain does not
+/// hold, reported as "the server or the resealer" and read only through its kept copy (SPEC §15.10.6);
+/// `Fault`, the server fault of "Rows against entries".
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RowRead {
+    Read { held: Held, reported: Vec<u32> },
+    Resealer,
+    Unreadable,
+    Fault,
+}
+
+/// The served chain as `Link`s, `None` when malformed: empty, a `b64` that is not canonical or an
+/// s out of range (SPEC §15.8.2 "The chain served with a carried row").
+pub fn served_chain(links: &[shared::ServedLink]) -> Option<Vec<Link>> {
+    if links.is_empty() {
+        return None;
+    }
+    links
+        .iter()
+        .map(|link| {
+            let entry = STANDARD.decode(&link.entry).ok().filter(|bytes| STANDARD.encode(bytes) == link.entry)?;
+            let s = u32::try_from(link.s).ok().filter(|s| *s <= MAX_EPOCH)?;
+            Some(Link { s, entry })
+        })
+        .collect()
+}
+
+/// The reader's check of one listed row (SPEC §15.8.2 "Rows against entries", "The chain served with
+/// a carried row", backlog 0.272, 0.589 (a)) against `listed`, the entry the accepted list at secret
+/// `s` holds under the row's `key`. A row above its chain's last s was resealed: with no kept copy
+/// served, each carry at or below its epoch is reported (the copy's judgment is backlog 0.312's).
+#[allow(clippy::too_many_arguments)]
+pub fn read_row(listed: Option<&Entry>, s: u32, served: &ServedRow, chain: Option<&[shared::ServedLink]>, k_entry: impl Fn(u32) -> Option<[u8; 32]>, owner: Option<&Owner>, lists_key: impl Fn(u32, u32) -> Option<bool>) -> RowRead {
+    let ServedRow { row, epoch, opened, stored } = served;
+    let Some(listed) = listed.filter(|entry| entry.key() == key(row.slot, row.id) && entry.rev == row.rev && entry.fmt == row.fmt) else {
+        return RowRead::Fault;
+    };
+    let (Some(hash), Some(k)) = (opened, k_entry(s)) else {
+        return RowRead::Unreadable;
+    };
+    if let Ok(held) = check_opened(&k, Some(listed), row, hash, stored) {
+        return RowRead::Read { held, reported: vec![] };
+    }
+    let Some(links) = chain.and_then(served_chain) else {
+        return RowRead::Unreadable;
+    };
+    let resealed = links.last().is_some_and(|last| *epoch > last.s);
+    match check_carried(listed, s, &links, k_entry, owner, row, hash, stored) {
+        Ok(carried) if resealed => RowRead::Read { held: carried.held, reported: carried.carries.iter().copied().filter(|c| *c <= *epoch || lists_key(*c, *epoch) == Some(true)).collect() },
+        Ok(carried) => RowRead::Read { held: carried.held, reported: reported_carries(&carried, *epoch, lists_key) },
+        Err(_) if resealed => RowRead::Resealer,
+        Err(_) => RowRead::Unreadable,
+    }
 }
 
 /// The history entry's type 1 (SPEC §15.2.1), in the entry a provisional set's request creates.

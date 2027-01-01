@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 pub const IDENTITY_CONTEXT: &[u8] = b"identity";
 pub const PROJECT_IDENTITY_CONTEXT: &[u8] = b"project-identity";
-pub const ACCOUNT_KEYS_CONTEXT: &[u8] = b"account-keys";
+pub const ACCOUNT_KEYS_CONTEXT: &[u8] = shared::account_keys::ACCOUNT_KEYS_CONTEXT;
 pub const FORMAT_CONTEXT: &[u8] = b"format";
 pub const FRIEND_CODE_LENGTH: usize = 26;
 pub const FRIEND_QR_PREFIX: &str = "COUNTED-FC1:";
@@ -277,7 +277,8 @@ pub fn keys_stmt(account: Uuid, x25519: &[u8], kem: &[u8], ext: &[ExtEntry]) -> 
     if x25519.len() != 32 || kem.len() != shared::KEM_PUBLIC_KEY_LENGTH {
         return Err(Malformed::Form);
     }
-    Ok([field(b"counted/v2/account-keys"), id_field(account)?, field(x25519), field(kem), field(&ext_bytes(ext)?)].concat())
+    id_field(account)?;
+    Ok(shared::account_keys::keys_stmt(account, x25519, kem, &ext_bytes(ext)?))
 }
 
 /// Whether a friend's served encryption keys may be taken: `keys_sig` verifies under the

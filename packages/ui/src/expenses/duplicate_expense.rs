@@ -18,6 +18,9 @@ pub struct Duplicate {
     pub typed: Option<(f64, String, f64)>,
     pub category: Option<String>,
     pub payments: Vec<DecryptedPayment>,
+    pub parts: Vec<crate::expenses::helpers::category_parts::CategoryPart>,
+    pub wallet: Option<String>,
+    pub off_budget: bool,
 }
 
 /// The add button's condition: a closed project takes new rows, an archived or read-only one does
@@ -40,6 +43,9 @@ pub fn duplicate_of(row: &RowExpense, payments: &[DecryptedPayment], categories:
         typed: expense.conversion().map(|(amount, currency, rate)| (amount, currency.to_string(), rate)),
         category: category_for(expense.category.as_deref(), row.category.parent, categories),
         payments: payments.iter().filter(|p| p.expense_id == expense.id).cloned().collect(),
+        parts: expense.parts.clone(),
+        off_budget: expense.off_budget,
+        wallet: expense.wallet.clone(),
     }
 }
 
@@ -87,6 +93,7 @@ mod tests {
             recurring_id: Some(uuid::Uuid::from_u128(9)),
             estimate: true,
             copyable: true,
+            parts: Vec::new(), wallet: None, off_budget: false,
         }
     }
 

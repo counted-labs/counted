@@ -25,7 +25,7 @@ fn expense_payload(name: &str) -> Value {
 }
 
 fn served(rev: Option<i64>) -> Expense {
-    Expense {
+    Expense { chain: None,
         id: ROW,
         author_id: None,
         project_id: PROJECT,

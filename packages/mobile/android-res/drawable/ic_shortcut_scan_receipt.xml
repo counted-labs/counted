@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The camera of the "Scanner un ticket" action, drawn as the app's CameraIcon, white on the brand
+     green like ic_shortcut_personal_expense. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path
+        android:pathData="M24,0a24,24 0 1,0 0.01,0Z"
+        android:fillColor="#12A27A" />
+    <group android:translateX="12" android:translateY="12">
+        <path
+            android:pathData="M5,7h1a2,2 0 0,0 2,-2a1,1 0 0,1 1,-1h6a1,1 0 0,1 1,1a2,2 0 0,0 2,2h1a2,2 0 0,1 2,2v9a2,2 0 0,1 -2,2h-14a2,2 0 0,1 -2,-2v-9a2,2 0 0,1 2,-2"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="1.8"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:pathData="M12,17a3,3 0 1,0 0,-6a3,3 0 0,0 0,6"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="1.8"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
+</vector>

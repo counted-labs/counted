@@ -109,6 +109,7 @@ fn opened_digest(key: &[u8; 32], pair: &EncryptedPair) -> [u8; 32] {
 /// What this device has decrypted, gone - for logout, so no plaintext outlives the session.
 pub fn forget_decrypted() {
     OPENED.with(|o| o.borrow_mut().clear());
+    crate::manifest_rows::forget_lists();
 }
 
 pub fn decrypt(key: &[u8; 32], pair: &EncryptedPair) -> Result<String, String> {

@@ -64,6 +64,7 @@ pub fn edit_request(
             &RecurringPayload { author_id: payload.author_id.or(rule.author_id), ..payload.clone() },
         )?,
         expected_version: rule.version,
+        expected_iv: Some(rule.iv.clone()),
         history,
     })
 }
@@ -106,7 +107,7 @@ pub fn materialize_request(
                 estimate: t.variable,
                 author_id: None,
                 shares: None,
-                extra: Default::default(),
+                extra: t.extra.clone(),
             };
             let payload = with_shares(
                 payload,
@@ -137,6 +138,7 @@ pub fn materialize_request(
         id: rule.id,
         project_id,
         expected_version: rule.version,
+        expected_iv: Some(rule.iv.clone()),
         payload: encrypt_padded_json(key, &advanced)?,
         due_through: server_date,
         occurrences,
@@ -148,7 +150,7 @@ pub(crate) fn rule_rows(payloads: &[RecurringPayload], author_id: Option<i32>, c
     payloads
         .iter()
         .enumerate()
-        .map(|(i, p)| shared::RecurringExpense {
+        .map(|(i, p)| shared::RecurringExpense { chain: None,
             id: Uuid::from_u128(i as u128),
             project_id: Uuid::nil(),
             author_id,
@@ -199,6 +201,7 @@ mod tests {
         DecryptedRule {
             id: Uuid::from_u128(1),
             version: 4,
+            iv: "aXYtNA".into(),
             author_id: Some(1),
             created_at: DateTime::default(),
             payload: RecurringPayload {
@@ -233,7 +236,7 @@ mod tests {
         let due = [(0, d(2026, 8, 1)), (1, d(2026, 9, 1))];
         let req = materialize_request(&key, Uuid::nil(), &r, &due, d(2026, 9, 20), 2, |date| format!("auto {date}"))
             .unwrap();
-        assert_eq!(req.expected_version, 4);
+        assert_eq!((req.expected_version, req.expected_iv.as_deref()), (4, Some("aXYtNA")), "the claim names the payload it was built on");
         assert_eq!(req.due_through, d(2026, 9, 20), "the server date, not the rule's schedule");
         assert_eq!(req.occurrences.len(), 2);
 
@@ -251,6 +254,19 @@ mod tests {
             req.occurrences[0].client_op_id,
             Some(crate::recurring::schedule::occurrence_id(r.payload.seed, d(2026, 8, 1)))
         );
+    }
+
+    /// Plan personal-tracker-next.md S1: a personal rule's card (`w`, written by a newer build)
+    /// stays on every occurrence whichever build writes it.
+    #[test]
+    fn an_occurrence_keeps_the_fields_of_its_template() {
+        let key = test_key();
+        let mut r = rule(0);
+        r.payload.template.extra.insert("w".into(), serde_json::json!("card-1"));
+        let req = materialize_request(&key, Uuid::nil(), &r, &[(0, d(2026, 8, 1))], d(2026, 8, 1), 2, |_| String::new()).unwrap();
+        let occurrence: ExpensePayload = decrypt_json(&key, &req.occurrences[0].payload).unwrap();
+
+        assert_eq!(occurrence.extra["w"], "card-1");
     }
 
     #[test]
@@ -294,7 +310,7 @@ mod tests {
         assert_eq!(p.template.participant_ids(), vec![1, 2, 3]);
 
         let e = edit_request(&key, Uuid::nil(), &r, &r.payload, None).unwrap();
-        assert_eq!(e.expected_version, 4);
+        assert_eq!((e.expected_version, e.expected_iv.as_deref()), (4, Some("aXYtNA")), "the edit names the payload it was built on");
         assert!(e.participant_ids.is_empty());
         let p: RecurringPayload = decrypt_json(&key, &e.payload).unwrap();
         assert_eq!(p.author_id, Some(1), "a rule written before keeps the author its column held");

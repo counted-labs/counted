@@ -29,13 +29,13 @@ pub fn BalanceCard(
                 div { class: "flex flex-col items-center gap-0.5 text-center px-3 pt-4 pb-3.5",
                     span { class: "text-[0.8125rem] text-base-content/70", {tid!("home-owed-to-you")} }
                     span { id: "home-owed-to-you", class: "font-display font-bold text-[1.375rem] tabular-nums {OWED}",
-                        "{approx}{amount(totals.owed_to_me, &currency)}"
+                        crate::common::Ticked { value: totals.owed_to_me, text: format!("{approx}{}", amount(totals.owed_to_me, &currency)) }
                     }
                 }
                 div { class: "flex flex-col items-center gap-0.5 text-center px-3 pt-4 pb-3.5 border-l border-base-200",
                     span { class: "text-[0.8125rem] text-base-content/70", {tid!("home-you-owe")} }
                     span { id: "home-you-owe", class: "font-display font-bold text-[1.375rem] tabular-nums {OWE}",
-                        "{approx}{amount(totals.i_owe, &currency)}"
+                        crate::common::Ticked { value: totals.i_owe, text: format!("{approx}{}", amount(totals.i_owe, &currency)) }
                     }
                 }
             }
@@ -43,7 +43,7 @@ pub fn BalanceCard(
                 p { class: "text-xs text-center text-base-content/60 px-3 pb-2", {tid!("home-totals-partial")} }
             }
             if open() && !debts.is_empty() {
-                ul { id: "home-debts", class: "border-t border-base-200 bg-well flex flex-col py-1",
+                ul { id: "home-debts", class: "home-debts border-t border-base-200 bg-well flex flex-col py-1",
                     for debt in debts.iter().cloned() {
                         DebtRow { key: "{debt.project_id}-{debt.person_id.legacy_row().unwrap_or_default()}", debt, on_pay, on_remind }
                     }
@@ -65,7 +65,7 @@ pub fn BalanceCard(
                     aria_controls: "home-debts",
                     onclick: move |_| open.toggle(),
                     {toggle_label}
-                    span { class: if open() { "flex -rotate-90" } else { "flex rotate-90" }, ChevronRightIcon { size: 16 } }
+                    span { class: if open() { "home-debts-chevron flex -rotate-90" } else { "home-debts-chevron flex rotate-90" }, ChevronRightIcon { size: 16 } }
                 }
             }
         }

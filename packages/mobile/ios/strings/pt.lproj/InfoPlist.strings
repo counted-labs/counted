@@ -1,2 +1,4 @@
-"NSCameraUsageDescription" = "Para ler um recibo e preencher a despesa. A fotografia é analisada no teu telemóvel, nunca é enviada nem guardada.";
+"NSCameraUsageDescription" = "Para ler um recibo ou o código QR de um amigo. A fotografia é analisada no teu telemóvel, nunca é enviada nem guardada.";
 "NSPhotoLibraryUsageDescription" = "Para ler um recibo já fotografado. A imagem é analisada no teu telemóvel, nunca é enviada nem guardada.";
+"Dépense perso" = "Despesa pessoal";
+"Scanner un ticket" = "Digitalizar um recibo";

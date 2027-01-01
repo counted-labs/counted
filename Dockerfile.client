@@ -49,7 +49,8 @@ COPY . .
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
 	--mount=type=cache,target=/usr/local/cargo/git \
 	cp Cargo.lock /tmp/Cargo.lock.before \
-	&& dx bundle --web --release --package web \
+	&& qr_wasm=$(sh scripts/qr-wasm.sh) \
+	&& COUNTED_QR_WASM=$qr_wasm dx bundle --web --release --package web \
 	&& cmp Cargo.lock /tmp/Cargo.lock.before
 
 # The private Dockerfile's step, so both list the same pinned bytes.

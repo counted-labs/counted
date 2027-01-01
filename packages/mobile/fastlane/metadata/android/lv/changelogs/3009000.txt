@@ -1,0 +1,7 @@
+• Apakšējā josla mainās: Projekti, Personīgi un Draugi. Statistika ir lapas Projekti un katra projekta augšā, iestatījumi augšējā labajā stūrī
+• Mēneša budžets rāda, cik vari iztērēt dienā, kas gaidāms un kā tev iet katrā kategorijā
+• Maini vairāku izdevumu kategoriju uzreiz
+• Grupē kategorijas statistikā
+• Vakara atgādinājums palīdz pierakstīt izdevumus
+• Tavi draugi redz vārdu, ko tu izvēlies
+• Nelieli labojumi un uzlabojumi

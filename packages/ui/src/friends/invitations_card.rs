@@ -3,8 +3,10 @@ use crate::tid;
 use shared::Account;
 use uuid::Uuid;
 
-use super::friends_service::{accept_invitation, decline_invitation, load_invitations, opener, OpenedInvitation};
+use super::friends_service::{accept_invitation, decline_invitation, load_invitations, named_address, opener, OpenedInvitation};
+use super::friends_store::FriendsStore;
 use super::invite_participant::Preselection;
+use super::person::Address;
 use crate::common::{error_message, AcceptedInvite, Flash, LocalStorageState};
 use crate::route::Route;
 
@@ -12,6 +14,8 @@ use crate::route::Route;
 pub struct InvitationsCardProps {
     /// Fired after an accepted key has been written to the store, before navigating.
     pub on_accepted: EventHandler<Uuid>,
+    /// Bumped to read the invitations again: a decline here, a pull on the page.
+    pub version: Signal<u64>,
 }
 
 /// The invitations waiting for this account, one card each, above the project list. Renders
@@ -24,8 +28,10 @@ pub fn InvitationsCard(props: InvitationsCardProps) -> Element {
     let ls_ctx = use_context::<Signal<LocalStorageState>>();
     let mut flash = use_context::<Signal<Option<Flash>>>();
     let mut accepted_ctx = use_context::<Signal<Option<AcceptedInvite>>>();
+    let store = use_context::<FriendsStore>();
+    let me = auth_ctx.read().as_ref().map(|a| a.id);
     let mut busy = use_signal(|| false);
-    let mut version = use_signal(|| 0u64);
+    let mut version = props.version;
 
     // Not `auth_ctx()`: every write to the account (a preference saved, a refill) would reload the
     // card.
@@ -33,17 +39,16 @@ pub fn InvitationsCard(props: InvitationsCardProps) -> Element {
         let account = auth_ctx.read();
         account.as_ref().map(|a| (a.id, account_key().and_then(|k| opener(a, &k, ls_ctx.peek().raw_wraps_ok(a.id)))))
     });
+    let first_run = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(true)));
     let invitations = use_resource(move || {
         let _ = version();
-        let (signed_in, keys) = match held() {
-            Some((_, keys)) => (true, keys),
-            None => (false, None),
-        };
+        let reuse = first_run.replace(false);
+        let held = held();
         async move {
-            if !signed_in {
+            let Some((account, keys)) = held else {
                 return Ok(vec![]);
-            }
-            load_invitations(ls_ctx, keys).await
+            };
+            load_invitations(ls_ctx, account, keys, reuse).await
         }
     });
 
@@ -56,7 +61,7 @@ pub fn InvitationsCard(props: InvitationsCardProps) -> Element {
                 Ok(()) => {
                     accepted_ctx.set(Some(AcceptedInvite {
                         project_id: inv.invitation.project_id,
-                        from_email: inv.invitation.from_email.clone(),
+                        from_email: named_address(me.and_then(|a| store.name_of(a, &inv.invitation.from_email)).as_deref(), &inv.invitation.from_email),
                         project_name: inv.project_name.clone(),
                         preselection: Preselection {
                             participant: inv.participant,
@@ -101,13 +106,21 @@ pub fn InvitationsCard(props: InvitationsCardProps) -> Element {
                         None => tid!("invitation-unreadable"),
                     };
                     let from = inv.invitation.from_email.clone();
+                    let name = me.filter(|_| openable).and_then(|a| store.name_of(a, &from));
                     let inv_for_accept = inv.clone();
                     rsx! {
                         div { class: "card bg-base-100 shadow-soft border border-primary/30",
                             div { class: "card-body p-4 gap-2",
                                 span { class: "badge badge-soft badge-primary badge-sm", {tid!("invitation-badge")} }
                                 h2 { class: "font-semibold", "{title}" }
-                                p { class: "text-sm text-base-content/70", {tid!("invitation-from", email: from)} }
+                                p { class: "text-sm text-base-content/70 flex flex-col wrap-anywhere",
+                                    if let Some(name) = name {
+                                        span { {tid!("invitation-from", email: name)} }
+                                        Address { email: from }
+                                    } else {
+                                        {tid!("invitation-from", email: from)}
+                                    }
+                                }
                                 div { class: "card-actions justify-end",
                                     button {
                                         r#type: "button",

@@ -1732,7 +1732,7 @@ impl Creations for ModelServer<'_> {
                 let serves = w.answered_by.serves();
                 let Some((pair, rev, eid)) = w.rows.get(&n).map(|r| (r.pair.clone(), r.rev, r.client)) else { return Created::Unreachable };
                 w.reached[CREATED_EDITED] += usize::from(pair != request.payload);
-                let expense = shared::Expense {
+                let expense = shared::Expense { chain: None,
                     id: n,
                     author_id: None,
                     project_id: request.project_id,
@@ -1768,7 +1768,7 @@ impl Listing for ModelServer<'_> {
             return Listed::Gone;
         }
         let era = w.answering();
-        let rows = w.rows.iter().filter(|(_, r)| r.alive && r.project == project_id).map(|(n, r)| shared::Expense {
+        let rows = w.rows.iter().filter(|(_, r)| r.alive && r.project == project_id).map(|(n, r)| shared::Expense { chain: None,
             id: *n,
             author_id: None,
             project_id,
@@ -1817,8 +1817,7 @@ fn arrive_request(w: &mut World, t: usize, entry: &Entry) -> bool {
 /// 3.4.1 checks nothing, and a request read from one names no `expected_rev`: SPEC 15.9.3). And
 /// that read, which the request is built on: for a delete, it served the payload the entry holds as
 /// `base`, which a choice takes from the row its sheet read; for a delete or a write of a row of the
-/// old format, written whole, that payload and either the very pair held as `base` or a served
-/// `rev` equal to its `base_rev` (SPEC 15.9.5).
+/// old format, written whole, that payload under the very pair held as `base` (SPEC 15.9.5).
 fn content_check(w: &mut World, t: usize, entry: &Entry, request: &Request, n: i32, pair: &EncryptedPair, rev: i64) {
     let id = entry.id.unwrap_or_default();
     let read = w.served_reads.get(&(t, n)).cloned();
@@ -1827,26 +1826,26 @@ fn content_check(w: &mut World, t: usize, entry: &Entry, request: &Request, n: i
         let what = format!("(w) tab {t} landed generation {} of {id} on row {n} at rev {rev}, which its read served as {:?}, the same pair {}, {}", entry.gen, read.as_ref().map(|(_, r, _)| *r), read.as_ref().is_some_and(|(p, _, _)| p == pair), worded_request(request));
         w.fail(what);
     }
-    let (base, base_rev) = match entry.op.as_ref().map(|q| &q.op) {
-        Some(OpKind::Remove(r)) => (r.base.clone(), r.base_rev),
-        Some(OpKind::Write(o)) => (o.base.clone(), o.base_rev),
-        _ => (None, None),
+    let base = match entry.op.as_ref().map(|q| &q.op) {
+        Some(OpKind::Remove(r)) => r.base.clone(),
+        Some(OpKind::Write(o)) => o.base.clone(),
+        _ => None,
     };
-    let Some((seen, _, served_rev)) = read else {
+    let Some((seen, _, _)) = read else {
         let what = format!("(w) tab {t} landed generation {} of {id} on row {n} with no read of it in this attempt", entry.gen);
         w.fail(what);
         return;
     };
     let legacy = opened_row(&seen).get("shares").is_none();
     let same_payload = base.as_ref().is_some_and(|b| opened_row(b) == opened_row(&seen));
-    let as_seen = base.as_ref() == Some(&seen) || (base_rev.is_some() && base_rev == served_rev);
+    let as_seen = base.as_ref() == Some(&seen);
     let wrong = match (request, legacy) {
         (Request::Delete { .. }, false) => !same_payload,
         (_, true) => !(same_payload && as_seen),
         _ => false,
     };
     if wrong {
-        let what = format!("(w) tab {t} landed generation {} of {id} on row {n} after a read of it, the old format {legacy}, whose payload is the base's {same_payload}, its pair the base's or its served rev the base_rev {as_seen}; {}, the server {:?}", entry.gen, worded_request(request), w.answered_by);
+        let what = format!("(w) tab {t} landed generation {} of {id} on row {n} after a read of it, the old format {legacy}, whose payload is the base's {same_payload}, its pair the base's {as_seen}; {}, the server {:?}", entry.gen, worded_request(request), w.answered_by);
         w.fail(what);
     }
 }
@@ -2193,7 +2192,7 @@ fn undo_for_real(cell: &RefCell<World>, t: usize, left: &LeftBehind) {
         UndoLook::Drop if cell.borrow().cfg.broken == Broken::UndoAtAnyRev && state.copy_found && state.original => {
             let row = cell.borrow().rows.iter().find(|(_, r)| r.alive && r.project == left.into && r.client == Some(left.copy)).map(|(n, r)| (*n, r.pair.clone(), r.rev));
             if let Some((n, pair, rev)) = row {
-                let copy = shared::Expense { id: n, author_id: None, project_id: left.into, created_at: shared::time::DateTime::from_unix_millis(0).expect("the epoch is a date"), payload: pair, eid: Some(left.copy), rev: Some(rev) };
+                let copy = shared::Expense { chain: None, id: n, author_id: None, project_id: left.into, created_at: shared::time::DateTime::from_unix_millis(0).expect("the epoch is a date"), payload: pair, eid: Some(left.copy), rev: Some(rev) };
                 if let Some(raw) = copy_remove(cell, left, &copy) {
                     let id = raw["id"].as_str().and_then(|s| Uuid::parse_str(s).ok()).unwrap_or_default();
                     if undo_copy(&mut store, build, left.copy, &raw) == Undone::Queued && cell.borrow().written(&format!("{PREFIX}e.{id}")) {

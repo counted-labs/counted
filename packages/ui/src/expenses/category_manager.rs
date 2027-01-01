@@ -3,14 +3,16 @@
 //! one history entry. Logic lives in `categories::custom` and the helpers below.
 
 use dioxus::prelude::*;
+use crate::expenses::helpers::category_parts::read_parts;
 use shared::{EditableProject, HistoryAction, HistoryEntity, HistoryPayload, ProjectPayload};
 use crate::entity_ids::sealed_history;
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 use crate::categories::custom::{apply_edit, new_custom_id, CategoryEdit, CategoryError, Summary, MAX_CUSTOM, MAX_NAME_CHARS, OTHER};
+use crate::categories::groups::{counted_with, held_projects, own_names, regroup, separate, CountedWith};
 use crate::categories::{category_label, parent_emoji, ProjectCategories, CHART_CATEGORIES};
-use crate::common::{error_message, haptic, read_from_ls, update_project_fresh, ConfirmDialog, DialogAction, EmojiGrid, Haptic, ProjectKey, SheetBar, SheetFooter, SHEET_TITLE};
+use crate::common::{error_message, haptic, use_error_haptic, read_from_ls, update_project_fresh, ConfirmDialog, DialogAction, EmojiGrid, Flash, Haptic, LocalStorageState, ProjectKey, SheetBar, SheetFooter, SHEET_TITLE};
 use crate::crypto::{decrypt_json, encrypt_padded_json};
 use crate::expenses::helpers::project_data::ProjectData;
 use crate::expenses::hooks::use_project_store::ProjectStore;
@@ -32,13 +34,21 @@ pub fn usage(data: Option<&ProjectData>, rules: Option<&RecurringData>) -> (Opti
     let Some(data) = data.filter(|d| d.loaded) else { return (None, None) };
     let mut counts: HashMap<String, usize> = HashMap::new();
     for row in &data.expenses {
-        *counts.entry(row.category.id.clone()).or_default() += 1;
+        let mut ids: Vec<&String> = row.counted.iter().map(|(c, _)| &c.id).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        for id in ids {
+            *counts.entry(id.clone()).or_default() += 1;
+        }
     }
     let referenced = rules.filter(|_| data.unreadable_expenses == 0).map(|rules| {
         data.expenses
             .iter()
-            .filter_map(|r| r.expense.category.clone())
-            .chain(rules.rules.iter().filter_map(|rule| rule.payload.template.category.clone()))
+            .flat_map(|r| r.expense.category.iter().cloned().chain(r.expense.parts.iter().map(|p| p.category.clone())))
+            .chain(rules.rules.iter().flat_map(|rule| {
+                let t = &rule.payload.template;
+                t.category.iter().cloned().chain(read_parts(&t.extra, t.amount).into_iter().map(|p| p.category))
+            }))
             .collect()
     });
     (Some(counts), referenced)
@@ -166,6 +176,22 @@ pub fn CategoryManager(
     let mut deleting: Signal<Option<String>> = use_signal(|| None);
     let mut saving = use_signal(|| false);
     let mut error: Signal<Option<String>> = use_signal(|| None);
+    use_error_haptic(error);
+
+    let ls = try_use_context::<Signal<LocalStorageState>>();
+    let flash = try_use_context::<Signal<Option<Flash>>>();
+    let held = use_memo(move || {
+        let state = ls.map(|ls| ls.read().clone()).filter(|s| !s.category_groups.is_empty()).unwrap_or_default();
+        let projects = held_projects(&state);
+        let categories = projects.iter().map(|(id, (_, c))| (*id, c.clone())).collect::<HashMap<_, _>>();
+        let titles = projects.into_iter().map(|(id, (name, _))| (id, name)).collect::<HashMap<_, _>>();
+        (own_names(&categories), titles, state.category_groups)
+    });
+    let counted = move |id: &str| {
+        let held = held.read();
+        counted_with(&held.0, &held.2, project_id, id)
+    };
+    let counted_label = move |id: &str| counted(id).map(|c| tid!("category-group-counted", name: c.others[0].0.clone()));
 
     let cats = categories();
     let count_of = |id: &str| counts.as_ref().map(|c| c.get(id).copied().unwrap_or(0));
@@ -236,7 +262,8 @@ pub fn CategoryManager(
                 if custom_count > 0 {
                     ul { class: "bg-base-200 rounded-box overflow-hidden divide-y divide-base-300",
                         {cats.custom_shown().into_iter().map(|shown| {
-                                let subtitle = [Some(tid!("categories-in-parent", parent: cats.shown_builtin(shown.parent).label())), expense_count(&shown.id)]
+                                let parent = tid!("categories-in-parent", parent: cats.shown_builtin(shown.parent).label());
+                                let subtitle = [Some(parent), counted_label(&shown.id).or_else(|| expense_count(&shown.id))]
                                     .into_iter()
                                     .flatten()
                                     .collect::<Vec<_>>()
@@ -284,7 +311,7 @@ pub fn CategoryManager(
                             let subtitle = if hidden {
                                 tid!("categories-hidden-hint", other: other_label.clone())
                             } else if renamed {
-                                tid!("categories-renamed-from", name: category_label(id))
+                                [Some(tid!("categories-renamed-from", name: category_label(id))), counted_label(id)].into_iter().flatten().collect::<Vec<_>>().join(" · ")
                             } else if id == OTHER {
                                 tid!("categories-always-shown")
                             } else {
@@ -328,6 +355,27 @@ pub fn CategoryManager(
                             }
                         },
                         on_close: move |_| editing.set(None),
+                        CountedWithCard {
+                            counted: match &target {
+                                Target::New => None,
+                                Target::Custom(id) => counted(id),
+                                Target::Builtin(id) => counted(id),
+                            },
+                            titles: held.read().1.clone(),
+                            on_separate: move |keys: Vec<String>| {
+                                let (Some(ls), Some(flash)) = (ls, flash) else { return };
+                                haptic(Haptic::Light);
+                                let held = held.peek();
+                                let message = if keys.len() > 1 {
+                                    tid!("category-group-separated-all", count: keys.len() as i64)
+                                } else {
+                                    tid!("category-group-separated", name: keys.first().and_then(|k| held.0.get(k)).map(|o| o.name.clone()).unwrap_or_default())
+                                };
+                                let names = held.0.clone();
+                                drop(held);
+                                regroup(ls, flash, message, |groups| separate(&names, groups, &keys));
+                            },
+                        }
                     }
                 }
             }
@@ -365,6 +413,33 @@ pub fn CategoryManager(
     }
 }
 
+/// What the all-projects statistics count this category with: this user's own doing, on this device.
+#[component]
+fn CountedWithCard(counted: Option<CountedWith>, titles: HashMap<Uuid, String>, on_separate: EventHandler<Vec<String>>) -> Element {
+    let Some(CountedWith { others, keys }) = counted else { return rsx! {} };
+    let whole = keys.len() > 1;
+    rsx! {
+        div { id: "category-counted-with", class: "rounded-box bg-base-200 px-3.5 py-3 flex flex-col gap-1.5 text-sm",
+            span { class: "font-medium", {tid!("category-group-counted-title")} }
+            for (name , projects) in others {
+                span { class: "text-xs",
+                    bdi { "{name}" }
+                    span { class: "text-base-content/70", dir: "auto", {format!(" · {}", crate::charts::names_of(projects.into_iter(), &titles))} }
+                }
+            }
+            div { class: "flex items-center justify-between gap-2",
+                span { class: "text-xs text-base-content/70", {tid!("category-group-only-you")} }
+                button {
+                    r#type: "button",
+                    class: "min-h-11 px-1 text-xs font-semibold text-primary",
+                    onclick: move |_| on_separate.call(keys.clone()),
+                    if whole { {tid!("category-group-separate-all")} } else { {tid!("category-group-separate")} }
+                }
+            }
+        }
+    }
+}
+
 #[component]
 fn CategoryRow(
     id: String,
@@ -375,38 +450,25 @@ fn CategoryRow(
     pill: Option<String>,
     on_open: EventHandler<()>,
 ) -> Element {
-    let mut press_task: Signal<Option<dioxus::core::Task>> = use_signal(|| None);
-    let mut long_pressed = use_signal(|| false);
-    let mut cancel_press = move || {
-        if let Some(t) = press_task.write().take() {
-            t.cancel();
-        }
-    };
     rsx! {
         li {
+            button {
+                id: "{id}-long-press",
+                r#type: "button",
+                hidden: true,
+                tabindex: "-1",
+                onclick: move |_| {
+                    haptic(Haptic::Medium);
+                    on_open.call(());
+                },
+            }
             button {
                 id: "{id}",
                 r#type: "button",
                 class: if muted { "w-full flex items-center gap-3 px-3 py-2.5 min-h-13 text-left row-press opacity-70" } else { "w-full flex items-center gap-3 px-3 py-2.5 min-h-13 text-left hover:bg-base-300 row-press" },
                 aria_haspopup: "dialog",
-                ontouchstart: move |_| {
-                    long_pressed.set(false);
-                    let task = spawn(async move {
-                        crate::common::sleep(500).await;
-                        long_pressed.set(true);
-                        haptic(Haptic::Medium);
-                        on_open.call(());
-                    });
-                    press_task.set(Some(task));
-                },
-                ontouchcancel: move |_| cancel_press(),
-                onpointercancel: move |_| cancel_press(),
-                ontouchend: move |_| cancel_press(),
+                "data-long-press": "{id}-long-press",
                 onclick: move |_| {
-                    if long_pressed() {
-                        long_pressed.set(false);
-                        return;
-                    }
                     haptic(Haptic::Light);
                     on_open.call(());
                 },
@@ -435,6 +497,7 @@ fn CategoryEditSheet(
     on_save: EventHandler<(CategoryEdit, String)>,
     on_delete: EventHandler<()>,
     on_close: EventHandler<()>,
+    children: Element,
 ) -> Element {
     crate::common::use_modal_focus("category-edit-sheet");
     let initial = target.clone();
@@ -573,10 +636,14 @@ fn CategoryEditSheet(
                             role: "switch",
                             class: "toggle toggle-primary",
                             checked: hidden(),
-                            onchange: move |e| hidden.set(e.checked()),
+                            onchange: move |e| {
+                                haptic(Haptic::Toggle(e.checked()));
+                                hidden.set(e.checked());
+                            },
                         }
                     }
                 }
+                {children}
                 if let Some(message) = error {
                     div { role: "alert", class: "alert alert-error text-sm", "{message}" }
                 }
@@ -648,6 +715,26 @@ mod tests {
         assert!(referenced.unwrap().contains("c-0000000a"));
         assert_eq!(usage(Some(&data), None).1, None, "rules not loaded: no tombstone may go");
         assert_eq!(usage(None, None), (None, None));
+    }
+
+    #[test]
+    fn a_receipt_counts_once_under_a_category_it_cites_twice() {
+        let k = crate::common::test_fixtures::test_key();
+        let mut taxi = crate::common::test_fixtures::make_expense_with_category(&k, 2, "Taxi", "Transport");
+        let mut payload: shared::ExpensePayload = decrypt_json(&k, &taxi.payload).unwrap();
+        payload.extra.insert("p".into(), serde_json::json!([{"c": "Shopping", "a": 1.0}, {"c": "Transport", "a": 1.0}]));
+        taxi.payload = crate::crypto::encrypt_json(&k, &payload).unwrap();
+        let live = crate::expenses::helpers::project_data::LiveData {
+            project_id: Uuid::nil(),
+            project: None,
+            users: vec![],
+            expenses: vec![taxi],
+            payments: vec![],
+            version: None,
+        };
+        let data = crate::expenses::helpers::project_data::build(Some(k), Some(&live), None);
+        let counts = usage(Some(&data), Some(&RecurringData::default())).0.unwrap();
+        assert_eq!((counts.get("Transport"), counts.get("Shopping")), (Some(&1), Some(&1)));
     }
 
     /// `tid!` is called on these as values, which the crate-wide scanner does not see.

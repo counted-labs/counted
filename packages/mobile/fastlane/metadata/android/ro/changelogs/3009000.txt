@@ -1,0 +1,7 @@
+• Bara de jos se schimbă: Proiecte, Personal și Prieteni. Statisticile sunt în partea de sus a paginii Proiecte și a fiecărui proiect, iar setările în dreapta sus
+• Bugetul lunar îți arată cât poți cheltui pe zi, ce urmează și fiecare categorie
+• Schimbă categoria mai multor cheltuieli deodată
+• Grupează categorii în statistici
+• Un memento de seară te ajută să-ți notezi cheltuielile
+• Prietenii tăi văd numele pe care îl alegi
+• Mici corecturi și îmbunătățiri

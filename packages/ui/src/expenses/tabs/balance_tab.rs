@@ -1,7 +1,7 @@
 use dioxus::prelude::*;
 use shared::User;
 
-use crate::common::{initials, user_color_class, Avatar, Mascot, MascotPose, ProjectKey, SizeClass};
+use crate::common::{initials, user_color_class, Avatar, ProjectKey, SizeClass};
 use crate::decrypted::user_name_opt;
 use crate::expenses::helpers::balance_groups::{balance_groups, BalanceRow};
 use crate::expenses::helpers::project_data::UserSummary;
@@ -57,7 +57,7 @@ pub fn BalanceTab(props: BalanceTabProps) -> Element {
                                         }
                                         div { class: "h-1 rounded-full bg-base-200", aria_hidden: "true",
                                             div {
-                                                class: "h-full min-w-1 rounded-full {bar}",
+                                                class: "bar-grow h-full min-w-1 rounded-full {bar}",
                                                 style: "width: {row.bar_percent:.1}%",
                                             }
                                         }
@@ -75,7 +75,7 @@ pub fn BalanceTab(props: BalanceTabProps) -> Element {
         div { class: "flex flex-col gap-4",
             if groups.all_settled() {
                 div { class: "flex flex-col items-center gap-2 pt-12 pb-2 text-base-content/70",
-                    Mascot { pose: MascotPose::Settled }
+                    crate::common::SettledMascot {}
                     span { class: "font-bold text-base-content", {tid!("reimbursements-empty-title")} }
                 }
             }

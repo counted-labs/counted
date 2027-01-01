@@ -26,6 +26,23 @@ nav-main = Galvenā navigācija
 nav-projects = Projekti
 nav-charts = Statistika
 nav-settings = Iestatījumi
+nav-personal = Personīgi
+nav-friends-requests = { $count ->
+    [zero] { $count } pieprasījumi
+    [one] { $count } pieprasījums
+   *[other] { $count } pieprasījumi
+}
+nav-friends-codes = { $count ->
+    [zero] { $count } kodi jāpārbauda
+    [one] { $count } kods jāpārbauda
+   *[other] { $count } kodi jāpārbauda
+}
+settings-waiting = jāpabeidz
+dock-notice-title = Apakšējā josla mainās
+dock-notice-personal = Cilne Personīgi
+dock-notice-friends = Cilne Draugi
+dock-notice-charts = Lapas Projekti un katra projekta augšā
+dock-notice-settings = Lapas Projekti augšējā labajā stūrī
 
 ### Connectivity
 
@@ -144,6 +161,7 @@ error-invalid-kdf-salt = Šifrēšanas iestatījumi nav derīgi. Atjaunini lieto
 error-mixed-project-batch = Šie dalībnieki nav visi vienā projektā.
 error-invalid-payload = Šī lietotnes versija nosūtīja datus, kurus serveris nepieņem. Atjaunini to un mēģini vēlreiz.
 error-invalid-public-key = Tava šifrēšanas atslēga nav derīga. Atjaunini lietotni un mēģini vēlreiz.
+error-display-name-stale = Tavs vārds tika mainīts citā ierīcē. Mēģini vēlreiz.
 error-payment-methods-stale = Tavi maksājumu dati tika mainīti citā ierīcē. Pārlādē un mēģini vēlreiz.
 
 ### Auth
@@ -330,14 +348,10 @@ projects-add = Pievienot projektu
 projects-create = Izveidot projektu
 projects-personal-expense = Personīgs izdevums
 personal-expense-banner = Pievienots sadaļai Mani izdevumi
-personal-create-action = Izveidot
 personal-create-signup = Izveidot kontu
-personal-sheet-title = Tavs personīgais projekts
-personal-sheet-intro = Lai pierakstītu, ko tērē viens. Tas parādās kopā ar tavām grupām Statistikā.
-personal-sheet-point-alone = Viens dalībnieks: tu, ar tava konta vārdu. Bez kopīgošanas saites.
-personal-sheet-point-encrypted = Šifrēts tavās ierīcēs, tāpat kā citi projekti.
-personal-sheet-point-stats = Tavas daļas grupās Statistikā pieskaitās šiem izdevumiem.
 personal-default-name = Mani izdevumi
+personal-start-line = Šifrēti tavās ierīcēs.
+personal-start-action = Izveidot „Mani izdevumi“
 my-spending-prev-month = Iepriekšējais mēnesis
 my-spending-next-month = Nākamais mēnesis
 my-spending-spent = Tu iztērēji
@@ -360,17 +374,30 @@ counted-groups-converted = { $from }, konvertēts uz { $to }
 counted-groups-encrypted = Šī izvēle ir šifrēta ar tavu kontu un seko tev tavās ierīcēs.
 counted-groups-empty = Šajā ierīcē vēl nav nevienas grupas.
 counted-save-failed = Šo izvēli neizdevās saglabāt. Mēģini vēlreiz.
-tab-budget = Budžets
-budget-title = Budžeti
-budget-manage = Pārvaldīt
 budget-left = Atlikums { $amount }
 budget-over = Pārsniegts par { $amount }
 budget-empty = Nav budžeta
-budget-empty-hint = Nosaki griestus katrai kategorijai. Tavas daļas grupās arī tiek skaitītas.
 budget-define = Noteikt budžetu
-budget-sheet-title = Mēneša budžeti
-budget-sheet-intro = Tavai daļai: personīgie un grupas. Atstāj tukšu, lai kategoriju nesekotu.
+budget-sheet-title = Budžets
 budget-average = Vid. pēdējie 3 mēneši: { $amount }
+budget-month = Mēneša budžets
+budget-per-day = ap { $amount } dienā
+budget-month-start = Mēneša sākuma diena
+off-budget = Ārpus budžeta
+off-budget-undo = Atpakaļ budžetā
+budget-rollover = Pārnest atlikumu uz nākamo mēnesi
+carry-spent = { $amount } ieskaitīts
+month-day = { $day }. { $month }
+budget-upcoming = Gaidāmie
+budget-by-category = Pa kategorijām
+budget-ceilings =
+    { $count ->
+        [0] Nav limitu
+        [zero] { $count } limitu
+        [one] { $count } limits
+       *[other] { $count } limiti
+    }
+my-spending-groups-read = Iekļautās grupas: { $read } no { $total }
 budget-for = Budžets { $category }
 budget-alert = Brīdināt mani pie 80 %
 budget-alert-hint = Aprēķināts šajā ierīcē
@@ -378,6 +405,8 @@ budget-invalid = Nederīga summa: { $category }.
 budget-offline = Budžetus var saglabāt tikai tiešsaistē. Pievienojies un mēģini vēlreiz.
 budget-alert-near = { $category }: { $percent } % no mēneša budžeta
 budget-alert-over = { $category }: mēneša budžets pārsniegts
+budget-total-near = { $percent } % no mēneša budžeta
+budget-total-over = Mēneša budžets pārsniegts
 my-spending-search-summary =
     { $count ->
         [zero] { $count } rezultātu
@@ -624,6 +653,7 @@ expense-sent-by = nosūtīja
 
 expense-name-required = Nosaukums ir obligāts.
 expense-amount-not-positive = Summai jābūt lielākai par 0.
+expense-amount-unclear = Neskaidra summa. Pārbaudi sarkano.
 expense-no-payer = Izvēlies vismaz vienu maksātāju.
 expense-no-debtor = Izvēlies vismaz vienu personu, kas ir parādā.
 expense-invalid-date = Šis datums nav derīgs.
@@ -712,6 +742,7 @@ history-description-changed = Apraksts: „{ $from }” → „{ $to }”
 
 field-amount = Summa
 expense-name-placeholder = Restorāns, pārtika…
+name-suggestions = Ieteikumi
 expense-actions = Izdevuma darbības
 expense-your-share = Tava daļa
 expense-your-share-value = Tava daļa: { $amount } { $currency }
@@ -746,6 +777,8 @@ export = Eksportēt
 export-json = Eksportēt JSON
 export-csv = Eksportēt CSV
 share-link = Kopīgot
+copy-link = Kopēt saiti
+in-app-browser = Turpini savā pārlūkprogrammā: šī lietotne var pazaudēt projektu.
 copy-link-failed = Neizdevās nokopēt saiti
 open-in-app = Atvērt lietotnē
 not-found-title = Lapa nav atrasta
@@ -997,7 +1030,7 @@ notifications-empty = Nekā jauna
 notifications-reminder = Tu esi parādā { $amount } projektā { $project }
 
 friends-title = Draugi
-friends-anonymous-body = Draugi tiek glabāti kopā ar tavu kontu. Piesakies, lai pievienotu cilvēkus un uzaicinātu viņus savos projektos, nekopīgojot saiti.
+friends-signedout-title = Uzaicini draugus bez saites
 friends-add-title = Pievienot draugu
 friends-add-from-project = Pievienot kā draugu
 friends-status-friend = Draugi
@@ -1173,6 +1206,35 @@ occurrence-auto-next = Pievienots automātiski no regulārā izdevuma. Nākamais
 occurrence-auto-stopped = Pievienots automātiski no regulārā izdevuma, kas pa to laiku beigts.
 occurrence-manage = Pārvaldīt
 estimate-badge = Jāapstiprina
+planned-badge = Plānots
+catch-up-add = Pievienot: { $day }
+evening-reminder-offer = Atgādinājums plkst. { $time }?
+evening-reminder-no = Nē, paldies
+evening-reminder-yes = Jā
+evening-reminder-title = Vakara atgādinājums
+evening-reminder-time = Atgādinājuma laiks
+evening-reminder-text = Vai šodien bija kāds tēriņš?
+category-parts-title = Vairākas kategorijas
+category-parts-single = Tikai viena
+category-parts-add = Kategorija
+category-parts-too-much = Kategoriju summa sasniedz vai pārsniedz visu summu.
+category-parts-row = { $category } · { $count } kategorijas
+wallets-title = Kartes un konti
+wallets-unspecified = Nav norādīts
+wallets-groups = Grupas
+wallets-error-too-many = Ne vairāk kā astoņi: vispirms kādu arhivē.
+wallet-sheet-title = Karte vai konts
+wallet-deferred = Atlikts norēķins
+wallet-debit-day = Noraksta dienā
+wallet-debit-on = Tiks norakstīts { $day }. { $month }
+wallet-paid-with = Samaksāts ar
+wallet-archive = Arhivēt
+wallets-offline = Kartes un kontus var pārvaldīt tikai tiešsaistē. Pievienojies un mēģini vēlreiz.
+wallets-error-name = Piešķir nosaukumu.
+wallets-error-missing = Pa to laiku tas ir mainījies. Aizver un mēģini vēlreiz.
+history-wallet-added = Pievienota karte vai konts: { $name }
+history-wallet-edited = Rediģēta karte vai konts: { $name }
+history-wallet-archived = Arhivēta karte vai konts: { $name }
 expense-pending = Gaida
 estimate-title = Summa jāapstiprina.
 estimate-body = Pievienots ar iepriekšējo summu. Ievadi īsto, kad to uzzināsi.
@@ -1286,6 +1348,7 @@ reset-submit-request = Atiestatīt manu kontu
 reset-requested = Gatavs. Jaunā parole darbosies no { $when }. Līdz tam pašreizējā parole darbojas un var to atcelt.
 reset-pending-already = Atiestatīšana jau gaida līdz { $when }. Jauns pieprasījums sāk 72 stundas no jauna.
 recovered-done = Tavs konts ir atgūts. Citas ierīces tika atslēgtas.
+session-ended = Sesija ir beigusies. Pieslēdzies vēlreiz: tavi projekti joprojām ir šeit.
 login-reset-undoable = Šo paroli pēdējo 30 dienu laikā aizstāja atiestatīšana. Ja tu to nepieprasīji, atsauc to: konts atgriezīsies kā bija.
 login-undo-reset = Atsaukt atiestatīšanu
 reset-undone = Atiestatīšana atsaukta. Tavs konts ir kā agrāk.
@@ -1359,6 +1422,11 @@ store-retry = Mēģināt vēlreiz
 store-reset = Atiestatīt šo tālruni
 store-reset-warning = Projekti, kas nav saglabāti kontā, tiks zaudēti uz visiem laikiem.
 store-reset-confirm = Atiestatīt un tos zaudēt
+store-memory-title = Šis tālrunis nevar aizsargāt tavus datus
+store-memory-body = Counted tajā neko nesaglabā. Piesakies katru reizi, kad atver lietotni, un tavi projekti būs tur.
+set-aside-title = Atrasti trūkstošie projekti: { $count }
+set-aside-delete-title = Vai dzēst šos projektus?
+set-aside-delete-message = Šī ierīce tos zaudēs neatgriezeniski.
 project-rotated-open-link = Atvērt saiti
 rotation-remove-title = Izņemt { $name } no projekta?
 rotation-rotate-title = Mainīt projekta atslēgu?
@@ -1423,16 +1491,12 @@ manifest-key-change = Atslēga mainās
 manifest-member-check = Gaida dalībnieku
 history-key-changed = Projekta atslēga mainīta
 history-member-removed = { $name } vairs nav projektā
+history-claim-converted = Saite ar kontu atjaunināta: { $name }
 project-rotated-row-hint = Atslēga ir mainīta. Palūdz jauno saiti.
 
 ## Settings and Friends redesign (docs/plans/friends-settings-redesign.md)
 settings-group-sharing = Kopīgošana
 settings-group-help = Palīdzība un informācija
-settings-friends-changed = { $count ->
-    [zero] { $count } kodi mainīti
-    [one] { $count } kods mainīts
-   *[other] { $count } kodi mainīti
-}
 settings-recovery-key-created = Izveidota
 settings-recovery-key-missing = Jāizveido
 settings-recovery-key-replacing = Gaida nomaiņu
@@ -1444,7 +1508,6 @@ account-delete-hint = Uzreiz un neatgriezeniski.
 settings-open-source = Atvērtais kods, AGPL-3.0
 settings-upsell-short = Bez konta tavi projekti paliek šajā ierīcē. Ar kontu tie seko tev visur, šifrēti.
 settings-locked-group = Ar kontu
-settings-locked-friends-short = Aicini bez saites
 settings-locked-payment-short = Redz tie, kas tev ir parādā
 payment-methods-title = Maksājuma veidi
 payment-methods-row-hint = Kopīgoti ar draugiem
@@ -1461,7 +1524,7 @@ payment-method-masked = { $kind }, beidzas ar { $last }
 friends-to-check = Jāpārbauda
 friends-code-changed-row = Viņa kods mainījās
 friends-own-code = Tavs drošības kods
-friends-own-code-hint = Tavi draugi redz šo kodu blakus tavai adresei. Ja tas sakrīt ar viņu kodu, viņi aicina tevi un nevienu citu.
+friends-own-code-hint = Tavi draugi redz šo kodu, kad atver tavu lapu. Ja pie viņiem tas ir tāds pats, viņi tiešām aicina tevi.
 friends-received = Saņemtie
 friends-received-on = Saņemts { $date }
 friends-pending = Gaida
@@ -1470,6 +1533,18 @@ friends-accept-label = Pieņemt { $email } pieprasījumu
 friends-decline-label = Noraidīt { $email } pieprasījumu
 friends-send = Sūtīt
 friends-sent-hint = Vēl nav konta? Pasaki: ziņa aicina reģistrēties ar šo adresi.
+friends-add-shares = Šī persona redzēs tavu vārdu un adresi: { $name }, { $email }
+friends-shared-projects = Kopīgie projekti
+friends-shared-count = { $count ->
+    [zero] { $count } kopīgu projektu
+    [one] { $count } kopīgs projekts
+   *[other] { $count } kopīgi projekti
+}
+friends-shared-all = Rādīt visu
+friends-name-pending = Vārda vēl nav
+settings-name-title = Tavs vārds
+name-shared-hint = Tavi draugi redz šo vārdu
+name-not-shown = Šo vārdu nevar parādīt. Nomaini to.
 friends-mail-checkbox = Nosūtīt arī ielūgumu pa e-pastu
 friends-mail-helper = E-pasts nav šifrēts no gala līdz galam, un to apstrādās mūsu pakalpojumu sniedzējs. Tava adrese būs redzama nosūtītajā e-pastā.
 friends-mail-learn-more = Uzzināt vairāk
@@ -1490,6 +1565,16 @@ friends-key-changed-hint-short = Pārbaudiet šo kodu kopā, ārpus šīs lietot
 friends-kem-changed-title = Viņa atslēga tika aizstāta
 friends-kem-changed-body = Viņa atslēgas pēckvantu daļa mainījās, bet kods ne. Konta aizsargāšana maina abus, tāpēc kāds, iespējams, aizstāja šo atslēgu. Ielūgumi ar viņu paliek bloķēti.
 friends-kem-changed-hint = Vari viņu noņemt un pēc tam nosūtīt jaunu pieprasījumu: viņa atslēga tiks piesprausta no jauna.
+friends-key-unsigned-body = Viņa atslēgas neatbilst viņa kodam. Ielūgumi ar viņu paliek bloķēti.
+friends-compare-again = Salīdzini vēlreiz
+friends-verified = Pārbaudīts
+friends-verified-hint = Katra atslēgas maiņa lūgs tev salīdzināt vēlreiz.
+friends-qr = QR kods
+friends-qr-scan = Skenē viņa QR
+friends-qr-match = Kodi sakrīt
+friends-qr-mark = Atzīmēt kā pārbaudītu
+friends-qr-mismatch = Kodi atšķiras
+friends-qr-none = Kods nav atrasts
 friends-pending-sheet = Pieprasījums nosūtīts, gaida.
 friends-withdraw-row = Atcelt pieprasījumu
 friends-empty-title = Vēl nav draugu
@@ -1498,8 +1583,6 @@ friends-requests-empty-title = Nav pieprasījumu
 friends-requests-empty-body = Šeit parādās saņemtie un nosūtītie pieprasījumi.
 friends-code-hidden = Tavs kods ir paslēpts.
 friends-code-hidden-body = Tavam kontam nosūtīta atslēga neatbilst šai ierīcei. Ielūgumi šeit ir izslēgti.
-notifications-manage-friends = Pārvaldīt manus draugus
-notifications-friend-request-on = Draudzības pieprasījums · { $date }
 
 ### Link preview
 
@@ -1731,7 +1814,9 @@ onboarding-track = Sekot saviem izdevumiem
 personal-signedout-title = Tavi izdevumi, tikai tev
 personal-signedout-line = Bezmaksas šifrētā kontā.
 personal-signedout-login = Man jau ir konts
-projects-create-personal = Izveidot savu personīgo projektu
+me-sign-in-title = Piesakies vēlreiz
+me-sign-in-line = Lai atvērtu savus izdevumus šajā ierīcē.
+me-restart = Sākt no jauna
 add-project-currency-fixed = Tiek noteikta, izveidojot.
 add-project-next = Tālāk
 add-project-people-title = Dalībnieki
@@ -1846,3 +1931,79 @@ santa-nav-help = Palīdzība
 santa-open-app = Atvērt lietotni
 santa-copied-mark = Nokopēts
 santa-copy-short = Kopēt
+widget-pick = Izvēlies projektu
+widget-pick-action = Izvēlēties
+widget-gone = Projekts nav pieejams
+widget-new-month = Jauns mēnesis
+widget-open = Atvērt
+widget-sheet-title = Logrīks
+widget-hide-amounts = Paslēpt summas
+widget-amounts-hidden = Summas paslēptas
+widget-you = Tu
+widget-pays-next = maksā
+widget-more =
+    { $count ->
+        [zero] +{ $count } citi
+        [one] +{ $count } cits
+       *[other] +{ $count } citi
+    }
+widget-owes-you = { $name } tev ir parādā
+widget-you-owe = Tu esi parādā: { $name }
+widget-list-empty = Nav projektu
+widget-label-balance = Projekta bilance
+widget-label-list = Mani projekti
+app-fault-title = Counted vairs neatbild
+app-fault-reload = Pārlādēt
+boot-old-title = Šī pārlūkprogramma ir pārāk veca Counted
+boot-old-continue = Tomēr turpināt
+engine-old-title = Atjaunini Android System WebView, lai lietotu Counted
+error-certificate = Nevar izveidot drošu savienojumu. Pārbaudi tālruņa datumu un laiku vai izmēģini citu tīklu.
+undo = Atsaukt
+category-group-with = Grupēt ar…
+category-group-title = Grupēt “{ $name }”
+category-group-confirm = Grupēt
+category-group-joined = “{ $name }” tiek skaitīta kopā ar “{ $parent }”
+category-group-count =
+    { $count ->
+        [zero] { $count } kategoriju
+        [one] { $count } kategorija
+       *[other] { $count } kategorijas
+    }
+category-group-head = galvenā
+category-group-about = Par grupēšanu
+category-group-about-body = Kategorijas tiek grupētas tikai statistikā. Projekti saglabā savus nosaukumus.
+category-group-separate = Atdalīt
+category-group-separate-name = Atdalīt “{ $name }”
+category-group-separate-all = Atdalīt visas
+category-group-separated = “{ $name }” atdalīta
+category-group-separated-all =
+    { $count ->
+        [zero] { $count } kategoriju atdalītas
+        [one] { $count } kategorija atdalīta
+       *[other] { $count } kategorijas atdalītas
+    }
+category-group-counted = skaitīta kopā ar “{ $name }”
+category-group-counted-title = Sadaļā “Visi projekti” skaitīta kopā ar
+category-group-only-you = To redzi tikai tu
+charts-own-projects =
+    { $count ->
+        [zero] { $count } projektu
+        [one] { $count } projekts
+       *[other] { $count } projekti
+    }
+bulk-select = Atlasīt
+bulk-selected =
+    { $count ->
+        [zero] { $count } atlasītu
+        [one] { $count } atlasīts
+       *[other] { $count } atlasīti
+    }
+bulk-all = Visi
+bulk-none = Neviens
+bulk-category-title = Kategorija · { $count }
+bulk-category-done =
+    { $count ->
+        [zero] { $count } izdevumu · { $category }
+        [one] { $count } izdevums · { $category }
+       *[other] { $count } izdevumi · { $category }
+    }

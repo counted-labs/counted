@@ -1,6 +1,6 @@
 use crate::badges::page::BadgesPage;
 use crate::auth::{ForgotPasswordPage, LoginPage, PaymentMethodsPage, RegisterPage, ResetPage, SettingsPage, VerifyEmailPage};
-use crate::charts::ChartsPage;
+use crate::charts::{ChartsPage, GroupChartsPage};
 use crate::demo::DemoPage;
 use crate::common::AppLayout;
 use crate::expenses::ExpensesPage;
@@ -11,7 +11,7 @@ use crate::not_found::NotFoundPage;
 use crate::payments::PaymentPage;
 use crate::privacy::PrivacyPage;
 use crate::project_history::ProjectHistoryPage;
-use crate::projects::ProjectsPage;
+use crate::projects::{MePage, ProjectsPage};
 use crate::recurring::recurring_page::{RecurringPage, RecurringRulePage};
 use crate::santa::{SantaDe, SantaEn, SantaEs, SantaFr, SantaIt, SantaNl};
 use crate::unsubscribe::UnsubscribePage;
@@ -38,8 +38,12 @@ pub enum Route {
         RecurringPage { project_id: Uuid },
         #[route("/projects/:project_id/recurring/:rule_id")]
         RecurringRulePage { project_id: Uuid, rule_id: Uuid },
+        #[route("/me")]
+        MePage {},
         #[route("/charts")]
         ChartsPage {},
+        #[route("/charts/:project_id")]
+        GroupChartsPage { project_id: Uuid },
         #[route("/login")]
         LoginPage {},
         #[route("/register")]
@@ -110,8 +114,10 @@ pub fn project_id_of(route: &Route) -> Option<Uuid> {
         | Route::PaymentPage { project_id, .. }
         | Route::ProjectHistoryPage { project_id }
         | Route::RecurringPage { project_id }
-        | Route::RecurringRulePage { project_id, .. } => Some(*project_id),
+        | Route::RecurringRulePage { project_id, .. }
+        | Route::GroupChartsPage { project_id } => Some(*project_id),
         Route::ProjectsPage {}
+        | Route::MePage {}
         | Route::ChartsPage {}
         | Route::SettingsPage {}
         | Route::PaymentMethodsPage {}
@@ -172,7 +178,9 @@ mod tests {
 
     #[test]
     fn route_charts_roundtrip() {
+        roundtrip(Route::MePage {});
         roundtrip(Route::ChartsPage {});
+        roundtrip(Route::GroupChartsPage { project_id: Uuid::new_v4() });
     }
 
     #[test]
@@ -295,6 +303,7 @@ mod tests {
     fn project_id_of_is_none_off_a_project() {
         for route in [
             Route::ProjectsPage {},
+            Route::MePage {},
             Route::ChartsPage {},
             Route::SettingsPage {},
             Route::PaymentMethodsPage {},

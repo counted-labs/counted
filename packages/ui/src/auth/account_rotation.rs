@@ -20,10 +20,10 @@ use crate::common::{answered, is_pinned_hold, read_from_ls, refused, write_to_ls
 use crate::rotation::member_key_entry;
 use crate::rotation_flow::{drain_boxes, Drained};
 use crate::crypto::{
-    decrypt, encrypt, generate_kdf_salt, generate_key, generate_keypair, open_amk, open_kem_seed, public_key_of, unwrap_key, wrap_amh, wrap_amk, wrap_kem_seed, wrap_key,
+    decrypt, encrypt, generate_kdf_salt, generate_key, generate_keypair, open_amk, open_kem_seed, open_recovery, public_key_of, unwrap_key, wrap_amh, wrap_amk, wrap_kem_seed, wrap_key,
     wrap_recovery, WrapUse,
 };
-use crate::auth::{held_rpk, recovery_key};
+use crate::auth::{held_rpk, identity_key, recovery_key};
 use crate::hybrid::{generate_kem_seed, kem_public_key};
 use crate::projects::import_source::{pick_file, Read};
 
@@ -78,6 +78,7 @@ pub fn build(account: &Account, old: &[u8; 32], new: &[u8; 32], set: &RotationSe
         member_keys: None,
         drained: vec![],
         friend_pins: set.friend_pins.as_ref().and_then(|p| crate::friends::friend_pins::reseal(old, new, account.id, p)),
+        identity: Default::default(),
     })
 }
 
@@ -186,9 +187,13 @@ pub struct Rotated {
 
 /// Docs/plans/key-lifecycle.md §4. At epoch 0 the account moves to a random master key in the same
 /// request; past it only the wrap changes. Returns the account as now stored and its master key, or,
-/// at epoch 0, the change held by the server (SPEC 7.5, 15.10.7 A1, A4, backlog 0.60).
+/// at epoch 0, the change held by the server (SPEC 7.5, 15.10.7 A1, A4, backlog 0.60). Past epoch 0 a
+/// hold is the error it is, never sent again (backlog 0.801 (b)).
 pub async fn change_password(current: &str, new: &str) -> Result<Changed<Rotated, (Option<Rotated>, HeldPassword)>, ServerFnError> {
     let derived = derive(current, new, false).await?;
+    if derived.account.amk_epoch > 0 {
+        return send(&derived, Change::Routine).await.map(Changed::Done);
+    }
     or_hold(send(&derived, Change::Routine), || (None, derived.held(false))).await
 }
 
@@ -203,7 +208,8 @@ pub enum Changed<T, U> {
 /// in memory only: the login proofs of the password in place and of the new one, and the new
 /// password's key under its salt. After a routine change landed and its compromise rotation waits,
 /// both proofs are the new password's, and the salt is one of its own, so the settling read tells
-/// the two changes apart.
+/// the two changes apart. A compromise rotation also holds the recovery key it makes, drawn once,
+/// so every send carries the same one and a landing seen only later shows it (backlog 0.1027).
 #[derive(Clone)]
 pub struct HeldPassword {
     pub account: Uuid,
@@ -212,6 +218,7 @@ pub struct HeldPassword {
     pub new_proof: Vec<u8>,
     pub kdf_salt: Vec<u8>,
     pub pw_key: [u8; 32],
+    pub recovery: Option<[u8; 32]>,
 }
 
 /// A recovery-key save the server held back (SPEC 15.10.7 A1, A4, backlog 0.56), kept in memory
@@ -271,9 +278,16 @@ where
     }
 }
 
-/// A held change, sent again under the master key this device holds.
+/// A held change, sent again under the master key this device holds, or taken as landed.
 pub async fn finish_held(held: &HeldPassword, master: [u8; 32]) -> Result<Rotated, ServerFnError> {
-    let account = still_held(me().await?, held.account, &master)?;
+    let pinned = read_from_ls().amk_epoch_pins.get(&held.account).copied();
+    let account = match resendable(held, me().await?, &master, pinned)? {
+        Resend::Landed(rotated) => {
+            keep_landed_rpk(held, &rotated);
+            return Ok(rotated);
+        }
+        Resend::Again(account) => account,
+    };
     let derived = Derived {
         account,
         amk: master,
@@ -281,8 +295,72 @@ pub async fn finish_held(held: &HeldPassword, master: [u8; 32]) -> Result<Rotate
         new_proof: held.new_proof.clone(),
         new_kdf_salt: held.kdf_salt.clone(),
         new_pw_key: held.pw_key,
+        recovery: held.recovery.unwrap_or_else(recovery_key::generate),
     };
     send(&derived, if held.compromise { Change::Compromise } else { Change::Routine }).await
+}
+
+enum Resend {
+    Landed(Rotated),
+    Again(Account),
+}
+
+/// A held routine change is sent again only while the account is at epoch 0, where no device's
+/// marked wrap can sit under it (SPEC 7.5, backlog 0.801 (b)); a held change served as its own
+/// landing, its answer and every confirm read lost, is taken as landed and nothing is sent
+/// (backlog 0.835, 0.1027). Below the pin nothing is sent, the account fault left to wait (SPEC
+/// 15.10.7 A5).
+fn resendable(held: &HeldPassword, stored: Option<Account>, master: &[u8; 32], pinned: Option<i32>) -> Result<Resend, ServerFnError> {
+    if let Some(landed) = stored.as_ref().and_then(|s| own_landing(held, s, pinned)) {
+        return Ok(Resend::Landed(landed));
+    }
+    let stored = still_held(stored, held.account, master)?;
+    if rewound(stored.amk_epoch, pinned) {
+        return Err(crate::server_fault::fault_error());
+    }
+    if !held.compromise && stored.amk_epoch > 0 {
+        return Err(refused(errors::ACCOUNT_KEY_CHANGED, 409));
+    }
+    Ok(Resend::Again(stored))
+}
+
+/// The account served as a held change landed, with the master key it drew: under the `kdf_salt`
+/// it drew, at epoch 1 for a routine change and past epoch 0 for a compromise rotation, its wrap
+/// opening under its new password's key, at or above the pin, to a key that opens the account and
+/// its keypair. Only this device holds that key. A compromise rotation's recovery key comes with
+/// it once the account serves it (backlog 0.835, 0.1027).
+pub(crate) fn own_landing(held: &HeldPassword, stored: &Account, pinned: Option<i32>) -> Option<Rotated> {
+    let at_its_epoch = if held.compromise { stored.amk_epoch > 0 } else { stored.amk_epoch == 1 };
+    if stored.id != held.account || stored.kdf_salt != held.kdf_salt || !at_its_epoch {
+        return None;
+    }
+    let master = master_key(stored, &held.pw_key, pinned).filter(|k| opens_account(stored, k) && usable(stored, k))?;
+    let recovery_key = held.recovery.filter(|key| made_recovery_key(stored, key, &master)).map(|key| recovery_key::encode(&key));
+    Some(Rotated { account: stored.clone(), master, recovery_key })
+}
+
+/// Whether the compromise rotation that landed made `key` the account's recovery key: in effect,
+/// its wrap opening to `master`, or a replacement pending with none in effect, the state that
+/// rotation leaves, taken on the server's word as at a landing seen at once, the pending wrap not
+/// being served (backlog 0.1031).
+fn made_recovery_key(stored: &Account, key: &[u8; 32], master: &[u8; 32]) -> bool {
+    let rk_key = recovery_key::derive(key, stored.id).rk_key;
+    let in_effect = stored.has_recovery_key && stored.recovery_wrap.as_ref().and_then(|w| open_recovery(&rk_key, stored.id, w)).as_ref() == Some(master);
+    in_effect || (!stored.has_recovery_key && stored.recovery_pending_at.is_some())
+}
+
+/// The `rpk` of a held compromise rotation's recovery key, kept once its landing shows that key,
+/// as a landing seen at once keeps it.
+pub(crate) fn keep_landed_rpk(held: &HeldPassword, landed: &Rotated) {
+    if let (Some(_), Some(key)) = (&landed.recovery_key, &held.recovery) {
+        held_rpk::store(&landed.account, &landed.master, key, true);
+    }
+}
+
+/// Whether the account served has moved past a held routine change, which is then never sent
+/// again: past epoch 0, and not its own landing (backlog 0.801 (b), 0.833).
+pub fn held_outlived(held: &HeldPassword, served: &Account) -> bool {
+    !held.compromise && served.amk_epoch > 0 && !changed_to(served, 1, &held.kdf_salt)
 }
 
 /// The account a held write is sent again for: still signed in, and still under the master key
@@ -295,14 +373,29 @@ fn still_held(stored: Option<Account>, account: Uuid, master: &[u8; 32]) -> Resu
     Ok(stored)
 }
 
-/// A fresh X25519 and ML-KEM keypair, private halves wrapped under `amk`.
-fn new_keypair(rotation: &mut AccountRotation, amk: &[u8; 32]) -> Option<()> {
+/// A fresh X25519 and ML-KEM keypair, private halves wrapped under `amk`, and a fresh identity
+/// key signing them (SPEC 15.8.1), which also ends a planted key (backlog 0.763 (c), 0.771).
+fn new_keypair(rotation: &mut AccountRotation, account: Uuid, amk: &[u8; 32]) -> Option<()> {
     let (public_key, private) = generate_keypair();
     let seed = generate_kem_seed();
+    let keys = NewPublicKeys { public_key, kem_public_key: kem_public_key(&seed) };
     rotation.private_key = Some(wrap_key(amk, WrapUse::PrivateKey, &private)?);
     rotation.kem_private_key = Some(wrap_kem_seed(amk, &seed)?);
-    rotation.new_keypair = Some(NewPublicKeys { public_key, kem_public_key: kem_public_key(&seed) });
+    rotation.identity = identity_key::fresh(account, amk, &keys.public_key, &keys.kem_public_key)?.into();
+    rotation.new_keypair = Some(keys);
     Some(())
+}
+
+/// An epoch-0 move's rotation (SPEC 15.8.1): the stored identity key carried, its wrap resealed,
+/// refused here as the server fault when it would not be taken (backlog 0.771).
+fn carry_identity(rotation: &mut AccountRotation, account: &Account, old: &[u8; 32], new: &[u8; 32], raw_ok: bool) -> Result<(), ServerFnError> {
+    let Some(identity) = identity_key::reseal(account, old, new, raw_ok) else {
+        let now = shared::time::DateTime::now_utc().unix_secs();
+        crate::common::local_storage::write_or_refuse(|state| crate::server_fault::mark_account(state, account.id, true, now));
+        return Err(crate::server_fault::fault_error());
+    };
+    rotation.identity = identity;
+    Ok(())
 }
 
 struct Derived {
@@ -312,6 +405,7 @@ struct Derived {
     new_proof: Vec<u8>,
     new_kdf_salt: Vec<u8>,
     new_pw_key: [u8; 32],
+    recovery: [u8; 32],
 }
 
 impl Derived {
@@ -323,12 +417,26 @@ impl Derived {
             new_proof: self.new_proof.clone(),
             kdf_salt: self.new_kdf_salt.clone(),
             pw_key: self.new_pw_key,
+            recovery: compromise.then_some(self.recovery),
         }
     }
 }
 
+/// A routine change while this device shows "Securing..." says so and sends nothing, as on a marked
+/// wrap: at epoch 0, held, it would take the place of the whole compromise rotation held in memory
+/// (SPEC 7.5, backlog 0.834).
+pub(crate) fn routine_change_open(state: &LocalStorageState, account: Uuid) -> Result<(), ServerFnError> {
+    if state.securing.contains(&account) {
+        return Err(securing_error());
+    }
+    Ok(())
+}
+
 async fn derive(current: &str, new: &str, fresh_keypair: bool) -> Result<Derived, ServerFnError> {
     let account = me().await?.ok_or_else(|| ServerFnError::new(errors::UNAUTHENTICATED))?;
+    if !fresh_keypair {
+        routine_change_open(&read_from_ls(), account.id)?;
+    }
     let salt = checked(login_salt(Json(LoginSaltPayload { email: account.email.clone() })).await?)?;
     let Opened { form: current_form, master: amk, .. } = open_with(&account, current, fresh_keypair).await?;
     let current_proof = login_proof(salt.auth_version, &current_form, salt.salt.clone()).await?;
@@ -336,11 +444,11 @@ async fn derive(current: &str, new: &str, fresh_keypair: bool) -> Result<Derived
     let new_kdf_salt = generate_kdf_salt().to_vec();
     let new_pw_key = account_key(&new, new_kdf_salt.clone()).await?;
     let new_proof = login_proof(salt.auth_version, &new, salt.salt).await?;
-    Ok(Derived { account, amk, current_proof, new_proof, new_kdf_salt, new_pw_key })
+    Ok(Derived { account, amk, current_proof, new_proof, new_kdf_salt, new_pw_key, recovery: recovery_key::generate() })
 }
 
 async fn send(derived: &Derived, change: Change) -> Result<Rotated, ServerFnError> {
-    let Derived { account, amk, current_proof, new_proof, new_kdf_salt, new_pw_key } = derived;
+    let Derived { account, amk, current_proof, new_proof, new_kdf_salt, new_pw_key, recovery } = derived;
     let compromise = change == Change::Compromise;
     let mut attempt = 0;
     loop {
@@ -351,17 +459,19 @@ async fn send(derived: &Derived, change: Change) -> Result<Rotated, ServerFnErro
             let raw_ok = read_from_ls().raw_wraps_ok(account.id);
             let mut rotation = build(account, amk, &fresh, &set, raw_ok).ok_or_else(|| refused(errors::ACCOUNT_KEY_CHANGED, 409))?;
             if compromise {
-                new_keypair(&mut rotation, &fresh).ok_or_else(|| refused(errors::INVALID_PAYLOAD, 400))?;
+                new_keypair(&mut rotation, account.id, &fresh).ok_or_else(|| refused(errors::INVALID_PAYLOAD, 400))?;
                 let held = held_keys(&set, amk, raw_ok, &read_from_ls());
                 let drained = drain_boxes(account, amk, raw_ok, &held).await?;
                 carry_projects(&mut rotation, &fresh, account.id, &held, &drained).ok_or_else(|| refused(errors::INVALID_PAYLOAD, 400))?;
+            } else {
+                carry_identity(&mut rotation, account, amk, &fresh, raw_ok)?;
             }
             (Some(rotation), fresh, account.amk_epoch + 1)
         } else {
             (None, *amk, account.amk_epoch)
         };
         let amk_wrap = new_wrap(change, new_pw_key, account.id, epoch, &master, rotation.is_some()).ok_or_else(|| refused(errors::INVALID_PAYLOAD, 400))?;
-        let fresh_recovery = (compromise && (account.has_recovery_key || account.recovery_pending_at.is_some())).then(recovery_key::generate);
+        let fresh_recovery = (compromise && (account.has_recovery_key || account.recovery_pending_at.is_some())).then_some(*recovery);
         let recovery = match fresh_recovery {
             Some(key) => Some(recovery_setup(&key, account.id, &master)?),
             None => None,
@@ -457,7 +567,8 @@ async fn send_recovery(held: &HeldRecovery, account: &Account, master: [u8; 32])
         let set = rotation_set().await?;
         let fresh = generate_key();
         let raw_ok = read_from_ls().raw_wraps_ok(account.id);
-        let rotation = build(account, &master, &fresh, &set, raw_ok).ok_or_else(|| refused(errors::ACCOUNT_KEY_CHANGED, 409))?;
+        let mut rotation = build(account, &master, &fresh, &set, raw_ok).ok_or_else(|| refused(errors::ACCOUNT_KEY_CHANGED, 409))?;
+        carry_identity(&mut rotation, account, &master, &fresh, raw_ok)?;
         let wrap = wrap_amk(&held.pw_key, account.id, 1, &fresh).ok_or_else(|| refused(errors::INVALID_PAYLOAD, 400))?;
         (Some(rotation), Some(wrap), fresh)
     } else {
@@ -605,7 +716,7 @@ mod tests {
         assert_eq!(open_kem_seed(&new, rotation.kem_private_key.as_ref().unwrap()), Some(seed));
         assert!(rotation.new_keypair.is_none());
 
-        new_keypair(&mut rotation, &new).unwrap();
+        new_keypair(&mut rotation, a.id, &new).unwrap();
         let keys = rotation.new_keypair.clone().unwrap();
         let new_sk = unwrap_key(&new, WrapUse::PrivateKey, rotation.private_key.as_ref().unwrap(), false).unwrap();
         let new_seed = open_kem_seed(&new, rotation.kem_private_key.as_ref().unwrap()).unwrap();
@@ -613,6 +724,61 @@ mod tests {
         assert_eq!(kem_public_key(&new_seed), keys.kem_public_key);
         assert_ne!(Some(keys.public_key), a.public_key, "a new X25519 key");
         assert_ne!(new_seed, seed, "a new ML-KEM key");
+    }
+
+    fn with_identity_key(old: &[u8; 32]) -> Account {
+        let (sk, seed) = (generate_key(), generate_kem_seed());
+        let mut a = account(old, &sk);
+        a.kem_public_key = Some(kem_public_key(&seed));
+        a.kem_private_key = wrap_kem_seed(old, &seed);
+        a.identity_key = identity_key::mint(&a, old, false);
+        a
+    }
+
+    /// SPEC 15.8.1, backlog 0.763 (c): a compromise rotation carries a new identity key under the
+    /// new master key, `keys_sig` over the new keypair, which replaces a stored or planted one.
+    #[test]
+    fn a_compromise_carries_a_new_identity_key_over_the_new_keypair() {
+        let (old, new) = (generate_key(), generate_key());
+        let a = with_identity_key(&old);
+        let mut rotation = build(&a, &old, &new, &RotationSet::default(), false).unwrap();
+        new_keypair(&mut rotation, a.id, &new).unwrap();
+        let keys = rotation.new_keypair.clone().unwrap();
+        let carried = rotation.identity.whole().unwrap().expect("the three fields");
+        assert_ne!(Some(&carried.identity_public_key), a.identity_key.as_ref().map(|k| &k.identity_public_key));
+        assert!(shared::account_keys::keys_sig_verifies(a.id, &keys.public_key, &keys.kem_public_key, &carried.identity_public_key, &carried.keys_sig));
+        assert!(crate::v2_identity::open_identity_wrap(&new, a.id, &carried.identity_public_key, &carried.identity_wrap).is_ok());
+    }
+
+    /// SPEC 15.8.1, backlog 0.771: a move off epoch 0 carries the stored key, its wrap under the new
+    /// master key; one whose wrap or private keys do not open is refused here as the server fault,
+    /// and an account with no key carries none.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_move_off_epoch_0_carries_the_stored_key_or_refuses_as_the_fault() {
+        let (old, new) = (generate_key(), generate_key());
+        let a = with_identity_key(&old);
+        let mut rotation = build(&a, &old, &new, &RotationSet::default(), false).unwrap();
+        carry_identity(&mut rotation, &a, &old, &new, false).unwrap();
+        let carried = rotation.identity.whole().unwrap().unwrap();
+        let stored = a.identity_key.clone().unwrap();
+        assert_eq!((&carried.identity_public_key, &carried.keys_sig), (&stored.identity_public_key, &stored.keys_sig));
+        assert!(crate::v2_identity::open_identity_wrap(&new, a.id, &carried.identity_public_key, &carried.identity_wrap).is_ok());
+
+        let mut planted = a.clone();
+        planted.identity_key = identity_key::fresh(a.id, &generate_key(), a.public_key.as_ref().unwrap(), a.kem_public_key.as_ref().unwrap());
+        let mut broken = a.clone();
+        broken.private_key = wrap_key(&generate_key(), WrapUse::PrivateKey, &generate_key());
+        crate::common::test_fixtures::with_data_dir("carry_identity", |_| {
+            let refused = carry_identity(&mut rotation, &planted, &old, &new, false).unwrap_err();
+            assert!(crate::server_fault::is_server_fault(&refused), "a planted key");
+            assert!(read_from_ls().account_faults.contains_key(&a.id), "the 24 hours start");
+            assert!(crate::server_fault::is_server_fault(&carry_identity(&mut rotation, &broken, &old, &new, false).unwrap_err()), "0.771");
+        });
+
+        let keyless = account(&old, &generate_key());
+        carry_identity(&mut rotation, &keyless, &old, &new, false).unwrap();
+        assert_eq!(rotation.identity, shared::IdentityKeyFields::default());
     }
 
     /// Backlog 33.2: a drained box's key takes the escrow's place under the new master key, every
@@ -645,7 +811,7 @@ mod tests {
         assert_eq!((keys.get(&boxed), keys.get(&held), keys.get(&kept), keys.get(&keyless)), (Some(&k1), Some(&k3), Some(&k3), None));
 
         let mut rotation = build(&account(&old, &sk), &old, &fresh, &set, false).unwrap();
-        new_keypair(&mut rotation, &fresh).unwrap();
+        new_keypair(&mut rotation, Uuid::from_u128(1), &fresh).unwrap();
         let drained = vec![
             Drained { project_id: boxed, key_epoch: 2, key: Some(k2) },
             Drained { project_id: keyless, key_epoch: 1, key: None },
@@ -832,11 +998,13 @@ mod tests {
             new_proof: vec![2; 32],
             new_kdf_salt: vec![3; 16],
             new_pw_key: [4; 32],
+            recovery: [5; 32],
         };
         let held = derived.held(false);
-        assert_eq!((held.account, held.compromise), (Uuid::from_u128(7), false));
+        assert_eq!((held.account, held.compromise, held.recovery), (Uuid::from_u128(7), false, None));
         assert_eq!((held.current_proof, held.new_proof, held.kdf_salt, held.pw_key), (vec![1; 32], vec![2; 32], vec![3; 16], [4; 32]));
-        assert!(derived.held(true).compromise);
+        let compromise = derived.held(true);
+        assert_eq!((compromise.compromise, compromise.recovery), (true, Some([5; 32])), "the recovery key it makes, held for every send");
     }
 
     /// Backlog 0.75: a held change this device can no longer send, signed out or under a master key
@@ -850,6 +1018,129 @@ mod tests {
             let e = sent.err().unwrap();
             assert!(answered(&e), "{e:?}");
         }
+    }
+
+    /// Backlog 0.801 (b): a held routine change is sent again only at epoch 0, a refusal past it,
+    /// never a lost answer; a held compromise rotation is sent again at any epoch.
+    #[test]
+    fn a_held_routine_change_is_sent_again_at_epoch_0_only() {
+        let (master, sk) = (generate_key(), generate_key());
+        let at = |epoch| Account { amk_epoch: epoch, ..account(&master, &sk) };
+        let held = |compromise| HeldPassword { account: at(0).id, compromise, current_proof: vec![1], new_proof: vec![2], kdf_salt: vec![3], pw_key: [4; 32], recovery: None };
+        assert!(matches!(resendable(&held(false), Some(at(0)), &master, None), Ok(Resend::Again(a)) if a.amk_epoch == 0), "epoch 0 unchanged");
+        for epoch in [1, 4] {
+            let Err(e) = resendable(&held(false), Some(at(epoch)), &master, None) else { panic!("dropped past epoch 0") };
+            assert!(answered(&e), "{e:?}");
+        }
+        for epoch in [0, 1, 4] {
+            assert!(matches!(resendable(&held(true), Some(at(epoch)), &master, None), Ok(Resend::Again(_))), "a compromise rotation at {epoch}");
+        }
+        for compromise in [false, true] {
+            let Err(e) = resendable(&held(compromise), Some(at(1)), &master, Some(2)) else { panic!("sent below the pin") };
+            assert!(crate::server_fault::is_server_fault(&e) && !answered(&e), "kept to wait, never dropped: {e:?}");
+        }
+    }
+
+    /// Backlog 0.835: a held epoch-0 change that landed, its answer and every confirm read lost, is
+    /// served at epoch 1 under the salt it drew, its wrap opening under its new password's key: it is
+    /// taken as landed under the key that wrap opens to, and nothing is sent. Another salt, a wrap
+    /// that does not open to a key opening the account and its keypair, another account, an epoch
+    /// below the pin and one past 1 are refused as before, never sent past epoch 0.
+    #[test]
+    fn a_held_routine_change_that_landed_unseen_is_taken_as_landed() {
+        let (old, fresh, pw_key) = (generate_key(), generate_key(), generate_key());
+        let held = |compromise| HeldPassword { account: Uuid::from_u128(1), compromise, current_proof: vec![1], new_proof: vec![2], kdf_salt: vec![3; 16], pw_key, recovery: None };
+        let landed = Account { kdf_salt: vec![3; 16], ..at_epoch(1, &pw_key, &fresh) };
+        for pinned in [None, Some(0), Some(1)] {
+            let Ok(Resend::Landed(rotated)) = resendable(&held(false), Some(landed.clone()), &old, pinned) else { panic!("not taken as landed at pin {pinned:?}") };
+            assert_eq!((rotated.master, rotated.account.kdf_salt, rotated.recovery_key), (fresh, vec![3; 16], None));
+        }
+
+        let foreign_key = Account { kdf_salt: vec![3; 16], ..at_epoch(1, &generate_key(), &fresh) };
+        let mut wrong_master = Account { kdf_salt: vec![3; 16], ..at_epoch(1, &pw_key, &generate_key()) };
+        wrong_master.display_name = landed.display_name.clone();
+        let swapped_keypair = Account { public_key: Some(public_key_of(&generate_key())), ..landed.clone() };
+        let refusals = [
+            (held(false), swapped_keypair, None),
+            (held(false), Account { id: Uuid::from_u128(2), ..landed.clone() }, None),
+            (held(false), Account { kdf_salt: vec![4; 16], ..landed.clone() }, None),
+            (held(false), foreign_key, None),
+            (held(false), wrong_master, None),
+            (held(false), landed.clone(), Some(2)),
+            (held(false), Account { kdf_salt: vec![3; 16], ..at_epoch(2, &pw_key, &fresh) }, None),
+        ];
+        for (held, stored, pinned) in refusals {
+            let Err(e) = resendable(&held, Some(stored), &old, pinned) else { panic!("refused") };
+            assert!(answered(&e), "{e:?}");
+        }
+
+        let stale = Account { kdf_salt: vec![3; 16], ..at_epoch(1, &generate_key(), &old) };
+        assert!(resendable(&held(false), Some(stale), &old, None).is_err(), "served under the old key at epoch 1, never sent past epoch 0");
+    }
+
+    /// Backlog 0.1027: a held compromise rotation that landed, its answer and every confirm read
+    /// lost, is served past the epoch it was sent at under the salt it drew, its wrap opening under
+    /// its new password's key to a key that opens the account and its new keypair: taken as landed,
+    /// nothing sent, and the recovery key it held shown once the account serves it, in effect and
+    /// opening to that key, or as the replacement pending, which only that rotation queued. A
+    /// recovery wrap opening to another key, or none, shows no key. Another salt, a wrap under a
+    /// key this device did not draw, an epoch below the pin and an account still at epoch 0 are
+    /// refused as before.
+    #[test]
+    fn a_held_compromise_rotation_that_landed_unseen_is_taken_as_landed_with_its_recovery_key() {
+        let (old, fresh, pw_key, rk) = (generate_key(), generate_key(), generate_key(), recovery_key::generate());
+        let id = Uuid::from_u128(1);
+        let held = HeldPassword { account: id, compromise: true, current_proof: vec![1], new_proof: vec![2], kdf_salt: vec![3; 16], pw_key, recovery: Some(rk) };
+        let rk_key = recovery_key::derive(&rk, id).rk_key;
+        let shown = Some(recovery_key::encode(&rk));
+        let pending_at = Some(shared::time::DateTime::now_utc());
+        for epoch in [1, 3] {
+            let landed = Account { kdf_salt: vec![3; 16], ..at_epoch(epoch, &pw_key, &fresh) };
+            let served = [
+                (landed.clone(), None),
+                (Account { has_recovery_key: true, recovery_wrap: wrap_recovery(&rk_key, id, &fresh), ..landed.clone() }, shown.clone()),
+                (Account { recovery_pending_at: pending_at, ..landed.clone() }, shown.clone()),
+                (Account { has_recovery_key: true, recovery_wrap: wrap_recovery(&rk_key, id, &generate_key()), ..landed.clone() }, None),
+                (Account { has_recovery_key: true, recovery_wrap: wrap_recovery(&generate_key(), id, &fresh), ..landed.clone() }, None),
+                (Account { has_recovery_key: true, recovery_pending_at: pending_at, ..landed.clone() }, None),
+            ];
+            for (stored, recovery_key) in served {
+                let Ok(Resend::Landed(rotated)) = resendable(&held, Some(stored), &old, Some(epoch - 1)) else { panic!("not taken as landed at {epoch}") };
+                assert_eq!((rotated.master, rotated.account.amk_epoch, rotated.recovery_key), (fresh, epoch, recovery_key), "{epoch}");
+            }
+            let Ok(Resend::Landed(rotated)) = resendable(&HeldPassword { recovery: None, ..held.clone() }, Some(landed.clone()), &old, None) else { panic!("no recovery key held") };
+            assert_eq!(rotated.recovery_key, None);
+
+            let refusals = [
+                (Account { kdf_salt: vec![4; 16], ..landed.clone() }, None),
+                (Account { kdf_salt: vec![3; 16], ..at_epoch(epoch, &generate_key(), &fresh) }, None),
+                (Account { public_key: Some(public_key_of(&generate_key())), ..landed.clone() }, None),
+                (Account { id: Uuid::from_u128(2), ..landed.clone() }, None),
+                (landed.clone(), Some(epoch + 1)),
+            ];
+            for (stored, pinned) in refusals {
+                let Err(e) = resendable(&held, Some(stored), &old, pinned) else { panic!("refused at {epoch}") };
+                assert!(answered(&e), "{e:?}");
+            }
+        }
+        let unmoved = Account { kdf_salt: vec![3; 16], amk_wrap: None, ..at_epoch(0, &pw_key, &old) };
+        assert!(matches!(resendable(&held, Some(unmoved), &old, None), Ok(Resend::Again(_))), "still at epoch 0: sent again, never taken as landed");
+    }
+
+    /// Backlog 0.834: while this device shows "Securing...", a whole compromise rotation held in
+    /// memory at epoch 0 or its finish owed, a routine change is refused as on a marked wrap, the
+    /// sheet saying "Securing...", so it never takes the held rotation's place. Another account, or
+    /// none securing, changes its password as before.
+    #[test]
+    fn a_routine_change_is_refused_while_the_account_is_securing() {
+        let account = Uuid::from_u128(1);
+        let mut state = LocalStorageState::default();
+        assert!(routine_change_open(&state, account).is_ok());
+        crate::held_writes::mark_held(&mut state, &HeldPassword { account, compromise: true, current_proof: vec![1], new_proof: vec![2], kdf_salt: vec![3], pw_key: [4; 32], recovery: None }, None);
+        let refused = routine_change_open(&state, account).expect_err("refused while securing");
+        assert!(crate::auth::account_key::is_securing(&refused) && answered(&refused), "{refused:?}");
+        assert_eq!(crate::common::error_key(&refused), "security-securing");
+        assert!(routine_change_open(&state, Uuid::from_u128(2)).is_ok(), "another account");
     }
 
     /// A private key whose public half is not the served one is not carried over (M2).
@@ -907,7 +1198,7 @@ mod tests {
         let mut rotation = build(&served, &amk, &generate_key(), &RotationSet::default(), false).unwrap();
         assert!(rotation.private_key.is_none(), "the broken keypair is not carried over");
         let fresh = generate_key();
-        new_keypair(&mut rotation, &fresh).unwrap();
+        new_keypair(&mut rotation, Uuid::from_u128(1), &fresh).unwrap();
         let sk = unwrap_key(&fresh, WrapUse::PrivateKey, rotation.private_key.as_ref().unwrap(), false).unwrap();
         assert_eq!(public_key_of(&sk), rotation.new_keypair.unwrap().public_key);
     }

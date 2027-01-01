@@ -1,2 +1,4 @@
-"NSCameraUsageDescription" = "Hogy beolvassuk a nyugtát és előre kitöltsük a kiadást. A fotót a telefonod elemzi, sosem küldjük el, és nem tároljuk.";
+"NSCameraUsageDescription" = "Hogy beolvassuk a nyugtát vagy egy barátod QR-kódját. A fotót a telefonod elemzi, sosem küldjük el, és nem tároljuk.";
 "NSPhotoLibraryUsageDescription" = "Hogy beolvassunk egy már lefényképezett nyugtát. A képet a telefonod elemzi, sosem küldjük el, és nem tároljuk.";
+"Dépense perso" = "Saját kiadás";
+"Scanner un ticket" = "Nyugta beolvasása";

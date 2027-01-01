@@ -717,10 +717,14 @@ impl crate::common::write_fresh::Rows for OneRow {
 }
 
 fn looked_on(entry: &Entry, row: &Payload) -> Looked {
+    looked_under(entry, seal(row))
+}
+
+fn looked_under(entry: &Entry, pair: EncryptedPair) -> Looked {
     use std::future::Future;
     use std::task::{Context, Poll, Waker};
     let fresh = crate::common::queue_send::fresh_entry(ENTRY, entry.gen, &own(entry)).unwrap();
-    let served = crate::common::write_fresh::Served { payload: seal(row), rev: Some(4), eid: Some(SERVED) };
+    let served = crate::common::write_fresh::Served { payload: pair, rev: Some(4), eid: Some(SERVED) };
     let mut rows = OneRow(crate::common::write_fresh::Read::Row(served));
     let sealer = sealer();
     let mut future = std::pin::pin!(crate::common::write_fresh::look(&mut rows, &sealer, &fresh, expense_check));
@@ -798,7 +802,9 @@ fn delete_anyway_on_an_old_format_row_edited_since_parks_again_and_asks_again() 
     let asked = removal(view_of(&shown, Material::Looked(looked_on(&shown, &legacy)), "", expense_check, &sealer()));
     assert_eq!(choose_on_open(&mut store, Build::V341, &shown, &asked.op, Uuid::from_u128(1)), Written::Done);
     let chosen = live(&mut store);
-    assert_eq!(looked_on(&chosen, &legacy), Looked::WouldSend, "still as shown: deleted");
+    let OpKind::Remove(RemoveOp { base: Some(shown_pair), .. }) = own(&chosen) else { panic!() };
+    assert_eq!(looked_under(&chosen, shown_pair), Looked::WouldSend, "still as shown: deleted");
+    assert!(matches!(looked_on(&chosen, &legacy), Looked::Now(Outcome::Parked(Park::NoBase { mine: None, .. }))), "the same payload under another pair at that rev: confirmed again");
     let edited = with(&taxi(), json!({"name": "Taxi aéroport"}));
     let again = looked_on(&chosen, &edited);
     assert!(matches!(&again, Looked::Now(Outcome::Parked(Park::ChangedSinceRemoved(seen))) if seen.payload == edited), "parked again, not refused: {again:?}");

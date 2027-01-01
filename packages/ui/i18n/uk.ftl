@@ -26,6 +26,25 @@ nav-main = Головна навігація
 nav-projects = Проєкти
 nav-charts = Статистика
 nav-settings = Налаштування
+nav-personal = Особисте
+nav-friends-requests = { $count ->
+    [one] { $count } запит
+    [few] { $count } запити
+    [many] { $count } запитів
+   *[other] { $count } запиту
+}
+nav-friends-codes = { $count ->
+    [one] { $count } код для перевірки
+    [few] { $count } коди для перевірки
+    [many] { $count } кодів для перевірки
+   *[other] { $count } коду для перевірки
+}
+settings-waiting = потрібно завершити
+dock-notice-title = Нижня панель змінюється
+dock-notice-personal = Вкладка Особисте
+dock-notice-friends = Вкладка Друзі
+dock-notice-charts = Угорі сторінки Проєкти та кожного проєкту
+dock-notice-settings = Угорі праворуч на сторінці Проєкти
 
 ### Connectivity
 
@@ -145,6 +164,7 @@ error-invalid-kdf-salt = Налаштування шифрування неді�
 error-mixed-project-batch = Ці учасники не всі в одному проєкті.
 error-invalid-payload = Ця версія застосунку надіслала дані, які сервер не приймає. Онови її і спробуй ще раз.
 error-invalid-public-key = Твій ключ шифрування недійсний. Онови застосунок і спробуй ще раз.
+error-display-name-stale = Твоє ім’я змінено на іншому пристрої. Спробуй ще раз.
 error-payment-methods-stale = Твої платіжні дані змінено на іншому пристрої. Перезавантаж і спробуй ще раз.
 
 ### Auth
@@ -331,14 +351,10 @@ projects-add = Додати проєкт
 projects-create = Створити проєкт
 projects-personal-expense = Особиста витрата
 personal-expense-banner = Додано до Моїх витрат
-personal-create-action = Створити
 personal-create-signup = Створити обліковий запис
-personal-sheet-title = Твій особистий проєкт
-personal-sheet-intro = Щоб записувати, що ти витрачаєш сам. Він показується з твоїми групами в Статистиці.
-personal-sheet-point-alone = Один учасник: ти, з іменем твого облікового запису. Без посилання для поширення.
-personal-sheet-point-encrypted = Зашифровано на твоїх пристроях, як і інші проєкти.
-personal-sheet-point-stats = Твої частки в групах додаються до цих витрат у Статистиці.
 personal-default-name = Мої витрати
+personal-start-line = Зашифровані на твоїх пристроях.
+personal-start-action = Створити Мої витрати
 my-spending-prev-month = Попередній місяць
 my-spending-next-month = Наступний місяць
 my-spending-spent = Ти витратив
@@ -361,17 +377,31 @@ counted-groups-converted = { $from }, переведено в { $to }
 counted-groups-encrypted = Цей вибір зашифровано твоїм обліковим записом, і він супроводжує тебе на твоїх пристроях.
 counted-groups-empty = На цьому пристрої ще немає груп.
 counted-save-failed = Не вдалося зберегти цей вибір. Спробуй ще раз.
-tab-budget = Бюджет
-budget-title = Бюджети
-budget-manage = Керувати
 budget-left = Залишилось { $amount }
 budget-over = Перевищено на { $amount }
 budget-empty = Немає бюджету
-budget-empty-hint = Встанови ліміт для кожної категорії. Твої частки в групах теж враховуються.
 budget-define = Встановити бюджет
-budget-sheet-title = Місячні бюджети
-budget-sheet-intro = На твою частку: особисті та групи. Залиш порожнім, щоб не стежити за категорією.
+budget-sheet-title = Бюджет
 budget-average = Сер. за останні 3 місяці: { $amount }
+budget-month = Бюджет на місяць
+budget-per-day = близько { $amount } на день
+budget-month-start = Місяць починається з
+off-budget = Поза бюджетом
+off-budget-undo = Повернути в бюджет
+budget-rollover = Переносити залишок на наступний місяць
+carry-spent = { $amount } враховано
+month-day = { $day } { $month }
+budget-upcoming = Попереду
+budget-by-category = За категоріями
+budget-ceilings =
+    { $count ->
+        [0] Без лімітів
+        [one] { $count } ліміт
+        [few] { $count } ліміти
+        [many] { $count } лімітів
+       *[other] { $count } ліміту
+    }
+my-spending-groups-read = Враховано груп: { $read } з { $total }
 budget-for = Бюджет { $category }
 budget-alert = Попередити мене на 80 %
 budget-alert-hint = Обчислюється на цьому пристрої
@@ -379,6 +409,8 @@ budget-invalid = Неправильна сума для { $category }.
 budget-offline = Бюджети зберігаються лише онлайн. Підключись та спробуй ще раз.
 budget-alert-near = { $category }: { $percent } % бюджету місяця
 budget-alert-over = { $category }: бюджет місяця перевищено
+budget-total-near = { $percent } % бюджету місяця
+budget-total-over = Бюджет місяця перевищено
 my-spending-search-summary =
     { $count ->
         [one] { $count } результат
@@ -635,6 +667,7 @@ expense-sent-by = надіслав(ла)
 
 expense-name-required = Потрібна назва.
 expense-amount-not-positive = Сума має бути більшою за 0.
+expense-amount-unclear = Незрозуміла сума. Перевір ту, що червона.
 expense-no-payer = Вибери принаймні одного платника.
 expense-no-debtor = Вибери принаймні одну особу, яка винна.
 expense-invalid-date = Ця дата недійсна.
@@ -724,6 +757,7 @@ history-description-changed = Опис: «{ $from }» → «{ $to }»
 
 field-amount = Сума
 expense-name-placeholder = Ресторан, продукти…
+name-suggestions = Пропозиції
 expense-actions = Дії з витратою
 expense-your-share = Твоя частка
 expense-your-share-value = Твоя частка: { $amount } { $currency }
@@ -759,6 +793,8 @@ export = Експортувати
 export-json = Експортувати JSON
 export-csv = Експортувати CSV
 share-link = Поділитися
+copy-link = Скопіювати посилання
+in-app-browser = Продовж у своєму браузері: цей застосунок може втратити проєкт.
 copy-link-failed = Не вдалося скопіювати посилання
 open-in-app = Відкрити в застосунку
 not-found-title = Сторінку не знайдено
@@ -1014,7 +1050,7 @@ notifications-empty = Нічого нового
 notifications-reminder = Ти маєш сплатити { $amount } у { $project }
 
 friends-title = Друзі
-friends-anonymous-body = Друзі прив’язані до твого облікового запису. Увійди, щоб додавати людей і запрошувати їх у свої проєкти без поширення посилання.
+friends-signedout-title = Запроси друзів без посилання
 friends-add-title = Додати друга
 friends-add-from-project = Додати в друзі
 friends-status-friend = Друзі
@@ -1191,6 +1227,39 @@ occurrence-auto-next = Додано автоматично з регулярно
 occurrence-auto-stopped = Додано автоматично з регулярної витрати, яку відтоді припинено.
 occurrence-manage = Керувати
 estimate-badge = Підтвердити
+planned-badge = Заплановано
+catch-up-add = Додати: { $day }
+evening-reminder-offer = Нагадати о { $time }?
+evening-reminder-no = Ні, дякую
+evening-reminder-yes = Так
+evening-reminder-title = Вечірнє нагадування
+evening-reminder-time = Час нагадування
+evening-reminder-text = Були сьогодні витрати?
+category-parts-title = Кілька категорій
+category-parts-single = Лише одна
+category-parts-add = Категорія
+category-parts-too-much = Категорії разом досягають усієї суми або перевищують її.
+category-parts-row =
+    { $category } · { $count } { $count ->
+        [few] категорії
+       *[other] категорій
+    }
+wallets-title = Картки й рахунки
+wallets-unspecified = Не вказано
+wallets-groups = Групи
+wallets-error-too-many = Щонайбільше вісім: спершу заархівуй щось.
+wallet-sheet-title = Картка або рахунок
+wallet-deferred = Відкладене списання
+wallet-debit-day = Списання числа
+wallet-debit-on = Списання { $day } { $month }
+wallet-paid-with = Оплачено з
+wallet-archive = Архівувати
+wallets-offline = Керувати картками й рахунками можна лише онлайн. Підключись та спробуй ще раз.
+wallets-error-name = Дай назву.
+wallets-error-missing = Це тим часом змінилося. Закрий і спробуй ще раз.
+history-wallet-added = Додано картку або рахунок: { $name }
+history-wallet-edited = Змінено картку або рахунок: { $name }
+history-wallet-archived = Заархівовано картку або рахунок: { $name }
 expense-pending = Очікує
 estimate-title = Суму треба підтвердити.
 estimate-body = Додано з попередньою сумою. Введи справжню, коли дізнаєшся.
@@ -1305,6 +1374,7 @@ reset-submit-request = Скинути мій обліковий запис
 reset-requested = Готово. Новий пароль працюватиме з { $when }. Доти поточний пароль працює й може це скасувати.
 reset-pending-already = Скидання вже очікує до { $when }. Новий запит почне 72 години заново.
 recovered-done = Обліковий запис повернуто. На інших пристроях виконано вихід.
+session-ended = Сеанс завершено. Увійди знову: твої проєкти досі тут.
 login-reset-undoable = Цей пароль замінили скиданням за останні 30 днів. Якщо ти цього не просив, скасуй: обліковий запис повернеться як був.
 login-undo-reset = Скасувати скидання
 reset-undone = Скидання скасовано. Обліковий запис такий, як був.
@@ -1378,6 +1448,11 @@ store-retry = Спробувати ще раз
 store-reset = Скинути цей телефон
 store-reset-warning = Проєкти, не збережені в обліковому записі, буде втрачено назавжди.
 store-reset-confirm = Скинути й утратити їх
+store-memory-title = Цей телефон не може захистити твої дані
+store-memory-body = Counted нічого на ньому не зберігає. Входи щоразу, коли відкриваєш застосунок, і твої проєкти будуть на місці.
+set-aside-title = Знайдено відсутні проєкти: { $count }
+set-aside-delete-title = Видалити ці проєкти?
+set-aside-delete-message = Цей пристрій втратить їх назавжди.
 project-rotated-open-link = Відкрити посилання
 rotation-remove-title = Видалити { $name } із проєкту?
 rotation-rotate-title = Змінити ключ проєкту?
@@ -1446,17 +1521,12 @@ manifest-key-change = Ключ змінюється
 manifest-member-check = Очікуємо учасника
 history-key-changed = Ключ проєкту змінено
 history-member-removed = { $name } більше не входить до проєкту
+history-claim-converted = Зв’язок з обліковим записом оновлено: { $name }
 project-rotated-row-hint = Ключ змінено. Попроси нове посилання.
 
 ## Settings and Friends redesign (docs/plans/friends-settings-redesign.md)
 settings-group-sharing = Спільний доступ
 settings-group-help = Довідка та інформація
-settings-friends-changed = { $count ->
-    [one] { $count } код змінився
-    [few] { $count } коди змінилися
-    [many] { $count } кодів змінилося
-   *[other] { $count } коду змінилося
-}
 settings-recovery-key-created = Створено
 settings-recovery-key-missing = Треба створити
 settings-recovery-key-replacing = Заміна очікує
@@ -1468,7 +1538,6 @@ account-delete-hint = Негайно й остаточно.
 settings-open-source = Відкритий код, AGPL-3.0
 settings-upsell-short = Без облікового запису твої проєкти залишаються на цьому пристрої. З ним вони всюди з тобою, зашифровані.
 settings-locked-group = З обліковим записом
-settings-locked-friends-short = Запрошуй без посилання
 settings-locked-payment-short = Бачать ті, хто тобі винен
 payment-methods-title = Способи оплати
 payment-methods-row-hint = Спільні з друзями
@@ -1485,7 +1554,7 @@ payment-method-masked = { $kind }, що закінчується на { $last }
 friends-to-check = Перевірити
 friends-code-changed-row = Його код змінився
 friends-own-code = Твій код безпеки
-friends-own-code-hint = Твої друзі бачать цей код поруч із твоєю адресою. Якщо він збігається з їхнім, вони запрошують саме тебе й нікого іншого.
+friends-own-code-hint = Друзі бачать цей код, коли відкривають твою сторінку. Якщо в них він такий самий, вони справді запрошують тебе.
 friends-received = Отримані
 friends-received-on = Отримано { $date }
 friends-pending = Очікує
@@ -1494,6 +1563,19 @@ friends-accept-label = Прийняти запит від { $email }
 friends-decline-label = Відхилити запит від { $email }
 friends-send = Надіслати
 friends-sent-hint = Ще немає облікового запису? Повідом: повідомлення запрошує зареєструватися з цією адресою.
+friends-add-shares = Ця людина побачить твоє ім’я та адресу: { $name }, { $email }
+friends-shared-projects = Спільні проєкти
+friends-shared-count = { $count ->
+    [one] { $count } спільний проєкт
+    [few] { $count } спільні проєкти
+    [many] { $count } спільних проєктів
+   *[other] { $count } спільного проєкту
+}
+friends-shared-all = Показати всі
+friends-name-pending = Ще немає імені
+settings-name-title = Твоє ім’я
+name-shared-hint = Друзі бачать це ім’я
+name-not-shown = Це ім’я неможливо показати. Зміни його.
 friends-mail-checkbox = Також надіслати запрошення електронною поштою
 friends-mail-helper = Електронний лист не має наскрізного шифрування і буде оброблений нашим провайдером. Твоя адреса з’явиться в надісланому листі.
 friends-mail-learn-more = Докладніше
@@ -1514,6 +1596,16 @@ friends-key-changed-hint-short = Перевірте цей код разом, п
 friends-kem-changed-title = Його ключ замінено
 friends-kem-changed-body = Постквантова частина його ключа змінилася, а код ні. Захист облікового запису змінює обидва, тож хтось міг підмінити цей ключ. Запрошення з ним залишаються заблокованими.
 friends-kem-changed-hint = Можеш видалити його, а потім надіслати новий запит: його ключ буде закріплено знову.
+friends-key-unsigned-body = Його ключі не відповідають його коду. Запрошення з ним залишаються заблокованими.
+friends-compare-again = Порівняй ще раз
+friends-verified = Перевірено
+friends-verified-hint = Кожна зміна ключа попросить тебе порівняти ще раз.
+friends-qr = QR-код
+friends-qr-scan = Скануй його QR
+friends-qr-match = Коди збігаються
+friends-qr-mark = Позначити перевіреним
+friends-qr-mismatch = Коди різні
+friends-qr-none = Код не знайдено
 friends-pending-sheet = Запит надіслано, очікує.
 friends-withdraw-row = Скасувати запит
 friends-empty-title = Друзів ще немає
@@ -1522,8 +1614,6 @@ friends-requests-empty-title = Запитів немає
 friends-requests-empty-body = Тут з’являються отримані й надіслані запити.
 friends-code-hidden = Твій код приховано.
 friends-code-hidden-body = Ключ, наданий для твого облікового запису, не відповідає цьому пристрою. Запрошення тут вимкнено.
-notifications-manage-friends = Керувати друзями
-notifications-friend-request-on = Запит у друзі · { $date }
 
 ### Link preview
 
@@ -1757,7 +1847,9 @@ onboarding-track = Стежити за своїми витратами
 personal-signedout-title = Твої витрати, лише для тебе
 personal-signedout-line = У безкоштовному зашифрованому обліковому записі.
 personal-signedout-login = У мене вже є обліковий запис
-projects-create-personal = Створити мій особистий проєкт
+me-sign-in-title = Увійди ще раз
+me-sign-in-line = Щоб відкрити свої витрати на цьому пристрої.
+me-restart = Почати заново
 add-project-currency-fixed = Фіксується під час створення.
 add-project-next = Далі
 add-project-people-title = Учасники
@@ -1872,3 +1964,79 @@ santa-nav-help = Довідка
 santa-open-app = Відкрити застосунок
 santa-copied-mark = Скопійовано
 santa-copy-short = Копіювати
+widget-pick = Обери проєкт
+widget-pick-action = Обрати
+widget-gone = Проєкт недоступний
+widget-new-month = Новий місяць
+widget-open = Відкрити
+widget-sheet-title = Віджет
+widget-hide-amounts = Сховати суми
+widget-amounts-hidden = Суми приховано
+widget-you = Ти
+widget-pays-next = платить
+widget-more =
+    { $count ->
+        [one] +{ $count } учасник
+        [few] +{ $count } учасники
+        [many] +{ $count } учасників
+       *[other] +{ $count } учасника
+    }
+widget-owes-you = { $name } має тобі віддати
+widget-you-owe = Маєш віддати: { $name }
+widget-list-empty = Немає проєктів
+widget-label-balance = Баланс проєкту
+widget-label-list = Мої проєкти
+app-fault-title = Counted більше не відповідає
+app-fault-reload = Перезавантажити
+boot-old-title = Цей браузер застарий для Counted
+boot-old-continue = Усе одно продовжити
+engine-old-title = Онови Android System WebView, щоб користуватися Counted
+error-certificate = Не вдається встановити безпечне з’єднання. Перевір дату й час на телефоні або спробуй іншу мережу.
+undo = Відмінити
+category-group-with = Згрупувати з…
+category-group-title = Згрупувати «{ $name }»
+category-group-confirm = Згрупувати
+category-group-joined = «{ $name }» рахується разом із «{ $parent }»
+category-group-count =
+    { $count ->
+        [one] { $count } категорія
+        [few] { $count } категорії
+        [many] { $count } категорій
+       *[other] { $count } категорії
+    }
+category-group-head = головна
+category-group-about = Про групування
+category-group-about-body = Категорії групуються лише в статистиці. Проєкти зберігають свої назви.
+category-group-separate = Відокремити
+category-group-separate-name = Відокремити «{ $name }»
+category-group-separate-all = Відокремити всі
+category-group-separated = «{ $name }» відокремлено
+category-group-separated-all =
+    { $count ->
+        [one] { $count } категорію відокремлено
+        [few] { $count } категорії відокремлено
+        [many] { $count } категорій відокремлено
+       *[other] { $count } категорії відокремлено
+    }
+category-group-counted = рахується разом із «{ $name }»
+category-group-counted-title = В «Усі проєкти» рахується разом із
+category-group-only-you = Це бачиш тільки ти
+charts-own-projects =
+    { $count ->
+        [one] { $count } проєкт
+        [few] { $count } проєкти
+        [many] { $count } проєктів
+       *[other] { $count } проєкти
+    }
+bulk-select = Вибрати
+bulk-selected = Вибрано: { $count }
+bulk-all = Усі
+bulk-none = Жодної
+bulk-category-title = Категорія · { $count }
+bulk-category-done =
+    { $count ->
+        [one] { $count } витрата · { $category }
+        [few] { $count } витрати · { $category }
+        [many] { $count } витрат · { $category }
+       *[other] { $count } витрати · { $category }
+    }

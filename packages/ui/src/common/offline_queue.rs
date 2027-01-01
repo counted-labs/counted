@@ -643,7 +643,7 @@ fn queued_rows(queue: &[Entry], project_id: Uuid, now: DateTime) -> Vec<(Option<
             };
             Some((
                 entry.id,
-                Expense {
+                Expense { chain: None,
                     id: pending_id(entry, &mut taken),
                     author_id,
                     project_id,
@@ -769,7 +769,9 @@ fn enqueue_as(build: Build, ops: &[QueuedOp]) -> bool {
 /// and the caller shows nothing as saved.
 pub fn enqueue_all(mut pending: Signal<Queue>, ops: Vec<QueuedOp>) -> bool {
     let made = enqueue_ops(&ops);
-    if !made {
+    if made {
+        super::note_local_write();
+    } else {
         if let Some(mut flash) = dioxus::prelude::try_consume_context::<Signal<Option<super::Flash>>>() {
             flash.set(Some(super::Flash::err(crate::tid!("queue-not-saved"))));
         }
@@ -925,6 +927,7 @@ mod tests {
     /// F2, M6 from the unsent list through the device store: a move's `remove` whose `arrive` is not
     /// committed is discarded as that `arrive`; once it is committed nothing is written and nothing
     /// failed, so no "could not be discarded" message.
+    #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn the_unsent_list_discards_a_move_as_m6_says_and_a_committed_copy_fails_nothing() {
         use crate::common::queue_store::arrived_key;

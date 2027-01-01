@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use crate::auth::recovery_key;
 use crate::common::{read_from_ls, write_to_ls, LocalStorageState};
-use crate::crypto::{decrypt_json, encrypt_json, key_from_fragment, open_recovery};
+use crate::crypto::{decrypt_json, encrypt_json, open_recovery};
 
 const SEAL_LABEL: &[u8] = b"counted-held-rpk-v1";
 const USE: &str = "rpk";
@@ -84,7 +84,7 @@ pub fn store(account: &Account, master: &[u8; 32], key: &[u8; 32], checked: bool
 
 /// The master key this device holds for `account`.
 pub fn held_master(state: &LocalStorageState, account: Uuid) -> Option<[u8; 32]> {
-    (state.account_key_owner == Some(account)).then(|| key_from_fragment(state.account_key.as_deref()?).ok()).flatten()
+    crate::auth::account_key::held_master(state).filter(|(owner, _)| *owner == account).map(|(_, key)| key)
 }
 
 /// The "To check" row (SPEC 15.8.4, backlog 0.99 (a)): a typed key counts only once it opens the

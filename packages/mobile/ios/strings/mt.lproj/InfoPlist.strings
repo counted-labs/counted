@@ -1,2 +1,4 @@
-"NSCameraUsageDescription" = "Biex taqra rċevuta u timla l-ispiża minn qabel. Ir-ritratt jiġi analizzat fuq it-telefon tiegħek, qatt ma jintbagħat u ma jinżammx.";
+"NSCameraUsageDescription" = "Biex taqra rċevuta jew il-kodiċi QR ta' ħabib. Ir-ritratt jiġi analizzat fuq it-telefon tiegħek, qatt ma jintbagħat u ma jinżammx.";
 "NSPhotoLibraryUsageDescription" = "Biex taqra rċevuta li diġà ħadt ritratt tagħha. L-istampa tiġi analizzata fuq it-telefon tiegħek, qatt ma tintbagħat u ma tinżammx.";
+"Dépense perso" = "Nefqa personali";
+"Scanner un ticket" = "Skennja rċevuta";

@@ -7,11 +7,12 @@
 use api::auth::auth_controller::{me, update_preferences};
 use dioxus::fullstack::Json;
 use dioxus::prelude::*;
-use shared::{Account, Preferences, ProjectPayload, UpdatePreferences, UserPayload};
-use std::collections::HashSet;
+use shared::{Account, Preferences, UpdatePreferences};
+use shared::time::Date;
+use std::collections::{BTreeMap, HashSet};
 use uuid::Uuid;
 
-use crate::common::{is_preferences_stale_error, key_of, request_once, update_ls, Flash, LocalStorageState};
+use crate::common::{is_preferences_stale_error, read_from_ls, request_once, update_ls_if_changed, Flash, LocalStorageState};
 use crate::crypto::{decrypt_json, encrypt_padded_json_within};
 use crate::tid;
 
@@ -90,13 +91,15 @@ async fn write(
 ) -> Result<Account, ServerFnError> {
     let mut prefs = change(stored(account, key));
     crate::badges::merge_into(&mut prefs, account.id);
+    prefs.personal_project = prefs.personal_project.or_else(|| held_personal(&read_from_ls(), account));
     let expected_iv = account.preferences.as_ref().map(|p| p.iv.clone());
     let action = request_once::action(&[b"update_preferences", &serde_json::to_vec(&(&prefs, &expected_iv)).unwrap_or_default()]);
     let (id, update) = match request_once::kept::<UpdatePreferences>(&action) {
         Some(kept) => kept,
         None => {
+            let (amk_epoch, amk_account) = crate::auth::account_key::amk_named_for(key)?;
             let pair = encrypt_padded_json_within(key, &prefs, shared::MAX_PREFERENCES_LENGTH).map_err(ServerFnError::new)?;
-            (uuid::Uuid::new_v4(), UpdatePreferences { preferences: pair, expected_iv, amk_epoch: crate::auth::account_key::held_amk_epoch() })
+            (uuid::Uuid::new_v4(), UpdatePreferences { preferences: pair, expected_iv, amk_epoch, amk_account })
         }
     };
     let pair = update.preferences.clone();
@@ -106,7 +109,8 @@ async fn write(
     Ok(Account { preferences: Some(pair), ..account.clone() })
 }
 
-/// A blob that does not decrypt is replaced, as before: nothing in it can be kept.
+/// A blob that does not decrypt is replaced: nothing in it can be kept but the personal project this
+/// device holds, which `write` puts back.
 fn stored(account: &Account, key: &[u8; 32]) -> Preferences {
     account
         .preferences
@@ -120,65 +124,159 @@ fn with_language(prefs: Preferences, code: String) -> Preferences {
     Preferences { language: Some(code), ..prefs }
 }
 
-pub fn personal_project_id(account: &Account, key: &[u8; 32]) -> Option<Uuid> {
-    stored(account, key).personal_project
+/// What the account says its personal project is. Preferences that do not open are never taken for
+/// an account without one, or a second would be created over the first (backlog 37.143).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PersonalNamed {
+    Project(Uuid),
+    Nothing,
+    Unreadable,
 }
 
-/// The one project builds before 3.2.6 made as "Mes dépenses" and that this device can still tell
-/// apart: its payload says personal and its only participant left is this device's identity in
-/// it. Zero or several such projects adopt nothing - a co-member can mark a shared project
-/// personal, but cannot make it a project of one.
-pub fn adoptable_personal_project(state: &LocalStorageState) -> Option<Uuid> {
-    let mut found = state.projects.iter().filter(|p| {
-        let (Some(key), Some(me)) = (key_of(p), p.user_id) else { return false };
-        let personal = p
-            .cached_project
-            .as_ref()
-            .and_then(|dto| decrypt_json::<ProjectPayload>(&key, &dto.payload).ok())
-            .is_some_and(|payload| payload.is_personal());
-        let present: Vec<i32> = p
-            .cached_users
-            .iter()
-            .flatten()
-            .filter(|u| crate::entity_ids::decrypt_row::<UserPayload>(&key, &u.payload).is_ok_and(|up| !up.removed))
-            .map(|u| u.id)
-            .collect();
-        personal && present == [me]
-    });
-    let first = found.next()?;
-    found.next().is_none().then_some(first.project_id)
-}
-
-/// Brings this device's copy in line with the account once `me()` answers: the account's choice
-/// when it has one, otherwise the one project adoption allows, which is then written to the
-/// account. Returns the account as it now stands.
-pub async fn sync_personal_project(account: Account, key: [u8; 32], ls_ctx: Signal<LocalStorageState>) -> Account {
-    let chosen = personal_project_id(&account, &key);
-    let adoptable = if chosen.is_none() { adoptable_personal_project(&ls_ctx.peek()) } else { None };
-    let (account, id) = match (chosen, adoptable) {
-        (Some(id), _) => (account, Some(id)),
-        (None, Some(id)) => match remember_personal_project(account.clone(), key, id).await {
-            Ok(written) => (written, Some(id)),
-            Err(_) => (account, Some(id)),
-        },
-        (None, None) => (account, None),
-    };
-    if ls_ctx.peek().personal_project != id {
-        update_ls(ls_ctx, |state| state.personal_project = id);
+pub fn personal_named(account: &Account, key: Option<&[u8; 32]>) -> PersonalNamed {
+    let Some(key) = key else { return PersonalNamed::Unreadable };
+    let Some(pair) = &account.preferences else { return PersonalNamed::Nothing };
+    match decrypt_json::<Preferences>(key, pair) {
+        Ok(prefs) => prefs.personal_project.map_or(PersonalNamed::Nothing, PersonalNamed::Project),
+        Err(_) => PersonalNamed::Unreadable,
     }
-    account
 }
 
+/// The personal project this device holds for `account`, unless a reset retired its memberships.
+pub(crate) fn held_personal(state: &LocalStorageState, account: &Account) -> Option<Uuid> {
+    state
+        .personal_project
+        .filter(|_| state.personal_project_owner == Some(account.id))
+        .filter(|_| !crate::auth::recovery_flow::memberships_reset(state, account))
+}
+
+/// Only the account names the personal project: a payload's `kind` and its participants' `removed`
+/// are any key holder's to write, so no project is adopted from what it holds (backlog 0.942). An
+/// answer that names none leaves the one this account named before.
+pub fn settle_personal(state: &mut LocalStorageState, account: &Account, key: Option<&[u8; 32]>) {
+    state.personal_project = match personal_named(account, key) {
+        PersonalNamed::Project(id) => Some(id),
+        PersonalNamed::Nothing | PersonalNamed::Unreadable => held_personal(state, account),
+    };
+    state.personal_project_owner = state.personal_project.map(|_| account.id);
+}
+
+pub fn sync_personal_project(account: &Account, key: Option<&[u8; 32]>, ls_ctx: Signal<LocalStorageState>) {
+    update_ls_if_changed(ls_ctx, |state| settle_personal(state, account, key));
+}
+
+/// Names the held personal project again when the account does not: the write that followed its
+/// creation failed, or an older blob was served.
+pub async fn name_held_personal(account: Account, key: [u8; 32]) -> Account {
+    if personal_named(&account, Some(&key)) != PersonalNamed::Nothing {
+        return account;
+    }
+    let Some(id) = held_personal(&read_from_ls(), &account) else { return account };
+    remember_personal_project(account.clone(), key, id).await.unwrap_or(account)
+}
+
+/// Names `id`, unless another device named one first: the account returned says which holds.
 pub async fn remember_personal_project(account: Account, key: [u8; 32], id: Uuid) -> Result<Account, ServerFnError> {
-    save(account, key, move |prefs| Preferences { personal_project: Some(id), ..prefs }).await
+    save(account, key, move |prefs| with_personal(prefs, id)).await
 }
 
-/// The groups switched off "Compter dans mes dépenses" (designs R4, R5).
-pub fn uncounted_projects(account: &Account, key: &[u8; 32]) -> HashSet<Uuid> {
-    stored(account, key).uncounted_projects.into_iter().collect()
+fn with_personal(prefs: Preferences, id: Uuid) -> Preferences {
+    Preferences { personal_project: prefs.personal_project.or(Some(id)), ..prefs }
 }
 
-fn with_counted(mut prefs: Preferences, project_id: Uuid, counted: bool) -> Preferences {
+/// The account stops naming `gone`, a project it no longer holds, so another can be created. This
+/// device forgets it first, or `write` would put it back; a refused write leaves the account naming
+/// it, and the next start brings it back here.
+pub async fn unname_personal(account: Account, key: [u8; 32], gone: Uuid, ls_ctx: Signal<LocalStorageState>) -> Result<Account, ServerFnError> {
+    update_ls_if_changed(ls_ctx, |state| forget_personal(state, gone));
+    let written = save(account, key, move |prefs| without_personal(prefs, gone)).await?;
+    sync_personal_project(&written, Some(&key), ls_ctx);
+    Ok(written)
+}
+
+fn forget_personal(state: &mut LocalStorageState, gone: Uuid) {
+    if state.personal_project == Some(gone) {
+        state.personal_project = None;
+        state.personal_project_owner = None;
+    }
+}
+
+fn without_personal(prefs: Preferences, gone: Uuid) -> Preferences {
+    Preferences { personal_project: prefs.personal_project.filter(|id| *id != gone), ..prefs }
+}
+
+/// The groups switched off "Compter dans mes dépenses" (designs R4, R5), now and month by month.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Uncounted {
+    now: HashSet<Uuid>,
+    flips: BTreeMap<Uuid, Vec<String>>,
+}
+
+impl Uncounted {
+    pub fn contains(&self, id: &Uuid) -> bool {
+        self.now.contains(id)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.now.is_empty()
+    }
+
+    /// Whether `id`'s shares of `month` count, as the switch stood that month.
+    pub fn counts_in(&self, id: Uuid, month: Date) -> bool {
+        let month = month_key(month);
+        settled(self.flips.get(&id).cloned().unwrap_or_default(), self.now.contains(&id)).iter().filter(|f| **f <= month).count() % 2 == 0
+    }
+}
+
+#[cfg(test)]
+impl Uncounted {
+    pub fn off_since(id: Uuid, month: Date) -> Self {
+        Uncounted { now: HashSet::from([id]), flips: BTreeMap::from([(id, vec![month_key(month)])]) }
+    }
+}
+
+impl<const N: usize> From<[Uuid; N]> for Uncounted {
+    fn from(ids: [Uuid; N]) -> Self {
+        Uncounted { now: ids.into_iter().collect(), flips: BTreeMap::new() }
+    }
+}
+
+pub fn uncounted_projects(account: &Account, key: &[u8; 32]) -> Uncounted {
+    let prefs = stored(account, key);
+    Uncounted { now: prefs.uncounted_projects.into_iter().collect(), flips: prefs.uncounted_since }
+}
+
+/// Before any month: a group switched off before its months were kept stays off in all of them.
+const EVER: &str = "0000-01";
+
+fn month_key(month: Date) -> String {
+    format!("{:04}-{:02}", month.year(), month.month())
+}
+
+/// Flips that end where the list stands now: an older build's flip, which wrote the list alone,
+/// undoes the last kept one, or dates the switch from before any month.
+fn settled(mut flips: Vec<String>, off_now: bool) -> Vec<String> {
+    if (flips.len() % 2 == 1) != off_now && flips.pop().is_none() {
+        flips.push(EVER.to_string());
+    }
+    flips
+}
+
+fn with_counted(mut prefs: Preferences, project_id: Uuid, counted: bool, month: Date) -> Preferences {
+    let off_now = prefs.uncounted_projects.contains(&project_id);
+    let mut flips = settled(prefs.uncounted_since.remove(&project_id).unwrap_or_default(), off_now);
+    if off_now == counted {
+        let month = month_key(month);
+        match flips.last() {
+            Some(last) if *last >= month => {
+                flips.pop();
+            }
+            _ => flips.push(month),
+        }
+    }
+    if !flips.is_empty() {
+        prefs.uncounted_since.insert(project_id, flips);
+    }
     prefs.uncounted_projects.retain(|id| *id != project_id);
     if !counted {
         prefs.uncounted_projects.push(project_id);
@@ -196,14 +294,15 @@ pub fn push_counted(
     mut flash: Signal<Option<Flash>>,
 ) {
     let Some(account) = auth.peek().clone() else { return };
-    let Ok(pair) = encrypt_padded_json_within(&key, &with_counted(stored(&account, &key), project_id, counted), shared::MAX_PREFERENCES_LENGTH) else {
+    let month = crate::common::local_today();
+    let Ok(pair) = encrypt_padded_json_within(&key, &with_counted(stored(&account, &key), project_id, counted, month), shared::MAX_PREFERENCES_LENGTH) else {
         return;
     };
     if let Some(a) = auth.write().as_mut() {
         a.preferences = Some(pair);
     }
     spawn(async move {
-        match save(account.clone(), key, move |prefs| with_counted(prefs, project_id, counted)).await {
+        match save(account.clone(), key, move |prefs| with_counted(prefs, project_id, counted, month)).await {
             Ok(written) => auth.set(Some(written)),
             Err(_) => {
                 auth.set(Some(account));
@@ -287,16 +386,80 @@ mod tests {
         let saved: Preferences = serde_json::from_str(r#"{"language":"de","theme":"dark"}"#).unwrap();
         let pair = encrypt_json(&KEY, &saved).unwrap();
 
-        let off = with_counted(stored(&account(Some(pair)), &KEY), a, false);
+        let off = with_counted(stored(&account(Some(pair)), &KEY), a, false, december());
         assert_eq!(off.uncounted_projects, vec![a]);
         assert_eq!(off.language.as_deref(), Some("de"));
         assert!(off.extra.contains_key("theme"));
 
-        let pair = encrypt_json(&KEY, &with_counted(stored(&account(Some(encrypt_json(&KEY, &off).unwrap())), &KEY), b, false)).unwrap();
-        assert_eq!(uncounted_projects(&account(Some(pair.clone())), &KEY), HashSet::from([a, b]));
+        let pair = encrypt_json(&KEY, &with_counted(stored(&account(Some(encrypt_json(&KEY, &off).unwrap())), &KEY), b, false, december())).unwrap();
+        let both = uncounted_projects(&account(Some(pair.clone())), &KEY);
+        assert!(both.contains(&a) && both.contains(&b));
 
-        let on = with_counted(stored(&account(Some(pair)), &KEY), a, true);
+        let on = with_counted(stored(&account(Some(pair)), &KEY), a, true, december());
         assert_eq!(on.uncounted_projects, vec![b]);
+    }
+
+    fn december() -> Date {
+        Date::parse_ymd("2026-12-10").unwrap()
+    }
+
+    fn month(ymd: &str) -> Date {
+        Date::parse_ymd(ymd).unwrap()
+    }
+
+    fn reading(prefs: &Preferences) -> Uncounted {
+        Uncounted { now: prefs.uncounted_projects.iter().copied().collect(), flips: prefs.uncounted_since.clone() }
+    }
+
+    #[test]
+    fn a_switch_leaves_the_months_before_it_as_they_were() {
+        let a = Uuid::new_v4();
+        let off = with_counted(Preferences::default(), a, false, december());
+        let off = reading(&off);
+        assert!(off.counts_in(a, month("2026-11-30")), "November still counts");
+        assert!(!off.counts_in(a, month("2026-12-01")));
+        assert!(!off.counts_in(a, month("2027-03-01")));
+
+        let on = with_counted(with_counted(Preferences::default(), a, false, december()), a, true, month("2027-02-14"));
+        assert_eq!(on.uncounted_since.get(&a), Some(&vec!["2026-12".to_string(), "2027-02".to_string()]));
+        let on = reading(&on);
+        assert!(on.counts_in(a, month("2026-11-01")));
+        assert!(!on.counts_in(a, month("2027-01-31")), "January stays off once the group is back on");
+        assert!(on.counts_in(a, month("2027-02-01")));
+    }
+
+    #[test]
+    fn a_switch_undone_in_its_month_leaves_nothing() {
+        let a = Uuid::new_v4();
+        let undone = with_counted(with_counted(Preferences::default(), a, false, december()), a, true, december());
+        assert!(undone.uncounted_since.is_empty() && undone.uncounted_projects.is_empty());
+        assert!(!serde_json::to_string(&undone).unwrap().contains("uncountedSince"));
+    }
+
+    /// Switched off before months were kept, or by an older build that flips the list alone.
+    #[test]
+    fn the_list_wins_from_the_last_kept_flip() {
+        let a = Uuid::new_v4();
+        let legacy = Preferences { uncounted_projects: vec![a], ..Default::default() };
+        assert!(!reading(&legacy).counts_in(a, month("2020-01-01")), "off in every month, as before");
+        let back = with_counted(legacy, a, true, december());
+        let back = reading(&back);
+        assert!(!back.counts_in(a, month("2026-11-01")));
+        assert!(back.counts_in(a, month("2026-12-01")));
+
+        let mut older_on = with_counted(Preferences::default(), a, false, december());
+        older_on.uncounted_projects.clear();
+        assert!(reading(&older_on).counts_in(a, month("2027-01-01")), "an older build switched it back on");
+        let off_again = with_counted(older_on, a, false, month("2027-03-02"));
+        assert_eq!(off_again.uncounted_since.get(&a), Some(&vec!["2027-03".to_string()]));
+    }
+
+    /// The same switch, pressed twice, writes once.
+    #[test]
+    fn a_switch_to_where_it_stands_changes_nothing() {
+        let a = Uuid::new_v4();
+        let off = with_counted(Preferences::default(), a, false, december());
+        assert_eq!(with_counted(off.clone(), a, false, month("2027-02-01")), off);
     }
 
     /// Every group counts until switched off, so an account that never touched it writes nothing new.
@@ -318,10 +481,14 @@ mod tests {
 
     mod adoption {
         use super::*;
+        #[cfg(not(target_arch = "wasm32"))]
         use crate::common::test_fixtures::{make_project, make_user, test_key};
+        #[cfg(not(target_arch = "wasm32"))]
         use crate::common::LocalStorageProject;
-        use shared::User;
+        #[cfg(not(target_arch = "wasm32"))]
+        use shared::{ProjectPayload, User, UserPayload};
 
+        #[cfg(not(target_arch = "wasm32"))]
         fn cached(kind: Option<&str>, users: Vec<User>, me: i32) -> LocalStorageProject {
             let k = test_key();
             let mut project = make_project(&k, Uuid::new_v4(), "Mes dépenses", "EUR");
@@ -340,6 +507,7 @@ mod tests {
             }
         }
 
+        #[cfg(not(target_arch = "wasm32"))]
         fn removed(id: i32) -> User {
             User {
                 id,
@@ -348,36 +516,120 @@ mod tests {
             }
         }
 
-        fn adopt(projects: Vec<LocalStorageProject>) -> Option<Uuid> {
-            adoptable_personal_project(&LocalStorageState { projects, ..Default::default() })
+        #[cfg(not(target_arch = "wasm32"))]
+        fn synced(account: &Account, projects: Vec<LocalStorageProject>) -> Option<Uuid> {
+            use dioxus::dioxus_core::{ScopeId, VirtualDom};
+            let mut dom = VirtualDom::new(|| rsx! {});
+            dom.rebuild_in_place();
+            crate::common::test_fixtures::with_data_dir("personal_sync", |_| {
+                dom.in_scope(ScopeId::APP, || {
+                    let ls = Signal::new(LocalStorageState { projects, ..Default::default() });
+                    sync_personal_project(account, Some(&KEY), ls);
+                    let id = ls.peek().personal_project;
+                    id
+                })
+            })
         }
 
+        /// Backlog 0.942: a co-member writes `kind: personal` and marks every other participant
+        /// removed, themselves included, which any key holder can.
+        #[cfg(not(target_arch = "wasm32"))]
         #[test]
-        fn the_one_personal_project_of_one_is_adopted() {
+        fn a_group_left_with_me_alone_by_a_co_member_is_not_adopted() {
             let k = test_key();
-            let mine = cached(Some("personal"), vec![make_user(&k, 1, "Me"), removed(2)], 1);
-            let trip = cached(None, vec![make_user(&k, 1, "Me")], 1);
+            let group = cached(Some("personal"), vec![make_user(&k, 1, "Me"), removed(2)], 1);
 
-            assert_eq!(adopt(vec![trip, mine.clone()]), Some(mine.project_id));
+            assert_eq!(synced(&account(None), vec![group]), None);
         }
 
-        /// Audit 2026-10-19 M3: a co-member can write `kind: personal` into a shared project, but
-        /// cannot make it a project of one.
+        #[cfg(not(target_arch = "wasm32"))]
         #[test]
-        fn a_shared_project_marked_personal_is_not_adopted() {
+        fn the_device_keeps_the_project_the_account_names() {
             let k = test_key();
-            assert_eq!(adopt(vec![cached(Some("personal"), vec![make_user(&k, 1, "Me"), make_user(&k, 2, "Eve")], 1)]), None);
-            assert_eq!(adopt(vec![cached(Some("personal"), vec![make_user(&k, 2, "Eve")], 1)]), None);
+            let group = cached(Some("personal"), vec![make_user(&k, 1, "Me"), removed(2)], 1);
+            let id = Uuid::new_v4();
+            let pair = encrypt_json(&KEY, &Preferences { personal_project: Some(id), ..Default::default() }).unwrap();
+
+            assert_eq!(synced(&account(Some(pair)), vec![group]), Some(id));
         }
 
-        #[test]
-        fn several_candidates_adopt_nothing() {
-            let k = test_key();
-            let one = cached(Some("personal"), vec![make_user(&k, 1, "Me")], 1);
-            let two = cached(Some("personal"), vec![make_user(&k, 1, "Me")], 1);
+        #[cfg(not(target_arch = "wasm32"))]
+        fn named(id: Uuid) -> EncryptedPair {
+            encrypt_json(&KEY, &Preferences { personal_project: Some(id), ..Default::default() }).unwrap()
+        }
 
-            assert_eq!(adopt(vec![one.clone()]), Some(one.project_id));
-            assert_eq!(adopt(vec![one, two]), None);
+        #[cfg(not(target_arch = "wasm32"))]
+        fn after(run: impl FnOnce(Signal<LocalStorageState>)) -> Option<Uuid> {
+            use dioxus::dioxus_core::{ScopeId, VirtualDom};
+            let mut dom = VirtualDom::new(|| rsx! {});
+            dom.rebuild_in_place();
+            crate::common::test_fixtures::with_data_dir("personal_after", |_| {
+                dom.in_scope(ScopeId::APP, || {
+                    let ls = Signal::new(LocalStorageState::default());
+                    run(ls);
+                    let id = ls.peek().personal_project;
+                    id
+                })
+            })
+        }
+
+        /// Backlog 37.143: read as none, it offered to create a second one over the first.
+        #[cfg(not(target_arch = "wasm32"))]
+        #[test]
+        fn preferences_that_do_not_open_leave_the_held_project() {
+            let id = Uuid::new_v4();
+            let mut me = account(Some(named(id)));
+
+            let held = after(|ls| {
+                sync_personal_project(&me, Some(&KEY), ls);
+                me.preferences = Some(encrypt_json(&[9; 32], &Preferences::default()).unwrap());
+                sync_personal_project(&me, Some(&KEY), ls);
+            });
+
+            assert_eq!(held, Some(id));
+        }
+
+        #[cfg(not(target_arch = "wasm32"))]
+        #[test]
+        fn a_served_none_leaves_the_held_project_until_a_reset() {
+            let id = Uuid::new_v4();
+            let mut me = account(Some(named(id)));
+
+            let held = after(|ls| {
+                sync_personal_project(&me, Some(&KEY), ls);
+                me.preferences = None;
+                sync_personal_project(&me, Some(&KEY), ls);
+            });
+            assert_eq!(held, Some(id));
+
+            me.preferences = Some(named(id));
+            let reset = after(|ls| {
+                sync_personal_project(&me, Some(&KEY), ls);
+                me.preferences = None;
+                me.membership_epoch += 1;
+                sync_personal_project(&me, Some(&KEY), ls);
+            });
+            assert_eq!(reset, None);
+        }
+
+        /// Backlog 37.144: every sign-in goes through `remember`, before the account is shown.
+        #[cfg(not(target_arch = "wasm32"))]
+        #[test]
+        fn a_sign_in_never_keeps_another_accounts_project() {
+            let (alices, bobs) = (Uuid::new_v4(), Uuid::new_v4());
+            let alice = account(Some(named(alices)));
+
+            for (bob, expected) in [
+                (account(Some(named(bobs))), Some(bobs)),
+                (account(None), None),
+                (account(Some(encrypt_json(&[9; 32], &Preferences::default()).unwrap())), None),
+            ] {
+                let held = after(|ls| {
+                    sync_personal_project(&alice, Some(&KEY), ls);
+                    crate::auth::account_key::remember(ls, &bob, &KEY);
+                });
+                assert_eq!(held, expected);
+            }
         }
 
         #[test]
@@ -385,8 +637,33 @@ mod tests {
             let id = Uuid::new_v4();
             let pair = encrypt_json(&KEY, &Preferences { personal_project: Some(id), ..Default::default() }).unwrap();
 
-            assert_eq!(personal_project_id(&account(Some(pair)), &KEY), Some(id));
-            assert_eq!(personal_project_id(&account(None), &KEY), None);
+            assert_eq!(personal_named(&account(Some(pair.clone())), Some(&KEY)), PersonalNamed::Project(id));
+            assert_eq!(personal_named(&account(None), Some(&KEY)), PersonalNamed::Nothing);
+            assert_eq!(personal_named(&account(Some(pair.clone())), Some(&[9; 32])), PersonalNamed::Unreadable);
+            assert_eq!(personal_named(&account(Some(pair)), None), PersonalNamed::Unreadable);
+        }
+
+        #[test]
+        fn naming_one_keeps_the_one_another_device_named() {
+            let (first, second) = (Uuid::new_v4(), Uuid::new_v4());
+
+            assert_eq!(with_personal(Preferences { personal_project: Some(first), ..Default::default() }, second).personal_project, Some(first));
+            assert_eq!(with_personal(Preferences::default(), second).personal_project, Some(second));
+        }
+
+        #[test]
+        fn starting_again_unnames_only_the_project_that_is_gone() {
+            let (gone, other) = (Uuid::new_v4(), Uuid::new_v4());
+            let naming = |id| Preferences { personal_project: Some(id), language: Some("fr".into()), ..Default::default() };
+
+            assert_eq!(without_personal(naming(gone), gone), Preferences { personal_project: None, ..naming(gone) });
+            assert_eq!(without_personal(naming(other), gone), naming(other), "another device named one meanwhile");
+
+            let mut state = LocalStorageState { personal_project: Some(gone), personal_project_owner: Some(other), ..Default::default() };
+            forget_personal(&mut state, other);
+            assert_eq!(state.personal_project, Some(gone));
+            forget_personal(&mut state, gone);
+            assert_eq!((state.personal_project, state.personal_project_owner), (None, None));
         }
     }
 }

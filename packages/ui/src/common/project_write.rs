@@ -67,11 +67,16 @@ pub struct PayloadKeys {
 /// nothing a member is shown. Not landed when there was nothing to write - a read-only project, or
 /// the keys already there, written by another device that won the race, whose secret it returns.
 /// Any refusal but a stale one ends it, a key change under way included: the next sync tries again.
-pub async fn write_payload_keys(project_id: Uuid, key: [u8; 32], pinned: Option<[u8; 32]>, stored: Option<[u8; 32]>) -> Result<PayloadKeys, ServerFnError> {
-    payload_keys(&Live { key: Some(key) }, project_id, &key, pinned, stored).await
+/// Nothing in a manifested project, which refuses every v1 write of its row from below F2b (SPEC
+/// 15.5) and takes no claim tag secret back (SPEC 15.2.1).
+pub async fn write_payload_keys(project_id: Uuid, key: [u8; 32], manifested: bool, pinned: Option<[u8; 32]>, stored: Option<[u8; 32]>) -> Result<PayloadKeys, ServerFnError> {
+    payload_keys(&Live { key: Some(key) }, project_id, &key, manifested, pinned, stored).await
 }
 
-async fn payload_keys<W: ProjectRow>(w: &W, project_id: Uuid, key: &[u8; 32], pinned: Option<[u8; 32]>, stored: Option<[u8; 32]>) -> Result<PayloadKeys, ServerFnError> {
+async fn payload_keys<W: ProjectRow>(w: &W, project_id: Uuid, key: &[u8; 32], manifested: bool, pinned: Option<[u8; 32]>, stored: Option<[u8; 32]>) -> Result<PayloadKeys, ServerFnError> {
+    if manifested {
+        return Ok(PayloadKeys { landed: false, claim_tag_secret: None });
+    }
     let mut stale = None;
     for _ in 0..ATTEMPTS {
         let row = w.read(project_id).await?;
@@ -80,7 +85,7 @@ async fn payload_keys<W: ProjectRow>(w: &W, project_id: Uuid, key: &[u8; 32], pi
         }
         let mut payload: ProjectPayload = crate::crypto::decrypt_json(key, &row.payload).map_err(ServerFnError::new)?;
         let gain_rule = payload.take_gain_rule();
-        let named = match super::claim_tags::secret_write(false, payload.claim_tag_secret(), pinned, stored) {
+        let named = match super::claim_tags::secret_write(manifested, payload.claim_tag_secret(), pinned, stored) {
             SecretWrite::Nothing => None,
             SecretWrite::Name(secret) => Some(secret),
             SecretWrite::Write(secret) => {
@@ -90,7 +95,7 @@ async fn payload_keys<W: ProjectRow>(w: &W, project_id: Uuid, key: &[u8; 32], pi
             }
         };
         let claim_tag_secret = named.or_else(|| {
-            super::claim_tags::usable_secret(false, payload.claim_tag_secret(), pinned, stored).filter(|s| s.repairs).map(|s| s.secret)
+            super::claim_tags::usable_secret(manifested, payload.claim_tag_secret(), pinned, stored).filter(|s| s.repairs).map(|s| s.secret)
         });
         if !gain_rule && named.is_none() {
             return Ok(PayloadKeys { landed: false, claim_tag_secret });
@@ -384,7 +389,7 @@ mod tests {
         });
         let before = opened(&w.row.borrow());
         let iv = w.row.borrow().payload.iv.clone();
-        let written = now(payload_keys(&w, ID, &KEY, None, None)).unwrap();
+        let written = now(payload_keys(&w, ID, &KEY, false, None, None)).unwrap();
         assert_eq!(w.named(), [(Some(4), Some(iv))]);
         let sent = &w.sent.borrow()[0];
         assert_eq!((sent.status.clone(), sent.history.is_none(), sent.notify_closed), (None, true, false));
@@ -408,13 +413,13 @@ mod tests {
             p.extra.insert(shared::GAINS_DEBIT_RECEIVER.into(), serde_json::json!(false));
             p.take_claim_tag_secret(Some(SECRET));
         });
-        let found = now(payload_keys(&w, ID, &KEY, None, hash(SECRET))).unwrap();
+        let found = now(payload_keys(&w, ID, &KEY, false, None, hash(SECRET))).unwrap();
         assert_eq!(found, PayloadKeys { landed: false, claim_tag_secret: Some(SECRET) }, "the row's secret, under the stored hash");
-        let refused = now(payload_keys(&w, ID, &KEY, None, hash([0xe; 32]))).unwrap();
+        let refused = now(payload_keys(&w, ID, &KEY, false, None, hash([0xe; 32]))).unwrap();
         assert_eq!(refused, PayloadKeys { landed: false, claim_tag_secret: None }, "nothing to pin against the stored hash");
         let demo = Fake::new(Some(4));
         demo.row.borrow_mut().read_only = true;
-        assert_eq!(now(payload_keys(&demo, ID, &KEY, None, None)).unwrap(), PayloadKeys { landed: false, claim_tag_secret: None });
+        assert_eq!(now(payload_keys(&demo, ID, &KEY, false, None, None)).unwrap(), PayloadKeys { landed: false, claim_tag_secret: None });
         assert!(w.sent.borrow().is_empty() && demo.sent.borrow().is_empty());
     }
 
@@ -428,7 +433,7 @@ mod tests {
             p.take_claim_tag_secret(Some([0xe; 32]));
         });
         let iv = w.row.borrow().payload.iv.clone();
-        let written = now(payload_keys(&w, ID, &KEY, Some(SECRET), hash(SECRET))).unwrap();
+        let written = now(payload_keys(&w, ID, &KEY, false, Some(SECRET), hash(SECRET))).unwrap();
         assert_eq!(written, PayloadKeys { landed: true, claim_tag_secret: Some(SECRET) });
         assert_eq!(opened(&w.row.borrow()).claim_tag_secret(), Some(SECRET));
         assert_eq!(w.named(), [(Some(4), Some(iv))]);
@@ -445,7 +450,7 @@ mod tests {
             p.take_claim_tag_secret(Some(SECRET));
         });
         let before = opened(&w.row.borrow());
-        let written = now(payload_keys(&w, ID, &KEY, Some(SECRET), None)).unwrap();
+        let written = now(payload_keys(&w, ID, &KEY, false, Some(SECRET), None)).unwrap();
         assert_eq!(written, PayloadKeys { landed: true, claim_tag_secret: Some(SECRET) });
         let sent = &w.sent.borrow()[0];
         assert_eq!((sent.claim_secret_hash.map(|h| h.0), sent.expected_rev, sent.payload.is_some()), (hash(SECRET), Some(4), true));
@@ -455,8 +460,19 @@ mod tests {
             p.take_gain_rule();
             p.take_claim_tag_secret(Some(SECRET));
         });
-        assert_eq!(now(payload_keys(&pinned, ID, &KEY, Some(SECRET), hash(SECRET))).unwrap(), PayloadKeys { landed: false, claim_tag_secret: Some(SECRET) });
+        assert_eq!(now(payload_keys(&pinned, ID, &KEY, false, Some(SECRET), hash(SECRET))).unwrap(), PayloadKeys { landed: false, claim_tag_secret: Some(SECRET) });
         assert!(pinned.sent.borrow().is_empty(), "named once");
+    }
+
+    /// SPEC 15.5, 15.2.1 (backlog 0.395): a manifested project, read-only from below F2b, gets
+    /// nothing from the writer, neither the gain rule nor a claim tag secret or its hash.
+    #[test]
+    fn a_manifested_project_gets_nothing_written() {
+        let w = Fake::new(Some(4));
+        assert_eq!(now(payload_keys(&w, ID, &KEY, true, Some(SECRET), None)).unwrap(), PayloadKeys { landed: false, claim_tag_secret: None });
+        assert_eq!(now(payload_keys(&w, ID, &KEY, true, None, None)).unwrap(), PayloadKeys { landed: false, claim_tag_secret: None });
+        assert!(w.sent.borrow().is_empty(), "nothing is sent");
+        assert_eq!(*w.reads.borrow(), 0, "nor read");
     }
 
     /// participant-tag.md §2.5: a device that pinned a secret for this key writes that one back
@@ -467,7 +483,7 @@ mod tests {
         with_payload(&w, |p| {
             p.take_gain_rule();
         });
-        assert_eq!(now(payload_keys(&w, ID, &KEY, Some(SECRET), None)).unwrap(), PayloadKeys { landed: true, claim_tag_secret: Some(SECRET) });
+        assert_eq!(now(payload_keys(&w, ID, &KEY, false, Some(SECRET), None)).unwrap(), PayloadKeys { landed: true, claim_tag_secret: Some(SECRET) });
         assert_eq!(opened(&w.row.borrow()).claim_tag_secret(), Some(SECRET));
     }
 
@@ -508,7 +524,7 @@ mod tests {
             p.take_gain_rule();
             p.take_claim_tag_secret(Some(SECRET));
         });
-        let ended = now(payload_keys(&w, ID, &KEY, None, None)).unwrap();
+        let ended = now(payload_keys(&w, ID, &KEY, false, None, None)).unwrap();
         assert_eq!((*w.fake.reads.borrow(), w.fake.sent.borrow().len()), (2, 2));
         let refused: ProjectPayload = crate::crypto::decrypt_json(&KEY, w.fake.sent.borrow()[0].payload.as_ref().unwrap()).unwrap();
         assert!(refused.claim_tag_secret().is_some_and(|s| s != SECRET), "the loser had drawn its own");
@@ -531,7 +547,7 @@ mod tests {
         let w = interleaved(|p| {
             p.take_gain_rule();
         });
-        let ended = now(payload_keys(&w, ID, &KEY, None, None)).unwrap();
+        let ended = now(payload_keys(&w, ID, &KEY, false, None, None)).unwrap();
         let revs: Vec<Option<i64>> = w.fake.named().into_iter().map(|(rev, _)| rev).collect();
         assert_eq!(revs, [Some(4), Some(5)]);
         assert!(ended.landed);
@@ -541,7 +557,7 @@ mod tests {
     #[test]
     fn a_stale_answer_from_another_edit_writes_again_on_the_new_row_and_keeps_that_edit() {
         let w = interleaved(|p| p.name = "Renamed".into());
-        assert!(now(payload_keys(&w, ID, &KEY, None, None)).unwrap().landed);
+        assert!(now(payload_keys(&w, ID, &KEY, false, None, None)).unwrap().landed);
         let revs: Vec<Option<i64>> = w.fake.named().into_iter().map(|(rev, _)| rev).collect();
         assert_eq!(revs, [Some(4), Some(5)]);
         let after = opened(&w.fake.row.borrow());
@@ -554,7 +570,7 @@ mod tests {
     fn any_other_refusal_ends_it_without_a_retry() {
         for refused in [shared::errors::PROJECT_ROTATING, shared::errors::PROJECT_KEY_ROTATED, shared::errors::PROJECT_READ_ONLY] {
             let w = Fake::new(Some(4)).refuse(&[refused]);
-            assert!(now(payload_keys(&w, ID, &KEY, None, None)).is_err(), "{refused}");
+            assert!(now(payload_keys(&w, ID, &KEY, false, None, None)).is_err(), "{refused}");
             assert_eq!((*w.reads.borrow(), w.sent.borrow().len()), (1, 1), "{refused}");
         }
     }
@@ -562,7 +578,7 @@ mod tests {
     #[test]
     fn a_row_the_key_does_not_open_is_never_written() {
         let w = Fake::new(Some(4));
-        assert!(now(payload_keys(&w, ID, &[8; 32], None, None)).is_err());
+        assert!(now(payload_keys(&w, ID, &[8; 32], false, None, None)).is_err());
         assert!(w.sent.borrow().is_empty());
     }
 

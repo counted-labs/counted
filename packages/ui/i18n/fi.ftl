@@ -26,6 +26,21 @@ nav-main = Päänavigointi
 nav-projects = Projektit
 nav-charts = Tilastot
 nav-settings = Asetukset
+nav-personal = Omat
+nav-friends-requests = { $count ->
+    [one] { $count } pyyntö
+   *[other] { $count } pyyntöä
+}
+nav-friends-codes = { $count ->
+    [one] { $count } tarkistettava koodi
+   *[other] { $count } tarkistettavaa koodia
+}
+settings-waiting = viimeisteltävää
+dock-notice-title = Alapalkki muuttuu
+dock-notice-personal = Omat-välilehti
+dock-notice-friends = Kaverit-välilehti
+dock-notice-charts = Projektit-sivun ja jokaisen projektin yläosassa
+dock-notice-settings = Projektit-sivun oikeassa yläkulmassa
 
 ### Connectivity
 
@@ -143,6 +158,7 @@ error-invalid-kdf-salt = Salausasetukset eivät kelpaa. Päivitä sovellus ja yr
 error-mixed-project-batch = Nämä osallistujat eivät ole kaikki samassa projektissa.
 error-invalid-payload = Tämä sovellusversio lähetti tietoja, joita palvelin ei hyväksy. Päivitä se ja yritä uudelleen.
 error-invalid-public-key = Salausavaimesi ei kelpaa. Päivitä sovellus ja yritä uudelleen.
+error-display-name-stale = Nimesi muutettiin toisella laitteella. Yritä uudelleen.
 error-payment-methods-stale = Maksutietojasi muutettiin toisella laitteella. Lataa uudelleen ja yritä uudelleen.
 
 ### Auth
@@ -329,14 +345,10 @@ projects-add = Lisää projekti
 projects-create = Luo projekti
 projects-personal-expense = Oma kulu
 personal-expense-banner = Lisätty kohtaan Omat kulut
-personal-create-action = Luo
 personal-create-signup = Luo tili
-personal-sheet-title = Oma projektisi
-personal-sheet-intro = Yksin kulutetuille menoille. Se näkyy ryhmiesi kanssa Tilastoissa.
-personal-sheet-point-alone = Yksi jäsen: sinä, tilisi nimellä. Ei jakolinkkiä.
-personal-sheet-point-encrypted = Salattu laitteillasi, kuten muut projektisi.
-personal-sheet-point-stats = Osuutesi ryhmissä lisätään näihin kuluihin Tilastoissa.
 personal-default-name = Omat kulut
+personal-start-line = Salattu laitteillasi.
+personal-start-action = Luo Omat kulut
 my-spending-prev-month = Edellinen kuukausi
 my-spending-next-month = Seuraava kuukausi
 my-spending-spent = Kulutit
@@ -359,17 +371,29 @@ counted-groups-converted = { $from }, muunnettu valuuttaan { $to }
 counted-groups-encrypted = Tämä valinta on salattu tililläsi ja seuraa sinua laitteillasi.
 counted-groups-empty = Tällä laitteella ei ole vielä ryhmiä.
 counted-save-failed = Valintaa ei voitu tallentaa. Yritä uudelleen.
-tab-budget = Budjetti
-budget-title = Budjetit
-budget-manage = Hallitse
 budget-left = { $amount } jäljellä
 budget-over = Ylitetty { $amount }
 budget-empty = Ei budjettia
-budget-empty-hint = Aseta katto kullekin luokalle. Osuutesi ryhmissä lasketaan mukaan.
 budget-define = Aseta budjetti
-budget-sheet-title = Kuukausibudjetit
-budget-sheet-intro = Osuudellesi: omat ja ryhmät. Jätä tyhjäksi, jos et seuraa luokkaa.
+budget-sheet-title = Budjetti
 budget-average = Keskiarvo 3 edellistä kk: { $amount }
+budget-month = Kuukauden budjetti
+budget-per-day = noin { $amount } päivässä
+budget-month-start = Kuukausi alkaa päivänä
+off-budget = Budjetin ulkopuolella
+off-budget-undo = Takaisin budjettiin
+budget-rollover = Siirrä jäljelle jäävä seuraavaan kuuhun
+carry-spent = { $amount } laskettu
+month-day = { $day }. { $month }
+budget-upcoming = Tulossa
+budget-by-category = Luokittain
+budget-ceilings =
+    { $count ->
+        [0] Ei kattoa
+        [one] { $count } katto
+       *[other] { $count } kattoa
+    }
+my-spending-groups-read = { $read }/{ $total } ryhmää mukana
 budget-for = Budjetti { $category }
 budget-alert = Varoita 80 %:ssa
 budget-alert-hint = Lasketaan tällä laitteella
@@ -377,6 +401,8 @@ budget-invalid = Virheellinen summa: { $category }.
 budget-offline = Budjetit voi tallentaa vain verkossa. Yhdistä uudelleen ja yritä uudestaan.
 budget-alert-near = { $category }: { $percent } % kuukauden budjetista
 budget-alert-over = { $category }: kuukauden budjetti ylitetty
+budget-total-near = { $percent } % kuukauden budjetista
+budget-total-over = Kuukauden budjetti ylitetty
 my-spending-search-summary =
     { $count ->
         [one] { $count } tulos
@@ -613,6 +639,7 @@ expense-sent-by = lähetti
 
 expense-name-required = Nimi vaaditaan.
 expense-amount-not-positive = Summan on oltava suurempi kuin 0.
+expense-amount-unclear = Epäselvä summa. Tarkista punainen.
 expense-no-payer = Valitse vähintään yksi maksaja.
 expense-no-debtor = Valitse vähintään yksi velallinen.
 expense-invalid-date = Päivämäärä ei kelpaa.
@@ -700,6 +727,7 @@ history-description-changed = Kuvaus: ”{ $from }” → ”{ $to }”
 
 field-amount = Summa
 expense-name-placeholder = Ravintola, ruokaostokset…
+name-suggestions = Ehdotukset
 expense-actions = Kulun toiminnot
 expense-your-share = Osuutesi
 expense-your-share-value = Osuutesi: { $amount } { $currency }
@@ -733,6 +761,8 @@ export = Vie
 export-json = Vie JSON
 export-csv = Vie CSV
 share-link = Jaa
+copy-link = Kopioi linkki
+in-app-browser = Jatka omassa selaimessasi: tämä sovellus voi kadottaa projektin.
 copy-link-failed = Linkin kopiointi epäonnistui
 open-in-app = Avaa sovelluksessa
 not-found-title = Sivua ei löydy
@@ -980,7 +1010,7 @@ notifications-empty = Ei uutta
 notifications-reminder = Olet velkaa { $amount } projektissa { $project }
 
 friends-title = Kaverit
-friends-anonymous-body = Kaverit säilytetään tililläsi. Kirjaudu sisään lisätäksesi henkilöitä ja kutsuaksesi heidät projekteihisi jakamatta linkkiä.
+friends-signedout-title = Kutsu kaverit ilman linkkiä
 friends-add-title = Lisää kaveri
 friends-add-from-project = Lisää kaveriksi
 friends-status-friend = Kavereita
@@ -1155,6 +1185,35 @@ occurrence-auto-next = Lisätty automaattisesti toistuvasta kulusta. Seuraava { 
 occurrence-auto-stopped = Lisätty automaattisesti toistuvasta kulusta, joka on sittemmin lopetettu.
 occurrence-manage = Hallitse
 estimate-badge = Vahvistettava
+planned-badge = Suunniteltu
+catch-up-add = Lisää { $day }
+evening-reminder-offer = Muistutus kello { $time }?
+evening-reminder-no = Ei kiitos
+evening-reminder-yes = Kyllä
+evening-reminder-title = Iltamuistutus
+evening-reminder-time = Muistutuksen aika
+evening-reminder-text = Menoja tänään?
+category-parts-title = Useita luokkia
+category-parts-single = Vain yksi
+category-parts-add = Luokka
+category-parts-too-much = Luokkien summa on vähintään koko summa.
+category-parts-row = { $category } · { $count } luokkaa
+wallets-title = Kortit ja tilit
+wallets-unspecified = Ei määritetty
+wallets-groups = Ryhmät
+wallets-error-too-many = Enintään kahdeksan: arkistoi ensin yksi.
+wallet-sheet-title = Kortti tai tili
+wallet-deferred = Kuukausiveloitus
+wallet-debit-day = Veloituspäivä
+wallet-debit-on = Veloitetaan { $day }. { $month }
+wallet-paid-with = Maksuväline
+wallet-archive = Arkistoi
+wallets-offline = Kortteja ja tilejä voi hallita vain verkossa. Yhdistä uudelleen ja yritä uudestaan.
+wallets-error-name = Anna nimi.
+wallets-error-missing = Tätä on muutettu sillä välin. Sulje ja yritä uudelleen.
+history-wallet-added = Kortti tai tili lisätty: { $name }
+history-wallet-edited = Kortti tai tili muokattu: { $name }
+history-wallet-archived = Kortti tai tili arkistoitu: { $name }
 expense-pending = Odottaa
 estimate-title = Summa vahvistettava.
 estimate-body = Lisätty edellisellä summalla. Syötä oikea summa, kun se selviää.
@@ -1267,6 +1326,7 @@ reset-submit-request = Nollaa tilini
 reset-requested = Valmis. Uusi salasanasi toimii { $when } alkaen. Siihen asti nykyinen salasana toimii ja voi perua sen.
 reset-pending-already = Nollaus odottaa jo { $when } asti. Uusi pyyntö aloittaa 72 tuntia alusta.
 recovered-done = Tilisi on palautettu. Muut laitteesi kirjattiin ulos.
+session-ended = Istunto päättyi. Kirjaudu uudelleen: projektisi ovat yhä tallessa.
 login-reset-undoable = Tämä salasana korvattiin nollauksella viimeisten 30 päivän aikana. Jos et pyytänyt sitä, peru se: tilisi palaa ennalleen.
 login-undo-reset = Peru nollaus
 reset-undone = Nollaus on peruttu. Tilisi on ennallaan.
@@ -1340,6 +1400,11 @@ store-retry = Yritä uudelleen
 store-reset = Palauta tämä puhelin
 store-reset-warning = Projektit, joita ei ole tallennettu tilille, menetetään lopullisesti.
 store-reset-confirm = Palauta ja menetä ne
+store-memory-title = Tämä puhelin ei pysty suojaamaan tietojasi
+store-memory-body = Counted ei tallenna siihen mitään. Kirjaudu sisään aina kun avaat sovelluksen, niin projektisi ovat siellä.
+set-aside-title = Puuttuvia projekteja löytyi: { $count }
+set-aside-delete-title = Poistetaanko nämä projektit?
+set-aside-delete-message = Tämä laite menettää ne lopullisesti.
 project-rotated-open-link = Avaa linkki
 rotation-remove-title = Poistetaanko { $name } projektista?
 rotation-rotate-title = Vaihdetaanko projektin avain?
@@ -1404,15 +1469,12 @@ manifest-key-change = Avain vaihtuu
 manifest-member-check = Odotetaan jäsentä
 history-key-changed = Projektin avain vaihdettu
 history-member-removed = { $name } ei ole enää mukana projektissa
+history-claim-converted = Tiliyhteys päivitetty: { $name }
 project-rotated-row-hint = Avain vaihtui. Pyydä uusi linkki.
 
 ## Settings and Friends redesign (docs/plans/friends-settings-redesign.md)
 settings-group-sharing = Jakaminen
 settings-group-help = Ohjeet ja tiedot
-settings-friends-changed = { $count ->
-    [one] 1 koodi muuttunut
-   *[other] { $count } koodia muuttunut
-}
 settings-recovery-key-created = Luotu
 settings-recovery-key-missing = Luomatta
 settings-recovery-key-replacing = Vaihto odottaa
@@ -1424,7 +1486,6 @@ account-delete-hint = Välitön ja pysyvä.
 settings-open-source = Avoin lähdekoodi, AGPL-3.0
 settings-upsell-short = Ilman tiliä projektisi pysyvät tällä laitteella. Tilin kanssa ne seuraavat sinua kaikkialle, salattuina.
 settings-locked-group = Tilin kanssa
-settings-locked-friends-short = Kutsu ilman linkkiä
 settings-locked-payment-short = Näkyy niille, jotka ovat sinulle velkaa
 payment-methods-title = Maksutavat
 payment-methods-row-hint = Jaettu kavereillesi
@@ -1441,7 +1502,7 @@ payment-method-masked = { $kind }, loppuu { $last }
 friends-to-check = Tarkistettavat
 friends-code-changed-row = Hänen koodinsa muuttui
 friends-own-code = Turvakoodisi
-friends-own-code-hint = Kaverisi näkevät tämän koodin osoitteesi vieressä. Jos se täsmää heidän koodiinsa, he kutsuvat sinua eivätkä ketään muuta.
+friends-own-code-hint = Kaverisi näkevät tämän koodin, kun he avaavat sivusi. Jos se on heillä sama, he kutsuvat todella sinua.
 friends-received = Saapuneet
 friends-received-on = Saapunut { $date }
 friends-pending = Odottaa
@@ -1450,6 +1511,17 @@ friends-accept-label = Hyväksy käyttäjän { $email } pyyntö
 friends-decline-label = Hylkää käyttäjän { $email } pyyntö
 friends-send = Lähetä
 friends-sent-hint = Ei vielä tiliä? Kerro hänelle: viesti kutsuu hänet rekisteröitymään tällä osoitteella.
+friends-add-shares = Tämä henkilö näkee nimesi ja osoitteesi: { $name }, { $email }
+friends-shared-projects = Yhteiset projektit
+friends-shared-count = { $count ->
+    [one] { $count } yhteinen projekti
+   *[other] { $count } yhteistä projektia
+}
+friends-shared-all = Näytä kaikki
+friends-name-pending = Ei vielä nimeä
+settings-name-title = Nimesi
+name-shared-hint = Kaverit näkevät tämän nimen
+name-not-shown = Tätä nimeä ei voi näyttää. Vaihda se.
 friends-mail-checkbox = Lähetä myös kutsu sähköpostilla
 friends-mail-helper = Sähköpostia ei salata päästä päähän, ja palveluntarjoajamme käsittelee sen. Osoitteesi näkyy lähetetyssä viestissä.
 friends-mail-learn-more = Lue lisää
@@ -1470,6 +1542,16 @@ friends-key-changed-hint-short = Tarkistakaa tämä koodi yhdessä tämän sovel
 friends-kem-changed-title = Hänen avaimensa vaihdettiin
 friends-kem-changed-body = Hänen avaimensa kvanttiturvallinen osa muuttui, mutta koodi ei. Tilin suojaaminen muuttaa molemmat, joten joku on ehkä vaihtanut tämän avaimen. Kutsut hänen kanssaan pysyvät estettyinä.
 friends-kem-changed-hint = Voit poistaa hänet ja lähettää sitten uuden pyynnön: hänen avaimensa kiinnitetään uudelleen.
+friends-key-unsigned-body = Hänen avaimensa eivät vastaa hänen koodiaan. Kutsut hänen kanssaan pysyvät estettyinä.
+friends-compare-again = Vertaa uudelleen
+friends-verified = Vahvistettu
+friends-verified-hint = Jokainen avaimen muutos pyytää sinua vertaamaan uudelleen.
+friends-qr = QR-koodi
+friends-qr-scan = Skannaa heidän QR
+friends-qr-match = Koodit täsmäävät
+friends-qr-mark = Merkitse vahvistetuksi
+friends-qr-mismatch = Koodit eroavat
+friends-qr-none = Koodia ei löytynyt
 friends-pending-sheet = Pyyntö lähetetty, odottaa.
 friends-withdraw-row = Peruuta pyyntö
 friends-empty-title = Ei vielä kavereita
@@ -1478,8 +1560,6 @@ friends-requests-empty-title = Ei pyyntöjä
 friends-requests-empty-body = Saamasi ja lähettämäsi pyynnöt näkyvät täällä.
 friends-code-hidden = Koodisi on piilotettu.
 friends-code-hidden-body = Tilillesi tarjottu avain ei vastaa tätä laitetta. Kutsut ovat pois päältä täällä.
-notifications-manage-friends = Hallitse kavereitani
-notifications-friend-request-on = Kaveripyyntö · { $date }
 
 ### Link preview
 
@@ -1711,7 +1791,9 @@ onboarding-track = Seuraa kulujani
 personal-signedout-title = Kulusi, vain sinulle
 personal-signedout-line = Ilmaisella, salatulla tilillä.
 personal-signedout-login = Minulla on jo tili
-projects-create-personal = Luo oma projektini
+me-sign-in-title = Kirjaudu uudelleen
+me-sign-in-line = Jotta voit avata kulusi tällä laitteella.
+me-restart = Aloita alusta
 add-project-currency-fixed = Lukitaan luotaessa.
 add-project-next = Seuraava
 add-project-people-title = Osallistujat
@@ -1826,3 +1908,73 @@ santa-nav-help = Ohje
 santa-open-app = Avaa sovellus
 santa-copied-mark = Kopioitu
 santa-copy-short = Kopioi
+widget-pick = Valitse projekti
+widget-pick-action = Valitse
+widget-gone = Projekti ei saatavilla
+widget-new-month = Uusi kuukausi
+widget-open = Avaa
+widget-sheet-title = Widget
+widget-hide-amounts = Piilota summat
+widget-amounts-hidden = Summat piilotettu
+widget-you = Sinä
+widget-pays-next = maksaa
+widget-more =
+    { $count ->
+        [one] +{ $count } muu
+       *[other] +{ $count } muuta
+    }
+widget-owes-you = { $name } on sinulle velkaa
+widget-you-owe = Olet velkaa: { $name }
+widget-list-empty = Ei projekteja
+widget-label-balance = Projektin saldo
+widget-label-list = Omat projektit
+app-fault-title = Counted ei enää vastaa
+app-fault-reload = Lataa uudelleen
+boot-old-title = Tämä selain on liian vanha Countedille
+boot-old-continue = Jatka silti
+engine-old-title = Päivitä Android System WebView käyttääksesi Countedia
+error-certificate = Suojattu yhteys ei onnistu. Tarkista puhelimen päivämäärä ja kellonaika tai kokeile toista verkkoa.
+undo = Kumoa
+category-group-with = Ryhmitä…
+category-group-title = Ryhmitä ”{ $name }”
+category-group-confirm = Ryhmitä
+category-group-joined = ”{ $name }” lasketaan luokkaan ”{ $parent }”
+category-group-count =
+    { $count ->
+        [one] { $count } luokka
+       *[other] { $count } luokkaa
+    }
+category-group-head = pää
+category-group-about = Tietoa ryhmittelystä
+category-group-about-body = Luokat ryhmitellään vain tilastoissa. Projektit säilyttävät nimet.
+category-group-separate = Erota
+category-group-separate-name = Erota ”{ $name }”
+category-group-separate-all = Erota kaikki
+category-group-separated = ”{ $name }” erotettu
+category-group-separated-all =
+    { $count ->
+        [one] { $count } luokka erotettu
+       *[other] { $count } luokkaa erotettu
+    }
+category-group-counted = lasketaan luokkaan ”{ $name }”
+category-group-counted-title = Kaikki projektit -näkymässä lasketaan luokkaan
+category-group-only-you = Näkyy vain sinulle
+charts-own-projects =
+    { $count ->
+        [one] { $count } projekti
+       *[other] { $count } projektia
+    }
+bulk-select = Valitse
+bulk-selected =
+    { $count ->
+        [one] { $count } valittu
+       *[other] { $count } valittu
+    }
+bulk-all = Kaikki
+bulk-none = Ei mitään
+bulk-category-title = Luokka · { $count }
+bulk-category-done =
+    { $count ->
+        [one] { $count } kulu · { $category }
+       *[other] { $count } kulua · { $category }
+    }

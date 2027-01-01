@@ -140,16 +140,11 @@ struct Timer {
     waits_on: &'static [(&'static str, &'static str)],
 }
 
-const TIMERS: [Timer; 9] = [
+const TIMERS: [Timer; 7] = [
     Timer {
         file: "src/common/toast.rs",
         before_delay: "const EXIT_MS: u32 = ",
         waits_on: &[(".app-toast", "--motion-fade")],
-    },
-    Timer {
-        file: "src/common/sheet_drag.rs",
-        before_delay: "box.addEventListener('transitionend', finish); setTimeout(finish, ",
-        waits_on: &[(".modal-bottom .modal-box[data-sheet-drag=\"settling\"]", "--motion-settle")],
     },
     Timer {
         file: "src/common/sheet_drag.rs",
@@ -175,14 +170,6 @@ const TIMERS: [Timer; 9] = [
         ],
     },
     Timer {
-        file: "src/common/page_transition.rs",
-        before_delay: "s.live.addEventListener('transitionend', done); setTimeout(done, ",
-        waits_on: &[(
-            "html[data-plat=\"ios\"] .page-swipe-settling, html[data-plat=\"ios\"] .page-swipe-settling::after",
-            "--motion-move",
-        )],
-    },
-    Timer {
         file: "src/common/overscroll.rs",
         before_delay: "scroller.addEventListener('transitionend', finish); setTimeout(finish, ",
         waits_on: &[(".app-container[data-overscroll=\"settling\"] [data-band]", "--motion-settle")],
@@ -201,7 +188,7 @@ const TIMERS: [Timer; 9] = [
     Timer {
         file: "src/expenses/expense_row.rs",
         before_delay: "setTimeout(function () { finishSettle(s.li); }, ",
-        waits_on: &[("src/expenses/expense_row.rs", "--motion-swipe")],
+        waits_on: &[("src/expenses/expense_row.rs", "--motion-swipe-settle")],
     },
 ];
 

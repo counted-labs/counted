@@ -41,6 +41,7 @@ pub fn ProjectRotation(
         ClaimsAtKeyChange::ResetOnly => Some(tid!("claims-reset-first")),
         ClaimsAtKeyChange::Refused => Some(tid!("fault-title")),
         ClaimsAtKeyChange::Unsynced => Some(tid!("claims-unsynced")),
+        ClaimsAtKeyChange::Newer => Some(tid!("update-required-title")),
         ClaimsAtKeyChange::Restage(_) | ClaimsAtKeyChange::CarryPin(_) | ClaimsAtKeyChange::Fresh => None,
     }
     .filter(|_| !busy());
@@ -87,7 +88,7 @@ pub fn ProjectRotation(
                             on_close.call(());
                             return;
                         }
-                        RotationFailure::Shown(_) => error.set(Some(error_message(&e))),
+                        RotationFailure::Shown(_) => error.set(Some(crate::common::refusal_message(&e, crate::common::local_storage::reads_newer_format(&ls_ctx.peek(), project_id)))),
                     }
                 }
             }

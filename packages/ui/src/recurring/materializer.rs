@@ -20,7 +20,7 @@ use crate::tid;
 type Sync = Resource<Option<For<Result<ProjectSync, ServerFnError>>>>;
 
 struct Job {
-    claim: (Uuid, i64),
+    claim: (Uuid, i64, String),
     project_id: Uuid,
     request: MaterializeRecurringRequest,
     count: i64,
@@ -43,7 +43,7 @@ pub fn use_recurring_materializer(
     sync: Sync,
     flash: Signal<Option<Flash>>,
 ) {
-    let mut claimed: Signal<HashSet<(Uuid, i64)>> = use_signal(HashSet::new);
+    let mut claimed: Signal<HashSet<(Uuid, i64, String)>> = use_signal(HashSet::new);
     let mut queue: Signal<VecDeque<Job>> = use_signal(VecDeque::new);
     let mut running = use_signal(|| false);
     use_effect(move || {
@@ -67,7 +67,7 @@ pub fn use_recurring_materializer(
         for rule in r.rules.iter().filter(|r| !r.payload.paused) {
             let dates = due(&rule.payload.rule, rule.payload.next, today, MAX_OCCURRENCES_PER_CALL);
             let Some(actor) = rule.author_id.or(member) else { continue };
-            let claim = (rule.id, rule.version);
+            let claim = (rule.id, rule.version, rule.iv.clone());
             if dates.is_empty() || claimed.peek().contains(&claim) {
                 continue;
             }
@@ -77,7 +77,7 @@ pub fn use_recurring_materializer(
             let Ok(request) = materialize_request(&k, project_id, rule, &dates, server_date, actor, summary) else {
                 continue;
             };
-            claimed.write().insert(claim);
+            claimed.write().insert(claim.clone());
             queue.write().push_back(Job { claim, project_id, request, count: dates.len() as i64 });
         }
         if queue.peek().is_empty() || *running.peek() {
@@ -109,7 +109,9 @@ pub fn use_recurring_materializer(
                     break;
                 }
                 crate::common::project_token::scope(job.request.project_id);
-                match materialize_recurring_expense(Json(job.request)).await {
+                let sent = materialize_recurring_expense(Json(job.request)).await;
+                crate::common::recent::forget_all();
+                match sent {
                     Ok(()) => {
                         added += job.count;
                         resync = true;
@@ -134,7 +136,7 @@ pub fn use_recurring_materializer(
 }
 
 /// Hands this claim and every queued one back, for the next open to try again.
-fn release(claimed: &mut Signal<HashSet<(Uuid, i64)>>, queue: &mut Signal<VecDeque<Job>>, claim: (Uuid, i64)) {
+fn release(claimed: &mut Signal<HashSet<(Uuid, i64, String)>>, queue: &mut Signal<VecDeque<Job>>, claim: (Uuid, i64, String)) {
     let mut claimed = claimed.write();
     claimed.remove(&claim);
     for job in queue.write().drain(..) {

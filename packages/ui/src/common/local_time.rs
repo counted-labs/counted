@@ -73,7 +73,7 @@ fn android_tzdata_paths(env: impl Fn(&str) -> Option<String>) -> Vec<String> {
         .collect()
 }
 
-#[cfg(any(target_os = "android", test))]
+#[cfg(any(target_os = "android", all(test, not(target_arch = "wasm32"))))]
 fn android_database(env: impl Fn(&str) -> Option<String>) -> Option<jiff::tz::TimeZoneDatabase> {
     android_tzdata_paths(env)
         .into_iter()
@@ -114,6 +114,7 @@ mod tests {
     /// The finding it fixes, measured on two real Android databases: `TZPROOF_ROM` the ROM's copy
     /// (tzdata2018e, Android 9) and `TZPROOF_APEX` an updated module (tzdata2025a). Brazil dropped
     /// daylight saving in 2019, so only the updated rules say -03 in November.
+    #[cfg(not(target_arch = "wasm32"))]
     #[test]
     #[ignore]
     fn an_updated_module_wins_over_the_roms_copy() {

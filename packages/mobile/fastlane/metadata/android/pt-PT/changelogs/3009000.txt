@@ -1,0 +1,7 @@
+• A barra inferior muda: Projetos, Pessoal e Amigos. As estatísticas estão no topo de Projetos e de cada projeto, e as definições no canto superior direito
+• O orçamento mensal mostra quanto podes gastar por dia, o que aí vem e cada categoria
+• Muda a categoria de várias despesas de uma só vez
+• Agrupa categorias nas estatísticas
+• Um lembrete noturno ajuda-te a registar as tuas despesas
+• Os teus amigos veem o nome que escolhes
+• Pequenas correções e melhorias

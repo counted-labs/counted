@@ -1,0 +1,7 @@
+• Alapalkki muuttuu: Projektit, Omat ja Kaverit. Tilastot ovat Projektit-sivun ja jokaisen projektin yläosassa, asetukset oikeassa yläkulmassa
+• Kuukauden budjetti näyttää, paljonko voit käyttää päivässä, mitä on tulossa ja jokaisen luokan
+• Vaihda usean kulun luokka kerralla
+• Ryhmitä luokkia tilastoissa
+• Iltamuistutus auttaa sinua kirjaamaan kulusi
+• Kaverit näkevät valitsemasi nimen
+• Pieniä korjauksia ja parannuksia

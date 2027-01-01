@@ -76,17 +76,18 @@
 		info_plist_guard.rs fails the build if UILaunchStoryboardName comes back or the colour goes.
 	-->
 	<!--
-		Receipt scanning. The Scan button opens a `<input type="file" capture="environment">`, and
-		WKWebView presents the system camera for it - iOS TERMINATES the app if
-		NSCameraUsageDescription is absent when that happens, so this key is not optional. The
-		photo-library key covers the "Choose Photo" branch of the same sheet.
+		Receipt scanning and a friend's QR. The Scan button and "Scan their QR" open a
+		`<input type="file" capture="environment">`, and WKWebView presents the system camera for it -
+		iOS TERMINATES the app if NSCameraUsageDescription is absent when that happens, so this key is
+		not optional. The photo-library key covers the "Choose Photo" branch of the receipt sheet; the
+		QR read takes the camera only.
 
 		The OS renders both strings verbatim, from ios/strings/<lang>.lproj/InfoPlist.strings in the
 		user's language, else these French values (the development region, fr_FR).
 		info_plist_guard.rs fails the build if either goes missing or a locale lacks a translation.
 	-->
 	<key>NSCameraUsageDescription</key>
-	<string>Pour lire un ticket de caisse et pré-remplir la dépense. La photo est analysée sur votre téléphone, n'est jamais envoyée et n'est pas conservée.</string>
+	<string>Pour lire un ticket de caisse ou le code QR d'un ami. La photo est analysée sur votre téléphone, n'est jamais envoyée et n'est pas conservée.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Pour lire un ticket de caisse déjà photographié. L'image est analysée sur votre téléphone, n'est jamais envoyée et n'est pas conservée.</string>
 
@@ -129,5 +130,54 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<!--
+		Home Screen quick actions (backlog 17.4). Each type is the counted:// link the action opens,
+		which vendor/tao's scene.rs hands to the deep-link path; each title is the French fallback and
+		the key InfoPlist.strings translates. info_plist_guard.rs pins both.
+	-->
+	<key>UIApplicationShortcutItems</key>
+	<array>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>counted://add</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Dépense perso</string>
+			<key>UIApplicationShortcutItemIconType</key>
+			<string>UIApplicationShortcutIconTypeAdd</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>counted://scan</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Scanner un ticket</string>
+			<key>UIApplicationShortcutItemIconType</key>
+			<string>UIApplicationShortcutIconTypeCapturePhoto</string>
+		</dict>
+	</array>
+	<!--
+		The scene life cycle, which an iOS 27 SDK build needs to launch at all (TN3187). This key is
+		the switch: vendor/tao runs the scene path only when it is present, and reverting the commit
+		that added it is the rollback while the app still builds with an iOS 26 SDK
+		(docs/plans/ios-uiscene.md §3.5). One scene only: the app has one window over one set of stores.
+		The delegate is the class vendor/tao/src/platform_impl/ios/scene.rs declares;
+		info_plist_guard.rs pins both.
+	-->
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+		<key>UISceneConfigurations</key>
+		<dict>
+			<key>UIWindowSceneSessionRoleApplication</key>
+			<array>
+				<dict>
+					<key>UISceneConfigurationName</key>
+					<string>Default Configuration</string>
+					<key>UISceneDelegateClassName</key>
+					<string>TaoSceneDelegate</string>
+				</dict>
+			</array>
+		</dict>
+	</dict>
 </dict>
 </plist>

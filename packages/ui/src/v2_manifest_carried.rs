@@ -450,3 +450,92 @@ proptest! {
         }
     }
 }
+
+fn served_links(chain: &[Link]) -> Vec<shared::ServedLink> {
+    chain.iter().map(|link| shared::ServedLink { s: link.s.into(), entry: STANDARD.encode(&link.entry) }).collect()
+}
+
+fn served_at(epoch: u32, opened: Option<[u8; 32]>, row: Row<'static>) -> ServedRow<'static> {
+    ServedRow { row, epoch, opened, stored: NOTHING }
+}
+
+/// SPEC §15.8.2 "Rows against entries" and "The chain served with a carried row" (backlog 0.272,
+/// 0.589 (a)): `rev` and `fmt` against the listed entry first, a fault whatever chain is served,
+/// then the row against that entry, and only when it fails through the chain served, a carry
+/// reported only at a key its head lists, or at once for a resealed row served with no copy.
+#[test]
+fn a_listed_row_is_read_against_its_entry_then_through_the_chain_served() {
+    let read = |listed: Option<&Entry>, s: u32, served: &ServedRow, chain: Option<&[shared::ServedLink]>| read_row(listed, s, served, chain, vector_k_entry, None, |_, _| None);
+    let plain = Entry::parse(&unhex(ENTRY_PROJECT)).unwrap();
+    let (carried, links) = two_carries();
+    let chain = served_links(&links);
+    let at_2 = served_at(2, Some(PROJECT_HASH), PROJECT_ROW);
+    let read_with = |reported: Vec<u32>| RowRead::Read { held: Held::Version, reported };
+
+    assert_eq!(read(Some(&plain), 2, &at_2, None), read_with(vec![]), "the entry holds");
+    assert_eq!(read(Some(&plain), 2, &at_2, Some(&chain)), read_with(vec![]), "an entry that holds needs no chain");
+    assert_eq!(read(None, 2, &at_2, None), RowRead::Fault, "a row with no entry");
+    let other_row = served_at(2, Some(PROJECT_HASH), Row { slot: "participant", id: Some(Uuid::from_u128(0xb).into()), ..PROJECT_ROW });
+    assert_eq!(read(Some(&plain), 2, &other_row, None), RowRead::Fault, "an entry under another key");
+    for row in [Row { rev: Some(2), ..PROJECT_ROW }, Row { rev: None, ..PROJECT_ROW }, Row { fmt: 1, ..PROJECT_ROW }] {
+        assert_eq!(read(Some(&carried), 4, &served_at(2, Some(PROJECT_HASH), row), Some(&chain)), RowRead::Fault, "rev or fmt differ, whatever chain is served");
+        assert_eq!(read(Some(&carried), 4, &served_at(2, None, row), None), RowRead::Fault, "rev or fmt differ on a row it cannot open");
+    }
+
+    assert_eq!(read(Some(&plain), 2, &served_at(2, None, PROJECT_ROW), None), RowRead::Unreadable, "a row it cannot open");
+    assert_eq!(read(Some(&carried), 4, &served_at(2, None, PROJECT_ROW), Some(&chain)), RowRead::Unreadable, "a carried row it cannot open");
+    assert_eq!(read(Some(&plain), 2, &served_at(2, Some([0xa2; 32]), PROJECT_ROW), None), RowRead::Unreadable, "0.589 (a): an entry that fails, no chain served");
+    assert_eq!(read(Some(&carried), 4, &at_2, None), RowRead::Unreadable, "a carried entry served with no chain");
+    assert_eq!(read(Some(&plain), 9, &at_2, None), RowRead::Unreadable, "the listed secret the reader lacks");
+
+    assert_eq!(read(Some(&carried), 4, &at_2, Some(&chain)), read_with(vec![]), "through two carries, with no head that lists the key");
+    let lists_at = |key_at: u32| move |c: u32, epoch: u32| Some(c == key_at && epoch == 2);
+    assert_eq!(read_row(Some(&carried), 4, &at_2, Some(&chain), vector_k_entry, None, lists_at(4)), read_with(vec![4]), "the head at 4 lists 2 as a key");
+    assert_eq!(read_row(Some(&carried), 4, &at_2, Some(&chain), vector_k_entry, None, lists_at(3)), read_with(vec![3]));
+    assert_eq!(read_row(Some(&carried), 4, &at_2, Some(&chain), vector_k_entry, None, |_, _| Some(false)), read_with(vec![]), "a gap marker at 2 in every head");
+    let resealed = served_at(5, Some(PROJECT_HASH), PROJECT_ROW);
+    assert_eq!(read(Some(&carried), 4, &resealed, Some(&chain)), read_with(vec![4, 3]), "resealed above the chain's last s and served with no copy");
+
+    let mut other_s = chain.clone();
+    other_s[0].s = 4;
+    let mut changed = chain.clone();
+    changed[1].entry = STANDARD.encode([&unhex(ENTRY_PROJECT)[..10], &[0u8][..], &unhex(ENTRY_PROJECT)[11..]].concat());
+    let unpadded = vec![shared::ServedLink { entry: chain[0].entry.trim_end_matches('=').to_string(), ..chain[0].clone() }, chain[1].clone()];
+    for (bad, why) in [
+        (vec![], "[], malformed"),
+        (vec![chain[1].clone()], "a link dropped"),
+        (other_s, "a link under another s"),
+        (changed, "a link changed"),
+        (vec![shared::ServedLink { entry: "not b64".into(), ..chain[0].clone() }, chain[1].clone()], "not b64"),
+        (unpadded, "b64 that is not canonical"),
+        (vec![shared::ServedLink { s: -2, ..chain[0].clone() }, chain[1].clone()], "a negative s"),
+    ] {
+        assert_eq!(read(Some(&carried), 4, &at_2, Some(&bad)), RowRead::Unreadable, "{why}");
+    }
+    assert_eq!(served_chain(&chain), Some(links.clone()));
+    assert_eq!(served_chain(&[]), None);
+    let one = |s: i64, entry: &str| served_chain(&[shared::ServedLink { s, entry: entry.into() }]);
+    assert_eq!(one(i64::from(i32::MAX), &chain[0].entry).map(|links| links[0].s), Some(i32::MAX as u32));
+    for (s, entry, why) in [(1i64 << 31, chain[0].entry.as_str(), "an s above 2^31 - 1"), (-1, chain[0].entry.as_str(), "a negative s"), (3, "not b64", "not b64"), (3, chain[0].entry.trim_end_matches('='), "unpadded")] {
+        assert_eq!(one(s, entry), None, "{why}");
+    }
+
+    let resealed_at_3 = served_at(3, Some(PROJECT_HASH), PROJECT_ROW);
+    assert_eq!(read_row(Some(&carried), 4, &resealed_at_3, Some(&chain), vector_k_entry, None, |_, _| Some(false)), read_with(vec![3]), "resealed at 3: the carry at 3 reported with no copy, the one at 4 judged at 3 under a gap marker");
+    assert_eq!(read_row(Some(&carried), 4, &resealed_at_3, Some(&chain), vector_k_entry, None, |c, epoch| Some(c == 4 && epoch == 3)), read_with(vec![4, 3]));
+    let mut broken = chain.clone();
+    broken[0].s = 4;
+    assert_eq!(read(Some(&carried), 4, &resealed, Some(&broken)), RowRead::Resealer, "a resealed row whose chain does not hold");
+    assert_eq!(read(Some(&carried), 4, &at_2, Some(&broken)), RowRead::Unreadable, "the same chain on a row never resealed");
+
+    let (blob, sig) = (v2_pair(0x5c, 48), v2_pair(0x5e, 64));
+    let stored = Stored { blob: &blob, sig: Some(&sig) };
+    let sealed = Entry::sealed(&vector_k_entry(2).unwrap(), "project", None, Some(1), &stored, 2).unwrap();
+    let sealed_row = ServedRow { row: PROJECT_ROW, epoch: 2, opened: Some(PROJECT_HASH), stored };
+    assert_eq!(read(Some(&sealed), 2, &sealed_row, None), RowRead::Read { held: Held::Sealed, reported: vec![] }, "a sealed entry over the bytes served");
+    let carried_sealed = Entry::carried(&vector_k_entry(3).unwrap(), &sealed.bytes()).unwrap();
+    let to_sealed = served_links(&[Link { s: 2, entry: sealed.bytes() }]);
+    assert_eq!(read(Some(&carried_sealed), 3, &sealed_row, Some(&to_sealed)), RowRead::Read { held: Held::Sealed, reported: vec![] }, "a chain ending at a sealed entry");
+    let swapped = v2_pair(0x5c, 49);
+    assert_eq!(read(Some(&sealed), 2, &ServedRow { stored: Stored { blob: &swapped, sig: Some(&sig) }, ..sealed_row }, None), RowRead::Unreadable, "0.800: a sealed entry over swapped bytes, no chain");
+}

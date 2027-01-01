@@ -16,8 +16,12 @@ pub struct ProjectHeaderProps {
     pub on_history: EventHandler<()>,
     pub on_recurring: EventHandler<()>,
     pub on_edit: EventHandler<()>,
-    pub on_leave: EventHandler<()>,
-    pub on_status: EventHandler<ProjectStatus>,
+    #[props(default)]
+    pub on_leave: Option<EventHandler<()>>,
+    #[props(default)]
+    pub on_statistics: Option<EventHandler<()>>,
+    #[props(default)]
+    pub on_status: Option<EventHandler<ProjectStatus>>,
     pub on_export_json: EventHandler<()>,
     pub on_export_csv: EventHandler<()>,
     /// Opens the friend picker. `None` for an anonymous device: there is no friends list to pick from.
@@ -30,15 +34,17 @@ pub struct ProjectHeaderProps {
     /// `counted://` link, set only on a phone browser: the one handoff where universal links are
     /// unavailable (AltStore builds, unverified installs).
     pub native_app_link: Option<String>,
-    /// "Perso" on the account's personal project.
+    /// The personal project is the Perso tab's own page: the dock is its way out.
     #[props(default)]
-    pub badge: Option<String>,
+    pub tab_root: bool,
     #[props(default)]
     pub counted: Option<bool>,
     #[props(default)]
     pub on_counted: Option<EventHandler<bool>>,
     #[props(default)]
     pub on_counted_groups: Option<EventHandler<()>>,
+    #[props(default)]
+    pub on_wallets: Option<EventHandler<()>>,
     /// The member sheet and its shown badges (docs/plans/gamification.md §5); `None` on Mes dépenses.
     #[props(default)]
     pub on_members: Option<EventHandler<()>>,
@@ -60,11 +66,11 @@ pub fn ProjectHeader(props: ProjectHeaderProps) -> Element {
         // With the bar, not just the alert: an error here is often terminal for the page, and
         // without the back button the only way off it is the bottom dock.
         HeaderState::Error(key) => rsx! {
-            AppHeader { back_button_route: Route::ProjectsPage {}, title: "Counted", brand: true, sticky: true }
+            AppHeader { back_button_route: Route::ProjectsPage {}, back: !props.tab_root, title: "Counted", brand: true, sticky: true }
             div { role: "alert", class: "alert alert-error", {tid!(key)} }
         },
         HeaderState::Gone => rsx! {
-            AppHeader { back_button_route: Route::ProjectsPage {}, title: "Counted", brand: true, sticky: true }
+            AppHeader { back_button_route: Route::ProjectsPage {}, back: !props.tab_root, title: "Counted", brand: true, sticky: true }
             div { class: "flex flex-col items-center gap-3 py-8 text-center",
                 p { class: "font-semibold", {tid!("project-gone-title")} }
                 p { class: "text-sm text-base-content/70",
@@ -79,7 +85,7 @@ pub fn ProjectHeader(props: ProjectHeaderProps) -> Element {
         },
         // Artboard T10: the key changed and nothing gave this device the new one.
         HeaderState::Rotated => rsx! {
-            AppHeader { back_button_route: Route::ProjectsPage {}, title: "Counted", brand: true, sticky: true }
+            AppHeader { back_button_route: Route::ProjectsPage {}, back: !props.tab_root, title: "Counted", brand: true, sticky: true }
             div { id: "project-rotated", role: "alert", class: "rounded-box border border-warning/50 bg-base-100 p-4 flex flex-col gap-2.5",
                 div { class: "flex items-center gap-2.5",
                     span { class: "text-warning shrink-0", KeyIcon { size: 22 } }
@@ -108,10 +114,10 @@ pub fn ProjectHeader(props: ProjectHeaderProps) -> Element {
         },
         // No actions menu: every entry below needs the live project row, which is what is missing.
         HeaderState::Cached { title } => rsx! {
-            AppHeader { back_button_route: Route::ProjectsPage {}, title, sticky: true, badge: props.badge.clone(), private_title: true }
+            AppHeader { back_button_route: Route::ProjectsPage {}, back: !props.tab_root, title, sticky: true, private_title: true }
         },
         HeaderState::Ready { title, status, read_only } => rsx! {
-            AppHeader { back_button_route: Route::ProjectsPage {}, title: title.clone(), sticky: true, badge: props.badge.clone(), private_title: true,
+            AppHeader { back_button_route: Route::ProjectsPage {}, back: !props.tab_root, title: title.clone(), sticky: true, private_title: true,
                 button {
                     id: "project-actions",
                     r#type: "button",
@@ -144,9 +150,11 @@ pub fn ProjectHeader(props: ProjectHeaderProps) -> Element {
                     on_export_csv: props.on_export_csv,
                     on_export_json: props.on_export_json,
                     on_leave: props.on_leave,
+                    on_statistics: props.on_statistics,
                     counted: props.counted,
                     on_counted: props.on_counted,
                     on_counted_groups: props.on_counted_groups,
+                    on_wallets: props.on_wallets,
                     on_members: props.on_members,
                     security: props.security.clone(),
                 }

@@ -14,7 +14,7 @@ pub fn HelpPage() -> Element {
     rsx! {
         document::Link { rel: "canonical", href: format!("{APP_BASE_URL}{}", Route::HelpPage {}) }
         div { class: "container app-container bg-base-100 overflow-auto p-4 pb-24 max-w-md mx-auto flex flex-col gap-4",
-            AppHeader { title: tid!("nav-help"), back_button_route: Route::ProjectsPage {} }
+            AppHeader { title: tid!("nav-help"), back_button_route: Route::SettingsPage {} }
 
             p { class: "text-sm text-base-content/70 px-1",
                 {tid!("help-intro")}

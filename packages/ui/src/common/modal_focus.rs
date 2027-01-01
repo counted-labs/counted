@@ -37,10 +37,10 @@ if (!window._countedModals) {
     return inerted;
   };
   document.addEventListener('keydown', e => {
-    if (e.key !== 'Escape' || e.defaultPrevented || !open.length) return;
-    const dialog = document.getElementById(open[open.length - 1].id);
-    const backdrop = dialog && dialog.querySelector(':scope > .modal-backdrop');
-    if (backdrop) { e.preventDefault(); backdrop.click(); }
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    const dialog = open.length && document.getElementById(open[open.length - 1].id);
+    const exit = open.length ? dialog && dialog.querySelector(':scope > .modal-backdrop') : document.querySelector('[data-back-exit]');
+    if (exit) { e.preventDefault(); exit.click(); }
   });
   window._countedModals = {
     enter(id) {
@@ -111,6 +111,16 @@ fn leave_modal(id: &'static str) {
     ));
     #[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
     let _ = id;
+}
+
+/// Escape clicks the page's `data-back-exit` button when no dialog is open.
+pub fn use_escape_exit() {
+    use_effect(|| {
+        #[cfg(target_arch = "wasm32")]
+        crate::common::web_dom::listen_for_escape();
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        document::eval(MODAL_JS);
+    });
 }
 
 /// For the element carrying `role="dialog"`, which needs this `id` and `tabindex: "-1"`.

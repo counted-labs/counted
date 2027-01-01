@@ -414,7 +414,7 @@ impl Creations for Server {
         if let Some(stored) = self.created.iter().find(|c| c.expense.eid == request.client_op_id) {
             return Created::Landed(stored.clone());
         }
-        let expense = shared::Expense {
+        let expense = shared::Expense { chain: None,
             id: 100 + self.created.len() as i32,
             author_id: None,
             project_id: request.project_id,
@@ -1187,7 +1187,7 @@ fn the_app_s_summary_resolves_inside_a_task_of_a_dioxus_scope() {
 
 /// The row a form opened, as the server served it: row 41 named "Taxi", `rev` 1, its clear id.
 fn opened_row() -> shared::Expense {
-    shared::Expense { id: ROW as i32, author_id: None, project_id: PROJECT, created_at: shared::time::DateTime::from_unix_millis(0).unwrap(), payload: sealed_under(&TEST_KEY, &named("Taxi")), rev: Some(1), eid: Some(SERVED) }
+    shared::Expense { chain: None, id: ROW as i32, author_id: None, project_id: PROJECT, created_at: shared::time::DateTime::from_unix_millis(0).unwrap(), payload: sealed_under(&TEST_KEY, &named("Taxi")), rev: Some(1), eid: Some(SERVED) }
 }
 
 /// What `queue_intent` builds, written as a handler writes it under 3.4.1 (R0), read back live.

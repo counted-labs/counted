@@ -1,4 +1,6 @@
 use dioxus::fullstack::Json;
+use crate::expenses::helpers::category_parts::{read_parts, validated, write_parts, CategoryPart};
+use crate::expenses::helpers::wallets::{live, set_wallet, wallet_of, Wallet};
 use dioxus::prelude::*;
 use crate::tid;
 use shared::{
@@ -29,7 +31,6 @@ use super::super::helpers::expense_modal_helpers::{
     with_shares, Conversion, ValidatedExpense,
 };
 use super::super::hooks::use_fx_rates::use_fx_rates;
-use crate::crypto::encrypt_padded_json;
 use crate::decrypted::{decrypt_expense_payments, pickable_users, user_names};
 
 #[derive(Props, Clone, PartialEq)]
@@ -43,6 +44,8 @@ pub struct EditExpenseModalProps {
     pub project_id: Uuid,
     pub stored_user_id: Option<i32>,
     pub currency: String,
+    /// The personal project's form: no participants, no transfer (backlog 29.2).
+    pub personal: bool,
 }
 
 #[component]
@@ -51,6 +54,7 @@ pub fn EditExpenseModal(props: EditExpenseModalProps) -> Element {
     let key_snap = key_ctx();
 
     let expense_id = props.expense.id;
+    let past_names = use_hook(|| crate::expenses::helpers::name_suggestions::project_past_names(props.project_id, Some(crate::ids::Directory::build().expense(expense_id))));
 
     // Decrypt initial expense values from single payload blob
     let decrypted_payload = key_snap
@@ -120,6 +124,11 @@ pub fn EditExpenseModal(props: EditExpenseModalProps) -> Element {
         stored_conversion.as_ref().map(|(_, _, r)| r.to_string()).unwrap_or_default();
     let rate_input: Signal<String> = use_signal(move || init_rate);
     let category: Signal<Option<String>> = use_signal(|| initial_category.clone());
+    let init_parts = decrypted_payload.as_ref().map(|ep| read_parts(&ep.extra, ep.amount)).unwrap_or_default();
+    let parts: Signal<Vec<CategoryPart>> = use_signal(move || init_parts);
+    let floor_reached = try_use_context::<Signal<crate::common::LocalStorageState>>().is_some_and(|ls| ls.read().f2a_floor);
+    let parts_door = props.personal && floor_reached;
+    let init_wallet = decrypted_payload.as_ref().and_then(|ep| wallet_of(&ep.extra));
     let payers_share_mode = use_signal(|| false);
     let debtors_share_mode = use_signal(|| false);
 
@@ -158,6 +167,9 @@ pub fn EditExpenseModal(props: EditExpenseModalProps) -> Element {
 
     let project_id = props.project_id;
     let store = use_context::<ProjectStore>();
+    let live_wallets: Vec<Wallet> = store.data_for(props.project_id).filter(|_| parts_door).map(|d| live(&d.wallets).cloned().collect()).unwrap_or_default();
+    let wallet_door = live_wallets.len() >= 2;
+    let wallet: Signal<Option<String>> = use_signal(move || init_wallet);
     let mut flash = use_context::<Signal<Option<Flash>>>();
     let original = decrypted_payload.clone();
     let recurring_id = decrypted_payload.as_ref().and_then(|ep| ep.recurring_id);
@@ -202,6 +214,22 @@ pub fn EditExpenseModal(props: EditExpenseModalProps) -> Element {
             Ok(v) => v,
             Err(e) => { error_msg.set(Some(e.message())); return; }
         };
+        let kept_wallet = match (wallet_door, expense_type() == ExpenseType::Expense) {
+            (false, _) => None,
+            (true, false) => Some(None),
+            (true, true) => Some(wallet()),
+        };
+        let kept_parts = match (parts_door, expense_type() == ExpenseType::Expense) {
+            (false, _) => None,
+            (true, false) => Some(Vec::new()),
+            (true, true) => match validated(form.total, &parts()) {
+                Ok(kept) => Some(kept),
+                Err(()) => {
+                    error_msg.set(Some(tid!("category-parts-too-much")));
+                    return;
+                }
+            },
+        };
         let conversion = match resolve_conversion(
             &expense_currency(),
             &currency_for_submit,
@@ -235,6 +263,9 @@ pub fn EditExpenseModal(props: EditExpenseModalProps) -> Element {
             tid!("history-expense-edited", name: name_val.clone()),
             conversion.as_ref(),
             original.as_ref(),
+            kept_parts.as_deref(),
+            kept_wallet.as_ref().map(|w| w.as_deref()),
+            if props.personal { crate::entity_ids::PERSONAL_ROW_PAD } else { crate::entity_ids::ROW_PAD },
         ) {
             Ok(p) => p,
             Err(e) => { error_msg.set(Some(e)); return; }
@@ -262,6 +293,7 @@ pub fn EditExpenseModal(props: EditExpenseModalProps) -> Element {
         if !enqueue(pending_ops, QueuedOp::new(Uuid::new_v4(), &name_val, edit_of(BUILD, payload, &props_expense))) {
             return;
         }
+        crate::common::note_saved(crate::common::SavedRow::Edited(props_expense.id));
         if foreign {
             crate::badges::award(crate::badges::TOURISTE);
         }
@@ -271,7 +303,9 @@ pub fn EditExpenseModal(props: EditExpenseModalProps) -> Element {
                 // Forever: the sheet closes below, which would cancel a task scoped to it.
                 dioxus::core::spawn_forever(async move {
                     crate::common::project_token::scope(req.project_id);
-                    if edit_recurring_expense(Json(req)).await.is_err() {
+                    let sent = edit_recurring_expense(Json(req)).await;
+                    crate::common::recent::forget_all();
+                    if sent.is_err() {
                         flash.set(Some(Flash::err(tid!("apply-rule-failed"))));
                     }
                     let mut sync = store.sync;
@@ -287,12 +321,16 @@ pub fn EditExpenseModal(props: EditExpenseModalProps) -> Element {
     rsx! {
         ExpenseForm {
             categories: categories_of(props.project_id),
+            past_names: past_names.clone(),
+            parts: parts_door.then_some(parts),
+            wallet: wallet_door.then(|| super::paid_with::WalletSlot { value: wallet, wallets: live_wallets.clone() }),
             manage_categories: Some(props.project_id),
             title: tid!("expense-edit-title"),
             submit_label: tid!("save"),
             loading_label: tid!("saving"),
             currency: props.currency.clone(),
             show_type_selector: true,
+            personal: props.personal,
             expense_name,
             date_str,
             total_amount,
@@ -344,6 +382,9 @@ fn build_editable_expense(
     history_summary: String,
     conversion: Option<&Conversion>,
     original: Option<&ExpensePayload>,
+    parts: Option<&[CategoryPart]>,
+    wallet: Option<Option<&str>>,
+    pad: usize,
 ) -> Result<EditableExpense, String> {
     // No actor, no history row: this device knows of no participant it is acting as, and an entry
     // signed by nobody records nothing.
@@ -368,13 +409,19 @@ fn build_editable_expense(
         ..expense_payload(&form.name, form.total, &form.date, expense_type, category, conversion)
     };
     let payload = with_shares(payload, author_id, &form.payers, &form.debtors);
-    let payload = match original {
+    let mut payload = match original {
         Some(original) => edited_expense(original, payload),
         None => payload,
     };
+    if let Some(parts) = parts {
+        write_parts(&mut payload.extra, parts);
+    }
+    if let Some(wallet) = wallet {
+        set_wallet(&mut payload.extra, wallet);
+    }
     Ok(EditableExpense {
         id,
-        payload: encrypt_padded_json(key, &payload)?,
+        payload: crate::crypto::encrypt_padded_json_from(key, &payload, pad, usize::MAX)?,
         project_id,
         payers: Vec::new(),
         debtors: Vec::new(),
@@ -438,8 +485,21 @@ mod tests {
             format!("edited: {name}"),
             None,
             None,
-        )
+         None, None, 256,)
         .unwrap()
+    }
+
+    #[test]
+    fn an_edit_keeps_the_card_unless_the_form_offered_it() {
+        let mut original: ExpensePayload = decrypt_json(&test_key(), &build(7, "Cinéma", 23.9, &[(1, 23.9)], &[(1, 23.9)]).payload).unwrap();
+        set_wallet(&mut original.extra, Some("w-00000001"));
+        let edit = |wallet: Option<Option<&str>>| {
+            let ee = build_editable_expense(&test_key(), 7, &validated("Cinéma", 23.9, &[(1, 23.9)], &[(1, 23.9)]), &ExpenseType::Expense, None, Uuid::nil(), Some(1), Some(1), "edited".into(), None, Some(&original), None, wallet, 256).unwrap();
+            wallet_of(&decrypt_json::<ExpensePayload>(&test_key(), &ee.payload).unwrap().extra)
+        };
+        assert_eq!(edit(None).as_deref(), Some("w-00000001"), "no door: the card stays");
+        assert_eq!(edit(Some(Some("w-00000002"))).as_deref(), Some("w-00000002"));
+        assert_eq!(edit(Some(None)), None);
     }
 
     /// The row shown before the replay lands is the one the server will hand back, so the patch
@@ -469,7 +529,7 @@ mod tests {
             "edited".to_string(),
             None,
             None,
-        )
+         None, None, 256,)
         .unwrap();
         let ep: ExpensePayload = decrypt_json(&test_key(), &ee.payload).unwrap();
         assert_eq!(ep.author_id, Some(1));
@@ -503,7 +563,7 @@ mod tests {
             "edited".to_string(),
             None,
             Some(&original),
-        )
+         None, None, 256,)
         .unwrap();
         let ep: ExpensePayload = decrypt_json(&test_key(), &ee.payload).unwrap();
         assert_eq!(ep.recurring_id, Some(rule));
@@ -529,7 +589,7 @@ mod tests {
             "edited".to_string(),
             None,
             Some(&original),
-        )
+         None, None, 256,)
         .unwrap();
         let ep: serde_json::Value = decrypt_json(&test_key(), &ee.payload).unwrap();
         assert_eq!(ep["name"], "Groceries");
@@ -552,7 +612,7 @@ mod tests {
             "edited".to_string(),
             None,
             Some(original),
-        )
+         None, None, 256,)
         .unwrap();
         crate::crypto::decrypt(&test_key(), &ee.payload).unwrap()
     }

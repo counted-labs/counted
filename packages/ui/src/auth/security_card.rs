@@ -1,4 +1,5 @@
 use dioxus::prelude::*;
+use crate::common::{haptic, use_error_haptic, Haptic};
 use shared::Account;
 
 use crate::auth::account_rotation::{change_password, compromise_rotation};
@@ -22,10 +23,11 @@ pub fn SecurityCard(account: Account, on_erase: EventHandler<()>) -> Element {
     let email = account.email.clone();
     let securing = ls_ctx.read().securing.contains(&account.id);
     let retrying = HELD_PASSWORD.read().as_ref().is_some_and(|p| p.account == account.id && p.compromise);
-    let password = password_row(&ls_ctx.read(), HELD_PASSWORD.read().as_ref(), account.id);
+    let password = password_row(&ls_ctx.read(), HELD_PASSWORD.read().as_ref(), &account);
     let fault_since = ls_ctx.read().account_faults.get(&account.id).copied();
     let rewound = crate::auth::account_key::rewound(account.amk_epoch, ls_ctx.read().amk_epoch_pins.get(&account.id).copied());
     let fault = fault_since.map(|since| account_banner(since, rewound, shared::time::DateTime::now_utc().unix_secs()));
+    let open_sheet = use_callback(move |_: ()| sheet_open.set(true));
     let replace_keys = use_callback(move |_| finish_open.set(true));
     let (on_ask, ask_label) = match fault {
         Some(Banner::EraseDevice) => (Some(on_erase), tid!("erase-device-row")),
@@ -75,7 +77,7 @@ pub fn SecurityCard(account: Account, on_erase: EventHandler<()>) -> Element {
                             subtitle: tid!("fault-to-redo"),
                             subtitle_class: "text-tile-amber-content",
                             chevron: true,
-                            onclick: move |_| sheet_open.set(true),
+                            onclick: open_sheet,
                             RowTile { tint: "bg-tile-amber text-tile-amber-content", LockIcon {} }
                         }
                     },
@@ -84,7 +86,7 @@ pub fn SecurityCard(account: Account, on_erase: EventHandler<()>) -> Element {
                             id: "change-password-open",
                             title: tid!("settings-password"),
                             chevron: true,
-                            onclick: move |_| sheet_open.set(true),
+                            onclick: open_sheet,
                             RowTile { tint: "bg-base-200 text-base-content/70", LockIcon {} }
                         }
                     },
@@ -130,6 +132,7 @@ fn ChangePasswordSheet(has_recovery_key: bool, compromised: bool, on_close: Even
     let mut new = use_signal(String::new);
     let mut confirm = use_signal(String::new);
     let mut error: Signal<Option<String>> = use_signal(|| None);
+    use_error_haptic(error);
     let mut saving = use_signal(|| false);
 
     let on_submit = move |e: FormEvent| {
@@ -244,7 +247,10 @@ fn ChangePasswordSheet(has_recovery_key: bool, compromised: bool, on_close: Even
                             aria_describedby: "compromised-switch-hint",
                             checked: compromising,
                             disabled: saving(),
-                            onchange: move |e| compromise.set(e.checked()),
+                            onchange: move |e| {
+                                haptic(Haptic::Toggle(e.checked()));
+                                compromise.set(e.checked());
+                            },
                         }
                     }
                     div { id: "compromised-details", aria_live: "polite", class: "flex flex-col gap-2 text-sm text-base-content/70",
@@ -374,6 +380,7 @@ mod tests {
         assert!(before.iter().any(|t| t == "Waiting") && !before.iter().any(|t| t == "Replace keys"), "{before:?}");
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn its_keys_exist_in_the_fallback_locale() {
         let known = crate::i18n::locale_ids(crate::i18n::FALLBACK);

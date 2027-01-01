@@ -5,8 +5,8 @@ use shared::ProjectStatus;
 use crate::common::{haptic, status_transitions, Haptic, SheetBar, SHEET_TITLE};
 use crate::expenses::group_security::{GroupSecurity, GroupSecuritySection};
 use crate::icons::{
-    ArchiveIcon, DownloadIcon, HistoryIcon, LockIcon, LogOutIcon, MoreIcon, PencilIcon,
-    RepeatIcon, ShareIcon, SmartphoneIcon, UndoIcon, UserPlusIcon, UsersIcon, WalletIcon, ICON_HEADER,
+    ArchiveIcon, ChartIcon, DownloadIcon, HistoryIcon, LockIcon, LogOutIcon, MoreIcon, PencilIcon,
+    RepeatIcon, ShareIcon, SmartphoneIcon, UndoIcon, UserPlusIcon, UsersIcon, WalletIcon, BankIcon, ICON_HEADER,
 };
 
 #[derive(PartialEq, Props, Clone)]
@@ -22,10 +22,17 @@ pub struct ProjectActionsSheetProps {
     pub on_history: EventHandler<()>,
     pub on_recurring: EventHandler<()>,
     pub on_edit: EventHandler<()>,
-    pub on_status: EventHandler<ProjectStatus>,
+    /// `None` on the personal project: it is never closed, archived or left.
+    #[props(default)]
+    pub on_status: Option<EventHandler<ProjectStatus>>,
     pub on_export_csv: EventHandler<()>,
     pub on_export_json: EventHandler<()>,
-    pub on_leave: EventHandler<()>,
+    #[props(default)]
+    pub on_leave: Option<EventHandler<()>>,
+    /// A group's own statistics (plan personal-tracker-next.md CH); the personal project has its
+    /// door in Catégories.
+    #[props(default)]
+    pub on_statistics: Option<EventHandler<()>>,
     /// R4, on a group when the account has a personal project: whether my share counts there.
     #[props(default)]
     pub counted: Option<bool>,
@@ -34,6 +41,9 @@ pub struct ProjectActionsSheetProps {
     /// R5, on the personal project: the groups it counts.
     #[props(default)]
     pub on_counted_groups: Option<EventHandler<()>>,
+    /// F3, on the personal project once the floor is reached: "Cartes et comptes".
+    #[props(default)]
+    pub on_wallets: Option<EventHandler<()>>,
     #[props(default)]
     pub on_members: Option<EventHandler<()>>,
     /// The admin actions (docs/plans/key-lifecycle.md §8.7), in whichever state applies.
@@ -124,18 +134,31 @@ pub fn ProjectActionsSheet(props: ProjectActionsSheetProps) -> Element {
                                 role: "switch",
                                 class: "toggle toggle-primary",
                                 checked: counted,
-                                onchange: move |e| on_counted.call(e.checked()),
+                                onchange: move |e| {
+                                    haptic(Haptic::Toggle(e.checked()));
+                                    on_counted.call(e.checked());
+                                },
                             }
                         }
                     }
                 }
-                if let Some(on_counted_groups) = props.on_counted_groups {
-                    div { class: "bg-base-200 rounded-box overflow-hidden",
-                        Row {
-                            id: "counted-groups-item",
-                            label: tid!("counted-groups"),
-                            onclick: pick(on_counted_groups),
-                            WalletIcon { size: ICON_HEADER }
+                if props.on_counted_groups.is_some() || props.on_wallets.is_some() {
+                    div { class: "bg-base-200 rounded-box overflow-hidden divide-y divide-base-300",
+                        if let Some(on_counted_groups) = props.on_counted_groups {
+                            Row {
+                                id: "counted-groups-item",
+                                label: tid!("counted-groups"),
+                                onclick: pick(on_counted_groups),
+                                WalletIcon { size: ICON_HEADER }
+                            }
+                        }
+                        if let Some(on_wallets) = props.on_wallets {
+                            Row {
+                                id: "wallets-item",
+                                label: tid!("wallets-title"),
+                                onclick: pick(on_wallets),
+                                BankIcon { size: ICON_HEADER }
+                            }
                         }
                     }
                 }
@@ -147,7 +170,7 @@ pub fn ProjectActionsSheet(props: ProjectActionsSheetProps) -> Element {
                             onclick: pick(props.on_edit),
                             PencilIcon { size: ICON_HEADER }
                         }
-                        for (to , key) in status_transitions(&props.status) {
+                        for (to , key) in status_transitions(&props.status).filter(|_| on_status.is_some()) {
                             Row {
                                 key: "{key}",
                                 label: tid!(key),
@@ -155,7 +178,9 @@ pub fn ProjectActionsSheet(props: ProjectActionsSheetProps) -> Element {
                                     let to = to.clone();
                                     move |_: ()| {
                                         on_close.call(());
-                                        on_status.call(to.clone());
+                                        if let Some(on_status) = on_status {
+                                            on_status.call(to.clone());
+                                        }
                                     }
                                 },
                                 {
@@ -170,6 +195,14 @@ pub fn ProjectActionsSheet(props: ProjectActionsSheetProps) -> Element {
                     }
                 }
                 div { class: "bg-base-200 rounded-box overflow-hidden divide-y divide-base-300",
+                    if let Some(on_statistics) = props.on_statistics {
+                        Row {
+                            id: "project-statistics-item",
+                            label: tid!("nav-charts"),
+                            onclick: pick(on_statistics),
+                            ChartIcon { size: ICON_HEADER }
+                        }
+                    }
                     Row {
                         label: tid!("export-csv"),
                         onclick: pick(props.on_export_csv),
@@ -192,13 +225,15 @@ pub fn ProjectActionsSheet(props: ProjectActionsSheetProps) -> Element {
                 if let Some(security) = props.security.clone() {
                     GroupSecuritySection { security, on_close }
                 }
-                div { class: "bg-base-200 rounded-box overflow-hidden",
-                    Row {
-                        id: "project-leave-item",
-                        label: tid!("project-sheet-leave"),
-                        danger: true,
-                        onclick: pick(props.on_leave),
-                        LogOutIcon { size: ICON_HEADER }
+                if let Some(on_leave) = props.on_leave {
+                    div { class: "bg-base-200 rounded-box overflow-hidden",
+                        Row {
+                            id: "project-leave-item",
+                            label: tid!("project-sheet-leave"),
+                            danger: true,
+                            onclick: pick(on_leave),
+                            LogOutIcon { size: ICON_HEADER }
+                        }
                     }
                 }
                 }
@@ -305,6 +340,8 @@ mod tests {
     struct HarnessProps {
         read_only: bool,
         calls: Rc<RefCell<Vec<&'static str>>>,
+        #[props(default)]
+        personal: bool,
     }
 
     #[component]
@@ -327,10 +364,10 @@ mod tests {
                 on_history: log("history"),
                 on_recurring: log("recurring"),
                 on_edit: log("edit"),
-                on_status: move |_| calls.borrow_mut().push("status"),
+                on_status: (!props.personal).then(|| EventHandler::new(move |_| calls.borrow_mut().push("status"))),
                 on_export_csv: log("export-csv"),
                 on_export_json: log("export-json"),
-                on_leave: log("leave"),
+                on_leave: (!props.personal).then(|| EventHandler::new(log("leave"))),
             }
         }
     }
@@ -338,7 +375,7 @@ mod tests {
     #[test]
     fn read_only_hides_every_editing_action() {
         let calls = Rc::new(RefCell::new(Vec::new()));
-        let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { read_only: true, calls });
+        let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { read_only: true, calls, personal: false });
         let shown = texts(&dom.rebuild_to_vec());
         for hidden in [
             "Edit project",
@@ -354,12 +391,27 @@ mod tests {
         }
     }
 
+    /// Plan personal-tracker-next.md §3.3, owner 2026-12-27: the personal project keeps its edit
+    /// (name and currency) and can be neither closed, archived nor left.
+    #[test]
+    fn the_personal_project_keeps_edit_and_cannot_be_closed_archived_or_left() {
+        let calls = Rc::new(RefCell::new(Vec::new()));
+        let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { read_only: false, calls, personal: true });
+        let shown = texts(&dom.rebuild_to_vec());
+        for hidden in ["Close project", "Archive project", "Leave project"] {
+            assert!(!shown.iter().any(|t| t == hidden), "{hidden} is shown on the personal project");
+        }
+        for kept in ["Edit project", "History", "Recurring", "Export CSV", "Export JSON"] {
+            assert!(shown.iter().any(|t| t == kept), "{kept} is missing on the personal project");
+        }
+    }
+
     #[test]
     fn an_action_closes_the_sheet_then_runs() {
         let calls = Rc::new(RefCell::new(Vec::new()));
         let mut dom = VirtualDom::new_with_props(
             Harness,
-            HarnessProps { read_only: false, calls: calls.clone() },
+            HarnessProps { read_only: false, calls: calls.clone(), personal: false },
         );
         for id in listener_ids(&dom.rebuild_to_vec(), "click") {
             calls.borrow_mut().clear();

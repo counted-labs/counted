@@ -1,3 +1,4 @@
+pub mod account_keys;
 pub mod api;
 pub mod balances;
 pub mod claim_tag;
@@ -336,6 +337,9 @@ pub struct ProjectPayload {
 pub type Unknown = serde_json::Map<String, serde_json::Value>;
 
 const BUDGETS_CUSTOM: &str = "budgetsCustom";
+const BUDGET_TOTAL: &str = "budgetTotal";
+const MONTH_START: &str = "monthStart";
+const ROLLOVER_FROM: &str = "rolloverFrom";
 
 /// SPEC 15.9.6: the project counts a gain against whoever received the money. Read from 3.4.1,
 /// written by the build after it.
@@ -504,9 +508,77 @@ impl ProjectPayload {
         }
     }
 
+    /// The dated budgets for the whole month, oldest first. Any member can write the payload: an
+    /// entry that is not a month with a finite amount of 0 or more is left out, and of two for one
+    /// month the first stored.
+    pub fn budget_totals(&self) -> Vec<DatedBudget> {
+        let Some(serde_json::Value::Array(items)) = self.extra.get(BUDGET_TOTAL) else { return Vec::new() };
+        let mut totals: Vec<DatedBudget> = items
+            .iter()
+            .filter_map(|v| serde_json::from_value::<DatedBudget>(v.clone()).ok())
+            .filter(|b| is_month_key(&b.from) && b.amount.is_finite() && b.amount >= 0.0)
+            .collect();
+        totals.sort_by(|a, b| a.from.cmp(&b.from));
+        totals.dedup_by(|later, earlier| later.from == earlier.from);
+        totals
+    }
+
+    /// From `month` on, `amount`, `None` for no budget; the months before keep theirs.
+    pub fn set_budget_total(&mut self, month: Date, amount: Option<f64>) {
+        let from = month_key(month);
+        let mut totals: Vec<DatedBudget> = self.budget_totals().into_iter().filter(|b| b.from < from).collect();
+        let amount = amount.filter(|a| a.is_finite() && *a > 0.0).unwrap_or(0.0);
+        if amount > 0.0 || totals.last().is_some_and(|b| b.amount > 0.0) {
+            totals.push(DatedBudget { from, amount });
+        }
+        match serde_json::to_value(&totals) {
+            Ok(value) if !totals.is_empty() => {
+                self.extra.insert(BUDGET_TOTAL.into(), value);
+            }
+            _ => {
+                self.extra.remove(BUDGET_TOTAL);
+            }
+        }
+    }
+
+    /// The day the personal project's month starts on (plan personal-tracker-next.md B5), 1 unless
+    /// a whole day from 1 to 31 is stored; a day past a month's length is its last.
+    pub fn month_start(&self) -> u32 {
+        self.extra.get(MONTH_START).and_then(serde_json::Value::as_u64).filter(|d| (1..=31).contains(d)).map_or(1, |d| d as u32)
+    }
+
+    /// 1, or a day out of range, is written as no key.
+    pub fn set_month_start(&mut self, day: u32) {
+        if (2..=31).contains(&day) {
+            self.extra.insert(MONTH_START.into(), serde_json::Value::from(day));
+        } else {
+            self.extra.remove(MONTH_START);
+        }
+    }
+
+    /// F5: the month "Reporter le reste" was switched on, `None` while it is off.
+    pub fn rollover_from(&self) -> Option<Date> {
+        let key = self.extra.get(ROLLOVER_FROM)?.as_str().filter(|s| is_month_key(s))?;
+        Date::parse_ymd(&format!("{key}-01"))
+    }
+
+    /// Off removes the key, so switching it on again starts a new carry.
+    pub fn set_rollover_from(&mut self, month: Option<Date>) {
+        match month {
+            Some(month) => {
+                self.extra.insert(ROLLOVER_FROM.into(), serde_json::Value::from(month_key(month)));
+            }
+            None => {
+                self.extra.remove(ROLLOVER_FROM);
+            }
+        }
+    }
+
+    /// The alert stays while a budget for the month exists, with no ceiling left.
     pub fn set_budgets(&mut self, budgets: &Budgets) {
+        let any_total = self.budget_totals().iter().any(|b| b.amount > 0.0);
         match serde_json::to_value(budgets) {
-            Ok(value) if !budgets.monthly.is_empty() => {
+            Ok(value) if !budgets.monthly.is_empty() || (budgets.alert && any_total) => {
                 self.extra.insert("budgets".into(), value);
             }
             _ => {
@@ -514,6 +586,32 @@ impl ProjectPayload {
             }
         }
     }
+}
+
+/// One budget for the whole month from a month on (plan personal-tracker-next.md B3), so a past
+/// month keeps the budget it had. Beside `budgets`, not in it: `Budgets` keeps no field it does not
+/// know, so an older build saving its ceilings would drop one put inside. An amount of 0 ends the
+/// budget before it.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct DatedBudget {
+    /// `YYYY-MM`.
+    pub from: String,
+    pub amount: f64,
+}
+
+/// The budget `totals` (as [`ProjectPayload::budget_totals`] reads them) set for `month`.
+pub fn budget_total_in(totals: &[DatedBudget], month: Date) -> Option<f64> {
+    let key = month_key(month);
+    totals.iter().rfind(|b| b.from <= key).map(|b| b.amount).filter(|a| *a > 0.0)
+}
+
+fn month_key(month: Date) -> String {
+    format!("{:04}-{:02}", month.year(), month.month())
+}
+
+fn is_month_key(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 7 && b[4] == b'-' && b[..4].iter().chain(&b[5..]).all(u8::is_ascii_digit) && matches!(s[5..].parse::<u32>(), Ok(1..=12))
 }
 
 /// A ceiling per chart category, on my share of the month: personal expenses plus counted groups,
@@ -686,6 +784,14 @@ pub struct ServedManifest {
     pub mac: String,
 }
 
+/// One link of the chain served with a carried row (SPEC 15.8.2 "The chain served with a carried
+/// row"): the s whose `k_entry` MACed `entry`, the canonical b64 of an entry's stored bytes.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct ServedLink {
+    pub s: i64,
+    pub entry: String,
+}
+
 /// One claim of [`ProjectSync::claims`], keyed by its tag, and who wrote the tag. The claim label,
 /// payment copy and badge copy stay on the participant's `User` while `user_id` is written beside
 /// the tag (until backlog 25.18 S6; backlog 0.153 moves them to rows of their own).
@@ -830,6 +936,81 @@ pub struct Account {
     /// (backlog 33.54), so its devices say what the mail would have.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub undelivered_notices: Vec<UndeliveredNotice>,
+    /// The account identity key, its wrap and `keys_sig` (SPEC 15.8.1), once an F2a build wrote
+    /// them. Left out when there are none, so an account no F2a build signed in to is served as
+    /// before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity_key: Option<IdentityKey>,
+    /// `MIN_APP_VERSION` has reached [`F2A_FROM`]: every build admitted shows the 128-bit friend
+    /// code, so a device pins the F2a floor and shows it (SPEC 9.2, 15.10 "Floors"). Set by the
+    /// server, left out while false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub f2a_floor: bool,
+}
+
+/// The account identity key as the server stores and serves it (SPEC 15.8.1, 9.2): its composite
+/// public key, 1,984 bytes, the `identity-key` v2 pair of its seed under the master key, and
+/// `keys_sig` over the account's X25519 and ML-KEM-768 keys, 3,373 bytes.
+#[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct IdentityKey {
+    pub identity_wrap: EncryptedPair,
+    pub identity_public_key: Vec<u8>,
+    pub keys_sig: Vec<u8>,
+}
+
+/// `PUT /auth/identity-key`: the first write, write-once (409 `IDENTITY_KEY_STORED` while one is
+/// stored), `keys_sig` checked over the stored encryption keys (400 `SIGNATURE_INVALID`). Only F2a
+/// builds send it, with the epoch the wrap's master key is at.
+#[derive(Serialize, Deserialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct SetIdentityKey {
+    #[serde(flatten)]
+    pub key: IdentityKey,
+    pub amk_epoch: i32,
+    /// The account whose master key the blob is under: 409 `ACCOUNT_KEY_CHANGED` when the session
+    /// names another, one another tab moved (backlog 0.1047). A build predating the field sends none
+    /// and is checked on the epoch alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub amk_account: Option<Uuid>,
+}
+
+/// `identityWrap`, `identityPublicKey` and `keysSig` on a request that moves the master key (SPEC
+/// 15.2.1, 15.8.1, backlog 0.761): all three from an F2a build, none from an older one, which the
+/// server refuses with 400 `CLIENT_OUTDATED` on an account with an identity key (backlog 0.602).
+/// Left out when absent, so an older build's request reads and hashes as before.
+#[derive(Serialize, Deserialize, Debug, PartialEq, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct IdentityKeyFields {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity_wrap: Option<EncryptedPair>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity_public_key: Option<Vec<u8>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keys_sig: Option<Vec<u8>>,
+}
+
+/// Some of the three identity fields but not all.
+#[derive(Debug, PartialEq)]
+pub struct PartialIdentityKey;
+
+impl IdentityKeyFields {
+    /// `Ok(None)` for none of the three.
+    pub fn whole(&self) -> Result<Option<IdentityKey>, PartialIdentityKey> {
+        match (&self.identity_wrap, &self.identity_public_key, &self.keys_sig) {
+            (None, None, None) => Ok(None),
+            (Some(wrap), Some(key), Some(sig)) => {
+                Ok(Some(IdentityKey { identity_wrap: wrap.clone(), identity_public_key: key.clone(), keys_sig: sig.clone() }))
+            }
+            _ => Err(PartialIdentityKey),
+        }
+    }
+}
+
+impl From<IdentityKey> for IdentityKeyFields {
+    fn from(key: IdentityKey) -> Self {
+        Self { identity_wrap: Some(key.identity_wrap), identity_public_key: Some(key.identity_public_key), keys_sig: Some(key.keys_sig) }
+    }
 }
 
 /// `kind` is the notice's outbox kind without its `mail:` prefix, `at` when it happened.
@@ -847,6 +1028,11 @@ pub struct KemKeypair {
     pub private_key: EncryptedPair,
     #[serde(default)]
     pub amk_epoch: Option<i32>,
+    /// The account whose master key the blob is under: 409 `ACCOUNT_KEY_CHANGED` when the session
+    /// names another, one another tab moved (backlog 0.1047). A build predating the field sends none
+    /// and is checked on the epoch alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub amk_account: Option<Uuid>,
 }
 
 /// ML-KEM-768 encapsulation key and ciphertext sizes (FIPS 203).
@@ -881,6 +1067,137 @@ impl HybridBox {
             && self.nonce.len() == 24
             && (16..=MAX_HYBRID_BOX_CT_LENGTH).contains(&self.ct.len())
     }
+
+    /// The box of a name as one fixed-length string of bytes, base64 on the wire
+    /// (docs/plans/friend-names.md §3.3).
+    pub fn pack(&self) -> Vec<u8> {
+        [self.ephemeral.as_slice(), &self.kem_ct, &self.nonce, &self.ct].concat()
+    }
+
+    pub fn unpack(packed: &[u8]) -> Option<HybridBox> {
+        if packed.len() != NAME_BOX_LENGTH {
+            return None;
+        }
+        let (ephemeral, rest) = packed.split_at(32);
+        let (kem_ct, rest) = rest.split_at(KEM_CIPHERTEXT_LENGTH);
+        let (nonce, ct) = rest.split_at(24);
+        Some(HybridBox { ephemeral: ephemeral.to_vec(), kem_ct: kem_ct.to_vec(), nonce: nonce.to_vec(), ct: ct.to_vec() })
+    }
+}
+
+/// Every sealed name has one plaintext length, so its box says nothing of the name's.
+pub const NAME_PLAINTEXT_LENGTH: usize = 384;
+pub const NAME_BOX_LENGTH: usize = 32 + KEM_CIPHERTEXT_LENGTH + 24 + NAME_PLAINTEXT_LENGTH + 16;
+/// Single-use keys an account leaves for the names of people it does not know yet.
+pub const REQUEST_KEY_STOCK: usize = 5;
+/// Rows one call about sent requests, received requests or friends' names may carry.
+pub const MAX_NAME_BATCH: usize = 50;
+
+/// One single-use public key pair, base64. As issued, nothing tells a real one from a decoy.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RequestKey {
+    pub key_id: Uuid,
+    pub x25519: String,
+    pub kem: String,
+}
+
+/// `POST /friends/requests/keys`: one key for each of the caller's own sent requests.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TakeRequestKeys {
+    pub request_ids: Vec<Uuid>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct IssuedRequestKey {
+    pub request_id: Uuid,
+    #[serde(flatten)]
+    pub key: RequestKey,
+}
+
+/// `PUT /friends/requests/names`: always answered alike, whatever became of each box.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SealedRequestName {
+    pub request_id: Uuid,
+    pub key_id: Uuid,
+    #[serde(rename = "box")]
+    pub sealed: String,
+}
+
+/// `POST /friends/requests/stock`. `keypair` is [`box_key_hash`] of the key pair they derive from:
+/// a device behind a key change files nothing.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LeaveRequestKeys {
+    pub keypair: String,
+    pub stock: Vec<RequestKey>,
+    pub bound: Vec<IssuedRequestKey>,
+}
+
+/// `PUT /friends/names`: the caller's name for each friend it is owed to. `name_iv` is the nonce of
+/// the `Account.display_name` it was read from, so a device behind an edit writes nothing.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateFriendNames {
+    pub name_iv: String,
+    #[serde(default)]
+    pub amk_epoch: Option<i32>,
+    /// The account whose name it is: 409 `ACCOUNT_KEY_CHANGED` when the session
+    /// names another (backlog 0.1047).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub amk_account: Option<Uuid>,
+    pub names: Vec<FriendName>,
+}
+
+/// `own_keys` and `friend_keys` are [`box_key_hash`] of the two pairs the box was sealed with.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct FriendName {
+    pub id: Uuid,
+    #[serde(rename = "box")]
+    pub sealed: String,
+    pub own_keys: String,
+    pub friend_keys: String,
+}
+
+/// `PUT /auth/display-name`, written only while `expected_iv` is the stored name's nonce.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateDisplayName {
+    pub display_name: EncryptedPair,
+    pub expected_iv: String,
+    #[serde(default)]
+    pub amk_epoch: Option<i32>,
+    /// The account whose master key the blob is under: 409 `ACCOUNT_KEY_CHANGED` when the session
+    /// names another (backlog 0.1047).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub amk_account: Option<Uuid>,
+}
+
+/// `POST /friends/in-projects`: where the caller's friends and the people asking it take part, one
+/// entry per project its token opens.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectPeople {
+    pub project_id: Uuid,
+    pub people: Vec<ProjectPerson>,
+}
+
+/// A friend by `account_id`, or someone asking by `request_id`, never both.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectPerson {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_id: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claim_tag: Option<claim_tag::Bytes32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<Uuid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_id: Option<Uuid>,
 }
 
 /// `PUT /auth/keypair`. Write-once: the server keeps the first keypair an account presents.
@@ -892,6 +1209,11 @@ pub struct Keypair {
     /// The master-key epoch the private key was wrapped under. A missing value reads as 0.
     #[serde(default)]
     pub amk_epoch: Option<i32>,
+    /// The account whose master key the blob is under: 409 `ACCOUNT_KEY_CHANGED` when the session
+    /// names another, one another tab moved (backlog 0.1047). A build predating the field sends none
+    /// and is checked on the epoch alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub amk_account: Option<Uuid>,
 }
 
 /// The first build that reads the account master key and sends `amk_epoch` on every account-key
@@ -917,6 +1239,10 @@ pub const EXPECTED_REV_FROM: &str = "3.4.1";
 /// a history entry or a project, a queue entry an older build wrote included (SPEC 15.9.1). A
 /// creation without one is refused with 400 `INVALID_PAYLOAD` once `MIN_APP_VERSION` reaches it.
 pub const ENTITY_IDS_FROM: &str = "3.6.0";
+
+/// The F2a build, the first that writes the account identity key (SPEC 15.8.1) and shows the
+/// 128-bit friend code once it has pinned this floor (SPEC 9.2, backlog 0.564 (d)).
+pub const F2A_FROM: &str = "3.9.0";
 
 /// `POST /auth/account/delete`: the password's proof, as a login sends it, so a session alone (any
 /// script on the origin, an unlocked device) cannot erase the account (security review 2026-11-02 L3).
@@ -997,6 +1323,10 @@ pub struct AccountRotation {
     /// that did not open or a build that predates it: the old one no longer opens either way.
     #[serde(default)]
     pub friend_pins: Option<EncryptedPair>,
+    /// The identity key under the new master key: at epoch 0 the stored key, its wrap resealed; in a
+    /// compromise rotation a new one, `keys_sig` over `new_keypair`.
+    #[serde(flatten)]
+    pub identity: IdentityKeyFields,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -1157,6 +1487,10 @@ pub struct RequestReset {
     /// none and is queued at the epoch then current plus one, as before.
     #[serde(default)]
     pub expected_amk_epoch: Option<i32>,
+    /// A fresh identity key under the new master key, `keys_sig` over `keys`, put in place with
+    /// them when the reset runs.
+    #[serde(flatten)]
+    pub identity: IdentityKeyFields,
 }
 
 /// `POST /auth/reset/cancel`: the proof of the password, or the recovery key, in place when the
@@ -1263,6 +1597,11 @@ pub struct FriendRequestByEmail {
     /// value reads as 0, so an older client is refused once the account has left epoch 0.
     #[serde(default)]
     pub amk_epoch: Option<i32>,
+    /// The account whose master key the blob is under: 409 `ACCOUNT_KEY_CHANGED` when the session
+    /// names another, one another tab moved (backlog 0.1047). A build predating the field sends none
+    /// and is checked on the epoch alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub amk_account: Option<Uuid>,
     /// Also mail the address an invitation (docs/plans/invite-emails.md). An older client sends
     /// nothing and nothing is mailed.
     #[serde(default)]
@@ -1288,6 +1627,11 @@ pub struct FriendRequestFromProject {
     /// value reads as 0, so an older client is refused once the account has left epoch 0.
     #[serde(default)]
     pub amk_epoch: Option<i32>,
+    /// The account whose master key the blob is under: 409 `ACCOUNT_KEY_CHANGED` when the session
+    /// names another, one another tab moved (backlog 0.1047). A build predating the field sends none
+    /// and is checked on the epoch alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub amk_account: Option<Uuid>,
 }
 
 /// `GET /friends/in-project/{project_id}`: where the caller stands with one claimed participant.
@@ -1465,9 +1809,8 @@ pub struct RemindersSeen {
 /// Decoded ciphertext bytes of a reminder: a payload padded to 256 or 512 bytes fits.
 pub const MAX_REMINDER_LENGTH: usize = 1024;
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "server", derive(sqlx::FromRow))]
 pub struct Friend {
     pub id: Uuid,
     pub account_id: Uuid,
@@ -1475,15 +1818,45 @@ pub struct Friend {
     pub public_key: Option<Vec<u8>>,
     #[serde(default)]
     pub kem_public_key: Option<Vec<u8>>,
+    /// The friend's account identity public key and `keys_sig` (SPEC 9.2, 15.8.1), both or neither,
+    /// left out until an F2a build wrote them, so a friend with none is served as before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity_public_key: Option<Vec<u8>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keys_sig: Option<Vec<u8>>,
+    /// The name this friend sealed to this account (docs/plans/friend-names.md §3.5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// The name their request carried, until `name` arrives.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_name: Option<RequestName>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub owes_name: bool,
+    /// The label this account wrote when it asked this friend: the proof, on a new device, that it did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<EncryptedPair>,
+}
+
+/// A name sealed to one of the reader's own single-use keys.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RequestName {
+    pub key_id: Uuid,
+    #[serde(rename = "box")]
+    pub sealed: String,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "server", derive(sqlx::FromRow))]
 pub struct IncomingFriendRequest {
     pub id: Uuid,
     pub requester_email: String,
     pub created_at: DateTime,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<RequestName>,
+    /// A key this account left for this very request waits for its sender.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub key_waiting: bool,
 }
 
 /// No status and no account id, by design: rejected, unanswered and "no such account" must be one
@@ -1509,6 +1882,9 @@ pub struct FriendsView {
     /// friends so that a device merges it before it checks a single served key.
     #[serde(default)]
     pub pins: Option<EncryptedPair>,
+    /// Single-use keys this account still has in stock under its current key pair.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_keys_left: Option<i64>,
 }
 
 /// `POST /projects/{id}/invitations`: the project key boxed to `to_account_id`'s public keys, in
@@ -1654,6 +2030,11 @@ pub struct Preferences {
     /// Groups whose share stays out of "Mes dépenses". Every group counts until switched off.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub uncounted_projects: Vec<Uuid>,
+    /// The months (`2026-12`) each group was switched off, on again, off again, oldest first, so a
+    /// switch leaves past months as they were. `uncounted_projects` stays where it stands now: an
+    /// older build flips that list alone.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub uncounted_since: std::collections::BTreeMap<Uuid, Vec<String>>,
     /// The account's "Mes dépenses". The account says which project it is, not the project: any
     /// key holder can write `kind: personal` into a shared payload (audit 2026-10-19 M3).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1757,6 +2138,11 @@ pub struct UpdatePaymentMethods {
     /// value reads as 0, so an older client is refused once the account has left epoch 0.
     #[serde(default)]
     pub amk_epoch: Option<i32>,
+    /// The account whose master key the blob is under: 409 `ACCOUNT_KEY_CHANGED` when the session
+    /// names another, one another tab moved (backlog 0.1047). A build predating the field sends none
+    /// and is checked on the epoch alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub amk_account: Option<Uuid>,
     /// SPEC 15.8.2 "A save's answer per project": 1 from a build below F2b, absent before F2a.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub per_project: Option<u8>,
@@ -1790,6 +2176,11 @@ pub struct UpdateFriendPins {
     pub expected_iv: Option<String>,
     #[serde(default)]
     pub amk_epoch: Option<i32>,
+    /// The account whose master key the blob is under: 409 `ACCOUNT_KEY_CHANGED` when the session
+    /// names another, one another tab moved (backlog 0.1047). A build predating the field sends none
+    /// and is checked on the epoch alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub amk_account: Option<Uuid>,
 }
 
 /// `PUT /auth/preferences`. The server writes only while `expected_iv` is still the stored blob's
@@ -1806,6 +2197,11 @@ pub struct UpdatePreferences {
     /// value reads as 0, so an older client is refused once the account has left epoch 0.
     #[serde(default)]
     pub amk_epoch: Option<i32>,
+    /// The account whose master key the blob is under: 409 `ACCOUNT_KEY_CHANGED` when the session
+    /// names another, one another tab moved (backlog 0.1047). A build predating the field sends none
+    /// and is checked on the epoch alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub amk_account: Option<Uuid>,
 }
 
 /// Byte lengths the auth endpoints accept. Shared so the client that produces them and the server
@@ -1935,6 +2331,9 @@ pub struct ProjectDto {
     /// server before it. The project's entity id is `id`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rev: Option<i64>,
+    /// SPEC 15.8.2 "The chain served with a carried row": absent where none is kept (backlog 0.353).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chain: Option<Vec<ServedLink>>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -1993,7 +2392,7 @@ pub struct EditableProject {
     pub claim_secret_hash: Option<claim_tag::Bytes32>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct BatchProject {
     pub ids: Vec<Uuid>,
@@ -2094,6 +2493,11 @@ pub struct UpsertAccountProject {
     /// value reads as 0, so an older client is refused once the account has left epoch 0.
     #[serde(default)]
     pub amk_epoch: Option<i32>,
+    /// The account whose master key the blob is under: 409 `ACCOUNT_KEY_CHANGED` when the session
+    /// names another, one another tab moved (backlog 0.1047). A build predating the field sends none
+    /// and is checked on the epoch alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub amk_account: Option<Uuid>,
     /// The claim as a tag (backlog 25.18), written as the account's own; needs the token as `user_id`
     /// does, and until S6 the `user_id` it was computed for (400 without). A `user_id` that changes
     /// without one clears the stored tag.
@@ -2117,6 +2521,10 @@ pub struct ConvertLegacyClaims {
 pub struct LegacyClaimTag {
     pub user_id: i32,
     pub claim_tag: claim_tag::Bytes32,
+    /// Backlog 25.35: the sealed history entry naming the converter, stored only with a row this
+    /// tag converts. Builds before send none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub history: Option<HistoryContext>,
 }
 
 /// What the login-time reconciliation actually managed to write.
@@ -2239,6 +2647,9 @@ pub struct User {
     /// `eid`: `None` for a row created without one, and from a server before 3.4.1.
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "entity::optional_canonical")]
     pub eid: Option<Uuid>,
+    /// SPEC 15.8.2 "The chain served with a carried row": absent where none is kept (backlog 0.353).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chain: Option<Vec<ServedLink>>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -2334,6 +2745,9 @@ pub struct HistoryEntry {
     /// written without one, and from a server before 3.4.1.
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "entity::optional_canonical")]
     pub eid: Option<Uuid>,
+    /// SPEC 15.8.2 "The chain served with a carried row": absent where none is kept (backlog 0.353).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chain: Option<Vec<ServedLink>>,
 }
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
@@ -2355,6 +2769,9 @@ pub struct Expense {
     /// for a row created without one, and from a server before 3.4.1.
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "entity::optional_canonical")]
     pub eid: Option<Uuid>,
+    /// SPEC 15.8.2 "The chain served with a carried row": absent where none is kept (backlog 0.353).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chain: Option<Vec<ServedLink>>,
 }
 
 #[derive(Debug, PartialEq, Clone, Serialize, Deserialize)]
@@ -2474,6 +2891,9 @@ pub struct RecurringExpense {
     /// that the rule has still to be converted.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub listed_participants: bool,
+    /// SPEC 15.8.2 "The chain served with a carried row": absent where none is kept (backlog 0.353).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chain: Option<Vec<ServedLink>>,
 }
 
 /// `participant_ids` are the template's payers and debtors, sent only by clients before
@@ -2505,6 +2925,11 @@ pub struct EditableRecurringExpense {
     pub participant_ids: Vec<i32>,
     pub payload: EncryptedPair,
     pub expected_version: i64,
+    /// The `iv` of the rule payload this write was built on (backlog 0.901). When set, the server writes
+    /// nothing unless that is still the stored payload (409 `RECURRING_STALE`): a `version` held across
+    /// a restore can be reached again over another payload, an `iv` cannot. Builds before 3.9.0 send none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_iv: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub history: Option<HistoryContext>,
 }
@@ -2528,6 +2953,11 @@ pub struct MaterializeRecurringRequest {
     pub id: Uuid,
     pub project_id: Uuid,
     pub expected_version: i64,
+    /// The `iv` of the rule payload this claim was built on (backlog 0.901). When set, the server writes
+    /// nothing unless that is still the stored payload (409 `RECURRING_STALE`): a `version` held across
+    /// a restore can be reached again over another payload, an `iv` cannot. Builds before 3.9.0 send none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_iv: Option<String>,
     pub payload: EncryptedPair,
     pub due_through: Date,
     pub occurrences: Vec<CreatableExpense>,
@@ -2623,11 +3053,49 @@ pub struct ReimbursementSuggestion<K = i32> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Budgets,
+        budget_total_in, Budgets, DatedBudget,
         convert_to_project, cross_rate, is_valid_amount, is_valid_rate, pad_json, sums_to_total, to_cents, MAX_AMOUNT,
         ExpensePayload, ExpenseShare, HashMap, HistoryAction, HistoryEntity, HistoryPayload,
         ProjectPayload, ProjectStatus, UserPayload, CURRENCIES, MAX_EXCHANGE_RATE,
     };
+    use crate::time::Date;
+
+    /// `Friend` as 3.7.0 and 3.8.0 declare it (v3.7.0, foundations9): no `deny_unknown_fields`.
+    #[derive(serde::Serialize, serde::Deserialize, Debug, PartialEq)]
+    #[serde(rename_all = "camelCase")]
+    struct FriendOf380 {
+        id: uuid::Uuid,
+        account_id: uuid::Uuid,
+        email: String,
+        public_key: Option<Vec<u8>>,
+        #[serde(default)]
+        kem_public_key: Option<Vec<u8>>,
+    }
+
+    #[test]
+    fn a_friend_without_an_identity_key_is_served_as_before_and_one_with_it_reads_in_3_8_0() {
+        let id = uuid::Uuid::from_u128(1);
+        let account_id = uuid::Uuid::from_u128(2);
+        let older = FriendOf380 { id, account_id, email: "a@b.c".into(), public_key: Some(vec![1; 32]), kem_public_key: Some(vec![2; 4]) };
+        let none = super::Friend {
+            id,
+            account_id,
+            email: "a@b.c".into(),
+            public_key: Some(vec![1; 32]),
+            kem_public_key: Some(vec![2; 4]),
+            identity_public_key: None,
+            keys_sig: None,
+            ..Default::default()
+        };
+        assert_eq!(serde_json::to_string(&none).unwrap(), serde_json::to_string(&older).unwrap());
+        assert_eq!(serde_json::from_str::<super::Friend>(&serde_json::to_string(&older).unwrap()).unwrap(), none);
+
+        let with = super::Friend { identity_public_key: Some(vec![3; 4]), keys_sig: Some(vec![4; 4]), ..none };
+        let wire = serde_json::to_string(&with).unwrap();
+        assert!(wire.contains(r#""identityPublicKey":[3,3,3,3],"keysSig":[4,4,4,4]"#), "{wire}");
+        assert_eq!(serde_json::from_str::<FriendOf380>(&wire).unwrap(), older);
+        assert_eq!(serde_json::from_str::<super::Friend>(&wire).unwrap(), with);
+    }
 
     /// What 3.2.6 sends to the endpoints whose fields phase C removed (audit 2026-10-19).
     #[test]
@@ -2644,6 +3112,36 @@ mod tests {
         assert_eq!(verify.proof, vec![1]);
         let without: super::VerifyEmailPayload = serde_json::from_str(r#"{"token":"t"}"#).unwrap();
         assert!(without.proof.is_empty(), "refused as outdated, not as a decode failure");
+    }
+
+    /// A 3.7.0 or 3.8.0 reset request and rotation (backlog 0.761): read with no identity field and
+    /// written back byte for byte, so the replay hash of one queued before the deploy is unchanged.
+    #[test]
+    fn a_key_change_from_a_build_below_f2a_reads_and_writes_as_before() {
+        let reset = r#"{"token":"t","newProof":[1],"newKdfSalt":[2],"amkWrap":{"ct":"a","iv":"b"},"displayName":{"ct":"c","iv":"d"},"privateKey":{"ct":"e","iv":"f"},"kemPrivateKey":{"ct":"g","iv":"h"},"keys":{"publicKey":[3],"kemPublicKey":[4]},"lang":"fr","expectedAmkEpoch":1}"#;
+        let read: super::RequestReset = serde_json::from_str(reset).unwrap();
+        assert_eq!(read.identity.whole(), Ok(None));
+        assert_eq!(serde_json::to_string(&read).unwrap(), reset);
+
+        let rotation = r#"{"displayName":{"ct":"c","iv":"d"},"preferences":null,"paymentMethods":null,"privateKey":null,"escrow":[],"friendLabels":[],"kemPrivateKey":null,"newKeypair":null,"memberKeys":null,"drained":[],"friendPins":null}"#;
+        let read: super::AccountRotation = serde_json::from_str(rotation).unwrap();
+        assert_eq!(read.identity.whole(), Ok(None));
+        assert_eq!(serde_json::to_string(&read).unwrap(), rotation);
+
+        let key = super::IdentityKey { identity_wrap: super::EncryptedPair { ct: "v2:x".into(), iv: "v2:y".into() }, identity_public_key: vec![5], keys_sig: vec![6] };
+        let with: super::AccountRotation =
+            serde_json::from_value(serde_json::json!({"displayName":{"ct":"c","iv":"d"},"escrow":[],"friendLabels":[],"identityWrap":{"ct":"v2:x","iv":"v2:y"},"identityPublicKey":[5],"keysSig":[6]})).unwrap();
+        assert_eq!(with.identity.whole(), Ok(Some(key.clone())));
+        assert_eq!(super::IdentityKeyFields::from(key), with.identity);
+        let id = "00000000-0000-4000-8000-00000000000a";
+        let full: super::AccountRotation = serde_json::from_value(serde_json::json!({
+            "displayName":{"ct":"c","iv":"d"},"escrow":[{"id":id,"wrap":{"ct":"e","iv":"f"}}],"friendLabels":[{"id":id}],
+            "memberKeys":[{"projectId":id,"memberKey":{"ct":"g","iv":"h"}}],"drained":[{"projectId":id,"keyEpoch":3}],
+            "newKeypair":{"publicKey":[7],"kemPublicKey":[8]},"identityWrap":{"ct":"v2:x","iv":"v2:y"},"identityPublicKey":[5],"keysSig":[6]})).unwrap();
+        assert_eq!((full.escrow[0].id.to_string(), full.drained[0].key_epoch, full.member_keys.map(|m| m.len())), (id.to_string(), 3, Some(1)));
+        assert_eq!(full.identity, with.identity, "through serde's flatten buffer beside every other field");
+        let partial: super::RequestReset = serde_json::from_str(&reset.replace(r#""lang""#, r#""keysSig":[6],"lang""#)).unwrap();
+        assert_eq!(partial.identity.whole(), Err(super::PartialIdentityKey), "one of the three is refused, not read as an older build");
     }
 
     const PAIR: &str = r#""payload":{"ct":"","iv":""}"#;
@@ -2867,7 +3365,7 @@ mod tests {
         use uuid::Uuid;
         let eid = Uuid::parse_str("0f8e2c4a-6b1d-4e3f-9a7b-5c2d1e0f3a4b").unwrap();
         let user = super::User { id: 4, rev: Some(3), eid: Some(eid), ..super::User::default() };
-        let expense = super::Expense {
+        let expense = super::Expense { chain: None,
             id: 9,
             author_id: None,
             project_id: Uuid::nil(),
@@ -2876,7 +3374,7 @@ mod tests {
             rev: Some(2),
             eid: Some(eid),
         };
-        let project = super::ProjectDto {
+        let project = super::ProjectDto { chain: None,
             id: eid,
             payload: super::EncryptedPair::default(),
             status: ProjectStatus::Ongoing,
@@ -2888,7 +3386,7 @@ mod tests {
             read_only: false,
             rev: Some(5),
         };
-        let entry = super::HistoryEntry {
+        let entry = super::HistoryEntry { chain: None,
             id: 1,
             project_id: Uuid::nil(),
             actor_user_id: None,
@@ -3478,6 +3976,78 @@ mod tests {
         assert_eq!(serde_json::to_string(&p).unwrap(), r#"{"name":"Corse","currency":"EUR"}"#);
     }
 
+    /// Plan personal-tracker-next.md B3: an edit in January leaves December, an end leaves both.
+    #[test]
+    fn the_carry_switch_is_a_month_or_nothing() {
+        let mut p: ProjectPayload = serde_json::from_str(r#"{"name":"Mes dépenses","currency":"EUR"}"#).unwrap();
+        assert_eq!(p.rollover_from(), None);
+        p.set_rollover_from(Date::from_ymd_opt(2027, 1, 1));
+        assert_eq!(p.rollover_from(), Date::from_ymd_opt(2027, 1, 1));
+        assert_eq!(p.extra.get(crate::ROLLOVER_FROM), Some(&serde_json::json!("2027-01")));
+        p.set_rollover_from(None);
+        assert!(!p.extra.contains_key(crate::ROLLOVER_FROM));
+        for hostile in [r#""2027-13""#, r#""soon""#, r#"202701"#, r#"true"#] {
+            let p: ProjectPayload = serde_json::from_str(&format!(r#"{{"name":"x","currency":"EUR","rolloverFrom":{hostile}}}"#)).unwrap();
+            assert_eq!(p.rollover_from(), None, "{hostile}");
+        }
+    }
+
+    #[test]
+    fn the_month_start_is_a_day_from_1_to_31_and_1_writes_nothing() {
+        let mut p: ProjectPayload = serde_json::from_str(r#"{"name":"Mes dépenses","currency":"EUR"}"#).unwrap();
+        assert_eq!(p.month_start(), 1);
+        p.set_month_start(25);
+        assert_eq!(p.month_start(), 25);
+        p.set_month_start(1);
+        assert!(!p.extra.contains_key(crate::MONTH_START));
+        for hostile in [r#"0"#, r#"32"#, r#""25""#, r#"2.5"#, r#"-3"#] {
+            let p: ProjectPayload = serde_json::from_str(&format!(r#"{{"name":"x","currency":"EUR","monthStart":{hostile}}}"#)).unwrap();
+            assert_eq!(p.month_start(), 1, "{hostile}");
+        }
+    }
+
+    #[test]
+    fn a_budget_for_the_month_is_dated_and_a_later_edit_leaves_the_months_before() {
+        let month = |y, m| Date::from_ymd_opt(y, m, 1).unwrap();
+        let total = |p: &ProjectPayload, y, m| budget_total_in(&p.budget_totals(), month(y, m));
+        let mut p: ProjectPayload = serde_json::from_str(r#"{"name":"Mes dépenses","currency":"EUR"}"#).unwrap();
+
+        p.set_budget_total(month(2026, 12), None);
+        assert!(!p.extra.contains_key("budgetTotal"), "no budget writes no field");
+        p.set_budget_total(month(2026, 12), Some(1200.0));
+        assert_eq!(serde_json::to_value(&p).unwrap()["budgetTotal"], serde_json::json!([{"from": "2026-12", "amount": 1200.0}]));
+        p.set_budget_total(month(2027, 1), Some(1000.0));
+        p.set_budget_total(month(2027, 3), None);
+
+        assert_eq!(total(&p, 2026, 11), None);
+        assert_eq!(total(&p, 2026, 12), Some(1200.0));
+        assert_eq!(total(&p, 2027, 2), Some(1000.0));
+        assert_eq!(total(&p, 2027, 3), None);
+        p.set_budget_total(month(2027, 1), Some(900.0));
+        assert_eq!((total(&p, 2026, 12), total(&p, 2027, 1), total(&p, 2027, 3)), (Some(1200.0), Some(900.0), Some(900.0)));
+    }
+
+    #[test]
+    fn a_budget_a_member_wrote_wrong_is_left_out() {
+        let p: ProjectPayload = serde_json::from_str(
+            r#"{"name":"X","currency":"EUR","budgetTotal":[{"from":"2026-13","amount":5},{"from":"2026-11","amount":-1},{"from":"2026-10","amount":300},{"from":"2026-10","amount":400},"?",{"from":"26-12","amount":9}]}"#,
+        )
+        .unwrap();
+        assert_eq!(p.budget_totals(), vec![DatedBudget { from: "2026-10".into(), amount: 300.0 }]);
+        let odd: ProjectPayload = serde_json::from_str(r#"{"name":"X","currency":"EUR","budgetTotal":{"from":"2026-10"}}"#).unwrap();
+        assert!(odd.budget_totals().is_empty());
+    }
+
+    #[test]
+    fn the_alert_survives_the_last_ceiling_while_a_budget_for_the_month_exists() {
+        let mut p: ProjectPayload = serde_json::from_str(r#"{"name":"Mes dépenses","currency":"EUR"}"#).unwrap();
+        p.set_budget_total(Date::from_ymd_opt(2026, 12, 1).unwrap(), Some(1200.0));
+        p.set_budgets(&Budgets { monthly: [("Nourriture".to_string(), 400.0)].into_iter().collect(), alert: true });
+        p.set_budgets(&Budgets { monthly: Default::default(), alert: true });
+
+        assert_eq!(p.budgets(), Budgets { monthly: Default::default(), alert: true });
+    }
+
     #[test]
     fn custom_ceilings_survive_an_old_client_saving_its_budgets() {
         let mut p: ProjectPayload = serde_json::from_str(r#"{"name":"M","currency":"EUR"}"#).unwrap();
@@ -3651,6 +4221,11 @@ pub struct CommitRotation {
     pub escrow: EncryptedPair,
     #[serde(default)]
     pub amk_epoch: Option<i32>,
+    /// The account whose master key the blob is under: 409 `ACCOUNT_KEY_CHANGED` when the session
+    /// names another, one another tab moved (backlog 0.1047). A build predating the field sends none
+    /// and is checked on the epoch alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub amk_account: Option<Uuid>,
     /// The rotater's own directory entry, under the new key.
     #[serde(default)]
     pub member_key: Option<EncryptedPair>,
@@ -3728,6 +4303,25 @@ pub struct RequestAck {
 pub struct SetMemberKey {
     pub project_id: Uuid,
     pub member_key: EncryptedPair,
+}
+
+/// `PUT /account/projects/member-keys`: this account's directory entries for the projects a batch
+/// sync found it had not written at their current key (SPEC 15.10.4), each with the project's claim
+/// token as in `KnownProject`. Answers the projects whose entry was written; one whose token does
+/// not open it, or that the account is no member of, is left out.
+#[derive(Serialize, Deserialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct MemberKeyWrite {
+    pub project_id: Uuid,
+    #[serde(default)]
+    pub token: Option<Vec<u8>>,
+    pub member_key: EncryptedPair,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct SetMemberKeys {
+    pub keys: Vec<MemberKeyWrite>,
 }
 
 /// Shown badges (docs/plans/gamification.md §4). The server signs one per membership, with Ed25519

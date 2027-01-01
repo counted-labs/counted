@@ -1,2 +1,4 @@
-"NSCameraUsageDescription" = "Om een bon te lezen en de uitgave vooraf in te vullen. De foto wordt op je telefoon geanalyseerd, nooit verstuurd en niet bewaard.";
+"NSCameraUsageDescription" = "Om een bon of de QR-code van een vriend te lezen. De foto wordt op je telefoon geanalyseerd, nooit verstuurd en niet bewaard.";
 "NSPhotoLibraryUsageDescription" = "Om een bon te lezen die je al hebt gefotografeerd. De afbeelding wordt op je telefoon geanalyseerd, nooit verstuurd en niet bewaard.";
+"Dépense perso" = "Eigen uitgave";
+"Scanner un ticket" = "Bon scannen";

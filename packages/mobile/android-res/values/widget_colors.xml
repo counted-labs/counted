@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The widgets' palette, from the mock-ups (canvas "Counted home screen widgets"); the launcher
+     resolves these against the system's light or dark mode when it inflates a widget. -->
+<resources>
+    <color name="widget_surface">#F2F9F5</color>
+    <color name="widget_chip">#DCECE4</color>
+    <color name="widget_line">#DDE3E0</color>
+    <color name="widget_ink">#19251F</color>
+    <color name="widget_ink2">#43514A</color>
+    <color name="widget_pos">#00683A</color>
+    <color name="widget_neg">#AB3415</color>
+    <color name="widget_primary">#00774D</color>
+    <color name="widget_primary_ink">#005D3C</color>
+    <color name="widget_tile_p">#C2E9D4</color>
+    <color name="widget_tile_p_ink">#005231</color>
+    <color name="widget_badge">#D1F1E0</color>
+    <color name="widget_track">#DFE7E3</color>
+    <color name="widget_bar_pos">#00683A</color>
+    <color name="widget_bar_neg">#AB3415</color>
+    <color name="widget_axis">#9BA6A0</color>
+    <color name="widget_stale">#8A5600</color>
+</resources>

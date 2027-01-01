@@ -390,7 +390,7 @@ pub fn apply_inferred_language(code: &str) {
 
 /// The device's preferred language, for the targets that have no HTTP request to read it from.
 ///
-/// Mobile and desktop run in a WebView, so `navigator.language` is the system locale as the OS
+/// Mobile and desktop run in a WebView, so `navigator.languages` is the system's list as the OS
 /// reports it - one mechanism for android, ios and desktop. Off-web `document::eval` is the
 /// sanctioned way to reach the DOM (the CSP that forbids it applies to the browser build only, and
 /// `use_app_contexts` already evals for connectivity events).
@@ -399,7 +399,7 @@ pub fn apply_inferred_language(code: &str) {
 /// post-mount. These targets have no SSR, so there is no served markup for it to diverge from.
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn device_lang() -> Option<&'static str> {
-    let tag = dioxus::document::eval("return navigator.language || '';")
+    let tag = dioxus::document::eval("return (navigator.languages || []).join(',') || navigator.language || '';")
         .await
         .ok()?
         .as_str()?

@@ -149,6 +149,11 @@ Each statement has one label:
   substitute a public key. To detect that, compare the friend codes (an 80-bit fingerprint) with
   your friend outside the app. Each device also remembers a friend's key the first time it sees it
   and blocks invitations if the key changes later. **[Public code]**
+- The name you signed up with goes to the people you ask as friends, and to your friends, encrypted
+  on your device for each of them; the server stores only ciphertext. Between friends it is
+  encrypted to the keys whose codes you can compare. For a request, the server hands out a single-use
+  key, real or made up, so nobody learns whether an address has an account
+  ([SPEC.md](SPEC.md) section 9.4). **[Public code]**
 - On the device, keys and the encrypted cache live in `localStorage` (web) or in the app's private
   data file (mobile). The key is stored next to the encrypted cache, so anyone who can copy that
   storage can read your projects. The mobile apps exclude this file from cloud backups, and on
@@ -190,7 +195,7 @@ Each statement has one label:
 
 ### 5.4 What the server enforces
 
-- Session cookie: `HttpOnly`, `Secure`, `SameSite=Lax`, 30 days. **[Tested: A10]** The server stores
+- Session cookie: `HttpOnly`, `Secure`, `SameSite=Lax`, 45 days, extended while the app is used. **[Tested: A10]** The server stores
   only a hash of it. **[Not independently verified]**
 - Rate limits: sign-in, registration and verification-mail requests are limited to 5 per minute per
   IP address. Each password guess also costs the guesser an Argon2id computation on their side,
@@ -236,6 +241,8 @@ An attacker in control of our server **could**:
   (detectable by comparing friend codes, 5.2; a later change is blocked on the device). Codes cover
   the X25519 key only: a substituted post-quantum key is not detectable that way, and leaves that
   friend's invitations as strong as the classical box, not weaker;
+- read the name you signed up with when you send a friend request, by handing out a key of its own
+  for it. Nothing would show it. No other name, amount or key is ever encrypted to such a key;
 - on app installs older than 3.2.8 that never updated, make a user who accepts a forged
   invitation switch to a project key the attacker chose, with nothing that comparing codes would show
   ([SPEC.md](SPEC.md) section 9.1);

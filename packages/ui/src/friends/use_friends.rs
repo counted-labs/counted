@@ -4,37 +4,51 @@ use shared::Account;
 use uuid::Uuid;
 
 use super::friends_service::{self, FriendRow, FriendsLists};
-use crate::common::{copy_text, error_message, haptic, share_message, Flash, Haptic, LocalStorageState};
+use super::friend_projects::{leading, Person, SharedProject};
+use super::friends_store::FriendsStore;
+use crate::common::{copy_text, error_message, haptic, share_message, use_switch_tab, DockTab, Flash, Haptic, LocalStorageState};
 
 /// Set by email verification, which then opens the projects list as always: once the list's own
 /// friends read answers, a waiting request (an invitation, typically) opens Amis instead.
 pub static AFTER_VERIFICATION: GlobalSignal<bool> = Signal::global(|| false);
 
 pub fn use_requests_after_verification(friends: Friends) {
-    let nav = use_navigator();
+    let switch = use_switch_tab();
     let mut flash = use_context::<Signal<Option<Flash>>>();
     use_effect(move || {
-        if !AFTER_VERIFICATION() {
+        if !AFTER_VERIFICATION() || !friends.answered() {
             return;
         }
-        let waiting = match &*friends.lists.read() {
-            Some(Ok(lists)) => !lists.incoming.is_empty(),
-            Some(Err(_)) => false,
-            None => return,
-        };
+        let waiting = friends.current().is_some_and(|lists| !lists.incoming.is_empty());
         *AFTER_VERIFICATION.write() = false;
         if waiting {
             flash.set(Some(Flash::ok(tid!("verify-email-request-waiting"))));
-            nav.push(crate::route::Route::FriendsPage {});
+            switch.call(DockTab::Friends);
         }
     });
 }
 
-/// The friends page's state and every action on it. The page renders what this holds and calls
-/// back into it; nothing on the page decides anything.
+#[derive(Clone, PartialEq, Default)]
+pub struct SharedProjects(std::rc::Rc<std::collections::BTreeMap<Person, Vec<SharedProject>>>);
+
+impl SharedProjects {
+    pub fn with(&self, person: Person) -> &[SharedProject] {
+        self.0.get(&person).map(Vec::as_slice).unwrap_or_default()
+    }
+
+    /// The oldest one, for a row that has no name to show.
+    pub fn clue(&self, person: Person) -> Option<&SharedProject> {
+        leading(self.with(person))
+    }
+}
+
+/// The app's friends list, a page's own form and every action on it. The page renders what this
+/// holds and calls back into it; nothing on the page decides anything.
 #[derive(Clone, Copy)]
 pub struct Friends {
-    pub lists: Resource<Result<FriendsLists, ServerFnError>>,
+    store: FriendsStore,
+    /// The read this page asked for when it opened: an older list may be shown until it answers.
+    since: u64,
     pub email: Signal<String>,
     pub busy: Signal<bool>,
     pub error: Signal<Option<String>>,
@@ -44,7 +58,6 @@ pub struct Friends {
     pub send_mail: Signal<bool>,
     /// For the request just sent, whether the box was ticked; `None` when the server mails nothing.
     pub sent_mail: Signal<Option<bool>>,
-    version: Signal<u64>,
     auth_ctx: Signal<Option<Account>>,
     account_key: Signal<Option<[u8; 32]>>,
     flash: Signal<Option<Flash>>,
@@ -55,16 +68,19 @@ pub struct Friends {
 /// One handle per `use_friends` call: two are the same when they hold the same signals.
 impl PartialEq for Friends {
     fn eq(&self, other: &Self) -> bool {
-        self.version == other.version
+        self.email == other.email
     }
 }
 
-pub fn use_friends() -> Friends {
+/// `reuse`: the first load takes a list checked within `recent::REUSE_MS` (the projects list, backlog
+/// 0.850); every reload reads it again.
+pub fn use_friends(reuse: bool) -> Friends {
     let auth_ctx = use_context::<Signal<Option<Account>>>();
     let account_key = use_context::<Signal<Option<[u8; 32]>>>();
     let flash = use_context::<Signal<Option<Flash>>>();
     let ls_ctx = use_context::<Signal<LocalStorageState>>();
-    let version = use_signal(|| 0u64);
+    let store = use_context::<FriendsStore>();
+    let since = use_hook(|| store.next_read());
     let email = use_signal(String::new);
     let busy = use_signal(|| false);
     let error = use_signal(|| None);
@@ -75,23 +91,14 @@ pub fn use_friends() -> Friends {
     // Not `auth_ctx()`: every write to the account (a preference saved, a refill) would reload the
     // lists. The keypair is all `load` reads from it.
     let identity = use_memo(move || auth_ctx.read().as_ref().map(|a| (a.id, a.public_key.clone(), a.private_key.clone())));
-    let lists = use_resource(move || {
-        let _ = version();
+    let first_run = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(true)));
+    use_effect(move || {
         let _ = identity();
-        let account = auth_ctx.peek().clone();
-        let key = account_key();
-        async move {
-            let Some(account) = account else {
-                return Ok(FriendsLists::default());
-            };
-            let raw_ok = ls_ctx.peek().raw_wraps_ok(account.id);
-            let loaded = friends_service::load(ls_ctx, key, account, raw_ok).await;
-            if loaded.as_ref().is_ok_and(|l| !l.friends.is_empty()) {
-                crate::badges::award(crate::badges::PREMIER_AMI);
-            }
-            loaded
-        }
+        let _ = account_key();
+        store.ask(first_run.replace(false) && reuse);
     });
+
+    crate::common::returned::use_returned(crate::common::returned::LISTS_STALE_MS, move || store.ask(false));
 
     // What the last account typed or was told must not greet the next one.
     let mut drafts = (email, error, sent_to, sent_mail);
@@ -104,21 +111,41 @@ pub fn use_friends() -> Friends {
     });
 
     let owner = dioxus::core::current_scope_id();
-    Friends { lists, email, busy, error, sent_to, send_mail, sent_mail, version, auth_ctx, account_key, flash, ls_ctx, owner }
+    Friends { store, since, email, busy, error, sent_to, send_mail, sent_mail, auth_ctx, account_key, flash, ls_ctx, owner }
 }
 
 impl Friends {
     /// The lists, only if they were loaded for the account signed in now.
     pub fn current(&self) -> Option<FriendsLists> {
-        let account_id = self.auth_ctx.read().as_ref().map(|a| a.id);
-        match &*self.lists.read() {
-            Some(Ok(lists)) if account_id.is_some() && lists.account_id == account_id => Some(lists.clone()),
-            _ => None,
-        }
+        let account = self.auth_ctx.read().as_ref().map(|a| a.id)?;
+        self.store.lists_of(account)
     }
 
-    pub fn reload(mut self) {
-        self.version += 1;
+    /// Whether a read asked since this page opened has answered for the account signed in now.
+    pub fn answered(&self) -> bool {
+        let account = self.auth_ctx.read().as_ref().map(|a| a.id);
+        account.is_some() && self.store.answered(self.since, account)
+    }
+
+    pub fn load_error(&self) -> Option<String> {
+        self.answered().then(|| self.store.error()).flatten()
+    }
+
+    /// The projects shared with each friend and each person asking, for the account signed in now.
+    pub fn shared_projects(&self) -> SharedProjects {
+        let account = self.auth_ctx.read().as_ref().map(|a| a.id);
+        account.map(|a| SharedProjects(self.store.shared_projects(a))).unwrap_or_default()
+    }
+
+    /// The name and address a request shows of the user, once the name opens on this device.
+    pub fn own_identity(&self) -> Option<(String, String)> {
+        let (account, key) = (self.auth_ctx.read(), (self.account_key)()?);
+        let account = account.as_ref()?;
+        Some((crate::crypto::decrypt_json::<String>(&key, &account.display_name).ok()?, account.email.clone()))
+    }
+
+    pub fn reload(self) {
+        self.store.ask(false);
     }
 
     /// Spawned in the scope that called `use_friends`, not the caller's: a sheet or row that starts
@@ -199,7 +226,7 @@ impl Friends {
     }
 
     pub fn accept(self, id: Uuid) {
-        self.run(friends_service::accept(id), None);
+        self.run(friends_service::accept(self.ls_ctx, id), None);
     }
 
     pub fn decline_or_withdraw(self, id: Uuid) {
@@ -212,10 +239,27 @@ impl Friends {
             return;
         }
         let Some(key) = row.new_key else { return };
-        crate::common::update_ls_if_changed(self.ls_ctx, |state| friends_service::trust_key(state, row.account_id, &key, row.new_kem_key.as_deref()));
+        super::vouch(self.ls_ctx, [row.id]);
+        crate::common::update_ls_if_changed(self.ls_ctx, |state| friends_service::trust_key(state, row.account_id, &key, row.new_kem_key.as_deref(), row.new_identity_key.as_deref()));
         self.flash.set(Some(Flash::ok(tid!("friends-code-trusted"))));
         crate::badges::award(crate::badges::CODE_VERIFIE);
         self.reload();
+    }
+
+    /// The opt-in Verified mark, after comparing the code: it reaches every device with the record,
+    /// written at the next load. False when the pin no longer holds the key `row` showed.
+    pub fn set_verified(mut self, row: FriendRow, verified: bool) -> bool {
+        let mut marked = false;
+        crate::common::update_ls_if_changed(self.ls_ctx, |state| marked = friends_service::mark_row(state, &row, verified));
+        haptic(if marked { Haptic::Light } else { Haptic::Error });
+        if marked && verified {
+            super::vouch(self.ls_ctx, [row.id]);
+        }
+        if !marked {
+            self.flash.set(Some(Flash::err(tid!("friends-code-changed-row"))));
+        }
+        self.reload();
+        marked
     }
 
     pub fn remove(self, row: FriendRow) {

@@ -16,7 +16,8 @@ use std::collections::HashSet;
 use crate::crypto::{decrypt_json, encrypt_json, encrypt_padded_json};
 use crate::decrypted::{decrypt_user, DecryptedUser};
 use crate::ids::{Directory, ParticipantId};
-use crate::friends::friends_service::{invite_each, sender};
+use crate::friends::friends_service::{invite_each, named_address, sender};
+use crate::friends::FriendsStore;
 use crate::friends::invite_participant::sent_row;
 use crate::icons::{CloseIcon, LockIcon, MoreIcon, UserPlusIcon, ICON_INLINE};
 use crate::participants::participants_service::{invite_count, DraftParticipant};
@@ -52,6 +53,7 @@ pub fn EditProjectModal(props: EditProjectModalProps) -> Element {
     let ls_ctx = use_context::<Signal<LocalStorageState>>();
     let key_ctx = use_context::<ProjectKey>().0;
     let auth_ctx = use_context::<Signal<Option<Account>>>();
+    let friends_store = use_context::<FriendsStore>();
     let account_key_ctx = use_context::<Signal<Option<[u8; 32]>>>();
     let is_online = use_context::<Signal<bool>>();
     let pending_ops = use_context::<Signal<Queue>>();
@@ -335,7 +337,7 @@ pub fn EditProjectModal(props: EditProjectModalProps) -> Element {
             let invitees = invitees(&key, &current_new, &created_users);
             if !invitees.is_empty() {
                 let from = account.as_ref().zip(account_key).and_then(|(a, ak)| sender(a, &ak, &ls_ctx.peek()));
-                let unsent = invite_each(project_id, &invitees, from, &key).await;
+                let unsent = invite_each(ls_ctx, project_id, &invitees, from, &key).await;
                 if !unsent.is_empty() {
                     invite_retry.set(Some(InviteRetry { project_id, unsent }));
                 }
@@ -386,7 +388,7 @@ pub fn EditProjectModal(props: EditProjectModalProps) -> Element {
     });
     let invited_email = |user_id: ParticipantId| -> Option<Option<String>> {
         let (_, to) = marked.read().iter().find(|(row, _)| directory.participant(*row) == user_id).copied()?;
-        Some(friend_list.friends.iter().find(|f| f.account_id == to).map(|f| f.email.clone()))
+        Some(friend_list.friends.iter().find(|f| f.account_id == to).map(|f| named_address(auth_ctx.read().as_ref().and_then(|a| friends_store.name_of(a.id, &f.email)).as_deref(), &f.email)))
     };
     let invites = invite_count(&drafts.read());
     let other_count = others.len() + drafts.read().len();

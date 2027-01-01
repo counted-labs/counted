@@ -6,7 +6,7 @@ use api::auth::auth_controller::{
     verify_email_salt,
 };
 use dioxus::fullstack::Json;
-use dioxus::prelude::ServerFnError;
+use dioxus::prelude::{ReadableExt, ServerFnError};
 use shared::{
     errors, Account, DeleteAccount, EncryptedPair, Keypair, LoginPayload, LoginSalt, LoginSaltPayload,
     RegisterPayload, VerifyEmailPayload, VerifyEmailSaltPayload, AUTH_VERSION_CURRENT,
@@ -14,12 +14,13 @@ use shared::{
 };
 
 use crate::auth::account_key::{held_at, is_securing, marked_key, master_key, rewound, securing_error_for, usable};
+use crate::auth::identity_key::ensure_identity_key;
 use crate::held_writes::securing_at_sign_in;
 use crate::common::request_once;
-use crate::common::{flush_session, read_from_ls, write_to_ls, LocalStorageState};
+use crate::common::{flush_session, read_from_ls, write_to_ls};
 use crate::crypto::{
     derive_account_key_v1, derive_login_proof, generate_kdf_salt, generate_keypair,
-    key_to_fragment, open_wrap, public_key_of, wrap_key, WrapUse,
+    open_wrap, public_key_of, wrap_key, WrapUse,
 };
 
 /// Length bounds moved off the server when it stopped seeing the password. The HTML `minlength`
@@ -60,6 +61,7 @@ pub async fn sign_in(
     let account_key = account_key_of(&account, password).await?;
     let account = ensure_keypair(account, &account_key).await;
     let account = ensure_kem_key(account, &account_key).await;
+    let account = ensure_identity_key(account, &account_key).await;
     Ok((account, account_key))
 }
 
@@ -76,16 +78,14 @@ pub async fn ensure_kem_key(account: Account, master: &[u8; 32]) -> Account {
         public_key: crate::hybrid::kem_public_key(&seed),
         private_key,
         amk_epoch: Some(account.amk_epoch),
+        amk_account: Some(account.id),
     };
     let sent = api::auth::auth_controller::set_kem_key(Json(keypair)).await;
     crate::auth::account_key::note(&sent);
     if sent.is_err() {
         return account;
     }
-    match me().await {
-        Ok(Some(fresh)) => fresh,
-        _ => account,
-    }
+    reread(account, me().await.ok().flatten())
 }
 
 /// Deletes the account behind the password's proof, tried composed then raw like a sign-in
@@ -156,6 +156,7 @@ pub async fn verify_and_sign_in(
     let account_key = account_key_of(&account, password).await?;
     let account = ensure_keypair(account, &account_key).await;
     let account = ensure_kem_key(account, &account_key).await;
+    let account = ensure_identity_key(account, &account_key).await;
     Ok((account, account_key))
 }
 
@@ -200,8 +201,8 @@ async fn account_key_of(account: &Account, password: &str) -> Result<[u8; 32], S
         Err(e) if is_securing(e) => {
             let _ = logout().await;
         }
-        Ok(_) => {
-            securing_at_sign_in(&mut state, account, pinned, marked_key(account, &pw_key).is_some());
+        Ok(master) => {
+            securing_at_sign_in(&mut state, account, pinned, marked_key(account, &pw_key).is_some(), crate::held_writes::HELD_PASSWORD.peek().as_ref(), master);
             write_to_ls(&state);
         }
         Err(_) => {}
@@ -233,15 +234,6 @@ pub(crate) fn sign_in_key(account: &Account, pw_key: &[u8; 32], pinned: Option<i
     Ok(master)
 }
 
-/// Keeps the account key across a reload: once the session is restored from the cookie, the
-/// password is gone. A different key this device held for the account is set aside, not dropped.
-pub fn remember_account_key(account: &Account, account_key: &[u8; 32]) -> LocalStorageState {
-    let mut state = read_from_ls();
-    state.remember_account_key(account.id, account.amk_epoch, key_to_fragment(account_key));
-    write_to_ls(&state);
-    state
-}
-
 /// Seeds the keypair of an account that predates it, or re-wraps an untyped private key typed
 /// (audit 2026-10-19 L1). The server keeps the first keypair it is given, so the
 /// account is re-read afterwards rather than trusted: another device may have won. Any failure
@@ -250,7 +242,7 @@ pub async fn ensure_keypair(account: Account, account_key: &[u8; 32]) -> Account
     let sent = match account.public_key {
         None if !may_create_keypair(&account) => return account,
         None => match new_keypair(account_key, Some(account.amk_epoch)) {
-            Some(keypair) => set_keypair(Json(keypair)).await,
+            Some(keypair) => set_keypair(Json(Keypair { amk_account: Some(account.id), ..keypair })).await,
             None => return account,
         },
         Some(_) => match typed_rewrap(&account, account_key) {
@@ -262,10 +254,7 @@ pub async fn ensure_keypair(account: Account, account_key: &[u8; 32]) -> Account
     if sent.is_err() {
         return account;
     }
-    match me().await {
-        Ok(Some(fresh)) => fresh,
-        _ => account,
-    }
+    reread(account, me().await.ok().flatten())
 }
 
 pub async fn sign_up(
@@ -343,7 +332,7 @@ const KDF_POLL_MS: u32 = 20;
 /// fails, in which case the account seeds one at its next login instead.
 pub fn new_keypair(account_key: &[u8; 32], amk_epoch: Option<i32>) -> Option<Keypair> {
     let (public_key, private) = generate_keypair();
-    Some(Keypair { public_key, private_key: wrap_key(account_key, WrapUse::PrivateKey, &private)?, amk_epoch })
+    Some(Keypair { public_key, private_key: wrap_key(account_key, WrapUse::PrivateKey, &private)?, amk_epoch, amk_account: None })
 }
 
 /// SPEC 15.8.1: a key is made only when none is stored for the account, neither its public half
@@ -382,13 +371,24 @@ fn typed_rewrap(account: &Account, account_key: &[u8; 32]) -> Option<Keypair> {
     if opened.typed || public_key_of(&opened.key) != public_key || !read_from_ls().raw_wraps_ok(account.id) {
         return None;
     }
-    Some(Keypair { public_key, private_key: wrap_key(account_key, WrapUse::PrivateKey, &opened.key)?, amk_epoch: Some(account.amk_epoch) })
+    Some(Keypair { public_key, private_key: wrap_key(account_key, WrapUse::PrivateKey, &opened.key)?, amk_epoch: Some(account.amk_epoch), amk_account: Some(account.id) })
+}
+
+/// The account served back after a write, kept only at the epoch the master key opened: the
+/// identity wrap is not bound to an epoch, so an epoch raised here would raise the epoch pin in
+/// `note_own` (backlog 0.797).
+fn reread(account: Account, fresh: Option<Account>) -> Account {
+    match fresh {
+        Some(fresh) if fresh.id == account.id && fresh.amk_epoch == account.amk_epoch => fresh,
+        _ => account,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::crypto::{generate_key, wrap_kem_seed};
+    use crate::common::LocalStorageState;
+    use crate::crypto::{generate_key, key_to_fragment, wrap_kem_seed};
     use crate::hybrid::{generate_kem_seed, kem_public_key};
 
     fn keyed(master: &[u8; 32]) -> Account {
@@ -399,6 +399,19 @@ mod tests {
             kem_public_key: Some(kem_public_key(&seed)),
             kem_private_key: wrap_kem_seed(master, &seed),
             ..Default::default()
+        }
+    }
+
+    /// Backlog 0.797: the account served back after a key write is kept only for this account at
+    /// the epoch opened; another epoch or account keeps the one judged before.
+    #[test]
+    fn a_reread_at_another_epoch_is_not_taken() {
+        let account = Account { id: uuid::Uuid::from_u128(1), amk_epoch: 2, email: "before".into(), ..Default::default() };
+        let fresh = Account { email: "after".into(), ..account.clone() };
+        assert_eq!(reread(account.clone(), Some(fresh.clone())).email, "after");
+        assert_eq!(reread(account.clone(), None).email, "before");
+        for other in [Account { amk_epoch: 3, ..fresh.clone() }, Account { amk_epoch: 1, ..fresh.clone() }, Account { id: uuid::Uuid::from_u128(2), ..fresh.clone() }] {
+            assert_eq!(reread(account.clone(), Some(other)).email, "before");
         }
     }
 
@@ -640,6 +653,7 @@ mod tests {
         assert_eq!(password_error_key(&"x".repeat(128)), None);
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn password_error_keys_exist_in_the_fallback_locale() {
         let known = crate::i18n::locale_ids(crate::i18n::FALLBACK);

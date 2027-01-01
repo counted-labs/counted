@@ -171,6 +171,7 @@ mod tests {
             emoji: None,
             me: me.map(ParticipantId::from_row),
             members: balances.len(),
+            rules: None,
             data: ProjectData {
                 currency: currency.to_string(),
                 user_names: [(1, "Moi".to_string()), (2, "Clara".to_string()), (3, "Malo".to_string())].into_iter().map(|(row, name)| (crate::ids::ParticipantId::from_row(row), name)).collect(),

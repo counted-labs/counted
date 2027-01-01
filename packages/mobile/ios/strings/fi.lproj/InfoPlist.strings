@@ -1,2 +1,4 @@
-"NSCameraUsageDescription" = "Kuitin lukemiseen ja menon esitäyttöön. Kuva analysoidaan puhelimessasi, sitä ei koskaan lähetetä eikä tallenneta.";
+"NSCameraUsageDescription" = "Kuitin tai kaverin QR-koodin lukemiseen. Kuva analysoidaan puhelimessasi, sitä ei koskaan lähetetä eikä tallenneta.";
 "NSPhotoLibraryUsageDescription" = "Jo kuvatun kuitin lukemiseen. Kuva analysoidaan puhelimessasi, sitä ei koskaan lähetetä eikä tallenneta.";
+"Dépense perso" = "Oma kulu";
+"Scanner un ticket" = "Skannaa kuitti";

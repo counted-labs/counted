@@ -101,7 +101,16 @@ fn the_identity_key_matches_its_known_answers() {
     let keys_sig = identity_key().sign_for_vectors(ACCOUNT_KEYS_CONTEXT, &stmt, RND).unwrap().to_bytes();
     assert_eq!(sha256(&keys_sig), "ebcd5349a7895e9c37e3c0cafec8d684dbf0b12f981ada143612f0a93802297d");
     assert!(account_keys_verify(ACCOUNT_C, &carol_x25519(), &carol_kem(), &[], &keys_sig, &identity_key().verifying_key()));
+    assert!(shared::account_keys::keys_sig_verifies(ACCOUNT_C, &carol_x25519(), &carol_kem(), &served, &keys_sig), "the server's check");
     assert_eq!(friend_code(&served), "CIQAL-B5AUI-VCPTS-R33MJ-WGF2Y4");
+}
+
+#[test]
+fn the_identity_wrap_has_the_lengths_the_server_takes() {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    let wrap = seal_identity_wrap(&MASTER_KEY, ACCOUNT_C, &IDENTITY_SEED).unwrap();
+    let length = |half: &str| STANDARD.decode(half.strip_prefix(shared::V2_MARKER).unwrap()).unwrap().len();
+    assert_eq!((length(&wrap.ct), length(&wrap.iv)), (shared::account_keys::IDENTITY_WRAP_BODY_LENGTH, shared::NONCE_LENGTH));
 }
 
 #[test]

@@ -7,28 +7,82 @@ use crate::friends::friends_service::Unsent;
 use super::{is_client_outdated_error, read_from_ls, read_queue, LocalStorageState, Queue};
 use crate::crypto::key_from_fragment;
 use crate::i18n::{set_language, use_init_locale};
+use crate::tid;
 
 /// A one-off message raised from anywhere and rendered once, by `AppLayout`. It carries its own
 /// severity: a failure raised through here has to read as a failure, not as a green confirmation.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Flash {
     pub msg: String,
-    pub success: bool,
+    pub kind: FlashKind,
+    /// Takes back what the message tells. Its toast stays until it is tapped or another one comes,
+    /// and comes back after a failure or a warning.
+    pub undo: Option<Undo>,
+}
+
+/// Bumped when the session ends: a toast on screen must not write its undo into the next one.
+static ENDED_SESSIONS: GlobalSignal<u32> = Signal::global(|| 0);
+
+pub fn drop_undos() {
+    *ENDED_SESSIONS.write() += 1;
+}
+
+pub fn ended_sessions() -> u32 {
+    ENDED_SESSIONS()
+}
+
+/// Two are equal only when they are the same closure.
+#[derive(Clone)]
+pub struct Undo(std::rc::Rc<dyn Fn()>);
+
+impl Undo {
+    pub fn run(&self) {
+        (self.0)()
+    }
+}
+
+impl PartialEq for Undo {
+    fn eq(&self, other: &Self) -> bool {
+        std::rc::Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl std::fmt::Debug for Undo {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("Undo")
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum FlashKind {
+    Success,
+    Error,
+    /// Worth knowing, nothing failed: a budget nearly or over spent.
+    Warning,
     /// Neither a success nor a failure: no icon, no haptic, read politely.
-    pub neutral: bool,
+    Neutral,
 }
 
 impl Flash {
     pub fn ok(msg: impl Into<String>) -> Self {
-        Self { msg: msg.into(), success: true, neutral: false }
+        Self { msg: msg.into(), kind: FlashKind::Success, undo: None }
+    }
+
+    /// `undo` must not hold a callback of the page raising it: the toast outlives the page.
+    pub fn undoable(msg: impl Into<String>, undo: impl Fn() + 'static) -> Self {
+        Self { undo: Some(Undo(std::rc::Rc::new(undo))), ..Self::ok(msg) }
     }
 
     pub fn err(msg: impl Into<String>) -> Self {
-        Self { msg: msg.into(), success: false, neutral: false }
+        Self { msg: msg.into(), kind: FlashKind::Error, undo: None }
+    }
+
+    pub fn warn(msg: impl Into<String>) -> Self {
+        Self { msg: msg.into(), kind: FlashKind::Warning, undo: None }
     }
 
     pub fn neutral(msg: impl Into<String>) -> Self {
-        Self { msg: msg.into(), success: false, neutral: true }
+        Self { msg: msg.into(), kind: FlashKind::Neutral, undo: None }
     }
 }
 
@@ -50,11 +104,6 @@ pub struct AcceptedInvite {
     pub preselection: crate::friends::invite_participant::Preselection,
 }
 
-/// The friend whose changed code the bell was tapped on, read once by the Friends page, which opens
-/// that friend's sheet as soon as its own list has the row.
-#[derive(Clone, Copy, PartialEq)]
-pub struct CheckFriend(pub Option<Uuid>);
-
 /// Whether `me()` has come back yet, whatever it said.
 ///
 /// `Signal<Option<Account>>` is `None` for an anonymous user *and* while the call is in flight, so
@@ -74,7 +123,7 @@ pub struct MeAnswered(pub bool);
 #[derive(Clone, Copy, PartialEq)]
 pub struct MeRetry(pub u32);
 
-/// The server answered the boot-time `me()` with a 426: this build is below its floor. Only a
+/// The server answered `me()`, at boot or after an hour away, with a 426: this build is below its floor. Only a
 /// native app can end up here (web sends no version), and `UpdateRequiredScreen` covers the whole
 /// app while it is true. Newtype for the same reason as [`AuthResolved`].
 #[derive(Clone, Copy, PartialEq)]
@@ -134,6 +183,7 @@ pub fn use_app_contexts() {
     let auth_resolved: Signal<AuthResolved> =
         use_context_provider(|| Signal::new(AuthResolved(false)));
     let me_answered: Signal<MeAnswered> = use_context_provider(|| Signal::new(MeAnswered(false)));
+    crate::expenses::helpers::my_spending::use_parked_rules_claim(me_answered, auth);
     let mut me_retry: Signal<MeRetry> = use_context_provider(|| Signal::new(MeRetry(0)));
     let mut asking_me = use_signal(|| false);
     let mut me_delay = use_signal(|| ME_RETRY_FIRST_MS);
@@ -145,7 +195,6 @@ pub fn use_app_contexts() {
     let _invite_retry: Signal<Option<InviteRetry>> = use_context_provider(|| Signal::new(None));
     let _accepted_invite: Signal<Option<AcceptedInvite>> =
         use_context_provider(|| Signal::new(None));
-    let _check_friend: Signal<CheckFriend> = use_context_provider(|| Signal::new(CheckFriend(None)));
     let ls_ctx: Signal<LocalStorageState> = use_context_provider(|| Signal::new(ls_state));
     // No Signal<bool> for is_mobile: it would collide with is_online (contexts are keyed by type).
     // Always true on web; updated by DOM events on mobile native.
@@ -223,15 +272,30 @@ pub fn use_app_contexts() {
                 auth_resolved.set(AuthResolved(true));
                 return;
             }
+            let re_read = crate::auth::account_key::RE_READS.write().ask();
             match me().await {
                 Ok(account) => {
-                    let held = match (&account, account_enc_key()) {
+                    let latest = crate::auth::account_key::RE_READS.write().answer(re_read);
+                    if let (Some(a), Some(_)) = (&account, account_enc_key.peek().as_ref()) {
+                        crate::common::update_ls_if_changed(ls_ctx, |state| {
+                            crate::auth::account_key::adopt_owner(state, a.id);
+                        });
+                    }
+                    let followed = account.as_ref().is_some_and(|a| crate::auth::account_key::follows_another(&read_from_ls(), auth.peek().as_ref(), account_enc_key.peek().as_ref(), a));
+                    if followed && !latest {
+                        asking_me.set(false);
+                        me_retry.write().0 += 1;
+                        return;
+                    }
+                    let tab_key = match &account {
+                        Some(a) if followed => crate::auth::account_key::follow_session(ls_ctx, account_enc_key, auth, a),
+                        _ => account_enc_key(),
+                    };
+                    let held = match (&account, tab_key) {
                         (Some(a), Some(key)) => {
-                            crate::common::update_ls_if_changed(ls_ctx, |state| {
-                                crate::auth::account_key::adopt_owner(state, a.id);
-                            });
                             use crate::auth::account_key::{note_fault, reconcile, remember, sign_out_stale, Reconciled};
-                            let reconciled = reconcile(a, &key, read_from_ls().held_amk_epoch());
+                            let stored = read_from_ls();
+                            let reconciled = reconcile(a, &key, crate::auth::account_key::epoch_of(&stored, &key).unwrap_or(stored.held_amk_epoch()));
                             if reconciled != Reconciled::Lost {
                                 note_fault(ls_ctx, a, &reconciled, &key);
                             }
@@ -243,12 +307,19 @@ pub fn use_app_contexts() {
                                     account_enc_key.set(Some(amk));
                                     Some(amk)
                                 }
-                                Reconciled::Lost => {
-                                    sign_out_stale(ls_ctx, account_enc_key, auth).await;
-                                    me_answered.set(MeAnswered(true));
-                                    auth_resolved.set(AuthResolved(true));
-                                    return;
+                                Reconciled::Lost if followed => {
+                                    account_enc_key.set(None);
+                                    None
                                 }
+                                Reconciled::Lost => match crate::held_writes::landed_before_sign_out(ls_ctx, auth, account_enc_key, a) {
+                                    Some(amk) => Some(amk),
+                                    None => {
+                                        sign_out_stale(ls_ctx, account_enc_key, auth).await;
+                                        me_answered.set(MeAnswered(true));
+                                        auth_resolved.set(AuthResolved(true));
+                                        return;
+                                    }
+                                },
                             }
                         }
                         _ => None,
@@ -257,15 +328,24 @@ pub fn use_app_contexts() {
                         (Some(a), Some(key)) => {
                             let a = crate::auth::credentials::ensure_keypair(a, &key).await;
                             let a = crate::auth::credentials::ensure_kem_key(a, &key).await;
-                            if crate::friends::friends_service::private_key_is_typed(&a, &key) {
-                                crate::common::update_ls_if_changed(ls_ctx, |state| state.saw_typed_wrap(a.id));
-                            }
-                            let a = crate::preferences::sync_personal_project(a, key, ls_ctx).await;
+                            let a = crate::auth::identity_key::ensure_identity_key(a, &key).await;
+                            let typed = crate::friends::friends_service::private_key_is_typed(&a, &key);
+                            crate::common::update_ls_if_changed(ls_ctx, |state| {
+                                if typed {
+                                    state.saw_typed_wrap(a.id);
+                                }
+                            });
+                            crate::preferences::sync_personal_project(&a, Some(&key), ls_ctx);
+                            let a = crate::preferences::name_held_personal(a, key).await;
                             crate::badges::adopt(badges.0, &a, &key);
                             adopt_account_language(auth, &a, key);
                             Some(a)
                         }
-                        (account, _) => account,
+                        (Some(a), None) => {
+                            crate::preferences::sync_personal_project(&a, None, ls_ctx);
+                            Some(a)
+                        }
+                        (None, _) => None,
                     };
                     auth.set(account);
                     me_answered.set(MeAnswered(true));
@@ -295,6 +375,42 @@ pub fn use_app_contexts() {
             asking_me.set(false);
             if !me_answered.peek().0 && me_retry.peek().0 != asked {
                 me_retry.write().0 += 1;
+            }
+        });
+    });
+
+    super::returned::use_returned(super::returned::ACCOUNT_STALE_MS, move || {
+        if !me_answered.peek().0 || crate::common::persist::is_demo() {
+            return;
+        }
+        let before = auth.peek().clone();
+        if before.is_none() && cfg!(target_arch = "wasm32") {
+            return;
+        }
+        let (mut auth, mut me_answered, mut flash, mut update_required) = (auth, me_answered, _flash, update_required);
+        spawn(async move {
+            let answer = me().await;
+            if matches!(&answer, Err(e) if is_client_outdated_error(e)) {
+                #[cfg(not(target_arch = "wasm32"))]
+                while a_sheet_is_open().await {
+                    crate::common::sleep(SHEET_POLL_MS).await;
+                }
+                update_required.set(UpdateRequired(true));
+                return;
+            }
+            let Some(before) = before.filter(|b| auth.peek().as_ref() == Some(b)) else { return };
+            match answer {
+                Ok(None) => {
+                    crate::common::claim_tags::forget_tags_sent();
+                    crate::expenses::helpers::my_spending::forget_parked_rules();
+                    auth.set(None);
+                    flash.set(Some(Flash::err(tid!("session-ended"))));
+                }
+                Ok(Some(account)) if account != before => {
+                    me_answered.set(MeAnswered(false));
+                    me_retry.write().0 += 1;
+                }
+                _ => {}
             }
         });
     });
@@ -329,6 +445,14 @@ pub fn use_app_contexts() {
     super::use_push_registration();
 }
 
+/// The update screen never covers a form being filled.
+#[cfg(not(target_arch = "wasm32"))]
+async fn a_sheet_is_open() -> bool {
+    document::eval("return !!document.querySelector('.modal.modal-open');").await.is_ok_and(|open| open == true)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+const SHEET_POLL_MS: u32 = 2_000;
 const ME_RETRY_FIRST_MS: u32 = 5_000;
 const ME_RETRY_MAX_MS: u32 = 300_000;
 

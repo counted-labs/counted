@@ -1,0 +1,7 @@
+• Apatinė juosta keičiasi: Projektai, Asmeninės ir Draugai. Statistika yra puslapio Projektai ir kiekvieno projekto viršuje, o nustatymai viršuje dešinėje
+• Mėnesio biudžetas rodo, kiek gali išleisti per dieną, kas laukia ir kaip sekasi kiekvienoje kategorijoje
+• Pakeisk kelių išlaidų kategoriją iš karto
+• Grupuok kategorijas statistikoje
+• Vakarinis priminimas padeda užsirašyti išlaidas
+• Tavo draugai mato tavo pasirinktą vardą
+• Smulkūs pataisymai ir patobulinimai

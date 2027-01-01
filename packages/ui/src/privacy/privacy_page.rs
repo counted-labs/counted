@@ -16,7 +16,7 @@ pub fn PrivacyPage() -> Element {
         div { class: "container app-container bg-base-100 overflow-auto p-4 pb-24 max-w-md mx-auto flex flex-col gap-4",
             AppHeader {
                 title: tid!("nav-privacy"),
-                back_button_route: Route::ProjectsPage {},
+                back_button_route: Route::SettingsPage {},
             }
 
             div { class: "card bg-base-100 shadow-soft",
@@ -198,6 +198,7 @@ pub fn PrivacyPage() -> Element {
                     h2 { class: "text-lg font-semibold", {tid!("privacy-scan-title")} }
                     p { {tid!("privacy-scan-body")} }
                     p { {tid!("privacy-scan-retention")} }
+                    p { {tid!("privacy-scan-qr")} }
 
                     h2 { class: "text-lg font-semibold", {tid!("privacy-changes-title")} }
                     p { {tid!("privacy-changes-body")} }

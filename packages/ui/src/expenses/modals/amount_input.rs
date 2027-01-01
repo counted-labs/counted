@@ -1,12 +1,21 @@
 use dioxus::prelude::*;
+use std::collections::HashSet;
 use std::rc::Rc;
 
-use super::super::helpers::expense_form_helpers::{amount_field_text, is_expression, keeps_draft_on_blur};
+use super::super::helpers::expense_form_helpers::{amount_field_text, is_expression, is_unclear, keeps_draft_on_blur};
 
 /// The draft of the amount field that currently has focus - what `AmountOperatorBar` writes into -
 /// and the text it showed when it took focus, the bar's left operand until something is typed.
 /// `None` when no amount field is focused, which is also what hides the bar.
 pub type FocusedAmount = Signal<Option<(Signal<Option<String>>, String)>>;
+
+/// The amount fields left on something no amount can be read from: the form refuses to save while
+/// there is one.
+pub type UnclearAmounts = Signal<HashSet<ScopeId>>;
+
+/// Longer than a tap: the bar gone with the focus moved the button under the finger between press
+/// and release, and the first tap on Add was lost (backlog 51.1).
+const BAR_LINGERS_MS: u32 = 500;
 
 /// `focus_on_mount`'s retry budget: 1s total, comfortably past daisyUI's 0.3s modal transition,
 /// and abandoned rather than looping forever if something else holds the focus.
@@ -79,6 +88,21 @@ pub fn AmountInput(props: AmountInputProps) -> Element {
     let mut mounted: Signal<Option<Rc<MountedData>>> = use_signal(|| None);
     // The participants tests mount the fieldset with no form above it, so there may be no bar.
     let bar = try_use_context::<FocusedAmount>();
+    let unclear_ones = try_use_context::<UnclearAmounts>();
+    let me = use_hook(dioxus::core::current_scope_id);
+    let unclear = draft().as_deref().is_some_and(is_unclear);
+    use_effect(use_reactive!(|unclear| {
+        let Some(mut ones) = unclear_ones else { return };
+        if ones.peek().contains(&me) != unclear {
+            let mut ones = ones.write();
+            if unclear { ones.insert(me) } else { ones.remove(&me) };
+        }
+    }));
+    use_drop(move || {
+        if let Some(mut ones) = unclear_ones.filter(|ones| ones.try_peek().is_ok_and(|o| o.contains(&me))) {
+            ones.write().remove(&me);
+        }
+    });
 
     let comma = crate::common::comma_language();
     let shown = amount_field_text(draft().as_deref(), props.value, comma);
@@ -111,6 +135,7 @@ pub fn AmountInput(props: AmountInputProps) -> Element {
                 // the wrapper would not otherwise reach it.
                 text_align: "inherit",
                 style: if props.fit { "{fit_width}" },
+                class: if unclear && !focused() { "text-error" },
                 class: if calc { "pointer-coarse:text-transparent pointer-coarse:caret-transparent" },
                 onmounted: move |e| {
                     let node = e.data();
@@ -167,9 +192,12 @@ pub fn AmountInput(props: AmountInputProps) -> Element {
                     // Moving between two amount fields blurs before it focuses, so this nets to
                     // the new field in the same render.
                     if let Some(mut bar) = bar {
-                        if bar.peek().as_ref().is_some_and(|(d, _)| *d == draft) {
-                            bar.set(None);
-                        }
+                        spawn(async move {
+                            crate::common::sleep(BAR_LINGERS_MS).await;
+                            if !*focused.peek() && bar.peek().as_ref().is_some_and(|(d, _)| *d == draft) {
+                                bar.set(None);
+                            }
+                        });
                     }
                 },
                 ..props.attributes,

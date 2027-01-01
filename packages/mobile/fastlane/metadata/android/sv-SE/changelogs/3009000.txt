@@ -1,0 +1,7 @@
+• Fältet längst ner ändras: Projekt, Personligt och Vänner. Statistiken finns överst i Projekt och i varje projekt, inställningarna längst upp till höger
+• Månadsbudgeten visar hur mycket du kan spendera per dag, vad som väntar och varje kategori
+• Byt kategori på flera utgifter på en gång
+• Gruppera kategorier i statistiken
+• En kvällspåminnelse hjälper dig att föra in dina utgifter
+• Dina vänner ser namnet du väljer
+• Mindre fixar och förbättringar

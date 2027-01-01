@@ -6,8 +6,10 @@ use uuid::Uuid;
 
 use crate::common::{
     format_date, format_date_str, initials, pending, read_from_ls, user_color_class, AppHeader,
-    Avatar, Flash, ProjectKey, PullToRefresh, Queue,
+    enqueue, Avatar, Flash, ProjectKey, PullToRefresh, Queue, QueuedOp,
 };
+use crate::common::offline_queue::BUILD;
+use crate::common::queue_intent::edit_of;
 use crate::decrypted::DecryptedPayment;
 use crate::ids::ParticipantId;
 use crate::expenses::helpers::delete_expense_action::{
@@ -16,7 +18,7 @@ use crate::expenses::helpers::delete_expense_action::{
 use crate::expenses::helpers::expenses_page_helpers::sync_error;
 use crate::expenses::hooks::use_project_store::ProjectStore;
 use crate::expenses::tabs::expenses_tab::ExpenseMutation;
-use crate::expenses::move_expense::{can_move, destinations, typed_amount, MoveDraft, MoveExpenseSheet};
+use crate::expenses::move_expense::{can_move, carried_payload, destinations, typed_amount, MoveDraft, MoveExpenseSheet};
 use crate::expenses::EditExpenseModal;
 use crate::expenses::duplicate_expense::{adds_allowed, can_duplicate};
 use crate::expenses::tabs::project_tabs::Tab;
@@ -109,6 +111,7 @@ fn ParticipantRow(
 #[component]
 pub fn PaymentPage(project_id: Uuid, expense_id: i32) -> Element {
     let nav = use_navigator();
+    let switch = crate::common::use_switch_tab();
     let mut show_edit = use_signal(|| false);
     let mut show_delete_confirm = use_signal(|| false);
     let mut show_move = use_signal(|| false);
@@ -226,13 +229,35 @@ pub fn PaymentPage(project_id: Uuid, expense_id: i32) -> Element {
                             let movable = can_delete && can_move(&expense_type) && targets.iter().any(|t| !t.current);
                             let source_name = targets.iter().find(|t| t.current).map(|t| t.name.clone()).unwrap_or_default();
                             let source_personal = targets.iter().any(|t| t.current && t.personal);
+                            let floor = read_from_ls().f2a_floor;
+                            let off_budget = (d.personal && floor && can_edit && expense_type == ExpenseType::Expense && !queued && !choice).then_some(expense.off_budget);
+                            let toggle_name = exp_name.clone();
+                            let on_off_budget = move |_| {
+                                let stored = store.live.read().as_ref().filter(|l| l.project_id == project_id).and_then(|l| l.expenses.iter().find(|e| e.id == expense_id).cloned());
+                                let Some(stored) = stored else { return };
+                                let on = !off_budget.unwrap_or_default();
+                                let summary = tid!("history-expense-edited", name: toggle_name.clone());
+                                let edit = match crate::expenses::helpers::off_budget::toggled(&k, &stored, stored_user_id, summary, on) {
+                                    Ok(edit) => edit,
+                                    Err(e) => {
+                                        let mut flash = flash;
+                                        flash.set(Some(Flash::err(e)));
+                                        return;
+                                    }
+                                };
+                                let local = shared::ExpenseWithPayments { expense: shared::Expense { payload: edit.payload.clone(), author_id: None, ..stored.clone() }, payments: Vec::new() };
+                                if enqueue(pending_ops, QueuedOp::new(Uuid::new_v4(), &toggle_name, edit_of(BUILD, edit, &stored))) {
+                                    crate::common::haptic(crate::common::Haptic::Selection);
+                                    on_expenses_changed.call(ExpenseMutation::Edited(local));
+                                }
+                            };
                             rsx! {
                                 AppHeader {
                                     title: "{exp_name}",
                                     private_title: true,
                                     back_button_route: Route::ExpensesPage { project_id },
                                     sub_title: format_date_str(&expense.date),
-                                    if can_edit || can_delete || movable || duplicable {
+                                    if can_edit || can_delete || movable || duplicable || off_budget.is_some() {
                                         MoreButton { id: "expense-actions", label: tid!("expense-actions"), open: show_actions }
                                     }
                                 }
@@ -260,6 +285,8 @@ pub fn PaymentPage(project_id: Uuid, expense_id: i32) -> Element {
                                         },
                                         on_move: move |_| show_move.set(true),
                                         on_delete: move |_| show_delete_confirm.set(true),
+                                        off_budget,
+                                        on_off_budget,
                                     }
                                 }
 
@@ -277,6 +304,9 @@ pub fn PaymentPage(project_id: Uuid, expense_id: i32) -> Element {
                                         div { class: "flex-1 min-w-0",
                                             p { class: "font-display font-bold text-2xl", {crate::common::amount(total, &currency)} }
                                             p { class: "text-sm text-base-content/70 truncate", "{subtitle}" }
+                                            if expense.off_budget && d.personal {
+                                                p { id: "expense-off-budget", class: "text-xs text-base-content/70", {tid!("off-budget")} }
+                                            }
                                         }
                                     }
                                     }
@@ -421,6 +451,7 @@ pub fn PaymentPage(project_id: Uuid, expense_id: i32) -> Element {
                                         project_id,
                                         stored_user_id,
                                         currency: currency.clone(),
+                                        personal: d.personal,
                                     }
                                 }
 
@@ -456,14 +487,18 @@ pub fn PaymentPage(project_id: Uuid, expense_id: i32) -> Element {
                                                     to_project: to,
                                                     to_name: target.name.clone(),
                                                     to_personal: target.personal,
-                                                    payload,
+                                                    payload: carried_payload(payload, source_personal, target.personal),
                                                     served,
                                                     amount,
                                                     currency: typed_currency,
                                                     category_parent,
                                                 }));
                                                 // Replace, not push: the expense page left behind is about to stop existing.
-                                                nav.replace(Route::ExpensesPage { project_id: to });
+                                                if target.personal {
+                                                    switch.call(crate::common::DockTab::Personal);
+                                                } else {
+                                                    nav.replace(Route::ExpensesPage { project_id: to });
+                                                }
                                             }
                                         },
                                     }
@@ -532,6 +567,7 @@ pub fn PaymentPage(project_id: Uuid, expense_id: i32) -> Element {
 mod tests {
     use super::*;
 
+    #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn a_gains_payer_side_is_who_received_it_and_every_title_is_a_known_key() {
         assert_eq!(payers_title(&ExpenseType::Gain), "payers-title-received-by");

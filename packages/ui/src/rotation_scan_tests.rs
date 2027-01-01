@@ -248,12 +248,12 @@ fn in_the_server_fault_state_a_pinned_device_carries_its_pin_into_the_new_key() 
     let payload = format!(r#"{{"name":"T","currency":"EUR","claimTagSecret":"{}"}}"#, base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(replaced));
     nginx.rows.insert("projects".into(), vec![RotationRow { id: "p".into(), payload: encrypt(&k1, &payload).unwrap() }]);
 
-    let stored_replaced = claims_at_key_change(true, Some(pin), Some(replaced), Some(shared::claim_tag::claim_secret_hash(&replaced)));
+    let stored_replaced = claims_at_key_change(false, true, Some(pin), Some(replaced), Some(shared::claim_tag::claim_secret_hash(&replaced)));
     assert_eq!(stored_replaced, ClaimsAtKeyChange::Refused, "a pin the stored hash does not name is never carried");
     assert_eq!(claim_secrets(stored_replaced, false, Some(pin), pin), None);
-    let claims = claims_at_key_change(true, Some(pin), Some(replaced), Some(shared::claim_tag::claim_secret_hash(&pin)));
+    let claims = claims_at_key_change(false, true, Some(pin), Some(replaced), Some(shared::claim_tag::claim_secret_hash(&pin)));
     assert_eq!(claims, ClaimsAtKeyChange::CarryPin(pin));
-    assert_eq!(claims_at_key_change(true, Some(pin), Some(replaced), None), ClaimsAtKeyChange::CarryPin(pin), "none stored yet");
+    assert_eq!(claims_at_key_change(false, true, Some(pin), Some(replaced), None), ClaimsAtKeyChange::CarryPin(pin), "none stored yet");
     let scanned = scan_once(&nginx, &k1, None, Some(pin), |_| {}).expect("the key change completes");
     let staged = nginx.staged_project.borrow().clone().expect("the project row is staged");
     let staged: shared::ProjectPayload = crate::crypto::decrypt_json(&scanned.k2, &staged).unwrap();

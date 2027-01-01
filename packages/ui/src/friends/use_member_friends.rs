@@ -3,7 +3,7 @@ use dioxus::prelude::*;
 use shared::{Account, FriendshipStatus, MemberFriendship};
 use uuid::Uuid;
 
-use crate::common::{error_message, Flash};
+use crate::common::{error_message, Flash, LocalStorageState};
 use crate::tid;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -23,6 +23,7 @@ pub struct MemberFriends {
     statuses: Resource<Option<Vec<MemberFriendship>>>,
     account_key: Signal<Option<[u8; 32]>>,
     flash: Signal<Option<Flash>>,
+    ls_ctx: Signal<LocalStorageState>,
 }
 
 pub fn use_member_friends(project_id: Uuid) -> MemberFriends {
@@ -39,7 +40,7 @@ pub fn use_member_friends(project_id: Uuid) -> MemberFriends {
             Some(friendships_in_project(project_id).await.unwrap_or_default())
         }
     });
-    MemberFriends { project_id, statuses, account_key, flash }
+    MemberFriends { project_id, statuses, account_key, flash, ls_ctx: use_context() }
 }
 
 impl MemberFriends {
@@ -77,9 +78,9 @@ impl MemberFriends {
     }
 
     pub fn accept(self, request_id: Uuid) {
-        let (mut statuses, mut flash) = (self.statuses, self.flash);
+        let (mut statuses, mut flash, ls_ctx) = (self.statuses, self.flash, self.ls_ctx);
         spawn(async move {
-            match super::friends_service::accept(request_id).await {
+            match super::friends_service::accept(ls_ctx, request_id).await {
                 Ok(()) => statuses.restart(),
                 Err(e) => flash.set(Some(Flash::err(error_message(&e)))),
             }

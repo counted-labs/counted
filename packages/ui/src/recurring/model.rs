@@ -109,6 +109,9 @@ pub struct RecurringPayload {
 pub struct DecryptedRule {
     pub id: Uuid,
     pub version: i64,
+    /// The `iv` of the payload `version` and `payload` were served with, named by every write built
+    /// on them (backlog 0.901).
+    pub iv: String,
     pub author_id: Option<i32>,
     pub created_at: DateTime,
     pub payload: RecurringPayload,
@@ -123,6 +126,7 @@ pub fn decrypt_rules(key: &[u8; 32], rules: &[RecurringExpense]) -> Vec<Decrypte
             Some(DecryptedRule {
                 id: r.id,
                 version: r.version,
+                iv: r.payload.iv.clone(),
                 author_id: payload.author_id.or(r.author_id),
                 created_at: r.created_at,
                 payload,
@@ -171,7 +175,7 @@ mod tests {
             author_id: None,
             extra: Default::default(),
         };
-        let row = RecurringExpense {
+        let row = RecurringExpense { chain: None,
             id: Uuid::new_v4(),
             project_id: Uuid::nil(),
             author_id: Some(1),
@@ -189,7 +193,7 @@ mod tests {
     #[test]
     fn a_rule_under_another_key_is_dropped() {
         let payload = encrypt_json(&[9u8; 32], &"x").unwrap();
-        let row = RecurringExpense {
+        let row = RecurringExpense { chain: None,
             id: Uuid::new_v4(),
             project_id: Uuid::nil(),
             author_id: None,
@@ -216,7 +220,7 @@ mod tests {
             };
             payload.extra.insert("eid".into(), eid.into());
             payload.extra.insert("slot".into(), slot.into());
-            RecurringExpense {
+            RecurringExpense { chain: None,
                 id: Uuid::new_v4(),
                 project_id: Uuid::nil(),
                 author_id: None,

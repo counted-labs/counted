@@ -138,7 +138,7 @@ fn a_key_at_the_root_of_a_mapped_rsx_moves_rows() {
     assert!(outcome.mismatched.is_empty(), "{:?}", outcome.mismatched);
 }
 
-fn sources(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+pub(super) fn sources(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
     for entry in std::fs::read_dir(dir).expect("readable src dir").flatten() {
         let path = entry.path();
         if path.is_dir() {
@@ -149,7 +149,7 @@ fn sources(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
     }
 }
 
-fn closing_brace(text: &str, open: usize) -> Option<usize> {
+pub(super) fn closing_brace(text: &str, open: usize) -> Option<usize> {
     let bytes = text.as_bytes();
     let (mut depth, mut in_str, mut i) = (0i32, false, open);
     while i < bytes.len() {

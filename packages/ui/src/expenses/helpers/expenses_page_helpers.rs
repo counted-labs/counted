@@ -12,9 +12,10 @@ use shared::{
 use uuid::Uuid;
 
 use crate::common::{
-    error_key, error_message, is_offline_error, is_project_gone_error, LocalStorageProject,
+    error_key, error_message, is_offline_error, is_project_gone_error, mark_key_opened, set_project_cache, LocalStorageProject,
     LocalStorageState,
 };
+use crate::expenses::helpers::project_data::LiveData;
 use crate::crypto::key_from_fragment;
 use crate::decrypted::{project_name, project_status, user_name};
 use crate::server_fault::is_server_fault;
@@ -79,6 +80,7 @@ pub fn cached_data_version(state: &LocalStorageState, project_id: Uuid) -> i64 {
 
 /// Decided while the resource guards are held, acted on after they are dropped.
 #[derive(Debug, PartialEq)]
+#[allow(clippy::large_enum_variant)]
 pub enum Outcome {
     /// Not enough resolved yet, or a failure the cache may not paper over.
     Wait,
@@ -172,6 +174,7 @@ pub fn decide(
         // cache only under the version it claimed: past the ceiling it holds a truncated subset,
         // and loading that as complete would hide the rest for good. Neither, and believing the
         // server would strand the page on its skeleton.
+        _ if !drawn_checked(s, cached, held, project_id) => Outcome::Refetch,
         _ => match held.filter(|(_, _, version)| *version == s.data_version) {
             Some((expenses, payments, _)) => Outcome::Load {
                 users,
@@ -187,6 +190,35 @@ pub fn decide(
                 None => Outcome::Refetch,
             },
         },
+    }
+}
+
+/// Whether the rows an unchanged answer of a pinned project would be drawn on still hash, as they are
+/// drawn, to rows compared with its manifest's list at its version (`manifest_rows::rows_held_at`):
+/// the judge read the cache earlier, and one replaced since stands for nothing (backlog 0.860).
+fn drawn_checked(s: &ProjectSync, cached: Option<&LocalStorageProject>, held: Option<(&[Expense], &[Payment], i64)>, project_id: Uuid) -> bool {
+    if s.manifest.is_none() || cached.is_some_and(|c| c.manifest_pin.is_none()) {
+        return true;
+    }
+    let Some(at) = crate::manifest_read::served_at(project_id, s) else { return false };
+    let live = match held.filter(|(_, _, version)| *version == s.data_version) {
+        Some((expenses, payments, version)) => match crate::manifest_rows::digest(expenses, payments) {
+            Some(rows) => Some((version, rows)),
+            None => return false,
+        },
+        None => None,
+    };
+    crate::manifest_rows::rows_held_at(project_id, &at, s.data_version, crate::manifest_rows::Held { cache: cached, live })
+}
+
+/// The page's cache effect: the rows it shows written to the store with the record of the rows this
+/// session compared, in the one write (backlog 0.821, 0.862); nothing without their project row.
+pub fn cache_live(state: &mut LocalStorageState, live: LiveData) {
+    let Some(project) = live.project else { return };
+    mark_key_opened(state, live.project_id, &project);
+    set_project_cache(state, live.project_id, project, live.users, live.expenses, live.payments, live.version);
+    if let Some(entry) = state.projects.iter_mut().find(|p| p.project_id == live.project_id) {
+        crate::manifest_rows::stamp_kept(entry);
     }
 }
 

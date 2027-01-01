@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use shared::{Expense, Payment, ProjectDto, User};
 use uuid::Uuid;
 
-use super::persist::{read_json, write_json};
+use super::persist::{read_json_or, write_json};
 use crate::crypto::key_from_fragment;
 
 pub const LS_KEY: &str = "counted_local_storage";
@@ -27,6 +27,10 @@ pub struct LocalStorageState {
     /// Push permission was asked once for a device without an account (anonymous-reminders.md §3.7).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub push_asked: bool,
+    /// The sheet that says where the old dock's tabs went (dock-places.md §3.7): `false` until it
+    /// is closed, `true` from the start for a device that never had them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dock_notice_seen: Option<bool>,
     #[serde(default)]
     pub cached_projects_list: Option<Vec<ProjectDto>>,
     /// Base64url account key derived from the password at login. Persisted because `me()` restores
@@ -42,6 +46,9 @@ pub struct LocalStorageState {
     /// this state can tell the account's personal project without the account key.
     #[serde(default)]
     pub personal_project: Option<Uuid>,
+    /// The account that named `personal_project`. `None` for one kept before owners were recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub personal_project_owner: Option<Uuid>,
     /// Accounts this device has opened a typed key wrap for. Untyped wraps are refused for them
     /// from then on, whatever the server serves (audit 2026-10-19 L1).
     #[serde(default)]
@@ -53,10 +60,25 @@ pub struct LocalStorageState {
     /// Each friend's ML-KEM key as this device first saw it, pinned like `friend_keys`.
     #[serde(default)]
     pub friend_kem_keys: std::collections::BTreeMap<Uuid, String>,
+    /// Each friend's account identity key as this device pinned it, SHA-256 base64url by account id
+    /// (SPEC 9.2): the friend's encryption keys are taken only under its `keys_sig`.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub friend_identity_keys: std::collections::BTreeMap<Uuid, String>,
+    /// The server reported the F2a floor once (`Account.f2a_floor`), never unset: from then the
+    /// friend codes cover the identity keys (SPEC 9.2, 15.10 "Floors").
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub f2a_floor: bool,
     /// Per account, the synced friend pins as this device last merged them and what it has to
     /// write (`friends::friend_pins`).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub friend_pins: std::collections::BTreeMap<Uuid, crate::friends::friend_pins::PinSync>,
+    /// Friendships and received requests the user accepted, compared or invited from here, until the
+    /// next friends read marks them in the friend record (`friends::name_exchange`).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub friends_vouched: std::collections::BTreeSet<Uuid>,
+    /// When this device last put the user's name on each request they sent, in Unix milliseconds.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub names_asked: std::collections::BTreeMap<Uuid, i64>,
     /// The account `account_key` belongs to, and the master-key epoch it is. `None` for a key
     /// remembered before either was recorded: the session's account, at epoch 0.
     #[serde(default)]
@@ -67,6 +89,9 @@ pub struct LocalStorageState {
     /// is refused (docs/plans/key-lifecycle.md §3).
     #[serde(default)]
     pub amk_epoch_pins: std::collections::BTreeMap<Uuid, i32>,
+    /// Per account, the own pin of its identity key (`auth::identity_key`, SPEC 15.8.1).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub identity_pins: std::collections::BTreeMap<Uuid, crate::auth::identity_key::IdentityPin>,
     /// Account keys a later sign-in replaced, by account, so another account signing in on a
     /// shared device never uses them. They open what a reset retired (plan §6.4).
     #[serde(default)]
@@ -85,6 +110,9 @@ pub struct LocalStorageState {
     /// reads "Securing..." until it lands.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub securing: Vec<Uuid>,
+    /// The public key served when "Securing..." was marked, per account (backlog 0.1055).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub securing_keys: std::collections::BTreeMap<Uuid, crate::held_writes::SecuringKey>,
     /// Accounts whose password change the server held back at epoch 0 (SPEC 7.5, A4, backlog 0.60):
     /// Password reads "Pending" while this run holds its secrets, "To redo" once they are gone.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -105,6 +133,9 @@ pub struct LocalStorageState {
     /// (`auth::undelivered_notices`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dismissed_notices: Vec<shared::UndeliveredNotice>,
+    /// The own categories this user counts together in the all-projects statistics.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub category_groups: crate::categories::groups::CategoryGroups,
 }
 
 /// A creation that may have landed: its id, its key as `encryption_key` holds one, the creator
@@ -264,8 +295,9 @@ pub struct LocalStorageProject {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub previous_keys: Vec<(i32, String)>,
     /// The key epoch this device last wrote its member key entry at, and a digest of the public
-    /// keys that entry vouched for (`rotation_flow::member_key_stamp`): the entry is written again
-    /// when either changes, so a keypair rotation does not leave a stale entry behind.
+    /// keys that entry vouched for and of the project key's claim token
+    /// (`rotation_flow::member_key_stamp`): the entry is written again when any changes, so a
+    /// keypair rotation or a new project key does not leave a stale entry behind.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub member_key_at: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -336,6 +368,11 @@ pub struct LocalStorageProject {
     /// A manifest neither accepted nor refused at the last read (`Wait` or `Window`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub manifest_waiting: Option<crate::manifest_read::Waiting>,
+    /// The manifest and `data_version` the cached expense rows were last compared at, with their
+    /// digest (backlog 0.822 (c)): kept like the pins, and standing for the rows only while the cache
+    /// still hashes to them, so a cache dropped or replaced leaves it naming nothing held.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rows_checked: Option<crate::manifest_rows::RowsChecked>,
 }
 
 /// Every id an import sends is drawn from `seed` (base64), so a resume sends the same ones and
@@ -382,7 +419,106 @@ fn storage_file() -> std::path::PathBuf {
 }
 
 pub fn read_from_ls() -> LocalStorageState {
-    read_json(LS_KEY)
+    read_json_or(LS_KEY, salvage)
+}
+
+/// A store with one unreadable row held every project key hostage. Field by field, then project by
+/// project, what does not read goes and the rest stays.
+fn salvage(raw: serde_json::Value) -> Option<serde_json::Value> {
+    let serde_json::Value::Object(mut raw) = raw else { return None };
+    let projects = raw.remove("projects");
+    let mut left = readable_fields(raw, LocalStorageState::default())?;
+    let projects = projects.as_ref().and_then(|p| p.as_array()).into_iter().flatten();
+    let kept: Vec<_> = projects
+        .filter_map(|p| readable_fields(p.as_object()?.clone(), LocalStorageProject::default()))
+        .filter(|p| p["project_id"] != serde_json::json!(Uuid::nil()))
+        .collect();
+    left["projects"] = serde_json::Value::Array(kept);
+    Some(left)
+}
+
+/// What [`read_from_ls`] keeps of a store that does not parse whole.
+#[cfg(any(all(test, not(target_arch = "wasm32")), fuzzing))]
+pub(crate) fn salvaged_ls(raw: &[u8]) -> Option<serde_json::Value> {
+    let left = salvage(serde_json::from_slice(raw).ok()?)?;
+    serde_json::to_value(serde_json::from_value::<LocalStorageState>(left).ok()?).ok()
+}
+
+fn readable_fields<T: Serialize + serde::de::DeserializeOwned>(
+    raw: serde_json::Map<String, serde_json::Value>,
+    empty: T,
+) -> Option<serde_json::Value> {
+    let empty = serde_json::to_value(empty).ok()?;
+    let mut left = empty.clone();
+    for (field, value) in raw {
+        let mut alone = empty.clone();
+        alone[&field] = value.clone();
+        match serde_json::from_value::<T>(alone) {
+            Ok(_) => left[&field] = value,
+            Err(e) => dioxus::logger::tracing::error!("counted: a store field was dropped, {field}: {e}"),
+        }
+    }
+    Some(left)
+}
+
+/// The projects whose key is in a copy set aside and not on this device. A copy may have been
+/// planted, so a row gives back its key and who this device was in the project, nothing else: no pin,
+/// no flag, no account key, and never over a key held here.
+pub fn set_aside_projects(state: &LocalStorageState) -> Vec<LocalStorageProject> {
+    let mut held: std::collections::HashSet<Uuid> =
+        state.projects.iter().filter(|p| key_of(p).is_some() || p.key_rotated).map(|p| p.project_id).collect();
+    set_aside_rows()
+        .into_iter()
+        .filter(|p| held.insert(p.project_id))
+        .map(|p| LocalStorageProject {
+            project_id: p.project_id,
+            encryption_key: p.encryption_key,
+            user_id: p.user_id,
+            anon_member_id: p.anon_member_id,
+            creator_secret: p.creator_secret,
+            ..Default::default()
+        })
+        .collect()
+}
+
+fn set_aside_rows() -> Vec<LocalStorageProject> {
+    super::persist::read_quarantine(LS_KEY)
+        .iter()
+        .filter_map(|raw| serde_json::from_value::<LocalStorageState>(salvage(serde_json::from_slice(raw).ok()?)?).ok())
+        .flat_map(|old| old.projects)
+        .filter(|p| key_of(p).is_some() && !p.key_rotated)
+        .collect()
+}
+
+/// Puts [`set_aside_projects`] back. The copies go only once their keys are stored.
+pub fn restore_set_aside() -> (LocalStorageState, bool) {
+    let (state, landed) = write_or_refuse(|state| {
+        for back in set_aside_projects(state) {
+            match state.projects.iter_mut().find(|p| p.project_id == back.project_id) {
+                Some(keyless) => {
+                    keyless.encryption_key = back.encryption_key;
+                    keyless.key_opened = false;
+                    keyless.user_id = keyless.user_id.or(back.user_id);
+                    keyless.anon_member_id = keyless.anon_member_id.or(back.anon_member_id);
+                    keyless.creator_secret = keyless.creator_secret.take().or(back.creator_secret);
+                }
+                None => state.projects.push(back),
+            }
+        }
+    });
+    if landed {
+        remove_quarantined_ls();
+    }
+    (state, landed)
+}
+
+/// A copy whose every project is held here has nothing left to give back; kept, it would offer the
+/// ones the person leaves from now on.
+pub fn drop_spent_set_aside(state: &LocalStorageState) {
+    let rows = set_aside_rows();
+    if !rows.is_empty() && rows.iter().all(|row| state.projects.iter().any(|p| p.project_id == row.project_id && key_of(p).is_some())) {
+        remove_quarantined_ls();
+    }
 }
 
 pub fn remove_quarantined_ls() {
@@ -397,7 +533,7 @@ pub fn remove_quarantined_ls() {
 /// and anonymous memberships are a few hundred bytes a project, and the caches refill on the next
 /// sync.
 pub fn write_to_ls(state: &LocalStorageState) -> bool {
-    if write_json(LS_KEY, "local storage", state) {
+    if !over_test_quota(state) && write_json(LS_KEY, "local storage", state) {
         return true;
     }
     if !super::persist::writable() {
@@ -406,6 +542,26 @@ pub fn write_to_ls(state: &LocalStorageState) -> bool {
     let mut lean = state.clone();
     drop_caches(&mut lean);
     write_json(LS_KEY, "local storage without caches", &lean)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// A quota that holds the store without its caches and no more, as a full web quota does.
+    pub(crate) static QUOTA_WITHOUT_CACHES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+fn over_test_quota(state: &LocalStorageState) -> bool {
+    QUOTA_WITHOUT_CACHES.with(|quota| quota.get()) && {
+        let mut lean = state.clone();
+        drop_caches(&mut lean);
+        lean != *state
+    }
+}
+
+#[cfg(not(test))]
+fn over_test_quota(_: &LocalStorageState) -> bool {
+    false
 }
 
 /// Frees what the server can give back, so a write that hit the quota can be tried once more
@@ -655,7 +811,13 @@ pub fn key_of(entry: &LocalStorageProject) -> Option<[u8; 32]> {
 /// Whether this device's own read of the project showed a manifest whose MAC holds (SPEC 15.9.5
 /// Q4): it keeps a manifest pin or a floor for it (backlog 0.430). No v2 marker is read before F2b.
 pub fn reads_newer_format(state: &LocalStorageState, project: Uuid) -> bool {
-    state.projects.iter().any(|p| p.project_id == project && (p.manifest_pin.is_some() || p.manifest_floor.is_some()))
+    state.projects.iter().any(|p| p.project_id == project && manifested(p))
+}
+
+/// The `manifested` of the claim tag secret's readers and writer (SPEC 15.2.1, backlog 0.395): this
+/// device keeps a manifest pin or floor for the project, never a served answer alone.
+pub fn manifested(entry: &LocalStorageProject) -> bool {
+    entry.manifest_pin.is_some() || entry.manifest_floor.is_some()
 }
 
 pub fn previous_keys_of(entry: &LocalStorageProject) -> Vec<[u8; 32]> {
@@ -709,7 +871,21 @@ pub fn set_project_cache(
     payments: Vec<Payment>,
     data_version: Option<i64>,
 ) {
-    let (expenses, payments, complete) = most_recent(expenses, payments, MAX_CACHED_EXPENSES);
+    cache_project_within(state, project_id, project, users, expenses, payments, data_version, MAX_CACHED_EXPENSES);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn cache_project_within(
+    state: &mut LocalStorageState,
+    project_id: Uuid,
+    project: ProjectDto,
+    users: Vec<User>,
+    expenses: Vec<Expense>,
+    payments: Vec<Payment>,
+    data_version: Option<i64>,
+    max: usize,
+) {
+    let (expenses, payments, complete) = most_recent(expenses, payments, max);
 
     if let Some(e) = state.projects.iter_mut().find(|p| p.project_id == project_id) {
         e.cached_project = Some(project.clone());
@@ -744,10 +920,85 @@ pub fn initials(name: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(not(target_arch = "wasm32"))]
     use shared::time::DateTime;
     use super::*;
 
     // What survives a full store is exactly what cannot be fetched again.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn an_unreadable_row_does_not_take_the_keys_with_it() {
+        use crate::common::test_fixtures::with_data_dir;
+        let (id, other) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        with_data_dir("salvage", |dir| {
+            let raw = serde_json::json!({
+                "projects": [
+                    { "project_id": id, "user_id": 3, "encryption_key": "k1", "cached_users": [{ "from": "a later version" }] },
+                    { "project_id": other, "user_id": null, "encryption_key": "k2" },
+                    { "project_id": "not an id", "encryption_key": "k3" },
+                ],
+                "account_key": "a",
+                "cached_projects_list": [{ "from": "a later version" }],
+            });
+            std::fs::write(storage_file(), raw.to_string()).unwrap();
+            let read = read_from_ls();
+            let keys: Vec<_> = read.projects.iter().map(|p| (p.project_id, p.encryption_key.as_deref())).collect();
+            assert_eq!(keys, [(id, Some("k1")), (other, Some("k2"))]);
+            assert_eq!((read.projects[0].user_id, &read.projects[0].cached_users), (Some(3), &None));
+            assert_eq!((read.account_key.as_deref(), &read.cached_projects_list), (Some("a"), &None));
+            assert_eq!(read_from_ls(), read, "written back at once");
+            assert_eq!(std::fs::read(dir.join(format!("{LS_KEY}.json.corrupt"))).unwrap(), raw.to_string().into_bytes());
+        });
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_copy_set_aside_gives_back_only_the_projects_missing_here() {
+        use crate::common::test_fixtures::with_data_dir;
+        let (held, missing, keyless, locked) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3), Uuid::from_u128(4));
+        let key = |tag: u8| crate::crypto::key_to_fragment(&[tag; 32]);
+        with_data_dir("set_aside", |dir| {
+            let aside = dir.join(format!("{LS_KEY}.json.corrupt"));
+            assert!(set_aside_projects(&LocalStorageState::default()).is_empty(), "no copy");
+            let old = serde_json::json!({
+                "projects": [
+                    { "project_id": held, "user_id": 9, "encryption_key": key(9) },
+                    { "project_id": missing, "user_id": 3, "encryption_key": key(2), "cached_users": [{ "from": "a later version" }],
+                      "key_opened": true, "fault_since": 5, "key_epoch_pin": 9 },
+                    { "project_id": missing, "user_id": 4, "encryption_key": key(4) },
+                    { "project_id": keyless, "user_id": 1 },
+                    { "project_id": locked, "user_id": 6, "encryption_key": key(6) },
+                ],
+                "account_key": "planted",
+                "language": "de",
+            });
+            std::fs::write(&aside, old.to_string()).unwrap();
+            let now = LocalStorageState {
+                projects: vec![
+                    LocalStorageProject { project_id: held, user_id: Some(1), encryption_key: Some(key(1)), ..Default::default() },
+                    LocalStorageProject { project_id: locked, admin: true, ..Default::default() },
+                ],
+                ..Default::default()
+            };
+            assert!(write_to_ls(&now));
+            drop_spent_set_aside(&now);
+            assert!(aside.exists(), "it still holds projects missing here");
+            let (state, landed) = restore_set_aside();
+            assert!(landed && !aside.exists(), "the copy goes once its projects are stored");
+            let rows: Vec<_> = state.projects.iter().map(|p| (p.project_id, p.user_id, p.encryption_key.clone())).collect();
+            assert_eq!(rows, [(held, Some(1), Some(key(1))), (locked, Some(6), Some(key(6))), (missing, Some(3), Some(key(2)))]);
+            let back = &state.projects[2];
+            assert_eq!((back.key_opened, back.fault_since, back.key_epoch_pin), (false, None, 0), "no flag nor pin of a file that may be planted");
+            assert!(state.projects[1].admin);
+            assert_eq!((&state.account_key, &state.language), (&None, &None), "nothing else is taken from it");
+            assert_eq!(read_from_ls(), state);
+
+            std::fs::write(&aside, serde_json::json!({ "projects": [{ "project_id": held, "user_id": 9, "encryption_key": key(9) }] }).to_string()).unwrap();
+            drop_spent_set_aside(&state);
+            assert!(!aside.exists(), "a project left later is not offered back");
+        });
+    }
+
     #[test]
     fn dropping_caches_keeps_keys_and_memberships() {
         let id = Uuid::new_v4();
@@ -849,7 +1100,7 @@ mod tests {
         use crate::crypto::{encrypt_json, generate_key, key_to_fragment};
         let id = Uuid::new_v4();
         let (good, other) = (generate_key(), generate_key());
-        let row = |key: &[u8; 32]| ProjectDto {
+        let row = |key: &[u8; 32]| ProjectDto { chain: None,
             id,
             payload: encrypt_json(
                 key,
@@ -954,7 +1205,7 @@ mod tests {
         }
 
         fn make_project_dto(id: Uuid) -> ProjectDto {
-            ProjectDto {
+            ProjectDto { chain: None,
                 id,
                 payload: EncryptedPair { ct: "ct".into(), iv: "iv".into() },
                 status: ProjectStatus::Ongoing,
@@ -972,7 +1223,7 @@ mod tests {
         // the project gets. It is `most_recent` that has to be right, not the quota.
 
         fn ex(id: i32) -> Expense {
-            Expense {
+            Expense { chain: None,
                 id,
                 author_id: Some(1),
                 project_id: Uuid::nil(),
@@ -1095,15 +1346,14 @@ mod tests {
 
         /// The web bound and the version claim interact: a truncated cache is not the whole project,
         /// so it must withdraw the claim even though the server did give it a version.
-        #[cfg(target_arch = "wasm32")]
         #[test]
         fn a_truncated_cache_withdraws_the_claim() {
             let id = Uuid::from_u128(9);
             let mut s = state_with(id);
-            let expenses: Vec<Expense> = (1..=MAX_CACHED_EXPENSES as i32 + 1).map(ex).collect();
-            set_project_cache(&mut s, id, make_project_dto(id), vec![], expenses, vec![], Some(7));
+            let expenses: Vec<Expense> = (1..=4).map(ex).collect();
+            cache_project_within(&mut s, id, make_project_dto(id), vec![], expenses, vec![], Some(7), 3);
             assert_eq!(entry(&s, id).cached_data_version, None);
-            assert_eq!(entry(&s, id).cached_expenses.as_ref().unwrap().len(), MAX_CACHED_EXPENSES);
+            assert_eq!(entry(&s, id).cached_expenses.as_ref().unwrap().len(), 3);
         }
 
         /// Native has no quota, so it caches whole projects and keeps the claim.

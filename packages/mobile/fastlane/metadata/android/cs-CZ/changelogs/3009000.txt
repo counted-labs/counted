@@ -1,0 +1,7 @@
+• Dolní lišta se mění: Projekty, Osobní a Přátelé. Statistiky jsou nahoře na stránce Projekty a v každém projektu, nastavení vpravo nahoře
+• Měsíční rozpočet ukazuje, kolik můžeš denně utratit, co tě čeká a každou kategorii
+• Změň kategorii více výdajů najednou
+• Seskupuj kategorie ve statistikách
+• Večerní připomínka ti pomůže zapisovat výdaje
+• Přátelé vidí jméno, které si zvolíš
+• Drobné opravy a vylepšení

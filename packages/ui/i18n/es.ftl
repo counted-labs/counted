@@ -25,6 +25,21 @@ nav-main = Navegación principal
 nav-projects = Proyectos
 nav-charts = Estadísticas
 nav-settings = Ajustes
+nav-personal = Personal
+nav-friends-requests = { $count ->
+    [one] { $count } solicitud
+   *[other] { $count } solicitudes
+}
+nav-friends-codes = { $count ->
+    [one] { $count } código por verificar
+   *[other] { $count } códigos por verificar
+}
+settings-waiting = por terminar
+dock-notice-title = La barra inferior cambia
+dock-notice-personal = Pestaña Personal
+dock-notice-friends = Pestaña Amigos
+dock-notice-charts = Arriba en Proyectos y en cada proyecto
+dock-notice-settings = Arriba a la derecha en Proyectos
 
 ### Connectivity
 
@@ -309,14 +324,10 @@ projects-add = Añadir un proyecto
 projects-create = Crear un proyecto
 projects-personal-expense = Gasto personal
 personal-expense-banner = Añadido a Mis gastos
-personal-create-action = Crear
 personal-create-signup = Crear una cuenta
-personal-sheet-title = Tu proyecto personal
-personal-sheet-intro = Para anotar lo que gastas por tu cuenta. Aparece con tus grupos en Estadísticas.
-personal-sheet-point-alone = Un solo miembro: tú, con el nombre de tu cuenta. Sin enlace para compartir.
-personal-sheet-point-encrypted = Cifrado en tus dispositivos, como tus otros proyectos.
-personal-sheet-point-stats = Tus partes en los grupos se suman a estos gastos en Estadísticas.
 personal-default-name = Mis gastos
+personal-start-line = Cifrados en tus dispositivos.
+personal-start-action = Crear Mis gastos
 my-spending-prev-month = Mes anterior
 my-spending-next-month = Mes siguiente
 my-spending-spent = Has gastado
@@ -339,17 +350,30 @@ counted-groups-converted = { $from }, convertido a { $to }
 counted-groups-encrypted = Esta elección se cifra con tu cuenta y te sigue en tus dispositivos.
 counted-groups-empty = Todavía no hay ningún grupo en este dispositivo.
 counted-save-failed = No se pudo guardar esta elección. Inténtalo de nuevo.
-tab-budget = Presupuesto
-budget-title = Presupuestos
-budget-manage = Gestionar
 budget-left = Quedan { $amount }
 budget-over = Excedido en { $amount }
 budget-empty = Ningún presupuesto
-budget-empty-hint = Fija un tope por categoría. Tus partes en los grupos también cuentan.
 budget-define = Definir un presupuesto
-budget-sheet-title = Presupuestos mensuales
-budget-sheet-intro = Sobre tu parte: personal y grupos. Déjalo vacío para no seguir una categoría.
+budget-sheet-title = Presupuesto
 budget-average = Media últimos 3 meses: { $amount }
+budget-month = Presupuesto mensual
+budget-per-day = unos { $amount } al día
+budget-month-start = El mes empieza el día
+off-budget = Fuera del presupuesto
+off-budget-undo = Volver al presupuesto
+budget-rollover = Pasar lo que sobra al mes siguiente
+carry-spent = { $amount } contabilizados
+month-day = { $day } { $month }
+budget-upcoming = Próximos
+budget-by-category = Por categoría
+budget-ceilings =
+    { $count ->
+        [0] Sin tope
+        [one] { $count } tope
+        [many] { $count } topes
+       *[other] { $count } topes
+    }
+my-spending-groups-read = { $read } de { $total } grupos incluidos
 budget-for = Presupuesto { $category }
 budget-alert = Avisarme al 80 %
 budget-alert-hint = Calculado en este dispositivo
@@ -357,6 +381,8 @@ budget-invalid = Importe no válido para { $category }.
 budget-offline = Los presupuestos solo se guardan con conexión. Vuelve a conectarte e inténtalo de nuevo.
 budget-alert-near = { $category }: { $percent } % del presupuesto del mes
 budget-alert-over = { $category }: presupuesto del mes superado
+budget-total-near = { $percent } % del presupuesto del mes
+budget-total-over = Presupuesto del mes superado
 my-spending-search-summary =
     { $count ->
         [one] { $count } resultado
@@ -577,6 +603,7 @@ expense-sent-by = enviado por
 
 expense-name-required = El nombre es obligatorio.
 expense-amount-not-positive = El importe debe ser mayor que 0.
+expense-amount-unclear = Importe poco claro. Revisa el que está en rojo.
 expense-no-payer = Selecciona al menos una persona que pagó.
 expense-no-debtor = Selecciona al menos una persona que debe.
 expense-invalid-date = Esa fecha no es válida.
@@ -646,6 +673,7 @@ history-description-changed = Descripción: «{ $from }» → «{ $to }»
 
 field-amount = Importe
 expense-name-placeholder = Restaurante, compra…
+name-suggestions = Sugerencias
 expense-actions = Acciones del gasto
 expense-your-share = Tu parte
 expense-your-share-value = Tu parte: { $amount } { $currency }
@@ -679,6 +707,8 @@ export = Exportar
 export-json = Exportar JSON
 export-csv = Exportar CSV
 share-link = Compartir
+copy-link = Copiar enlace
+in-app-browser = Continúa en tu navegador: esta aplicación puede perder el proyecto.
 copy-link-failed = No se pudo copiar el enlace
 open-in-app = Abrir en la aplicación
 not-found-title = Página no encontrada
@@ -885,6 +915,7 @@ error-invalid-kdf-salt = La configuración de cifrado no es válida. Actualiza l
 error-mixed-project-batch = Esos participantes no están todos en el mismo proyecto.
 error-invalid-payload = Esta versión de la aplicación envió datos que el servidor no acepta. Actualízala e inténtalo de nuevo.
 error-invalid-public-key = Tu clave de cifrado no es válida. Actualiza la aplicación e inténtalo de nuevo.
+error-display-name-stale = Tu nombre se ha cambiado en otro dispositivo. Vuelve a intentarlo.
 error-payment-methods-stale = Tus datos de pago se han cambiado en otro dispositivo. Recarga e inténtalo de nuevo.
 
 ### Payment methods (compartir)
@@ -1008,7 +1039,7 @@ notifications-reminder = Debes { $amount } en { $project }
 ### Friends
 
 friends-title = Amigos
-friends-anonymous-body = Los amigos están vinculados a tu cuenta. Inicia sesión para añadir personas e invitarlas a tus proyectos sin compartir un enlace.
+friends-signedout-title = Invita a tus amigos sin enlace
 friends-add-title = Añadir un amigo
 friends-add-from-project = Añadir como amigo
 friends-status-friend = Amigos
@@ -1183,6 +1214,35 @@ occurrence-auto-next = Añadido automáticamente por un gasto recurrente. Próxi
 occurrence-auto-stopped = Añadido automáticamente por un gasto recurrente que ya se ha detenido.
 occurrence-manage = Gestionar
 estimate-badge = Por confirmar
+planned-badge = Previsto
+catch-up-add = Añadir { $day }
+evening-reminder-offer = ¿Un recordatorio a las { $time }?
+evening-reminder-no = No, gracias
+evening-reminder-yes = Sí
+evening-reminder-title = Recordatorio nocturno
+evening-reminder-time = Hora del recordatorio
+evening-reminder-text = ¿Algún gasto hoy?
+category-parts-title = Varias categorías
+category-parts-single = Solo una
+category-parts-add = Categoría
+category-parts-too-much = Las categorías suman el importe total o más.
+category-parts-row = { $category } · { $count } categorías
+wallets-title = Tarjetas y cuentas
+wallets-unspecified = Sin especificar
+wallets-groups = Grupos
+wallets-error-too-many = Ocho como máximo: archiva una primero.
+wallet-sheet-title = Tarjeta o cuenta
+wallet-deferred = Cargo diferido
+wallet-debit-day = Cargo el día
+wallet-debit-on = Se cargará el { $day } de { $month }
+wallet-paid-with = Pagado con
+wallet-archive = Archivar
+wallets-offline = Gestionar tarjetas y cuentas requiere conexión. Vuelve a conectarte e inténtalo de nuevo.
+wallets-error-name = Ponle un nombre.
+wallets-error-missing = Esto ha cambiado mientras tanto. Cierra e inténtalo de nuevo.
+history-wallet-added = Tarjeta o cuenta añadida: { $name }
+history-wallet-edited = Tarjeta o cuenta modificada: { $name }
+history-wallet-archived = Tarjeta o cuenta archivada: { $name }
 expense-pending = Pendiente
 estimate-title = Importe por confirmar.
 estimate-body = Añadido con el importe anterior. Introduce el real cuando lo tengas.
@@ -1295,6 +1355,7 @@ reset-submit-request = Restablecer mi cuenta
 reset-requested = Hecho. Tu nueva contraseña funciona a partir del { $when }. Hasta entonces la actual sigue funcionando y puede cancelarlo.
 reset-pending-already = Ya hay un restablecimiento pendiente hasta el { $when }. Una nueva solicitud reinicia las 72 horas.
 recovered-done = Has recuperado tu cuenta. Se cerró la sesión en tus otros dispositivos.
+session-ended = Tu sesión ha terminado. Inicia sesión de nuevo: tus proyectos siguen aquí.
 login-reset-undoable = Esta contraseña fue reemplazada por un restablecimiento en los últimos 30 días. Si no lo pediste, deshazlo: tu cuenta vuelve como estaba.
 login-undo-reset = Deshacer el restablecimiento
 reset-undone = Se ha deshecho el restablecimiento. Tu cuenta vuelve a estar como antes.
@@ -1368,6 +1429,11 @@ store-retry = Reintentar
 store-reset = Restablecer este móvil
 store-reset-warning = Los proyectos que no estén guardados en una cuenta se perderán para siempre.
 store-reset-confirm = Restablecer y perderlos
+store-memory-title = Este teléfono no puede proteger tus datos
+store-memory-body = Counted no guarda nada en él. Inicia sesión cada vez que abras la aplicación y tendrás tus proyectos.
+set-aside-title = Proyectos que faltaban encontrados: { $count }
+set-aside-delete-title = ¿Eliminar estos proyectos?
+set-aside-delete-message = Este dispositivo los perderá para siempre.
 project-rotated-open-link = Abrir un enlace
 rotation-remove-title = ¿Quitar a { $name } del proyecto?
 rotation-rotate-title = ¿Cambiar la clave del proyecto?
@@ -1428,15 +1494,12 @@ manifest-key-change = Cambiando la clave
 manifest-member-check = Esperando a un miembro
 history-key-changed = Clave del proyecto cambiada
 history-member-removed = { $name } ya no forma parte del proyecto
+history-claim-converted = Vínculo con la cuenta actualizado: { $name }
 project-rotated-row-hint = Su clave ha cambiado. Pide el enlace nuevo.
 
 ## Settings and Friends redesign (docs/plans/friends-settings-redesign.md)
 settings-group-sharing = Compartir
 settings-group-help = Ayuda e información
-settings-friends-changed = { $count ->
-    [one] 1 código cambiado
-   *[other] { $count } códigos cambiados
-}
 settings-recovery-key-created = Creada
 settings-recovery-key-missing = Por crear
 settings-recovery-key-replacing = Sustitución pendiente
@@ -1448,7 +1511,6 @@ account-delete-hint = Inmediato y definitivo.
 settings-open-source = Código abierto, AGPL-3.0
 settings-upsell-short = Sin cuenta, tus proyectos se quedan en este dispositivo. Con una, te siguen a todas partes, cifrados.
 settings-locked-group = Con una cuenta
-settings-locked-friends-short = Invita sin enlace
 settings-locked-payment-short = Lo ve quien te debe dinero
 payment-methods-title = Métodos de pago
 payment-methods-row-hint = Compartidos con tus amigos
@@ -1465,7 +1527,7 @@ payment-method-masked = { $kind } terminado en { $last }
 friends-to-check = Por verificar
 friends-code-changed-row = Su código cambió
 friends-own-code = Tu código de seguridad
-friends-own-code-hint = Tus amigos ven este código junto a tu dirección. Si coincide con el suyo, te están invitando a ti y a nadie más.
+friends-own-code-hint = Tus amigos ven este código al abrir tu ficha. Si el que ven es el mismo, de verdad te están invitando a ti.
 friends-received = Recibidas
 friends-received-on = Recibida el { $date }
 friends-pending = Pendiente
@@ -1474,6 +1536,18 @@ friends-accept-label = Aceptar la solicitud de { $email }
 friends-decline-label = Rechazar la solicitud de { $email }
 friends-send = Enviar
 friends-sent-hint = ¿Aún no tiene cuenta? Avísale: el mensaje la invita a registrarse con esta dirección.
+friends-add-shares = Esta persona verá tu nombre y tu dirección: { $name }, { $email }
+friends-shared-projects = Proyectos en común
+friends-shared-count = { $count ->
+    [one] { $count } proyecto en común
+    [many] { $count } de proyectos en común
+   *[other] { $count } proyectos en común
+}
+friends-shared-all = Ver todo
+friends-name-pending = Aún sin nombre
+settings-name-title = Tu nombre
+name-shared-hint = Tus amigos ven este nombre
+name-not-shown = Este nombre no se puede mostrar. Cámbialo.
 friends-mail-checkbox = Enviarle también una invitación por correo
 friends-mail-helper = El correo no está cifrado de extremo a extremo y lo gestionará nuestro proveedor. Tu dirección aparecerá en el correo enviado.
 friends-mail-learn-more = Más información
@@ -1494,6 +1568,16 @@ friends-key-changed-hint-short = Comprobad este código juntos, fuera de esta ap
 friends-kem-changed-title = Su clave fue sustituida
 friends-kem-changed-body = La parte poscuántica de su clave cambió, pero no su código. Proteger una cuenta cambia ambos, así que alguien pudo sustituir esta clave. Las invitaciones con él siguen bloqueadas.
 friends-kem-changed-hint = Puedes quitarlo y luego enviarle una nueva solicitud: su clave se fijará de nuevo.
+friends-key-unsigned-body = Sus claves no coinciden con su código. Las invitaciones con él siguen bloqueadas.
+friends-compare-again = Compara de nuevo
+friends-verified = Verificado
+friends-verified-hint = Cualquier cambio de clave te pedirá comparar de nuevo.
+friends-qr = Código QR
+friends-qr-scan = Escanear su QR
+friends-qr-match = Los códigos coinciden
+friends-qr-mark = Marcar verificado
+friends-qr-mismatch = Los códigos difieren
+friends-qr-none = Código no encontrado
 friends-pending-sheet = Solicitud enviada, pendiente.
 friends-withdraw-row = Cancelar la solicitud
 friends-empty-title = Aún no tienes amigos
@@ -1502,8 +1586,6 @@ friends-requests-empty-title = Ninguna solicitud
 friends-requests-empty-body = Aquí aparecen las solicitudes que recibes y envías.
 friends-code-hidden = Tu código está oculto.
 friends-code-hidden-body = Una clave servida para tu cuenta no coincide con este dispositivo. Invitaciones desactivadas aquí.
-notifications-manage-friends = Gestionar mis amigos
-notifications-friend-request-on = Solicitud de amistad · { $date }
 
 ### Link preview
 
@@ -1735,7 +1817,9 @@ onboarding-track = Seguir mis gastos
 personal-signedout-title = Tus gastos, solo para ti
 personal-signedout-line = En una cuenta gratuita y cifrada.
 personal-signedout-login = Ya tengo una cuenta
-projects-create-personal = Crear mi proyecto personal
+me-sign-in-title = Vuelve a iniciar sesión
+me-sign-in-line = Para abrir tus gastos en este dispositivo.
+me-restart = Empezar de nuevo
 add-project-currency-fixed = Se fija al crearlo.
 add-project-next = Siguiente
 add-project-people-title = Participantes
@@ -1850,3 +1934,69 @@ santa-nav-help = Ayuda
 santa-open-app = Abrir la app
 santa-copied-mark = Copiado
 santa-copy-short = Copiar
+widget-pick = Elige un proyecto
+widget-pick-action = Elegir
+widget-gone = Proyecto no disponible
+widget-new-month = Nuevo mes
+widget-open = Abrir
+widget-sheet-title = Widget
+widget-hide-amounts = Ocultar importes
+widget-amounts-hidden = Importes ocultos
+widget-you = Tú
+widget-pays-next = paga
+widget-more =
+    { $count ->
+        [one] +{ $count } más
+       *[other] +{ $count } más
+    }
+widget-owes-you = { $name } te debe
+widget-you-owe = Le debes a { $name }
+widget-list-empty = Sin proyectos
+widget-label-balance = Saldo del proyecto
+widget-label-list = Mis proyectos
+app-fault-title = Counted ha dejado de responder
+app-fault-reload = Recargar
+boot-old-title = Este navegador es demasiado antiguo para Counted
+boot-old-continue = Continuar de todos modos
+engine-old-title = Actualiza Android System WebView para usar Counted
+error-certificate = No se puede conectar de forma segura. Comprueba la fecha y la hora del teléfono o prueba otra red.
+undo = Deshacer
+category-group-with = Agrupar con…
+category-group-title = Agrupar «{ $name }»
+category-group-confirm = Agrupar
+category-group-joined = «{ $name }» contada con «{ $parent }»
+category-group-count =
+    { $count ->
+        [one] { $count } categoría
+       *[other] { $count } categorías
+    }
+category-group-head = principal
+category-group-about = Sobre la agrupación
+category-group-about-body = Las categorías solo se agrupan en las estadísticas. Los proyectos conservan sus nombres.
+category-group-separate = Separar
+category-group-separate-name = Separar «{ $name }»
+category-group-separate-all = Separar todo
+category-group-separated = «{ $name }» separada
+category-group-separated-all =
+    { $count ->
+        [one] { $count } categoría separada
+       *[other] { $count } categorías separadas
+    }
+category-group-counted = contada con «{ $name }»
+category-group-counted-title = En Todos los proyectos, contada con
+category-group-only-you = Solo tú lo ves
+charts-own-projects =
+    { $count ->
+        [one] { $count } proyecto
+       *[other] { $count } proyectos
+    }
+bulk-select = Seleccionar
+bulk-selected = Seleccionados: { $count }
+bulk-all = Todos
+bulk-none = Ninguno
+bulk-category-title = Categoría · { $count }
+bulk-category-done =
+    { $count ->
+        [one] { $count } gasto · { $category }
+       *[other] { $count } gastos · { $category }
+    }

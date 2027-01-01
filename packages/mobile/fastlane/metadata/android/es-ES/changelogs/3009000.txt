@@ -1,0 +1,7 @@
+• La barra inferior cambia: Proyectos, Personal y Amigos. Las estadísticas están arriba en Proyectos y en cada proyecto, y los ajustes arriba a la derecha
+• El presupuesto mensual te muestra cuánto puedes gastar al día, lo que viene y cada categoría
+• Cambia la categoría de varios gastos a la vez
+• Agrupa categorías en las estadísticas
+• Un recordatorio nocturno te ayuda a apuntar tus gastos
+• Tus amigos ven el nombre que elijas
+• Pequeñas correcciones y mejoras

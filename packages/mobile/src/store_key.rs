@@ -20,6 +20,7 @@ fn describe(state: StoreKey) -> &'static str {
         StoreKey::Ready { created: false, .. } => "ready",
         StoreKey::Locked => "locked",
         StoreKey::Lost => "lost",
+        StoreKey::Memory => "impossible, nothing kept on disk",
     }
 }
 
@@ -31,6 +32,7 @@ mod android {
     const READY: u8 = 0;
     const CREATED: u8 = 1;
     const LOST: u8 = 3;
+    const NONE: u8 = 4;
 
     /// `MainActivity` answers a status byte, followed by the key when there is one. A build whose
     /// activity has no such method (a `dx serve` build) stays plain; any other failure is locked,
@@ -52,6 +54,7 @@ mod android {
             (Some(READY), Some(key)) => StoreKey::Ready { key, created: false },
             (Some(CREATED), Some(key)) => StoreKey::Ready { key, created: true },
             (Some(LOST), _) => StoreKey::Lost,
+            (Some(NONE), _) => StoreKey::Memory,
             _ => StoreKey::Locked,
         }
     }
@@ -155,7 +158,10 @@ mod ios {
                     let key = ui::crypto::generate_key();
                     match (add(&key), read()) {
                         (status, Ok(back)) if status == errSecSuccess && back == key => StoreKey::Ready { key, created: true },
-                        _ => StoreKey::Locked,
+                        (added, back) => {
+                            tracing::error!("counted: store key keychain add failed: add {added}, read back {:?}", back.map(|bytes| bytes.len()));
+                            StoreKey::Locked
+                        }
                     }
                 }
                 Err(status) if status == errSecItemNotFound => StoreKey::Lost,

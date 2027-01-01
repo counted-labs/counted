@@ -1,2 +1,4 @@
-"NSCameraUsageDescription" = "Abychom přečetli účtenku a předvyplnili výdaj. Fotka se analyzuje v tvém telefonu, nikdy se neodesílá a neukládá.";
+"NSCameraUsageDescription" = "Abychom přečetli účtenku nebo QR kód přítele. Fotka se analyzuje v tvém telefonu, nikdy se neodesílá a neukládá.";
 "NSPhotoLibraryUsageDescription" = "Abychom přečetli už vyfocenou účtenku. Obrázek se analyzuje v tvém telefonu, nikdy se neodesílá a neukládá.";
+"Dépense perso" = "Osobní výdaj";
+"Scanner un ticket" = "Naskenovat účtenku";

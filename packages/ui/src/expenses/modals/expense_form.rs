@@ -8,11 +8,15 @@ use super::super::helpers::expense_form_helpers::{
     redistribute, UserEntry,
 };
 use super::super::helpers::expense_modal_helpers::FormError;
-use super::amount_input::{AmountInput, FocusedAmount};
+use super::super::helpers::name_suggestions::{suggestions, PastName};
+use super::super::hooks::use_standing_refusal::use_standing_refusal;
+use super::amount_input::{AmountInput, FocusedAmount, UnclearAmounts};
+use super::category_parts_editor::CategoryPartsEditor;
+use crate::expenses::helpers::category_parts::CategoryPart;
 use super::amount_operator_bar::AmountOperatorBar;
 use super::participants_fieldset::ParticipantsFieldset;
 use crate::categories::ProjectCategories;
-use crate::common::{format_month_str, haptic, today_iso, yesterday_iso, CurrencyPicker, DiscardConfirm, Haptic, SheetBar, SheetFooter, SHEET_TITLE};
+use crate::common::{format_month_str, haptic, use_error_haptic, SegmentThumb, today_iso, yesterday_iso, CurrencyPicker, DiscardConfirm, Haptic, SheetBar, SheetFooter, SHEET_TITLE};
 use crate::recurring::repeat_picker::RepeatRow;
 use crate::recurring::view::Repeat;
 
@@ -138,6 +142,15 @@ pub struct ExpenseFormProps {
     /// on a new expense they opened with (backlog 16.23), empty anywhere else.
     #[props(default)]
     pub default_shares: std::collections::BTreeMap<i32, u32>,
+    /// Names already used in the project the expense goes to, most recent first.
+    #[props(default)]
+    pub past_names: Vec<PastName>,
+    /// F1, "Plusieurs catégories": offered only when set.
+    #[props(default)]
+    pub parts: Option<Signal<Vec<CategoryPart>>>,
+    /// F3, "Payé avec": offered only when set, and shown from two live wallets on.
+    #[props(default)]
+    pub wallet: Option<super::paid_with::WalletSlot>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -163,6 +176,8 @@ struct Draft {
     rate: String,
     repeat: Option<Repeat>,
     apply_to_next: Option<bool>,
+    parts: Vec<CategoryPart>,
+    wallet: Option<String>,
 }
 
 fn draft_of(props: &ExpenseFormProps) -> Draft {
@@ -180,13 +195,36 @@ fn draft_of(props: &ExpenseFormProps) -> Draft {
         rate: props.rate_input.read().clone(),
         repeat: props.repeat.and_then(|r| *r.value.read()),
         apply_to_next: props.apply_to_next.as_ref().map(|(s, _)| *s.read()),
+        parts: props.parts.map(|p| p.read().clone()).unwrap_or_default(),
+        wallet: props.wallet.as_ref().and_then(|w| w.value.read().clone()),
     }
+}
+
+/// A side that opened empty takes its first rows as opened (backlog 32.54): they are the late seed
+/// of a form opened before its project's participants were known, not an edit, since an empty side
+/// has nothing to tick. The debtors' seed also sets their share mode; the payers' toggle is the user's.
+fn adopt_late_seed(opened: &mut Draft, now: &Draft) {
+    for side in 0..2 {
+        if opened.sides[side].is_empty() && !now.sides[side].is_empty() {
+            opened.sides[side] = now.sides[side].clone();
+            if side == 1 {
+                opened.share_modes[1] = now.share_modes[1];
+            }
+        }
+    }
+}
+
+/// Whether `now` differs from the form as it opened.
+fn use_dirty(now: Draft) -> bool {
+    let cell = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(now.clone())));
+    let mut opened = cell.borrow_mut();
+    adopt_late_seed(&mut opened, &now);
+    now != *opened
 }
 
 #[component]
 pub fn ExpenseForm(props: ExpenseFormProps) -> Element {
-    let opened = use_hook(|| draft_of(&props));
-    let dirty = draft_of(&props) != opened;
+    let dirty = use_dirty(draft_of(&props));
     let mut discarding = use_signal(|| false);
     let on_close = props.on_close;
     let mut request_close = move || {
@@ -201,16 +239,22 @@ pub fn ExpenseForm(props: ExpenseFormProps) -> Element {
     let mut total_amount = props.total_amount;
     let mut expense_type = props.expense_type;
     let mut category = props.category;
+    let parts = props.parts;
+    let mut splitting = use_signal(|| parts.is_some_and(|p| !p.read().is_empty()));
     let mut payers = props.payers;
     let mut debtors = props.debtors;
     let payers_share_mode = props.payers_share_mode;
     let debtors_share_mode = props.debtors_share_mode;
     let error_msg = props.error_msg;
+    use_error_haptic(error_msg);
     let loading = props.loading;
     let mut expense_currency = props.expense_currency;
     let mut source_amount = props.source_amount;
     let mut rate_input = props.rate_input;
     let is_online = try_use_context::<Signal<bool>>();
+    let mut typing = use_signal(|| false);
+    let suggested = if typing() { suggestions(&props.past_names, &expense_name(), expense_type()) } else { Vec::new() };
+    let today = crate::common::local_time::today();
 
     let project_currency = props.currency.clone();
     let foreign = expense_currency() != project_currency;
@@ -259,15 +303,27 @@ pub fn ExpenseForm(props: ExpenseFormProps) -> Element {
     let inferred = categories.resolve(None, &expense_name());
     let customs = categories.custom_shown();
     let builtins = categories.builtin_shown();
+    let split_default = parts.and_then(|p| {
+        let ids: Vec<String> = customs.iter().chain(builtins.iter()).map(|c| c.id.clone()).collect();
+        crate::expenses::helpers::category_parts::next_category(&chip.id, &p.read(), &ids)
+    });
     let mut debtors_open = use_signal(|| true);
 
     // Every `AmountInput` below publishes its draft here while focused; `AmountOperatorBar` reads it.
     use_context_provider::<FocusedAmount>(|| Signal::new(None));
+    let unclear = use_context_provider::<UnclearAmounts>(|| Signal::new(Default::default()));
+    let mut refused_unclear = use_signal(|| false);
+    let on_submit = props.on_submit;
 
     // The two errors about one field go in a footnote under it; the alert above keeps the rest.
-    let name_error = error_msg().filter(|e| *e == FormError::NameRequired.message());
-    let amount_error = error_msg().filter(|e| *e == FormError::AmountNotPositive.message());
-    let form_error = error_msg().filter(|_| name_error.is_none() && amount_error.is_none());
+    let refusal = use_standing_refusal(error_msg, payers, debtors, !foreign || rate.is_some());
+    let name_error = refusal.clone().filter(|e| *e == FormError::NameRequired.message());
+    let amount_error = refusal.clone().filter(|e| *e == FormError::AmountNotPositive.message());
+    let form_error = if refused_unclear() && !unclear.read().is_empty() {
+        Some(tid!("expense-amount-unclear"))
+    } else {
+        refusal.clone().filter(|_| name_error.is_none() && amount_error.is_none())
+    };
 
     // A side that stops adding up forces itself open - collapsing must never hide the shortfall.
     let payers_expanded = payers_open() || !side_balances(&payers(), total_amount());
@@ -310,7 +366,11 @@ pub fn ExpenseForm(props: ExpenseFormProps) -> Element {
                     // governs. Styled as the app's other tab bars rather than as buttons: the
                     // loudest control on the sheet should not be the one that is changed least.
                     if props.show_type_selector {
-                        div { role: "radiogroup", aria_label: tid!("expense-type-group"), class: "tabs tabs-box bg-base-300 shadow-none grid grid-flow-col auto-cols-fr flex-1",
+                        div { role: "radiogroup", aria_label: tid!("expense-type-group"), class: "segmented tabs tabs-box bg-base-300 shadow-none grid grid-flow-col auto-cols-fr flex-1",
+                            SegmentThumb {
+                                index: TYPES.iter().filter(|(v, _)| !props.personal || *v != "Transfer").position(|(v, _)| *v == type_value(&expense_type())).unwrap_or(0),
+                                count: TYPES.iter().filter(|(v, _)| !props.personal || *v != "Transfer").count(),
+                            }
                             for (value , label) in TYPES.into_iter().filter(|(v, _)| !props.personal || *v != "Transfer") {
                                 // A `label.tab` around a hidden radio, not a radio styled as the
                                 // tab: iOS WebKit sizes a radio to its `::after` label even with
@@ -340,7 +400,16 @@ pub fn ExpenseForm(props: ExpenseFormProps) -> Element {
                     }
                 }
 
-                form { id: "expense-form-fields", class: "flex flex-col flex-1 overflow-hidden", onsubmit: props.on_submit,
+                form { id: "expense-form-fields", class: "flex flex-col flex-1 overflow-hidden", onsubmit: move |e: FormEvent| {
+                    let refused = !unclear.peek().is_empty();
+                    refused_unclear.set(refused);
+                    if refused {
+                        e.prevent_default();
+                        haptic(Haptic::Error);
+                    } else {
+                        on_submit.call(e);
+                    }
+                },
                 div { class: "flex-1 overflow-y-auto flex flex-col",
                 if let Some(err) = form_error.clone() {
                     div { id: "expense-form-error", role: "alert", class: "alert alert-error text-sm mx-5 mb-2", "{err}" }
@@ -376,7 +445,7 @@ pub fn ExpenseForm(props: ExpenseFormProps) -> Element {
                                 fit: true,
                                 aria_label: tid!("field-amount"),
                                 aria_required: "true",
-                                aria_invalid: if error_msg().is_some() && source_amount() <= 0.0 { "true" } else { "false" },
+                                aria_invalid: if refusal.is_some() && source_amount() <= 0.0 { "true" } else { "false" },
                                 aria_describedby: if amount_error.is_some() { "expense-amount-error" } else if form_error.is_some() { "expense-form-error" } else { "" },
                                 enterkeyhint: "next",
                                 focus_on_mount: props.focus_amount,
@@ -466,28 +535,94 @@ pub fn ExpenseForm(props: ExpenseFormProps) -> Element {
                             r#type: "text",
                             enterkeyhint: "next",
                             aria_required: "true",
-                            aria_invalid: if error_msg().is_some() && expense_name().trim().is_empty() { "true" },
+                            aria_invalid: if refusal.is_some() && expense_name().trim().is_empty() { "true" },
                             aria_describedby: if name_error.is_some() { "expense-name-error" } else if form_error.is_some() { "expense-form-error" } else { "" },
                             placeholder: tid!("expense-name-placeholder"),
                             value: "{expense_name}",
-                            oninput: move |e| expense_name.set(e.value()),
+                            oninput: move |e| {
+                                typing.set(true);
+                                expense_name.set(e.value());
+                            },
                         }
+                        }
+                        if !suggested.is_empty() {
+                            ul { id: "expense-name-suggestions", aria_label: tid!("name-suggestions"), class: "rounded-box bg-base-100 border border-base-300 shadow-md overflow-hidden divide-y divide-base-300",
+                                for past in suggested {
+                                    li { key: "{past.name}",
+                                        button {
+                                            r#type: "button",
+                                            class: "name-suggestion flex items-center gap-2.5 w-full px-3 py-2.5 text-start active:bg-base-200",
+                                            onclick: {
+                                                let past = past.clone();
+                                                move |_| {
+                                                    haptic(Haptic::Selection);
+                                                    expense_name.set(past.name.clone());
+                                                    category.set(past.category.clone());
+                                                    typing.set(false);
+                                                }
+                                            },
+                                            span { aria_hidden: "true", class: "text-xl", "{past.emoji}" }
+                                            span { class: "flex flex-col min-w-0",
+                                                span { class: "truncate", "{past.name}" }
+                                                span { class: "text-xs opacity-60 truncate",
+                                                    if past.expense_type == ExpenseType::Expense {
+                                                        "{past.shown.label()} · "
+                                                    }
+                                                    {crate::projects::home::activity_label(past.date, today)}
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                         if let Some(err) = name_error.clone() {
                             p { id: "expense-name-error", role: "alert", class: "text-xs text-error", "{err}" }
                         }
-                        if expense_type() == ExpenseType::Expense && props.manage_categories.is_some() {
-                            button {
-                                id: "expense-manage-categories",
-                                r#type: "button",
-                                class: "self-start text-xs font-semibold text-primary py-1",
-                                aria_haspopup: "dialog",
-                                onclick: move |_| {
-                                    crate::common::haptic(crate::common::Haptic::Light);
-                                    managing.set(true);
-                                },
-                                {tid!("categories-manage")}
+                        if expense_type() == ExpenseType::Expense && (props.manage_categories.is_some() || parts.is_some()) && !splitting() {
+                            div { class: "flex items-center gap-4",
+                                if props.manage_categories.is_some() {
+                                    button {
+                                        id: "expense-manage-categories",
+                                        r#type: "button",
+                                        class: "text-xs font-semibold text-primary py-1",
+                                        aria_haspopup: "dialog",
+                                        onclick: move |_| {
+                                            crate::common::haptic(crate::common::Haptic::Light);
+                                            managing.set(true);
+                                        },
+                                        {tid!("categories-manage")}
+                                    }
+                                }
+                                if let Some(mut parts) = parts {
+                                    button {
+                                        id: "expense-split-categories",
+                                        r#type: "button",
+                                        class: "text-xs font-semibold text-primary py-1",
+                                        onclick: move |_| {
+                                            crate::common::haptic(crate::common::Haptic::Light);
+                                            if let Some(c) = split_default.clone() {
+                                                parts.write().push(CategoryPart { category: c, amount: 0.0 });
+                                            }
+                                            splitting.set(true);
+                                        },
+                                        {tid!("category-parts-title")}
+                                    }
+                                }
                             }
+                        }
+                    }
+                    if let Some(mut parts) = parts.filter(|_| splitting() && expense_type() == ExpenseType::Expense) {
+                        CategoryPartsEditor {
+                            parts,
+                            first: chip.clone(),
+                            total: total_amount(),
+                            currency: props.currency.clone(),
+                            categories: categories.clone(),
+                            on_single: move |_| {
+                                parts.set(Vec::new());
+                                splitting.set(false);
+                            },
                         }
                     }
 
@@ -530,6 +665,10 @@ pub fn ExpenseForm(props: ExpenseFormProps) -> Element {
                             foreign: foreign.then(|| (total_amount(), props.currency.clone())),
                             backfill: slot.backfill,
                         }
+                    }
+
+                    if let Some(slot) = props.wallet.clone().filter(|w| w.wallets.len() >= 2 && *props.expense_type.read() == ExpenseType::Expense) {
+                        super::paid_with::PaidWithRow { slot }
                     }
 
                     if foreign {
@@ -635,7 +774,10 @@ pub fn ExpenseForm(props: ExpenseFormProps) -> Element {
                                     name: "apply-to",
                                     class: "radio radio-primary radio-sm",
                                     checked: !apply_next(),
-                                    onchange: move |_| apply_next.set(false),
+                                    onchange: move |_| {
+                                        haptic(Haptic::Selection);
+                                        apply_next.set(false);
+                                    },
                                 }
                                 span { class: "text-sm", {tid!("apply-this-only")} }
                             }
@@ -646,7 +788,10 @@ pub fn ExpenseForm(props: ExpenseFormProps) -> Element {
                                     name: "apply-to",
                                     class: "radio radio-primary radio-sm",
                                     checked: apply_next(),
-                                    onchange: move |_| apply_next.set(true),
+                                    onchange: move |_| {
+                                        haptic(Haptic::Selection);
+                                        apply_next.set(true);
+                                    },
                                 }
                                 span { class: "flex flex-col",
                                     span { class: "text-sm", {tid!("apply-and-next")} }
@@ -706,7 +851,7 @@ mod tests {
     use super::*;
     use dioxus::dioxus_core::ElementId;
     use crate::common::test_dom::{click, focus, form_input, listener_ids, texts, value_writes};
-    use crate::expenses::helpers::expense_form_helpers::init_entries;
+    use crate::expenses::helpers::expense_form_helpers::{init_entries, late_seed, late_seed_debtors};
     use shared::{EncryptedPair, User};
     use std::cell::RefCell;
     use std::rc::Rc;
@@ -790,11 +935,14 @@ mod tests {
     }
 
     type NameSlot = Rc<RefCell<Option<Signal<String>>>>;
+    type SidesSlot = Rc<RefCell<Option<(Signal<Vec<UserEntry>>, Signal<Vec<UserEntry>>, Signal<bool>)>>>;
 
     #[derive(Props, Clone, PartialEq)]
     struct GuardProps {
         name: NameSlot,
         closed: Rc<std::cell::Cell<bool>>,
+        #[props(default)]
+        sides: SidesSlot,
     }
 
     #[component]
@@ -802,6 +950,10 @@ mod tests {
         crate::i18n::use_test_i18n();
         let name = use_signal(String::new);
         *props.name.borrow_mut() = Some(name);
+        let payers = use_signal(Vec::new);
+        let debtors = use_signal(Vec::new);
+        let debtors_share_mode = use_signal(|| false);
+        *props.sides.borrow_mut() = Some((payers, debtors, debtors_share_mode));
         let closed = props.closed.clone();
         rsx! {
             ExpenseForm {
@@ -814,11 +966,11 @@ mod tests {
                 date_str: use_signal(String::new),
                 total_amount: use_signal(|| 0.0),
                 expense_type: use_signal(|| ExpenseType::Expense),
-                payers: use_signal(Vec::new),
-                debtors: use_signal(Vec::new),
+                payers,
+                debtors,
                 category: use_signal(|| None),
                 payers_share_mode: use_signal(|| false),
-                debtors_share_mode: use_signal(|| false),
+                debtors_share_mode,
                 error_msg: use_signal(|| None),
                 loading: use_signal(|| false),
                 expense_currency: use_signal(|| "EUR".to_string()),
@@ -836,14 +988,39 @@ mod tests {
     /// them) on a fresh form, so no other click has changed it first: whether the form closed, and
     /// whether it asked to discard. None once `pick` runs past them.
     fn click_one(dirty: bool, pick: usize) -> Option<(bool, bool)> {
+        click_after(dirty, false, false, pick)
+    }
+
+    /// [`click_one`], the participants seeded after the first render as `AddExpenseModal` does
+    /// when they arrive late, once `seeded_late`, after the name is typed when `dirty`, and a debtor
+    /// unticked after the seed when `unticked`.
+    fn click_after(dirty: bool, seeded_late: bool, unticked: bool, pick: usize) -> Option<(bool, bool)> {
         let name: NameSlot = Rc::new(RefCell::new(None));
+        let sides: SidesSlot = Rc::new(RefCell::new(None));
         let closed = Rc::new(std::cell::Cell::new(false));
-        let mut dom = VirtualDom::new_with_props(Guard, GuardProps { name: name.clone(), closed: closed.clone() });
+        let mut dom = VirtualDom::new_with_props(Guard, GuardProps { name: name.clone(), closed: closed.clone(), sides: sides.clone() });
         let id = *listener_ids(&dom.rebuild_to_vec(), "click").get(pick)?;
         if dirty {
             let mut signal = name.borrow().expect("the harness publishes its name signal");
             dom.in_runtime(|| signal.set("Pizza".to_string()));
             dom.render_immediate_to_vec();
+        }
+        if seeded_late {
+            let (mut payers, mut debtors, mut debtors_share_mode) = sides.borrow().expect("the harness publishes its sides");
+            let users: Vec<User> = (1..=2).map(|id| User { id, payload: EncryptedPair::default(), ..Default::default() }).collect();
+            let names = vec!["Alice".to_string(), "Bob".to_string()];
+            let defaults = std::collections::BTreeMap::from([(1, 2)]);
+            dom.in_runtime(|| {
+                payers.set(late_seed(&[], &users, &names, Some(1), 0.0, false).expect("seeded"));
+                let (seeded, by_shares) = late_seed_debtors(&[], &users, &names, None, 0.0, &defaults).expect("seeded");
+                debtors.set(seeded);
+                debtors_share_mode.set(by_shares);
+            });
+            dom.render_immediate_to_vec();
+            if unticked {
+                dom.in_runtime(|| debtors.write()[0].checked = false);
+                dom.render_immediate_to_vec();
+            }
         }
         dom.runtime().handle_event("click", click(), id);
         let asked = texts(&dom.render_immediate_to_vec()).iter().any(|t| t == "Discard changes?");
@@ -858,6 +1035,19 @@ mod tests {
     }
 
     #[test]
+    fn a_form_seeded_late_closes_untouched_and_asks_once_typed() {
+        let untouched: Vec<_> = (0..).map_while(|i| click_after(false, true, false, i)).collect();
+        assert!(untouched.iter().filter(|(closed, _)| *closed).count() >= 3, "✕, Cancel and the backdrop close: {untouched:?}");
+        assert!(!untouched.iter().any(|(_, asked)| *asked), "the late seed is not an edit: {untouched:?}");
+        let typed: Vec<_> = (0..).map_while(|i| click_after(true, true, false, i)).collect();
+        assert!(!typed.iter().any(|(closed, _)| *closed), "{typed:?}");
+        assert!(typed.iter().filter(|(_, asked)| *asked).count() >= 3, "a name typed before the seed still asks: {typed:?}");
+        let unticked: Vec<_> = (0..).map_while(|i| click_after(false, true, true, i)).collect();
+        assert!(!unticked.iter().any(|(closed, _)| *closed), "{unticked:?}");
+        assert!(unticked.iter().filter(|(_, asked)| *asked).count() >= 3, "a debtor unticked after the seed asks: {unticked:?}");
+    }
+
+    #[test]
     fn a_changed_form_asks_before_closing() {
         let outcomes: Vec<_> = (0..).map_while(|i| click_one(true, i)).collect();
         assert!(!outcomes.iter().any(|(closed, _)| *closed), "no close path may throw a typed form away unasked: {outcomes:?}");
@@ -869,7 +1059,7 @@ mod tests {
     fn answer_discard(pick: usize) -> Option<bool> {
         let name: NameSlot = Rc::new(RefCell::new(None));
         let closed = Rc::new(std::cell::Cell::new(false));
-        let mut dom = VirtualDom::new_with_props(Guard, GuardProps { name: name.clone(), closed: closed.clone() });
+        let mut dom = VirtualDom::new_with_props(Guard, GuardProps { name: name.clone(), closed: closed.clone(), sides: SidesSlot::default() });
         let ids = listener_ids(&dom.rebuild_to_vec(), "click");
         let mut signal = name.borrow().expect("the harness publishes its name signal");
         dom.in_runtime(|| signal.set("Pizza".to_string()));
@@ -1267,5 +1457,115 @@ mod tests {
         dom.runtime().handle_event("blur", focus(), field);
         let m = dom.render_immediate_to_vec();
         assert!(value_writes(&m, field).is_empty(), "nothing to settle, nothing rewritten");
+    }
+
+    type RefusedSlot = Rc<RefCell<Option<(Signal<Option<String>>, Signal<Vec<UserEntry>>, Signal<Vec<UserEntry>>, Signal<Option<f64>>)>>>;
+
+    #[derive(Props, Clone, PartialEq)]
+    struct RefusedProps {
+        refusal: FormError,
+        expense_currency: String,
+        slot: RefusedSlot,
+    }
+
+    fn two_ticked() -> Vec<UserEntry> {
+        let users: Vec<User> = (1..=2).map(|id| User { id, payload: EncryptedPair::default(), ..Default::default() }).collect();
+        let mut entries = init_entries(&users, &["Alice".to_string(), "Bob".to_string()], None, 0.0, false);
+        for e in entries.iter_mut() {
+            e.checked = true;
+            e.amount = 5.0;
+        }
+        entries
+    }
+
+    #[component]
+    fn Refused(props: RefusedProps) -> Element {
+        crate::i18n::use_test_i18n();
+        let refusal = props.refusal;
+        let error_msg = use_signal(move || Some(refusal.message()));
+        let payers = use_signal(move || if refusal == FormError::NoPayer { Vec::new() } else { two_ticked() });
+        let debtors = use_signal(move || if refusal == FormError::NoDebtor { Vec::new() } else { two_ticked() });
+        let auto_rate = use_signal(|| None);
+        *props.slot.borrow_mut() = Some((error_msg, payers, debtors, auto_rate));
+        let currency = props.expense_currency.clone();
+        rsx! {
+            ExpenseForm {
+                title: "t",
+                submit_label: "s",
+                loading_label: "l",
+                currency: "EUR".to_string(),
+                show_type_selector: false,
+                expense_name: use_signal(|| "Café".to_string()),
+                date_str: use_signal(String::new),
+                total_amount: use_signal(|| 10.0),
+                expense_type: use_signal(|| ExpenseType::Expense),
+                payers,
+                debtors,
+                category: use_signal(|| None),
+                payers_share_mode: use_signal(|| false),
+                debtors_share_mode: use_signal(|| false),
+                error_msg,
+                loading: use_signal(|| false),
+                expense_currency: use_signal(move || currency),
+                source_amount: use_signal(|| 10.0),
+                rate_input: use_signal(String::new),
+                auto_rate: auto_rate(),
+                rate_day: auto_rate().map(|_| "2026-09-01".to_string()),
+                on_submit: move |_| {},
+                on_close: move |_| {},
+            }
+        }
+    }
+
+    fn settled_texts(dom: &mut VirtualDom) -> Vec<String> {
+        let mut out = Vec::new();
+        for _ in 0..5 {
+            out.extend(texts(&dom.render_immediate_to_vec()));
+            dom.process_events();
+        }
+        out.extend(texts(&dom.render_immediate_to_vec()));
+        out
+    }
+
+    /// Backlog 32.53: a refusal pressed before the participants or the rate were known.
+    fn refused(refusal: FormError, expense_currency: &str, shown: &str) -> (VirtualDom, RefusedSlot) {
+        let slot = RefusedSlot::default();
+        let mut dom = VirtualDom::new_with_props(Refused, RefusedProps { refusal, expense_currency: expense_currency.to_string(), slot: slot.clone() });
+        let first = texts(&dom.rebuild_to_vec());
+        assert!(first.iter().any(|t| t == shown), "control: the refusal shows at first: {first:?}");
+        (dom, slot)
+    }
+
+    #[test]
+    fn a_refusal_about_nobody_goes_once_payers_arrive_and_does_not_come_back_unpressed() {
+        let shown = "Select at least one payer.";
+        let (mut dom, slot) = refused(FormError::NoPayer, "EUR", shown);
+        let (error_msg, mut payers, _, _) = slot.borrow().unwrap();
+        dom.in_runtime(|| payers.set(two_ticked()));
+        settled_texts(&mut dom);
+        assert_eq!(dom.in_runtime(|| error_msg.peek().clone()), None, "the refusal is answered, not just hidden");
+        dom.in_runtime(|| payers.write().iter_mut().for_each(|e| e.checked = false));
+        let after = settled_texts(&mut dom);
+        assert!(!after.iter().any(|t| t == shown), "no refusal without a press: {after:?}");
+    }
+
+    #[test]
+    fn a_refusal_about_no_debtor_goes_once_debtors_arrive() {
+        let (mut dom, slot) = refused(FormError::NoDebtor, "EUR", "Select at least one person who owes.");
+        let (error_msg, _, mut debtors, _) = slot.borrow().unwrap();
+        dom.in_runtime(|| debtors.set(two_ticked()));
+        settled_texts(&mut dom);
+        assert_eq!(dom.in_runtime(|| error_msg.peek().clone()), None);
+    }
+
+    #[test]
+    fn a_missing_rate_refusal_goes_once_the_rate_arrives() {
+        let (mut dom, slot) = refused(FormError::RateUnavailable, "USD", "No automatic rate available - enter one by hand.");
+        let (error_msg, _, _, mut auto_rate) = slot.borrow().unwrap();
+        settled_texts(&mut dom);
+        assert!(dom.in_runtime(|| error_msg.peek().is_some()), "control: no rate yet, it holds");
+        dom.in_runtime(|| auto_rate.set(Some(1.1)));
+        settled_texts(&mut dom);
+        assert_eq!(dom.in_runtime(|| error_msg.peek().clone()), None);
     }
 }

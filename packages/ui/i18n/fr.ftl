@@ -27,6 +27,21 @@ nav-main = Navigation principale
 nav-projects = Projets
 nav-charts = Statistiques
 nav-settings = Réglages
+nav-personal = Perso
+nav-friends-requests = { $count ->
+    [one] { $count } demande
+   *[other] { $count } demandes
+}
+nav-friends-codes = { $count ->
+    [one] { $count } code à vérifier
+   *[other] { $count } codes à vérifier
+}
+settings-waiting = à terminer
+dock-notice-title = La barre du bas change
+dock-notice-personal = Onglet Perso
+dock-notice-friends = Onglet Amis
+dock-notice-charts = En haut de la page d'accueil et de chaque projet
+dock-notice-settings = En haut à droite de la page d'accueil
 
 ### Connectivity
 
@@ -145,6 +160,7 @@ error-invalid-kdf-salt = Les paramètres de chiffrement ne sont pas valides. Met
 error-mixed-project-batch = Ces participants ne font pas tous partie du même projet.
 error-invalid-payload = Cette version de l'application a envoyé des données que le serveur refuse. Mettez-la à jour et réessayez.
 error-invalid-public-key = Votre clé de chiffrement n'est pas valide. Mettez l'application à jour et réessayez.
+error-display-name-stale = Votre nom a été modifié sur un autre appareil. Réessayez.
 error-payment-methods-stale = Vos informations de paiement ont été modifiées sur un autre appareil. Rechargez et réessayez.
 
 ### Auth
@@ -332,14 +348,10 @@ projects-add = Ajouter un projet
 projects-create = Créer un projet
 projects-personal-expense = Dépense perso
 personal-expense-banner = Ajoutée à Mes dépenses
-personal-create-action = Créer
 personal-create-signup = Créer un compte
-personal-sheet-title = Votre projet personnel
-personal-sheet-intro = Pour noter ce que vous dépensez seul. Il apparaît avec vos groupes dans les statistiques.
-personal-sheet-point-alone = Un seul membre : vous, avec le nom de votre compte. Pas de lien de partage.
-personal-sheet-point-encrypted = Chiffré sur vos appareils, comme vos autres projets.
-personal-sheet-point-stats = Vos parts dans les groupes s’ajoutent à ces dépenses dans Statistiques.
 personal-default-name = Mes dépenses
+personal-start-line = Chiffrées sur vos appareils.
+personal-start-action = Créer Mes dépenses
 my-spending-prev-month = Mois précédent
 my-spending-next-month = Mois suivant
 my-spending-spent = Vous avez dépensé
@@ -362,17 +374,29 @@ counted-groups-converted = { $from }, converti en { $to }
 counted-groups-encrypted = Ce choix est chiffré avec votre compte et suit vos appareils.
 counted-groups-empty = Aucun groupe sur cet appareil pour l’instant.
 counted-save-failed = Ce choix n’a pas pu être enregistré. Réessayez.
-tab-budget = Budget
-budget-title = Budgets
-budget-manage = Gérer
 budget-left = Reste { $amount }
 budget-over = Dépassé de { $amount }
 budget-empty = Aucun budget
-budget-empty-hint = Fixez un plafond par catégorie. Vos parts dans les groupes comptent aussi.
 budget-define = Définir un budget
-budget-sheet-title = Budgets mensuels
-budget-sheet-intro = Sur votre part : perso et groupes. Laissez vide pour ne pas suivre une catégorie.
+budget-sheet-title = Budget
 budget-average = Moy. 3 derniers mois : { $amount }
+budget-month = Budget du mois
+budget-per-day = environ { $amount } par jour
+budget-month-start = Le mois commence le
+off-budget = Hors budget
+off-budget-undo = Remettre dans le budget
+budget-rollover = Reporter le reste sur le mois suivant
+carry-spent = { $amount } comptés
+month-day = { $day } { $month }
+budget-upcoming = À venir
+budget-by-category = Par catégorie
+budget-ceilings =
+    { $count ->
+        [0] Aucun plafond
+        [one] { $count } plafond
+       *[other] { $count } plafonds
+    }
+my-spending-groups-read = Groupes inclus : { $read } sur { $total }
 budget-for = Budget { $category }
 budget-alert = Me prévenir à 80 %
 budget-alert-hint = Calculé sur cet appareil
@@ -380,6 +404,8 @@ budget-invalid = Montant invalide pour { $category }.
 budget-offline = Les budgets ne s’enregistrent qu’en ligne. Reconnectez-vous et réessayez.
 budget-alert-near = { $category } : { $percent } % du budget du mois
 budget-alert-over = { $category } : budget du mois dépassé
+budget-total-near = { $percent } % du budget du mois
+budget-total-over = Budget du mois dépassé
 my-spending-search-summary =
     { $count ->
         [one] { $count } résultat
@@ -616,6 +642,7 @@ expense-sent-by = envoyé par
 
 expense-name-required = Le nom est requis.
 expense-amount-not-positive = Le montant doit être supérieur à 0.
+expense-amount-unclear = Montant illisible. Vérifiez celui en rouge.
 expense-no-payer = Sélectionnez au moins un payeur.
 expense-no-debtor = Sélectionnez au moins un débiteur.
 expense-invalid-date = Date invalide.
@@ -705,6 +732,7 @@ history-description-changed = Description : « { $from } » → « { $to } »
 
 field-amount = Montant
 expense-name-placeholder = Restaurant, courses…
+name-suggestions = Suggestions
 expense-actions = Actions sur la dépense
 expense-your-share = Votre part
 expense-your-share-value = Votre part : { $amount } { $currency }
@@ -738,6 +766,8 @@ export = Exporter
 export-json = Exporter JSON
 export-csv = Exporter CSV
 share-link = Partager
+copy-link = Copier le lien
+in-app-browser = Continuez dans votre navigateur : cette application peut perdre le projet.
 copy-link-failed = Impossible de copier le lien
 open-in-app = Ouvrir dans l'application
 not-found-title = Page introuvable
@@ -1055,7 +1085,7 @@ privacy-collected-anon-def = lorsque vous ouvrez un projet sans être connecté 
 privacy-collected-invite-term = Empreinte de l'email d'un participant invité
 privacy-collected-invite-def = (SHA-256), enregistrée par les versions précédentes de l'application lorsque vous invitiez quelqu'un par email. Elle n'est plus collectée ; les empreintes déjà enregistrées disparaissent avec leur participant.
 privacy-collected-friends-term = Vos amis
-privacy-collected-friends-def = si vous utilisez la liste d'amis : avec quels comptes vous êtes amis, une empreinte à clé secrète (HMAC-SHA256) d'une adresse à qui vous avez envoyé une demande avant qu'elle n'ait de compte - une demande non acceptée sous 30 jours est supprimée - et quel ami vous avez invité dans quel projet, et en tant que quel participant. Le nom que vous donnez à une demande et la clé de projet qu'une invitation transporte sont chiffrés sur votre appareil - la clé avec la clé publique de votre ami, que nous stockons en clair car elle est publique par nature - et le serveur ne peut lire ni l'un ni l'autre. La moitié privée de votre propre paire de clés est conservée chiffrée avec la clé de votre compte.
+privacy-collected-friends-def = si vous utilisez la liste d'amis : avec quels comptes vous êtes amis, une empreinte à clé secrète (HMAC-SHA256) d'une adresse à qui vous avez envoyé une demande avant qu'elle n'ait de compte - une demande non acceptée sous 30 jours est supprimée - et quel ami vous avez invité dans quel projet, et en tant que quel participant. Le nom que vous donnez à une demande et la clé de projet qu'une invitation transporte sont chiffrés sur votre appareil - la clé avec la clé publique de votre ami, que nous stockons en clair car elle est publique par nature - et le serveur ne peut lire ni l'un ni l'autre. Le nom choisi à l'inscription est envoyé aux personnes à qui vous faites une demande et à vos amis, chiffré sur votre appareil pour chacun d'eux. Le serveur n'en conserve que la forme chiffrée. C'est toutefois lui qui fournit la clé servant à chiffrer le nom joint à une demande : un serveur modifié pour tricher pourrait donc lire le nom de la personne qui l'envoie. Entre amis, le nom est chiffré avec les clés dont vous pouvez comparer les codes. La moitié privée de votre propre paire de clés est conservée chiffrée avec la clé de votre compte.
 privacy-collected-invite-mail-term = E-mails d'invitation :
 privacy-collected-invite-mail-def = si vous ajoutez un ami par e-mail en laissant cochée « Lui envoyer aussi une invitation par e-mail », nous écrivons une fois à cette adresse en vous désignant par l'adresse de votre compte. L'e-mail n'est pas chiffré de bout en bout : votre adresse, la sienne et le fait que vous l'avez invitée passent par Scaleway, qui conserve l'adresse du destinataire et l'objet tant que notre domaine d'envoi est actif, et par le fournisseur de messagerie du destinataire. Aucune dépense, aucun projet ni aucun nom n'y figure. Nous ne gardons aucune adresse en clair, seulement des empreintes à clé secrète (HMAC-SHA256) : 6 mois pour l'adresse, qui reçoit au plus une invitation tous les 6 mois quel que soit l'expéditeur ; 3 ans associée à votre compte, pour que vous n'écriviez jamais deux fois à la même personne ; et, si le destinataire se désinscrit, tant que les invitations existent. La base est votre demande d'envoi et notre intérêt légitime à faire connaître votre invitation aux personnes que vous invitez ; le destinataire est informé de qui l'envoie et peut se désinscrire en un clic, s'y opposer ou demander l'effacement. Pour que tout reste chiffré, décochez la case et utilisez « Prévenir par message » : il part de vos propres applications.
 privacy-collected-push-term = Jeton de notification
@@ -1074,7 +1104,7 @@ privacy-legal-basis-body = Le traitement repose sur l'exécution du contrat qui 
 privacy-e2ee-title = 5. Chiffrement de bout en bout
 privacy-e2ee-a = Counted applique un modèle
 privacy-e2ee-b = : vos clés de chiffrement sont protégées par votre mot de passe et ne quittent jamais votre appareil en clair. Le serveur stocke uniquement des blobs chiffrés qu'il est incapable de lire.
-privacy-e2ee-metadata = Ce que le serveur voit en clair, c'est ce dont il a besoin pour faire fonctionner le service : votre adresse email, les projets auxquels votre compte appartient et le participant que vous êtes dans chacun, le nombre de dépenses d'un projet, la date d'ajout et la taille approximative de chacune, et le moment où un projet change. Il ne voit ni nom, ni montant, ni catégorie, ni note, ni qui a payé ou qui doit dans une dépense. Une réserve, le temps de la transition : dans un projet enregistré par une version antérieure de l'application et qu'aucun membre n'a rouvert depuis avec une version à jour, le serveur voit encore quels participants figurent dans chaque dépense, lequel l'a saisie et lequel a fait chaque modification de l'historique - jamais qui a payé ni qui doit, ni les montants. La première ouverture avec une version à jour efface ces liens ; les sauvegardes les conservent au plus 30 jours de plus. Une exception sur le site web : un projet que vous importez depuis Tricount transite en clair par notre serveur jusqu'à votre navigateur, qui le chiffre ensuite. Il n'est ni conservé ni journalisé. Dans les applications Android et iOS à jour, votre téléphone le récupère lui-même et notre serveur n'en voit rien.
+privacy-e2ee-metadata = Ce que le serveur voit en clair, c'est ce dont il a besoin pour faire fonctionner le service : votre adresse email, les projets auxquels votre compte appartient et le participant que vous êtes dans chacun, le nombre de dépenses d'un projet, la date d'ajout et la taille approximative de chacune, et le moment où un projet change. Il ne voit ni nom, ni montant, ni catégorie, ni note, ni qui a payé ou qui doit dans une dépense. Une réserve, le temps de la transition : dans un projet enregistré par une version antérieure de l'application et qu'aucun membre n'a rouvert depuis avec une version à jour, le serveur voit encore quels participants figurent dans chaque dépense, lequel l'a saisie et lequel a fait chaque modification de l'historique - jamais qui a payé ni qui doit, ni les montants. La première ouverture avec une version à jour efface ces liens, et passé le 31 janvier 2027 ils sont effacés dans tous les cas ; les sauvegardes les conservent au plus 30 jours de plus. Une exception sur le site web : un projet que vous importez depuis Tricount transite en clair par notre serveur jusqu'à votre navigateur, qui le chiffre ensuite. Il n'est ni conservé ni journalisé. Dans les applications Android et iOS à jour, votre téléphone le récupère lui-même et notre serveur n'en voit rien.
 privacy-e2ee-consequence-label = Conséquence importante :
 privacy-e2ee-consequence-a = si vous oubliez votre mot de passe,
 privacy-e2ee-consequence-em = personne
@@ -1146,9 +1176,10 @@ scan-error-unreadable = Rien de lisible sur ce ticket. Saisissez la dépense à 
 scan-check-amount = Vérifiez le total - il n’était pas clairement imprimé.
 scan-take-photo = Prendre une photo
 scan-choose-photo = Choisir une photo
-privacy-scan-title = 11. Scan de tickets
+privacy-scan-title = 11. Scan de tickets et de codes QR
 privacy-scan-body = Sur l'application mobile, vous pouvez photographier un ticket de caisse, ou choisir une photo déjà présente sur votre téléphone, pour pré-remplir une dépense. Le modèle de reconnaissance est embarqué dans l'application et s'exécute sur votre téléphone : l'image est gardée en mémoire, lue, puis supprimée. Aucune photo et aucun texte reconnu n'est envoyé à nos serveurs ni à qui que ce soit, et aucune requête réseau n'est effectuée pour cela.
 privacy-scan-retention = La copie de la photo que votre téléphone crée au moment de la prise de vue, ou de la sélection dans votre galerie, est supprimée dès la fin du scan - qu'il ait réussi, échoué, ou que vous soyez revenu en arrière. Votre photo d'origine, elle, n'est jamais modifiée ni supprimée. Seuls les champs que vous validez sont enregistrés, comme une dépense ordinaire, chiffrée sur votre appareil comme toutes les autres.
+privacy-scan-qr = Dans l'application ou sur le web, vous pouvez aussi photographier le code QR affiché sur l'écran d'un ami, ou en choisir une photo sur le web, pour vérifier son code. La photo est lue et comparée sur votre appareil, puis supprimée : elle n'est jamais envoyée à nos serveurs ni à qui que ce soit.
 expense-converted-from = Payé { $amount } { $from } · 1 { $from } = { $rate } { $to }
 project-currency = Devise
 project-currency-locked = La devise est fixée à la création du projet.
@@ -1167,7 +1198,7 @@ notifications-reminder = Vous devez { $amount } dans { $project }
 # Amis et invitations - voir docs/plans/friends.md. « Demande envoyée » s’affiche que l’adresse ait
 # un compte ou non ; rien ici ne doit laisser deviner lequel.
 friends-title = Amis
-friends-anonymous-body = Les amis sont liés à votre compte. Connectez-vous pour ajouter des personnes et les inviter dans vos projets sans partager de lien.
+friends-signedout-title = Invitez vos amis sans lien
 friends-add-title = Ajouter un ami
 friends-add-from-project = Ajouter en ami
 friends-status-friend = Amis
@@ -1342,6 +1373,39 @@ occurrence-auto-next = Ajoutée automatiquement par une dépense récurrente. Pr
 occurrence-auto-stopped = Ajoutée automatiquement par une dépense récurrente arrêtée depuis.
 occurrence-manage = Gérer
 estimate-badge = À confirmer
+planned-badge = Prévu
+catch-up-add = Ajouter { $day }
+evening-reminder-offer = Un rappel à { $time } ?
+evening-reminder-no = Non merci
+evening-reminder-yes = Oui
+evening-reminder-title = Rappel du soir
+evening-reminder-time = Heure du rappel
+evening-reminder-text = Une dépense aujourd'hui ?
+category-parts-title = Plusieurs catégories
+category-parts-single = Une seule
+category-parts-add = Catégorie
+category-parts-too-much = Les catégories atteignent ou dépassent le montant.
+category-parts-row =
+    { $category } · { $count } { $count ->
+        [one] catégorie
+       *[other] catégories
+    }
+wallets-title = Cartes et comptes
+wallets-unspecified = Non précisé
+wallets-groups = Groupes
+wallets-error-too-many = Huit au plus : archivez-en un d'abord.
+wallet-sheet-title = Carte ou compte
+wallet-deferred = Débit différé
+wallet-debit-day = Prélevée le
+wallet-debit-on = À prélever le { $day } { $month }
+wallet-paid-with = Payé avec
+wallet-archive = Archiver
+wallets-offline = Gérer les cartes et comptes demande une connexion. Reconnectez-vous et réessayez.
+wallets-error-name = Donnez-lui un nom.
+wallets-error-missing = Cela a changé entre-temps. Fermez et réessayez.
+history-wallet-added = Carte ou compte ajouté : { $name }
+history-wallet-edited = Carte ou compte modifié : { $name }
+history-wallet-archived = Carte ou compte archivé : { $name }
 expense-pending = En attente
 estimate-title = Montant à confirmer.
 estimate-body = Ajoutée avec le montant précédent. Saisissez le vrai montant quand il arrive.
@@ -1454,6 +1518,7 @@ reset-submit-request = Réinitialiser mon compte
 reset-requested = C’est fait. Votre nouveau mot de passe fonctionnera à partir du { $when }. D’ici là, votre mot de passe actuel fonctionne encore et peut l’annuler.
 reset-pending-already = Une réinitialisation est déjà en attente jusqu’au { $when }. Une nouvelle demande relance les 72 heures.
 recovered-done = Votre compte est récupéré. Vos autres appareils ont été déconnectés.
+session-ended = Session terminée. Reconnectez-vous : vos projets sont toujours là.
 login-reset-undoable = Ce mot de passe a été remplacé par une réinitialisation ces 30 derniers jours. Si vous ne l’avez pas demandée, annulez-la : votre compte revient comme avant.
 login-undo-reset = Annuler la réinitialisation
 reset-undone = La réinitialisation est annulée. Votre compte est revenu comme avant.
@@ -1527,6 +1592,11 @@ store-retry = Réessayer
 store-reset = Réinitialiser ce téléphone
 store-reset-warning = Les projets qui ne sont pas enregistrés sur un compte seront perdus pour de bon.
 store-reset-confirm = Réinitialiser et les perdre
+store-memory-title = Ce téléphone ne peut pas protéger vos données
+store-memory-body = Counted n’y enregistre rien. Connectez-vous à chaque ouverture de l’application pour retrouver vos projets.
+set-aside-title = Projets manquants retrouvés : { $count }
+set-aside-delete-title = Supprimer ces projets ?
+set-aside-delete-message = Cet appareil les perdra définitivement.
 project-rotated-open-link = Ouvrir un lien
 rotation-remove-title = Retirer { $name } du projet ?
 rotation-rotate-title = Changer la clé du projet ?
@@ -1591,15 +1661,12 @@ manifest-key-change = Changement de clé en cours
 manifest-member-check = En attente d’un membre
 history-key-changed = Clé du projet changée
 history-member-removed = { $name } ne fait plus partie du projet
+history-claim-converted = Rattachement au compte mis à jour : { $name }
 project-rotated-row-hint = Sa clé a changé. Demandez le nouveau lien.
 
 ## Settings and Friends redesign (docs/plans/friends-settings-redesign.md)
 settings-group-sharing = Partage
 settings-group-help = Aide et informations
-settings-friends-changed = { $count ->
-    [one] 1 code a changé
-   *[other] { $count } codes ont changé
-}
 settings-recovery-key-created = Créée
 settings-recovery-key-missing = À créer
 settings-recovery-key-replacing = Remplacement en attente
@@ -1611,7 +1678,6 @@ account-delete-hint = Immédiat et définitif.
 settings-open-source = Code source ouvert, AGPL-3.0
 settings-upsell-short = Sans compte, vos projets restent sur cet appareil. Avec un compte, ils vous suivent partout, chiffrés.
 settings-locked-group = Avec un compte
-settings-locked-friends-short = Invitez sans lien
 settings-locked-payment-short = Vu par ceux qui vous doivent
 payment-methods-title = Moyens de paiement
 payment-methods-row-hint = Partagés avec vos amis
@@ -1628,7 +1694,7 @@ payment-method-masked = { $kind } se terminant par { $last }
 friends-to-check = À vérifier
 friends-code-changed-row = Son code a changé
 friends-own-code = Votre code de sécurité
-friends-own-code-hint = Vos amis voient ce code à côté de votre adresse. S’il est le même chez eux, ils vous invitent bien vous.
+friends-own-code-hint = Vos amis voient ce code en ouvrant votre fiche. S’il est le même chez eux, ils vous invitent bien vous.
 friends-received = Reçues
 friends-received-on = Reçue le { $date }
 friends-pending = En attente
@@ -1637,6 +1703,17 @@ friends-accept-label = Accepter la demande de { $email }
 friends-decline-label = Refuser la demande de { $email }
 friends-send = Envoyer
 friends-sent-hint = Pas encore de compte ? Prévenez-la : le message l’invite à s’inscrire avec cette adresse.
+friends-add-shares = Cette personne verra votre nom et votre adresse : { $name }, { $email }
+friends-shared-projects = Projets en commun
+friends-shared-count = { $count ->
+    [one] { $count } projet en commun
+   *[other] { $count } projets en commun
+}
+friends-shared-all = Tout voir
+friends-name-pending = Pas de nom pour l’instant
+settings-name-title = Votre nom
+name-shared-hint = Nom partagé avec vos amis
+name-not-shown = Ce nom ne peut pas être affiché. Modifiez-le.
 friends-mail-checkbox = Lui envoyer aussi une invitation par e-mail
 friends-mail-helper = L’e-mail n’est pas chiffré de bout en bout et sera traité par notre prestataire. Votre adresse sera mentionnée dans l’e-mail envoyé.
 friends-mail-learn-more = En savoir plus
@@ -1657,6 +1734,16 @@ friends-key-changed-hint-short = Vérifiez ce code ensemble, en dehors de cette 
 friends-kem-changed-title = Sa clé a été remplacée
 friends-kem-changed-body = La partie post-quantique de sa clé a changé, mais pas son code. Sécuriser un compte change les deux : quelqu’un a peut-être substitué cette clé. Les invitations avec cet ami restent bloquées.
 friends-kem-changed-hint = Vous pouvez le retirer de vos amis, puis lui renvoyer une demande : sa clé sera épinglée à nouveau.
+friends-key-unsigned-body = Ses clés ne correspondent pas à son code. Les invitations avec cet ami restent bloquées.
+friends-compare-again = Comparez à nouveau
+friends-verified = Vérifié
+friends-verified-hint = Tout changement de clé vous demandera de comparer à nouveau.
+friends-qr = Code QR
+friends-qr-scan = Scanner son QR
+friends-qr-match = Les codes correspondent
+friends-qr-mark = Marquer vérifié
+friends-qr-mismatch = Les codes diffèrent
+friends-qr-none = Aucun code trouvé
 friends-pending-sheet = Demande envoyée, en attente.
 friends-withdraw-row = Annuler la demande
 friends-empty-title = Pas encore d’amis
@@ -1665,8 +1752,6 @@ friends-requests-empty-title = Aucune demande
 friends-requests-empty-body = Les demandes reçues et celles que vous envoyez apparaissent ici.
 friends-code-hidden = Votre code est masqué.
 friends-code-hidden-body = Une clé servie pour votre compte ne correspond pas à cet appareil. Invitations désactivées ici.
-notifications-manage-friends = Gérer mes amis
-notifications-friend-request-on = Demande d’ami · { $date }
 
 ### Link preview
 
@@ -1898,7 +1983,9 @@ onboarding-track = Suivre mes dépenses
 personal-signedout-title = Vos dépenses, rien qu’à vous
 personal-signedout-line = Dans un compte gratuit et chiffré.
 personal-signedout-login = J’ai déjà un compte
-projects-create-personal = Créer mon projet perso
+me-sign-in-title = Reconnectez-vous
+me-sign-in-line = Pour ouvrir vos dépenses sur cet appareil.
+me-restart = Recommencer
 add-project-currency-fixed = Fixée à la création.
 add-project-next = Suivant
 add-project-people-title = Participants
@@ -2014,3 +2101,75 @@ santa-nav-help = Aide
 santa-open-app = Ouvrir l’app
 santa-copied-mark = Copié
 santa-copy-short = Copier
+
+widget-pick = Choisissez un projet
+widget-pick-action = Choisir
+widget-gone = Projet indisponible
+widget-new-month = Nouveau mois
+widget-open = Ouvrir
+widget-sheet-title = Widget
+widget-hide-amounts = Masquer les montants
+widget-amounts-hidden = Montants masqués
+widget-you = Vous
+widget-pays-next = paie
+widget-more =
+    { $count ->
+        [one] +{ $count } autre
+       *[other] +{ $count } autres
+    }
+widget-owes-you = { $name } vous doit
+widget-you-owe = Vous devez à { $name }
+widget-list-empty = Aucun projet
+widget-label-balance = Solde d’un projet
+widget-label-list = Mes projets
+app-fault-title = Counted ne répond plus
+app-fault-reload = Recharger
+boot-old-title = Ce navigateur est trop ancien pour Counted
+boot-old-continue = Continuer quand même
+engine-old-title = Mettez à jour Android System WebView pour utiliser Counted
+error-certificate = Connexion sécurisée impossible. Vérifiez la date et l’heure du téléphone, ou essayez un autre réseau.
+
+undo = Annuler
+category-group-with = Regrouper avec…
+category-group-title = Regrouper « { $name } »
+category-group-confirm = Regrouper
+category-group-joined = « { $name } » comptée avec « { $parent } »
+category-group-count =
+    { $count ->
+        [one] { $count } catégorie
+       *[other] { $count } catégories
+    }
+category-group-head = parente
+category-group-about = À propos du regroupement
+category-group-about-body = Les catégories sont regroupées seulement dans les statistiques. Les projets gardent leurs noms.
+category-group-separate = Dissocier
+category-group-separate-name = Dissocier « { $name } »
+category-group-separate-all = Dissocier tout
+category-group-separated = « { $name } » dissociée
+category-group-separated-all =
+    { $count ->
+        [one] { $count } catégorie dissociée
+       *[other] { $count } catégories dissociées
+    }
+category-group-counted = comptée avec « { $name } »
+category-group-counted-title = Dans Tous les projets, comptée avec
+category-group-only-you = Visible par vous seul
+charts-own-projects =
+    { $count ->
+        [one] { $count } projet
+       *[other] { $count } projets
+    }
+bulk-select = Sélectionner
+bulk-selected =
+    { $count ->
+        [one] { $count } sélectionnée
+       *[other] { $count } sélectionnées
+    }
+bulk-all = Tout
+bulk-none = Aucun
+bulk-category-title = Catégorie · { $count }
+bulk-category-done =
+    { $count ->
+        [one] { $count } dépense · { $category }
+       *[other] { $count } dépenses · { $category }
+    }

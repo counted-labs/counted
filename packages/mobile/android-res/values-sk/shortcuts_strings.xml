@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="shortcut_personal_expense">Osobný výdavok</string>
+    <string name="shortcut_scan_receipt">Naskenovať účtenku</string>
 </resources>

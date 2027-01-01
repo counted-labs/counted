@@ -7,7 +7,7 @@ pub struct AppHeaderProps {
     title: String,
     sub_title: Option<String>,
     back_button_route: Route,
-    /// False on the dock's own pages, where the dock already is the way out.
+    /// False on a tab's root: no arrow, the dock being the way out, and the title leads as on Projets.
     #[props(default = true)]
     back: bool,
     /// Pins the header to the top of the page's scroll container, as a navigation bar is. Scrolled
@@ -17,9 +17,6 @@ pub struct AppHeaderProps {
     sticky: bool,
     #[props(default = false)]
     brand: bool,
-    /// A short label beside the title, such as "Perso".
-    #[props(default)]
-    badge: Option<String>,
     /// The title is decrypted data: it stays out of the browser tab, which history and extensions
     /// with the `tabs` permission keep.
     #[props(default = false)]
@@ -42,9 +39,11 @@ pub fn AppHeader(props: AppHeaderProps) -> Element {
         // fixed-width logo, and a title longer than half the bar was pushed off-screen. The
         // `1fr auto 1fr` grid keeps a short title centred; `min-w-0` on the middle cell is what
         // lets a long one truncate instead of overflowing (e2e: web/tests/long-names.spec.ts).
-        header { class: if props.sticky { "nav-bar grid grid-cols-[1fr_auto_1fr] items-center w-full min-h-16 py-2 sticky top-0 z-20 bg-base-100 nav-material" } else { "nav-bar grid grid-cols-[1fr_auto_1fr] items-center w-full min-h-16 py-2" },
+        header {
+            class: if props.back { "nav-bar grid grid-cols-[1fr_auto_1fr] items-center w-full min-h-16 py-2" } else { "nav-bar grid grid-cols-[minmax(0,1fr)_auto] items-center w-full min-h-14 py-1 pl-1" },
+            class: if props.sticky { "sticky top-0 z-20 bg-base-100 nav-material" },
+            if props.back {
             div { class: "flex items-center",
-                if props.back {
                 BackButtonArrow {
                     onclick: move |_| {
                         // `go_back` alone was a dead press on any page the dock reached by
@@ -63,14 +62,13 @@ pub fn AppHeader(props: AppHeaderProps) -> Element {
                         navigator().push(props.back_button_route.clone());
                     },
                 }
-                }
             }
-            div { class: "flex flex-col items-center min-w-0 text-center",
-                div { class: "flex items-center gap-2 min-w-0 max-w-full",
-                    h1 { id: "page-title", class: if props.brand { "text-2xl font-extrabold font-display text-gradient-brand truncate max-w-full" } else { "text-xl font-bold font-display truncate max-w-full" }, "{props.title}" }
-                    if let Some(badge) = props.badge {
-                        span { id: "page-title-badge", class: "badge badge-sm badge-soft badge-success shrink-0 font-semibold", "{badge}" }
-                    }
+            }
+            div { class: if props.back { "flex flex-col items-center min-w-0 text-center" } else { "flex flex-col items-start min-w-0" },
+                h1 {
+                    id: "page-title",
+                    class: if props.brand { "text-2xl font-extrabold font-display text-gradient-brand truncate max-w-full" } else if props.back { "text-xl font-bold font-display truncate max-w-full" } else { "text-[1.625rem] tracking-tight font-bold font-display truncate max-w-full" },
+                    "{props.title}"
                 }
                 if let Some(sub_title) = props.sub_title {
                     div { class: "text-sm mb-3 truncate max-w-full", "{sub_title}" }

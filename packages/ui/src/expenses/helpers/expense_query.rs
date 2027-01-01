@@ -65,18 +65,33 @@ impl ExpenseQuery {
         let words = self.words();
         let mut labels: HashMap<ShownCategory, Vec<String>> = HashMap::new();
         rows.filter(|r| {
-                words.is_empty() || {
-                    let mut haystack = normalize(&r.expense.name);
-                    if let Some(d) = &r.expense.description {
-                        haystack.extend(normalize(d));
-                    }
-                    let category = labels.entry(r.category.clone()).or_insert_with(|| normalize(&label(&r.category)));
-                    haystack.extend(category.iter().cloned());
-                    words.iter().all(|w| haystack.iter().any(|h| h.starts_with(w.as_str())))
-                }
+                words.is_empty()
+                    || r.counted.iter().any(|(c, _)| {
+                        let category = labels.entry(c.clone()).or_insert_with(|| normalize(&label(c)));
+                        matches(&words, r, category)
+                    })
             })
             .collect()
     }
+
+    /// What a matched row counts for: each of its categories the words still match, so "shopping"
+    /// totals a supermarket receipt's Shopping part and "carrefour" the whole of it.
+    pub fn matched_amount(&self, row: &RowExpense, label: impl Fn(&ShownCategory) -> String) -> f64 {
+        let words = self.words();
+        row.counted.iter().filter(|(c, _)| words.is_empty() || matches(&words, row, &normalize(&label(c)))).map(|(_, a)| a).sum()
+    }
+}
+
+fn matches(words: &[String], row: &RowExpense, category: &[String]) -> bool {
+    let mut haystack = normalize(&row.expense.name);
+    if let Some(d) = &row.expense.description {
+        haystack.extend(normalize(d));
+    }
+    haystack.extend(category.iter().cloned());
+    if let Some(wallet) = &row.wallet_name {
+        haystack.extend(normalize(wallet));
+    }
+    words.iter().all(|w| haystack.iter().any(|h| h.starts_with(w.as_str())))
 }
 
 /// `text` cut into runs, `true` for the start of a word that a typed word matches: "piz" marks
@@ -332,5 +347,15 @@ mod tests {
         assert_eq!(marked("cadeau", "eau"), vec![("cadeau".into(), false)]);
         assert!(!mark_segments_hit("Dîner du port", &normalize("food")));
         assert!(mark_segments_hit("Food", &normalize("foo")));
+    }
+
+    #[test]
+    fn a_search_on_a_card_s_name_finds_what_it_paid() {
+        let k = crate::common::test_fixtures::test_key();
+        let expense = crate::common::test_fixtures::make_expense(&k, 1, "Cinéma", 23.9, ExpenseType::Expense, "2026-12-16");
+        let decrypted = crate::decrypted::decrypt_expense(&k, &crate::ids::Directory::build(), &expense).unwrap();
+        let paid = RowExpense { wallet_name: Some("Visa Premier".into()), ..RowExpense::from(decrypted.clone()) };
+        let other = RowExpense::from(decrypted);
+        assert_eq!(search("visa").search([&paid, &other].into_iter(), english).len(), 1);
     }
 }

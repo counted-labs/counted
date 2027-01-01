@@ -95,7 +95,7 @@ pub(crate) fn expense_payload() -> impl Strategy<Value = ExpensePayload> {
 pub(crate) fn expenses() -> impl Strategy<Value = Vec<Expense>> {
     prop::collection::vec((id(), proptest::option::of(id()), timestamp(), expense_payload()), 1..12).prop_map(|rows| {
         rows.into_iter()
-            .map(|(id, author_id, created_at, p)| Expense {
+            .map(|(id, author_id, created_at, p)| Expense { chain: None,
                 id,
                 author_id,
                 project_id: Uuid::nil(),

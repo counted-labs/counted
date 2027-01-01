@@ -26,6 +26,21 @@ nav-main = Ana gezinme
 nav-projects = Projeler
 nav-charts = İstatistikler
 nav-settings = Ayarlar
+nav-personal = Kişisel
+nav-friends-requests = { $count ->
+    [one] { $count } istek
+   *[other] { $count } istek
+}
+nav-friends-codes = { $count ->
+    [one] { $count } kontrol edilecek kod
+   *[other] { $count } kontrol edilecek kod
+}
+settings-waiting = tamamlanacak
+dock-notice-title = Alt çubuk değişiyor
+dock-notice-personal = Kişisel sekmesi
+dock-notice-friends = Arkadaşlar sekmesi
+dock-notice-charts = Projeler sayfasının ve her projenin üstünde
+dock-notice-settings = Projeler sayfasının sağ üstünde
 
 ### Connectivity
 
@@ -143,6 +158,7 @@ error-invalid-kdf-salt = Şifreleme ayarları geçerli değil. Uygulamayı günc
 error-mixed-project-batch = Bu katılımcıların hepsi aynı projede değil.
 error-invalid-payload = Uygulamanın bu sürümü sunucunun kabul etmediği veri gönderdi. Güncelle ve tekrar dene.
 error-invalid-public-key = Şifreleme anahtarın geçerli değil. Uygulamayı güncelle ve tekrar dene.
+error-display-name-stale = Adın başka bir cihazda değiştirildi. Tekrar dene.
 error-payment-methods-stale = Ödeme bilgilerin başka bir cihazda değiştirildi. Yeniden yükle ve tekrar dene.
 
 ### Auth
@@ -329,14 +345,10 @@ projects-add = Proje ekle
 projects-create = Proje oluştur
 projects-personal-expense = Kişisel harcama
 personal-expense-banner = Harcamalarım'a eklendi
-personal-create-action = Oluştur
 personal-create-signup = Hesap oluştur
-personal-sheet-title = Kişisel projen
-personal-sheet-intro = Tek başına harcadıklarını not etmek için. İstatistiklerde gruplarınla birlikte görünür.
-personal-sheet-point-alone = Tek üye: sen, hesap adınla. Paylaşım bağlantısı yok.
-personal-sheet-point-encrypted = Diğer projelerin gibi cihazlarında şifrelenir.
-personal-sheet-point-stats = Gruplardaki payların İstatistiklerde bu harcamalara eklenir.
 personal-default-name = Harcamalarım
+personal-start-line = Cihazlarında şifrelenir.
+personal-start-action = “Harcamalarım” oluştur
 my-spending-prev-month = Önceki ay
 my-spending-next-month = Sonraki ay
 my-spending-spent = Harcadığın
@@ -359,17 +371,29 @@ counted-groups-converted = { $from }, { $to } birimine çevrildi
 counted-groups-encrypted = Bu seçim hesabınla şifrelenir ve cihazlarında seni izler.
 counted-groups-empty = Bu cihazda henüz grup yok.
 counted-save-failed = Bu seçim kaydedilemedi. Tekrar dene.
-tab-budget = Bütçe
-budget-title = Bütçeler
-budget-manage = Yönet
 budget-left = { $amount } kaldı
 budget-over = { $amount } aşıldı
 budget-empty = Bütçe yok
-budget-empty-hint = Her kategori için bir üst sınır belirle. Gruplardaki payların da sayılır.
 budget-define = Bütçe belirle
-budget-sheet-title = Aylık bütçeler
-budget-sheet-intro = Payın üzerinden: kişisel ve gruplar. Bir kategoriyi izlememek için boş bırak.
+budget-sheet-title = Bütçe
 budget-average = Son 3 ay ort.: { $amount }
+budget-month = Aylık bütçe
+budget-per-day = günde yaklaşık { $amount }
+budget-month-start = Ayın başlangıç günü
+off-budget = Bütçe dışı
+off-budget-undo = Bütçeye geri al
+budget-rollover = Kalanı sonraki aya aktar
+carry-spent = { $amount } sayıldı
+month-day = { $day } { $month }
+budget-upcoming = Yaklaşanlar
+budget-by-category = Kategoriye göre
+budget-ceilings =
+    { $count ->
+        [0] Üst sınır yok
+        [one] { $count } üst sınır
+       *[other] { $count } üst sınır
+    }
+my-spending-groups-read = { $read }/{ $total } grup dahil
 budget-for = { $category } bütçesi
 budget-alert = %80’de beni uyar
 budget-alert-hint = Bu cihazda hesaplanır
@@ -377,6 +401,8 @@ budget-invalid = { $category } için geçersiz tutar.
 budget-offline = Bütçeler yalnızca çevrimiçi kaydedilir. Yeniden bağlanıp tekrar dene.
 budget-alert-near = { $category }: ay bütçesinin %{ $percent } kadarı
 budget-alert-over = { $category }: ay bütçesi aşıldı
+budget-total-near = Ay bütçesinin %{ $percent } kadarı
+budget-total-over = Ay bütçesi aşıldı
 my-spending-search-summary =
     { $count ->
         [one] { $count } sonuç
@@ -613,6 +639,7 @@ expense-sent-by = gönderen:
 
 expense-name-required = Bir ad gerekli.
 expense-amount-not-positive = Tutar 0'dan büyük olmalı.
+expense-amount-unclear = Tutar anlaşılmadı. Kırmızı olanı kontrol et.
 expense-no-payer = En az bir ödeyen seç.
 expense-no-debtor = Borçlu en az bir kişi seç.
 expense-invalid-date = Bu tarih geçerli değil.
@@ -700,6 +727,7 @@ history-description-changed = Açıklama: “{ $from }” → “{ $to }”
 
 field-amount = Tutar
 expense-name-placeholder = Restoran, market…
+name-suggestions = Öneriler
 expense-actions = Harcama işlemleri
 expense-your-share = Senin payın
 expense-your-share-value = Senin payın: { $amount } { $currency }
@@ -733,6 +761,8 @@ export = Dışa aktar
 export-json = JSON olarak dışa aktar
 export-csv = CSV olarak dışa aktar
 share-link = Paylaş
+copy-link = Bağlantıyı kopyala
+in-app-browser = Tarayıcında devam et: bu uygulama projeyi kaybedebilir.
 copy-link-failed = Bağlantı kopyalanamadı
 open-in-app = Uygulamada aç
 not-found-title = Sayfa bulunamadı
@@ -980,7 +1010,7 @@ notifications-empty = Yeni bir şey yok
 notifications-reminder = { $project } içinde { $amount } borcun var
 
 friends-title = Arkadaşlar
-friends-anonymous-body = Arkadaşlar hesabınla saklanır. Bağlantı paylaşmadan kişi eklemek ve onları projelerine davet etmek için giriş yap.
+friends-signedout-title = Arkadaşlarını bağlantısız davet et
 friends-add-title = Arkadaş ekle
 friends-add-from-project = Arkadaş olarak ekle
 friends-status-friend = Arkadaş
@@ -1155,6 +1185,35 @@ occurrence-auto-next = Tekrarlanan bir harcamadan otomatik eklendi. Sıradaki { 
 occurrence-auto-stopped = O zamandan beri durdurulmuş tekrarlanan bir harcamadan otomatik eklendi.
 occurrence-manage = Yönet
 estimate-badge = Onaylanacak
+planned-badge = Planlanan
+catch-up-add = Ekle: { $day }
+evening-reminder-offer = Saat { $time } için hatırlatma ister misin?
+evening-reminder-no = Hayır, sağ ol
+evening-reminder-yes = Evet
+evening-reminder-title = Akşam hatırlatıcısı
+evening-reminder-time = Hatırlatma saati
+evening-reminder-text = Bugün harcama yaptın mı?
+category-parts-title = Birden fazla kategori
+category-parts-single = Yalnızca bir
+category-parts-add = Kategori
+category-parts-too-much = Kategorilerin toplamı tutarın tamamına eşit veya daha fazla.
+category-parts-row = { $category } · { $count } kategori
+wallets-title = Kartlar ve hesaplar
+wallets-unspecified = Belirtilmedi
+wallets-groups = Gruplar
+wallets-error-too-many = En fazla sekiz: önce birini arşivle.
+wallet-sheet-title = Kart veya hesap
+wallet-deferred = Ertelenmiş tahsilat
+wallet-debit-day = Tahsil günü
+wallet-debit-on = Tahsil tarihi: { $day } { $month }
+wallet-paid-with = Ödeme aracı
+wallet-archive = Arşivle
+wallets-offline = Kartlar ve hesaplar yalnızca çevrimiçi yönetilebilir. Yeniden bağlanıp tekrar dene.
+wallets-error-name = Bir ad ver.
+wallets-error-missing = Bu arada değişti. Kapat ve tekrar dene.
+history-wallet-added = Kart veya hesap eklendi: { $name }
+history-wallet-edited = Kart veya hesap düzenlendi: { $name }
+history-wallet-archived = Kart veya hesap arşivlendi: { $name }
 expense-pending = Beklemede
 estimate-title = Tutar onaylanacak.
 estimate-body = Önceki tutarla eklendi. Gerçek tutarı öğrenince gir.
@@ -1267,6 +1326,7 @@ reset-submit-request = Hesabımı sıfırla
 reset-requested = Tamam. Yeni şifren { $when } tarihinden itibaren çalışır. O zamana kadar mevcut şifren çalışır ve iptal edebilir.
 reset-pending-already = Bir sıfırlama zaten { $when } tarihine kadar bekliyor. Yeni bir istek 72 saati yeniden başlatır.
 recovered-done = Hesabın geri geldi. Diğer cihazlarında oturum kapatıldı.
+session-ended = Oturumun sona erdi. Tekrar giriş yap: projelerin hâlâ burada.
 login-reset-undoable = Bu şifre son 30 gün içinde bir sıfırlamayla değiştirildi. Sen istemediysen geri al: hesabın eskisi gibi geri gelir.
 login-undo-reset = Sıfırlamayı geri al
 reset-undone = Sıfırlama geri alındı. Hesabın eskisi gibi.
@@ -1340,6 +1400,11 @@ store-retry = Yeniden dene
 store-reset = Bu telefonu sıfırla
 store-reset-warning = Bir hesaba kaydedilmemiş projeler kalıcı olarak kaybolur.
 store-reset-confirm = Sıfırla ve onları kaybet
+store-memory-title = Bu telefon verilerini koruyamıyor
+store-memory-body = Counted bu telefona hiçbir şey kaydetmez. Uygulamayı her açtığında oturum aç, projelerin orada olur.
+set-aside-title = Bulunan eksik projeler: { $count }
+set-aside-delete-title = Bu projeler silinsin mi?
+set-aside-delete-message = Bu cihaz onları kalıcı olarak kaybeder.
 project-rotated-open-link = Bir bağlantı aç
 rotation-remove-title = { $name } projeden çıkarılsın mı?
 rotation-rotate-title = Proje anahtarı değiştirilsin mi?
@@ -1397,15 +1462,12 @@ manifest-key-change = Anahtar değişiyor
 manifest-member-check = Bir üye bekleniyor
 history-key-changed = Proje anahtarı değiştirildi
 history-member-removed = { $name } artık projenin parçası değil
+history-claim-converted = Hesap bağlantısı güncellendi: { $name }
 project-rotated-row-hint = Anahtar değişti. Yeni bağlantıyı iste.
 
 ## Settings and Friends redesign (docs/plans/friends-settings-redesign.md)
 settings-group-sharing = Paylaşım
 settings-group-help = Yardım ve bilgi
-settings-friends-changed = { $count ->
-    [one] 1 kod değişti
-   *[other] { $count } kod değişti
-}
 settings-recovery-key-created = Oluşturuldu
 settings-recovery-key-missing = Oluşturulacak
 settings-recovery-key-replacing = Değiştirme bekliyor
@@ -1417,7 +1479,6 @@ account-delete-hint = Anında ve kalıcı.
 settings-open-source = Açık kaynak, AGPL-3.0
 settings-upsell-short = Hesap olmadan projelerin bu cihazda kalır. Hesapla her yerde seninle olur, şifreli.
 settings-locked-group = Hesapla
-settings-locked-friends-short = Bağlantısız davet et
 settings-locked-payment-short = Sana borçlu olanlar görür
 payment-methods-title = Ödeme yöntemleri
 payment-methods-row-hint = Arkadaşlarınla paylaşılır
@@ -1434,7 +1495,7 @@ payment-method-masked = { $last } ile biten { $kind }
 friends-to-check = Kontrol edilecek
 friends-code-changed-row = Kodu değişti
 friends-own-code = Güvenlik kodun
-friends-own-code-hint = Arkadaşların bu kodu adresinin yanında görür. Kendi kodlarıyla eşleşiyorsa, başkasını değil seni davet ediyorlar.
+friends-own-code-hint = Arkadaşların sayfanı açınca bu kodu görür. Onlardaki kodla aynıysa gerçekten seni davet ediyorlar.
 friends-received = Gelen
 friends-received-on = { $date } tarihinde geldi
 friends-pending = Beklemede
@@ -1443,6 +1504,17 @@ friends-accept-label = { $email } isteğini kabul et
 friends-decline-label = { $email } isteğini reddet
 friends-send = Gönder
 friends-sent-hint = Henüz hesabı yok mu? Haber ver: mesaj onu bu adresle kaydolmaya davet eder.
+friends-add-shares = Bu kişi adını ve adresini görecek: { $name }, { $email }
+friends-shared-projects = Ortak projeler
+friends-shared-count = { $count ->
+    [one] { $count } ortak proje
+   *[other] { $count } ortak proje
+}
+friends-shared-all = Tümünü göster
+friends-name-pending = Henüz ad yok
+settings-name-title = Adın
+name-shared-hint = Arkadaşların bu adı görür
+name-not-shown = Bu ad gösterilemiyor. Değiştir.
 friends-mail-checkbox = Ayrıca e-postayla davet gönder
 friends-mail-helper = E-posta uçtan uca şifreli değildir ve hizmet sağlayıcımız tarafından işlenir. Adresin gönderilen e-postada görünür.
 friends-mail-learn-more = Daha fazla bilgi
@@ -1463,6 +1535,16 @@ friends-key-changed-hint-short = Bu kodu birlikte, bu uygulamanın dışında ko
 friends-kem-changed-title = Anahtarı değiştirildi
 friends-kem-changed-body = Anahtarının kuantum sonrası kısmı değişti, ama kodu değişmedi. Bir hesabı güvenceye almak ikisini de değiştirir, yani biri bu anahtarı değiştirmiş olabilir. Onunla davetler engelli kalır.
 friends-kem-changed-hint = Onu çıkarıp yeni bir istek gönderebilirsin: anahtarı yeniden sabitlenir.
+friends-key-unsigned-body = Anahtarları koduyla eşleşmiyor. Onunla davetler engelli kalır.
+friends-compare-again = Yeniden karşılaştır
+friends-verified = Doğrulandı
+friends-verified-hint = Her anahtar değişikliğinde yeniden karşılaştırman istenir.
+friends-qr = QR kodu
+friends-qr-scan = QR kodunu tara
+friends-qr-match = Kodlar eşleşiyor
+friends-qr-mark = Doğrulandı olarak işaretle
+friends-qr-mismatch = Kodlar farklı
+friends-qr-none = Kod bulunamadı
 friends-pending-sheet = İstek gönderildi, beklemede.
 friends-withdraw-row = İsteği iptal et
 friends-empty-title = Henüz arkadaş yok
@@ -1471,8 +1553,6 @@ friends-requests-empty-title = İstek yok
 friends-requests-empty-body = Aldığın ve gönderdiğin istekler burada görünür.
 friends-code-hidden = Kodun gizli.
 friends-code-hidden-body = Hesabın için gönderilen bir anahtar bu cihazla eşleşmiyor. Davetler burada kapalı.
-notifications-manage-friends = Arkadaşlarımı yönet
-notifications-friend-request-on = Arkadaşlık isteği · { $date }
 
 ### Link preview
 
@@ -1704,7 +1784,9 @@ onboarding-track = Harcamalarımı takip et
 personal-signedout-title = Harcamaların, sadece sana özel
 personal-signedout-line = Ücretsiz, şifreli bir hesapta.
 personal-signedout-login = Zaten hesabım var
-projects-create-personal = Kişisel projemi oluştur
+me-sign-in-title = Yeniden giriş yap
+me-sign-in-line = Harcamalarını bu cihazda açmak için.
+me-restart = Baştan başla
 add-project-currency-fixed = Oluştururken sabitlenir.
 add-project-next = İleri
 add-project-people-title = Katılımcılar
@@ -1819,3 +1901,69 @@ santa-nav-help = Yardım
 santa-open-app = Uygulamayı aç
 santa-copied-mark = Kopyalandı
 santa-copy-short = Kopyala
+widget-pick = Bir proje seç
+widget-pick-action = Seç
+widget-gone = Proje yok
+widget-new-month = Yeni ay
+widget-open = Aç
+widget-sheet-title = Widget
+widget-hide-amounts = Tutarları gizle
+widget-amounts-hidden = Tutarlar gizli
+widget-you = Sen
+widget-pays-next = öder
+widget-more =
+    { $count ->
+        [one] +{ $count } kişi daha
+       *[other] +{ $count } kişi daha
+    }
+widget-owes-you = { $name } sana borçlu
+widget-you-owe = Borçlusun: { $name }
+widget-list-empty = Proje yok
+widget-label-balance = Proje bakiyesi
+widget-label-list = Projelerim
+app-fault-title = Counted artık yanıt vermiyor
+app-fault-reload = Yeniden yükle
+boot-old-title = Bu tarayıcı Counted için çok eski
+boot-old-continue = Yine de devam et
+engine-old-title = Counted’ı kullanmak için Android System WebView’u güncelle
+error-certificate = Güvenli bağlantı kurulamıyor. Telefonunun tarih ve saatini kontrol et veya başka bir ağ dene.
+undo = Geri al
+category-group-with = Şununla grupla…
+category-group-title = “{ $name }” kategorisini grupla
+category-group-confirm = Grupla
+category-group-joined = “{ $name }”, “{ $parent }” ile sayılıyor
+category-group-count =
+    { $count ->
+        [one] { $count } kategori
+       *[other] { $count } kategori
+    }
+category-group-head = ana
+category-group-about = Gruplama hakkında
+category-group-about-body = Kategoriler yalnızca istatistiklerde gruplanır. Projeler adlarını korur.
+category-group-separate = Ayır
+category-group-separate-name = “{ $name }” kategorisini ayır
+category-group-separate-all = Tümünü ayır
+category-group-separated = “{ $name }” ayrıldı
+category-group-separated-all =
+    { $count ->
+        [one] { $count } kategori ayrıldı
+       *[other] { $count } kategori ayrıldı
+    }
+category-group-counted = “{ $name }” ile sayılıyor
+category-group-counted-title = Tüm projeler’de şununla sayılır
+category-group-only-you = Bunu yalnızca sen görürsün
+charts-own-projects =
+    { $count ->
+        [one] { $count } proje
+       *[other] { $count } proje
+    }
+bulk-select = Seç
+bulk-selected = { $count } seçildi
+bulk-all = Tümü
+bulk-none = Hiçbiri
+bulk-category-title = Kategori · { $count }
+bulk-category-done =
+    { $count ->
+        [one] { $count } harcama · { $category }
+       *[other] { $count } harcama · { $category }
+    }

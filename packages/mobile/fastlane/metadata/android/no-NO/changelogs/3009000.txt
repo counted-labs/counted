@@ -1,0 +1,7 @@
+• Linjen nederst endres: Prosjekter, Personlig og Venner. Statistikken ligger øverst i Prosjekter og i hvert prosjekt, innstillingene øverst til høyre
+• Månedsbudsjettet viser hvor mye du kan bruke per dag, hva som kommer, og hvordan det går i hver kategori
+• Endre kategori på flere utgifter samtidig
+• Grupper kategorier i statistikken
+• En kveldspåminnelse hjelper deg å føre utgiftene dine
+• Vennene dine ser navnet du velger
+• Små rettelser og forbedringer

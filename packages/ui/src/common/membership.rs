@@ -8,6 +8,7 @@
 //! See docs/project-membership.md.
 
 use api::account_projects::account_projects_controller::upsert_account_project;
+use api::auth::auth_controller::me;
 use api::projects::projects_controller::{get_project, leave_project};
 use dioxus::fullstack::Json;
 use dioxus::prelude::*;
@@ -212,7 +213,8 @@ async fn adopt(ls_ctx: Signal<LocalStorageState>, project_id: Uuid, candidate: [
     let decision = adoption(held, &candidate, opened, cached.as_ref(), served.as_ref());
     let Some(held) = held.filter(|_| decision != Adoption::Take) else {
         update_ls_if_changed(ls_ctx, |state| store_key(state, project_id, &candidate));
-        return true;
+        // The link keeps its key in the address until the device holds it: a refused write lost it.
+        return super::persist::writable() && super::project_key(project_id) == Some(candidate);
     };
     // A new link after a rotation: the held key is replaced by one whose row names it
     // (docs/plans/key-lifecycle.md §8.4), with no question asked.
@@ -290,12 +292,19 @@ pub async fn ensure_membership(
     let user_id = entry.and_then(|p| p.user_id);
     let project_key = entry.and_then(key_of);
     // `account_key` is None when this device holds a session but not the key (local store cleared,
-    // or a session from before the key was persisted): the membership still goes up unkeyed.
+    // or a session from before the key was persisted): the membership still goes up unkeyed, as it
+    // does with a key the store has replaced since (backlog 0.1032).
     // No payment-methods copy: its only writer is `payment_methods::refill_project_copies`.
+    if let Some(ak) = &account_key {
+        crate::auth::account_key::note_replaced(&state, account.id, ak);
+    }
+    let account_key = account_key.filter(|ak| crate::auth::account_key::epoch_of(&state, ak).is_some());
     let (key, label) = match (account_key, project_key) {
         (Some(ak), Some(pk)) => (wrap_key(&ak, WrapUse::Escrow(project_id), &pk), claim_label(&account, &ak, &pk)),
         _ => (None, None),
     };
+    let amk_epoch = Some(crate::auth::account_key::held_epoch(&state));
+    let amk_account = account_key.and_then(|ak| crate::auth::account_key::account_of(&state, &ak));
     // §2.6 and §3: every open repairs the claim's tag, written beside the `user_id` it is computed from.
     let tag = user_id.and_then(|row| entry.and_then(|e| super::claim_tags::own_claim_tag(e, row)));
     let send = |claim_tag| {
@@ -307,7 +316,8 @@ pub async fn ensure_membership(
             claim_label: label.clone(),
             // Sent with or without a claim: it also seeds the verifier of a project that predates it.
             claim_token: project_key.map(|pk| claim_token(&pk).to_vec()),
-            amk_epoch: crate::auth::account_key::held_amk_epoch(),
+            amk_epoch,
+            amk_account,
         };
         async move {
             let result = upsert_account_project(Json(write)).await;
@@ -382,8 +392,11 @@ pub async fn leave_project_and_forget(
     pending_ops: Signal<super::Queue>,
     project_id: Uuid,
 ) -> Result<(), String> {
+    let signed_out = signed_out_now(super::member_rotation::known_signed_out(), || async { me().await.map(|account| account.is_none()) })
+        .await
+        .map_err(|e| error_message(&e))?;
     let state = read_from_ls();
-    let member_only = member_only(&state, super::member_rotation::signed_out());
+    let member_only = member_only(&state, signed_out);
     let mut left: Vec<Uuid> = Vec::new();
     let mut leaves = first_leaves(&state, project_id, member_only);
     // Twice at most: a rotation join answered meanwhile may have recorded an id the first round did
@@ -412,6 +425,15 @@ pub async fn leave_project_and_forget(
     super::offline_queue::forget_project(pending_ops, project_id);
 
     Ok(())
+}
+
+/// `known` while `me()` has answered in this run, asked once otherwise: a leave that cannot tell
+/// goes nowhere rather than end the membership of a session this tab never saw (0.740).
+async fn signed_out_now<Fut: std::future::Future<Output = Result<bool, ServerFnError>>>(known: Option<bool>, ask: impl FnOnce() -> Fut) -> Result<bool, ServerFnError> {
+    match known {
+        Some(signed_out) => Ok(signed_out),
+        None => ask().await,
+    }
 }
 
 /// Known signed out, by `me()` and by the store, a leave removes only the anonymous membership it
@@ -451,7 +473,7 @@ mod tests {
             &shared::ProjectPayload { name: "Trip".into(), currency: "EUR".into(), description: None, status: None, extra: Default::default() },
         )
         .unwrap();
-        ProjectDto {
+        ProjectDto { chain: None,
             id: Uuid::nil(),
             payload,
             status: shared::ProjectStatus::Ongoing,
@@ -539,6 +561,33 @@ mod tests {
         state.account_key = Some("key".into());
         assert!(!member_only(&state, true));
         assert!(first_leaves(&state, project_id, member_only(&state, true)).iter().all(|l| !l.member_only));
+    }
+
+    fn settled<T>(f: impl std::future::Future<Output = T>) -> T {
+        match std::pin::pin!(f).poll(&mut std::task::Context::from_waker(std::task::Waker::noop())) {
+            std::task::Poll::Ready(v) => v,
+            std::task::Poll::Pending => panic!("the fake answers at once"),
+        }
+    }
+
+    #[test]
+    fn a_leave_before_me_answered_asks_it_once_before_choosing_the_flag() {
+        let asked = std::cell::Cell::new(0);
+        let ask = |answer: Result<bool, ServerFnError>| {
+            let asked = &asked;
+            move || {
+                asked.set(asked.get() + 1);
+                std::future::ready(answer)
+            }
+        };
+        assert_eq!(settled(signed_out_now(None, ask(Ok(true)))), Ok(true), "no session: the leave names only its anonymous rows");
+        assert_eq!(asked.get(), 1);
+        assert_eq!(settled(signed_out_now(None, ask(Ok(false)))), Ok(false));
+        assert!(settled(signed_out_now(None, ask(Err(refused("offline"))))).is_err(), "no answer, no leave");
+        assert_eq!(asked.get(), 3);
+        assert_eq!(settled(signed_out_now(Some(true), ask(Ok(false)))), Ok(true));
+        assert_eq!(settled(signed_out_now(Some(false), ask(Ok(true)))), Ok(false));
+        assert_eq!(asked.get(), 3, "an answered me() is not asked again");
     }
 
     fn holding(key: &[u8; 32], opened: bool) -> (LocalStorageState, KeyOffer) {

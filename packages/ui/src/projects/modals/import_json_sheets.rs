@@ -132,6 +132,7 @@ fn CheckSheet(import: JsonImport) -> Element {
     let title = if locked { tid!("import-sending-title") } else { tid!("import-check-title") };
     let confirm = if total_entries == 0 { tid!("import-confirm-empty") } else { tid!("import-confirm") };
     let mut clear_clipboard = import.clear_clipboard;
+    let close = use_callback(move |_: ()| import.close());
 
     rsx! {
         div {
@@ -148,7 +149,7 @@ fn CheckSheet(import: JsonImport) -> Element {
                         h2 { id: "import-check-title", class: SHEET_TITLE, "{title}" }
                     }
                 } else {
-                    SheetBar { close_id: "import-check-close", on_close: move |_| import.close(), task: true,
+                    SheetBar { close_id: "import-check-close", on_close: close, task: true,
                         h2 { id: "import-check-title", class: SHEET_TITLE, "{title}" }
                     }
                 }

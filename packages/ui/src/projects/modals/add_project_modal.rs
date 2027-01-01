@@ -15,7 +15,6 @@ use crate::common::{
 };
 use crate::crypto::{
     claim_token, claim_verifier, encrypt_padded_json, generate_key,
-    wrap_key, WrapUse,
 };
 use crate::friends::friends_service::{invite_each, sender, Invitee};
 use crate::participants::participants_service::{
@@ -203,14 +202,16 @@ pub fn AddProjectModal(props: AddProjectModalProps) -> Element {
                 // No claim label: these participants were created by this very request, so nobody
                 // can be holding one, and `ensure_membership` attaches the label on the project
                 // page this navigates to a line below.
+                let (escrow, amk_epoch, amk_account) = crate::auth::account_key::escrow(&crate::common::read_from_ls(), account_key.as_ref(), project_id, &key);
                 let escrowed = upsert_account_project(Json(UpsertAccountProject {
                     claim_tag: crate::common::claim_tags::landed_in_store(project_id, user_id, &landed),
                     project_id,
                     user_id,
-                    key: account_key.and_then(|ak| wrap_key(&ak, WrapUse::Escrow(project_id), &key)),
+                    key: escrow,
                     claim_label: None,
                     claim_token: Some(claim_token(&key).to_vec()),
-                    amk_epoch: crate::auth::account_key::held_amk_epoch(),
+                    amk_epoch,
+                    amk_account,
                 }))
                 .await;
                 crate::auth::account_key::note(&escrowed);
@@ -225,7 +226,7 @@ pub fn AddProjectModal(props: AddProjectModalProps) -> Element {
                     .collect();
                 if !invitees.is_empty() {
                     let from = account_key.and_then(|ak| sender(account, &ak, &ls_ctx.peek()));
-                    let unsent = invite_each(project_id, &invitees, from, &key).await;
+                    let unsent = invite_each(ls_ctx, project_id, &invitees, from, &key).await;
                     if !unsent.is_empty() {
                         invite_retry.set(Some(InviteRetry { project_id, unsent }));
                     }

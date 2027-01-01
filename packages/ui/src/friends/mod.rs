@@ -1,20 +1,33 @@
 mod friend_checklist;
+mod friend_names;
+#[cfg(test)]
+mod friend_names_tests;
+pub mod friend_projects;
+mod name_exchange;
+pub mod shown_name;
+mod friend_qr;
+pub mod friend_qr_read;
 pub mod friend_pins;
 mod friend_sheets;
 pub mod friends_service;
 mod friends_page;
+mod friends_store;
 mod invitations_card;
 mod invite_friends_modal;
 pub mod invite_participant;
 mod notifications_bell;
+pub mod person;
 mod use_member_friends;
 mod use_sent_invitations;
 mod use_friends;
+mod use_friend_qr_read;
 
 pub use friends_page::FriendsPage;
+pub use friends_store::{use_friends_store, FriendsStore};
 pub use invitations_card::InvitationsCard;
 pub use invite_friends_modal::{FriendPickerModal, InviteFriendsModal};
 pub use notifications_bell::{NotificationsBell, NotificationsSheet};
+pub use name_exchange::vouch;
 pub use use_member_friends::{use_member_friends, MemberRelation};
 pub use use_sent_invitations::use_sent_invitations;
-pub use use_friends::{use_friends, use_requests_after_verification, AFTER_VERIFICATION};
+pub use use_friends::{use_friends, use_requests_after_verification, Friends, AFTER_VERIFICATION};

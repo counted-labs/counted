@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_surface">#1C2420</color>
+    <color name="widget_chip">#29332E</color>
+    <color name="widget_line">#2F3834</color>
+    <color name="widget_ink">#E6EDEA</color>
+    <color name="widget_ink2">#B2B9B6</color>
+    <color name="widget_pos">#5BD295</color>
+    <color name="widget_neg">#F69370</color>
+    <color name="widget_primary">#008859</color>
+    <color name="widget_primary_ink">#7EDBAE</color>
+    <color name="widget_tile_p">#10553A</color>
+    <color name="widget_tile_p_ink">#BBEBD2</color>
+    <color name="widget_badge">#234535</color>
+    <color name="widget_track">#383F3B</color>
+    <color name="widget_bar_pos">#4AB67F</color>
+    <color name="widget_bar_neg">#DD6D45</color>
+    <color name="widget_axis">#7D8782</color>
+    <color name="widget_stale">#EABB79</color>
+</resources>

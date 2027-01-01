@@ -1,11 +1,12 @@
 use api::auth::auth_controller::{logout, me};
 use dioxus::prelude::*;
+use crate::common::{haptic, Haptic};
 use crate::tid;
 use shared::Account;
 
 use crate::common::{
     account_color_class, app_version, error_message, flush_session, read_from_ls, remove_quarantined_ls,
-    unregister_push, write_to_ls, AppHeader, AuthResolved, Avatar, LanguagePicker, ListFooter, ListRow,
+    unregister_push, use_switch_tab, write_to_ls, AppHeader, AuthResolved, Avatar, DockTab, LanguagePicker, ListFooter, ListRow,
     read_queue, Entry, LocalStorageState, PullToRefresh, Queue, RowTile, SizeClass, ThemePicker,
 };
 use crate::auth::delete_account_sheet::DeleteAccountSheet;
@@ -15,8 +16,7 @@ use crate::auth::unsent_sheet::UnsentSheet;
 use crate::common::offline_queue::discard;
 use crate::common::REFUSED;
 use crate::crypto::{decrypt_json, forget_decrypted};
-use crate::friends::use_friends;
-use crate::icons::{AwardIcon, EyeIcon, FileTextIcon, HelpIcon, LockIcon, ScaleIcon, UsersIcon, WalletIcon, ICON_INLINE};
+use crate::icons::{AwardIcon, BellIcon, EyeIcon, FileTextIcon, HelpIcon, LockIcon, ScaleIcon, WalletIcon, ICON_INLINE};
 use crate::payment_methods::account_payment_methods;
 use crate::route::Route;
 
@@ -40,7 +40,12 @@ fn clear_local_session(
     ls_ctx.set(state);
     remove_quarantined_ls();
     forget_decrypted();
+    crate::widgets::clear();
+    crate::evening_reminder::clear();
     crate::common::request_once::forget_all();
+    crate::common::drop_undos();
+    crate::common::claim_tags::forget_tags_sent();
+    crate::expenses::helpers::my_spending::forget_parked_rules();
     *crate::held_writes::HELD_PASSWORD.write() = None;
     *crate::held_writes::HELD_RECOVERY.write() = None;
 
@@ -56,11 +61,11 @@ fn display_name_of(account: &Account, key: Option<[u8; 32]>) -> String {
 }
 
 /// Settings, for everyone, on one page: profile, sharing, security, preferences, help, then the
-/// ways out (docs/plans/friends-settings-redesign.md, track B). The dock routes here
-/// unconditionally, so an anonymous user reaches the preferences too.
+/// ways out (docs/plans/friends-settings-redesign.md, track B). Projets' avatar opens it signed in
+/// or not, so an anonymous user reaches the preferences too.
 #[component]
 pub fn SettingsPage() -> Element {
-    let nav = use_navigator();
+    let leave = use_switch_tab();
     let auth_ctx = use_context::<Signal<Option<Account>>>();
     let account_enc_key_ctx = use_context::<Signal<Option<[u8; 32]>>>();
     let ls_ctx = use_context::<Signal<LocalStorageState>>();
@@ -74,7 +79,6 @@ pub fn SettingsPage() -> Element {
     let mut erase_check: Signal<Option<EraseCheck>> = use_signal(|| None);
     let mut erasing = use_signal(|| false);
     let mut show_unsent = use_signal(|| false);
-    let friends = use_friends();
 
     let account = auth_ctx();
 
@@ -85,7 +89,6 @@ pub fn SettingsPage() -> Element {
             if let Ok(a) = me().await {
                 auth_ctx.set(a);
             }
-            friends.reload();
             refreshing_me.set(false);
         });
     };
@@ -98,7 +101,7 @@ pub fn SettingsPage() -> Element {
                 Ok(_) => {
                     flush_session();
                     clear_local_session(ls_ctx, account_enc_key_ctx, auth_ctx, true);
-                    nav.replace(Route::ProjectsPage {});
+                    leave.call(DockTab::Projects);
                 }
                 Err(e) => {
                     error_msg.set(Some(error_message(&e)));
@@ -136,7 +139,7 @@ pub fn SettingsPage() -> Element {
                     pending_ops.set(read_queue());
                     clear_local_session(ls_ctx, account_enc_key_ctx, auth_ctx, false);
                     erase_check.set(None);
-                    nav.replace(Route::ProjectsPage {});
+                    leave.call(DockTab::Projects);
                 }
                 Err(e) => {
                     error_msg.set(Some(error_message(&e)));
@@ -150,12 +153,10 @@ pub fn SettingsPage() -> Element {
     let on_deleted = move |_| {
         show_delete_confirm.set(false);
         clear_local_session(ls_ctx, account_enc_key_ctx, auth_ctx, false);
-        nav.replace(Route::ProjectsPage {});
+        leave.call(DockTab::Projects);
     };
 
     let unsent = crate::common::unsent(&pending_ops.read(), &ls_ctx.read(), &REFUSED.read());
-
-    let (incoming, changed) = friends.current().map(|l| (l.incoming.len(), l.changed_count())).unwrap_or_default();
 
     rsx! {
         div { class: "container app-container bg-base-100 p-4 pb-24 max-w-md mx-auto flex flex-col gap-6 overflow-auto",
@@ -163,7 +164,6 @@ pub fn SettingsPage() -> Element {
             AppHeader {
                 title: tid!("settings-title"),
                 back_button_route: Route::ProjectsPage {},
-                back: false,
             }
 
             if let Some(err) = error_msg() {
@@ -178,10 +178,9 @@ pub fn SettingsPage() -> Element {
             } else if let Some(account) = account.clone() {
                 crate::auth::recovery_ui::PendingResetBanner {}
                 crate::auth::undelivered_notices::UndeliveredNoticeBanner {}
+                crate::auth::keypair_banner::KeypairMismatchBanner {}
                 ProfileGroup { name: display_name_of(&account, account_enc_key_ctx()), email: account.email.clone(), tint: account_color_class(account.id) }
                 SharingGroup {
-                    incoming,
-                    changed,
                     methods: account_enc_key_ctx().map(|k| account_payment_methods(&account, &k).len()).unwrap_or(0),
                     badges: { let b = badges_ctx.0(); (b.account == Some(account.id) && !b.off).then(|| b.count()) },
                 }
@@ -310,6 +309,7 @@ pub fn SettingsPage() -> Element {
 
 #[component]
 fn ProfileGroup(name: String, email: String, tint: &'static str) -> Element {
+    let mut editing = use_signal(|| false);
     rsx! {
         ul { class: "list-group",
             ListRow {
@@ -318,29 +318,24 @@ fn ProfileGroup(name: String, email: String, tint: &'static str) -> Element {
                 title_class: "font-semibold text-lg",
                 subtitle: email,
                 subtitle_class: "text-base-content/70",
+                chevron: true,
+                long_press: "long-press-settings-profile",
+                onclick: move |_| editing.set(true),
                 Avatar { initials: crate::common::local_storage::initials(&name), color_class: tint.to_string(), size: SizeClass::W12 }
             }
+        }
+        if editing() {
+            crate::auth::name_sheet::NameSheet { name, on_close: move |_| editing.set(false) }
         }
     }
 }
 
 #[component]
-fn SharingGroup(incoming: usize, changed: usize, methods: usize, badges: Option<usize>) -> Element {
+fn SharingGroup(methods: usize, badges: Option<usize>) -> Element {
     rsx! {
         section { class: "flex flex-col",
             h2 { class: "list-header", {tid!("settings-group-sharing")} }
             ul { class: "list-group", style: "--separator-inset: 3.75rem",
-                ListRow {
-                    id: "settings-friends",
-                    title: tid!("friends-title"),
-                    subtitle: (changed > 0).then(|| tid!("settings-friends-changed", count: changed)),
-                    subtitle_class: "text-error font-medium",
-                    to: Route::FriendsPage {},
-                    trailing: (incoming > 0).then(|| rsx! {
-                        span { class: "badge badge-sm badge-soft badge-primary font-semibold tabular-nums", "{incoming}" }
-                    }),
-                    RowTile { tint: "bg-tile-violet text-tile-violet-content", UsersIcon {} }
-                }
                 ListRow {
                     id: "settings-payment-methods",
                     title: tid!("payment-methods-title"),
@@ -416,12 +411,6 @@ fn LockedSharingGroup() -> Element {
             }
             ul { class: "list-group opacity-60", style: "--separator-inset: 3.75rem",
                 ListRow {
-                    title: tid!("friends-title"),
-                    subtitle: tid!("settings-locked-friends-short"),
-                    subtitle_class: "text-base-content/70",
-                    RowTile { tint: "bg-tile-violet text-tile-violet-content", UsersIcon {} }
-                }
-                ListRow {
                     title: tid!("payment-methods-title"),
                     subtitle: tid!("settings-locked-payment-short"),
                     subtitle_class: "text-base-content/70",
@@ -448,6 +437,50 @@ fn PreferencesGroup(synced: Option<bool>) -> Element {
                         None => rsx! {},
                     }
                     ThemePicker {}
+                }
+            }
+            EveningReminderRow {}
+        }
+    }
+}
+
+#[component]
+fn EveningReminderRow() -> Element {
+    let ls_ctx = use_context::<Signal<LocalStorageState>>();
+    let mut state = use_signal(|| crate::evening_reminder::seen(None));
+    if !crate::evening_reminder::reminders_supported() || ls_ctx.read().personal_project.is_none() {
+        return rsx! {};
+    }
+    let (hour, minute) = state.read().time();
+    rsx! {
+        div { class: "list-group mt-2",
+            div { class: "flex items-center gap-3 min-h-16 px-4 py-2",
+                RowTile { tint: "bg-tile-green text-tile-green-content", BellIcon {} }
+                span { class: "flex-1 min-w-0 flex flex-col",
+                    label { r#for: "evening-reminder-switch", class: "font-medium", {tid!("evening-reminder-title")} }
+                    input {
+                        id: "evening-reminder-time",
+                        r#type: "time",
+                        aria_label: tid!("evening-reminder-time"),
+                        class: "bg-transparent text-sm text-base-content/70 w-fit p-0",
+                        value: crate::evening_reminder::format_time((hour, minute)),
+                        onchange: move |e| {
+                            if let Some(time) = crate::evening_reminder::parse_time(&e.value()) {
+                                state.set(crate::evening_reminder::update(|s| s.time = Some(time)));
+                            }
+                        },
+                    }
+                }
+                input {
+                    id: "evening-reminder-switch",
+                    r#type: "checkbox",
+                    role: "switch",
+                    class: "toggle toggle-primary",
+                    checked: state.read().on,
+                    onchange: move |e| {
+                        haptic(Haptic::Toggle(e.checked()));
+                        state.set(crate::evening_reminder::switch(e.checked()));
+                    },
                 }
             }
         }

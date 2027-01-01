@@ -1,2 +1,4 @@
-"NSCameraUsageDescription" = "Chun admháil a léamh agus an costas a líonadh. Déantar anailís ar an ngrianghraf ar do ghuthán, ní sheoltar riamh é agus ní choinnítear é.";
+"NSCameraUsageDescription" = "Chun admháil nó cód QR carad a léamh. Déantar anailís ar an ngrianghraf ar do ghuthán, ní sheoltar riamh é agus ní choinnítear é.";
 "NSPhotoLibraryUsageDescription" = "Chun admháil a ndearna tú grianghraf di cheana a léamh. Déantar anailís ar an íomhá ar do ghuthán, ní sheoltar riamh í agus ní choinnítear í.";
+"Dépense perso" = "Costas pearsanta";
+"Scanner un ticket" = "Scan admháil";

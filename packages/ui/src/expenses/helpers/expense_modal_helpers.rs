@@ -80,7 +80,7 @@ pub fn resolve_conversion(
     }
     let rate = match typed.trim() {
         "" => auto_rate.ok_or(FormError::RateUnavailable)?,
-        raw => super::expense_form_helpers::parse_amount(raw).ok_or(FormError::RateInvalid)?,
+        raw => super::expense_form_helpers::parse_rate(raw).ok_or(FormError::RateInvalid)?,
     };
     Conversion::new(source_currency, project_currency, source_amount, rate)
         .ok_or(FormError::RateInvalid)
@@ -140,6 +140,17 @@ pub fn validate_expense_form(
         return Err(FormError::DebtorsMismatch { sum, total });
     }
     Ok(ValidatedExpense { name, total, date: date.to_string(), payers, debtors })
+}
+
+/// The refusal shown since the last press, while the field it names is still wrong: the
+/// participants or the rate can arrive after it (backlog 32.53).
+pub fn standing_refusal(shown: Option<String>, payers: &[UserEntry], debtors: &[UserEntry], rate_known: bool, message: impl Fn(FormError) -> String) -> Option<String> {
+    let answered = [
+        (FormError::NoPayer, !active_amounts(payers).is_empty()),
+        (FormError::NoDebtor, !active_amounts(debtors).is_empty()),
+        (FormError::RateUnavailable, rate_known),
+    ];
+    shown.filter(|refusal| !answered.iter().any(|(error, now_valid)| *now_valid && *refusal == message(*error)))
 }
 
 /// `None` when the side adds up to `total`, otherwise what it actually adds up to.
@@ -353,6 +364,43 @@ mod tests {
         let err = validate_expense_form("x", 10.0, "2025-01-01", &[entry(1, true, 10.0)], &[entry(2, true, 0.0)])
             .unwrap_err();
         assert_eq!(err, FormError::NoDebtor);
+    }
+
+    fn msg(refusal: FormError) -> String {
+        format!("{refusal:?}")
+    }
+
+    #[test]
+    fn a_refusal_about_nobody_goes_once_the_side_lists_someone() {
+        let nobody: [UserEntry; 0] = [];
+        let listed = [entry(1, true, 3.0)];
+        let no_payer = Some(msg(FormError::NoPayer));
+        let no_debtor = Some(msg(FormError::NoDebtor));
+        assert_eq!(standing_refusal(no_payer.clone(), &nobody, &nobody, true, msg), no_payer, "nobody listed yet: it holds");
+        assert_eq!(standing_refusal(no_payer.clone(), &[entry(1, false, 3.0)], &listed, true, msg), no_payer, "listed but unticked: it holds");
+        assert_eq!(standing_refusal(no_payer, &listed, &nobody, true, msg), None);
+        assert_eq!(standing_refusal(no_debtor.clone(), &listed, &nobody, true, msg), no_debtor);
+        assert_eq!(standing_refusal(no_debtor, &listed, &listed, true, msg), None);
+    }
+
+    #[test]
+    fn a_missing_rate_refusal_goes_once_a_rate_is_known() {
+        let listed = [entry(1, true, 3.0)];
+        let no_rate = Some(msg(FormError::RateUnavailable));
+        assert_eq!(standing_refusal(no_rate.clone(), &listed, &listed, false, msg), no_rate);
+        assert_eq!(standing_refusal(no_rate, &listed, &listed, true, msg), None);
+    }
+
+    #[test]
+    fn other_refusals_stand_until_the_next_press() {
+        let nobody: [UserEntry; 0] = [];
+        let listed = [entry(1, true, 3.0)];
+        for refusal in [FormError::NameRequired, FormError::AmountNotPositive, FormError::InvalidDate, FormError::RateInvalid, FormError::PayersMismatch { sum: 2.0, total: 3.0 }, FormError::DebtorsMismatch { sum: 2.0, total: 3.0 }] {
+            let shown = Some(msg(refusal));
+            assert_eq!(standing_refusal(shown.clone(), &listed, &listed, true, msg), shown, "{refusal:?}");
+        }
+        assert_eq!(standing_refusal(Some("Network error".into()), &listed, &listed, true, msg).as_deref(), Some("Network error"));
+        assert_eq!(standing_refusal(None, &nobody, &nobody, false, msg), None);
     }
 
     #[test]

@@ -92,6 +92,17 @@ pub fn UserSelectionModal(props: UserSelectionModalProps) -> Element {
     });
     let mut selected_user_id: Signal<Option<ParticipantId>> = use_signal(|| suggested.or(my_participant));
 
+    // With no identity yet there is nothing to go back to but the list: every participant can be
+    // taken, and the sheet then had no way out.
+    let nav = use_navigator();
+    let leave = use_callback(move |_: ()| match on_close {
+        Some(close) => close.call(()),
+        None => {
+            nav.replace(crate::route::Route::ProjectsPage {});
+        }
+    });
+    let all_taken = !participants.is_empty() && participants.iter().all(|u| identity_locked(u, my_participant));
+
     let mut finish = move || {
         accepted_ctx.set(None);
         if let Some(close) = on_close {
@@ -128,6 +139,7 @@ pub fn UserSelectionModal(props: UserSelectionModalProps) -> Element {
             _ => None,
         };
         let token = key_ctx().map(|pk| claim_token(&pk).to_vec());
+        let amk_account = account_key_ctx().and_then(|ak| crate::auth::account_key::account_of(&crate::common::read_from_ls(), &ak));
 
         saving.set(true);
         let mut finish = finish;
@@ -148,6 +160,7 @@ pub fn UserSelectionModal(props: UserSelectionModalProps) -> Element {
                     claim_label: label.clone(),
                     claim_token: token.clone(),
                     amk_epoch: crate::auth::account_key::held_amk_epoch(),
+                    amk_account,
                 }))
             };
             let result = crate::common::write_claim(send, tag).await;
@@ -204,14 +217,13 @@ pub fn UserSelectionModal(props: UserSelectionModalProps) -> Element {
             id: "user-selection-modal",
             "data-sheet-detents": "true",
             class: "modal modal-open modal-bottom sm:modal-middle",
-            "data-sheet-locked": if on_close.is_none() { "true" },
             role: "dialog",
             aria_modal: "true",
             aria_labelledby: "user-selection-title",
             aria_describedby: "user-selection-hint",
             tabindex: "-1",
             div { class: "modal-box p-0 flex flex-col",
-                SheetBar { close_id: "user-selection-close", task: true, on_close,
+                SheetBar { close_id: "user-selection-close", task: true, on_close: leave,
                     h2 { id: "user-selection-title", class: SHEET_TITLE, {tid!("user-selection-title")} }
                 }
                 div { class: "flex-1 overflow-y-auto px-5 pt-1 pb-4",
@@ -291,8 +303,8 @@ pub fn UserSelectionModal(props: UserSelectionModalProps) -> Element {
 
                 } // end scrollable body
                 SheetFooter {
-                    on_cancel: on_close,
-                    button {
+                    on_cancel: leave,
+                    if !all_taken { button {
                         id: "user-selection-confirm",
                         r#type: "button",
                         class: "btn btn-primary",
@@ -305,15 +317,10 @@ pub fn UserSelectionModal(props: UserSelectionModalProps) -> Element {
                             Some(name) => rsx! { {tid!("user-selection-confirm-as", name: name)} },
                             None => rsx! { {tid!("confirm")} },
                         }
-                    }
+                    } }
                 }
             }
-            // Inert when it cannot be dismissed: Android back clicks it and stays on the project
-            // instead of falling through to the page under it (navigation_sync.rs).
-            match on_close {
-                Some(close) => rsx! { div { class: "modal-backdrop", onclick: move |_| close.call(()) } },
-                None => rsx! { div { class: "modal-backdrop" } },
-            }
+            div { class: "modal-backdrop", onclick: move |_| leave.call(()) }
         }
     }
 }

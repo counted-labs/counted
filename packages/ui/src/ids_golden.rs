@@ -90,7 +90,7 @@ fn ledger(rng: &mut Rng, n: u128) -> LiveData {
                 }
             }
         }
-        expenses.push(Expense {
+        expenses.push(Expense { chain: None,
             id,
             author_id: Some(ids[0]),
             project_id,
@@ -159,6 +159,7 @@ fn rule(author_id: Option<i32>) -> DecryptedRule {
     DecryptedRule {
         id: Uuid::from_u128(1),
         version: 4,
+        iv: String::new(),
         author_id,
         created_at: DateTime::default(),
         payload: RecurringPayload {

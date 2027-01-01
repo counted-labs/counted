@@ -25,6 +25,21 @@ nav-main = Navegação principal
 nav-projects = Projetos
 nav-charts = Estatísticas
 nav-settings = Definições
+nav-personal = Pessoal
+nav-friends-requests = { $count ->
+    [one] { $count } pedido
+   *[other] { $count } pedidos
+}
+nav-friends-codes = { $count ->
+    [one] { $count } código por verificar
+   *[other] { $count } códigos por verificar
+}
+settings-waiting = por terminar
+dock-notice-title = A barra inferior está a mudar
+dock-notice-personal = Separador Pessoal
+dock-notice-friends = Separador Amigos
+dock-notice-charts = No topo de Projetos e de cada projeto
+dock-notice-settings = No canto superior direito de Projetos
 
 ### Connectivity
 
@@ -111,7 +126,7 @@ error-invalid-email = Este endereço de e-mail não é válido.
 error-invalid-password = Esta palavra-passe não é válida.
 error-password-too-short = A palavra-passe tem de ter pelo menos 12 caracteres.
 error-client-outdated = Esta versão da aplicação está desatualizada. Atualiza-a para iniciar sessão.
-error-invalid-link = Esta ligação não é válida.
+error-invalid-link = Este link não é válido.
 error-batch-too-large = Demasiados elementos de uma só vez.
 error-payers-required = Seleciona pelo menos uma pessoa que pagou.
 error-debtors-required = Seleciona pelo menos uma pessoa que deve.
@@ -121,10 +136,10 @@ error-too-many-participants = Demasiados participantes para uma só despesa.
 error-invalid-credentials = E-mail ou palavra-passe incorretos.
 error-unauthenticated = Inicia sessão para fazer isso.
 error-email-not-verified = O teu endereço de e-mail ainda não foi verificado.
-error-claim-proof-invalid = Este dispositivo não tem a chave do projeto, por isso não pode reivindicar um participante. Abre novamente a ligação de partilha.
+error-claim-proof-invalid = Este dispositivo não tem a chave do projeto, por isso não pode reivindicar um participante. Abre novamente o link de partilha.
 error-project-not-found = Este projeto já não existe.
 error-expense-not-found = Esta despesa já não existe.
-error-storage-full = O armazenamento está cheio: não foi possível guardar a chave deste projeto neste dispositivo. Guarda a ligação de partilha.
+error-storage-full = O armazenamento está cheio: não foi possível guardar a chave deste projeto neste dispositivo. Guarda o link de partilha.
 error-user-not-found = Este participante já não existe.
 error-tricount-not-found = Tricount não encontrado, ou a sua API devolveu um erro.
 error-too-many-members = Este projeto atingiu o limite de participantes.
@@ -145,7 +160,7 @@ login-submitting = A iniciar sessão…
 login-password-placeholder = A tua palavra-passe
 login-no-account = Ainda não tens conta?
 login-unverified = O teu e-mail ainda não foi verificado. Consulta a tua caixa de entrada ou pede um novo link.
-login-maybe-unverified = Acabaste de te registar? Verifica primeiro o teu endereço com a ligação que te enviámos, ou envia-a de novo.
+login-maybe-unverified = Acabaste de te registar? Verifica primeiro o teu endereço com o link que te enviámos, ou envia-o de novo.
 login-resend = Enviar novamente o link de verificação
 login-resending = A enviar…
 login-resend-sent = E-mail enviado - consulta a tua caixa de entrada.
@@ -193,7 +208,7 @@ erase-device-checking = A verificar se os teus projetos estão na tua conta…
 erase-device-pending = Alterações por enviar: { $count }. Volta a ligar-te à internet e tenta de novo.
 erase-device-pending-unsent = Alterações que não podem ser enviadas: { $count }. Descarta-as em «Alterações por enviar» e tenta de novo.
 erase-device-unreachable = Não foi possível verificar se os teus projetos estão na tua conta. Verifica a ligação à internet e tenta de novo.
-erase-device-at-risk = Estes projetos não estão na tua conta e vão perder-se. Para os manter, cancela e copia primeiro a ligação de cada um:
+erase-device-at-risk = Estes projetos não estão na tua conta e vão perder-se. Para os manter, cancela e copia primeiro o link de cada um:
 erase-device-unconfirmed = Um projeto criado neste dispositivo não foi confirmado pelo servidor. Se existir, só este dispositivo tem a sua chave, e ao apagar perde-se para sempre.
 erase-device-unconfirmed-other-account = Foi criado com outra conta: para o manteres, inicia sessão primeiro com essa conta.
 erase-device-unfinished = A proteção não terminou: depois de apagado, este dispositivo já não a poderá terminar.
@@ -226,9 +241,9 @@ verify-email-request-waiting = E-mail verificado. Um pedido de partilha está à
 verify-email-back-to-login = Voltar ao início de sessão
 verify-email-intro = Introduz a tua palavra-passe para confirmares que este endereço é teu.
 verify-email-submit = Verificar o meu endereço
-verify-email-link-damaged = Esta ligação parece incompleta. Abre-a de novo a partir do e-mail ou copia-a inteira para o teu navegador.
-verify-email-link-dead = Esta ligação já não funciona. Pode ter expirado (as ligações valem 24 horas) ou ter sido substituída por um registo mais recente. Abre o e-mail mais recente ou recebe uma nova ligação abaixo.
-verify-email-new-link = Receber uma nova ligação
+verify-email-link-damaged = Este link parece incompleto. Abre-o de novo a partir do e-mail ou copia-o inteiro para o teu navegador.
+verify-email-link-dead = Este link já não funciona. Pode ter expirado (os links valem 24 horas) ou ter sido substituído por um registo mais recente. Abre o e-mail mais recente ou recebe um novo link abaixo.
+verify-email-new-link = Receber um novo link
 
 ### Project status
 
@@ -309,14 +324,10 @@ projects-add = Adicionar um projeto
 projects-create = Criar um projeto
 projects-personal-expense = Despesa pessoal
 personal-expense-banner = Adicionada a As minhas despesas
-personal-create-action = Criar
 personal-create-signup = Criar uma conta
-personal-sheet-title = O teu projeto pessoal
-personal-sheet-intro = Para anotares o que gastas sozinho. Aparece com os teus grupos nas Estatísticas.
-personal-sheet-point-alone = Um só membro: tu, com o nome da tua conta. Sem link de partilha.
-personal-sheet-point-encrypted = Cifrado nos teus dispositivos, como os teus outros projetos.
-personal-sheet-point-stats = As tuas partes nos grupos somam-se a estas despesas nas Estatísticas.
 personal-default-name = As minhas despesas
+personal-start-line = Cifradas nos teus dispositivos.
+personal-start-action = Criar As minhas despesas
 my-spending-prev-month = Mês anterior
 my-spending-next-month = Mês seguinte
 my-spending-spent = Gastou
@@ -339,17 +350,29 @@ counted-groups-converted = { $from }, convertido em { $to }
 counted-groups-encrypted = Esta escolha é cifrada com a tua conta e acompanha os teus dispositivos.
 counted-groups-empty = Ainda nenhum grupo neste dispositivo.
 counted-save-failed = Não foi possível guardar esta escolha. Tenta novamente.
-tab-budget = Orçamento
-budget-title = Orçamentos
-budget-manage = Gerir
 budget-left = Restam { $amount }
 budget-over = Ultrapassado em { $amount }
 budget-empty = Nenhum orçamento
-budget-empty-hint = Define um limite por categoria. As tuas partes nos grupos também contam.
 budget-define = Definir um orçamento
-budget-sheet-title = Orçamentos mensais
-budget-sheet-intro = Sobre a tua parte: pessoais e grupos. Deixa vazio para não acompanhar uma categoria.
+budget-sheet-title = Orçamento
 budget-average = Média últimos 3 meses: { $amount }
+budget-month = Orçamento mensal
+budget-per-day = cerca de { $amount } por dia
+budget-month-start = O mês começa no dia
+off-budget = Fora do orçamento
+off-budget-undo = Voltar ao orçamento
+budget-rollover = Passar o que sobra para o mês seguinte
+carry-spent = { $amount } contabilizados
+month-day = { $day } { $month }
+budget-upcoming = Próximos
+budget-by-category = Por categoria
+budget-ceilings =
+    { $count ->
+        [0] Nenhum limite
+        [one] { $count } limite
+       *[other] { $count } limites
+    }
+my-spending-groups-read = { $read } de { $total } grupos incluídos
 budget-for = Orçamento { $category }
 budget-alert = Avisar-me aos 80 %
 budget-alert-hint = Calculado neste dispositivo
@@ -357,6 +380,8 @@ budget-invalid = Montante inválido para { $category }.
 budget-offline = Os orçamentos só se guardam com ligação. Volta a ligar-te e tenta novamente.
 budget-alert-near = { $category }: { $percent } % do orçamento do mês
 budget-alert-over = { $category }: orçamento do mês ultrapassado
+budget-total-near = { $percent } % do orçamento do mês
+budget-total-over = Orçamento do mês ultrapassado
 my-spending-search-summary =
     { $count ->
         [one] { $count } resultado
@@ -388,13 +413,13 @@ add-project-name-required = O projeto precisa de um nome.
 add-project-recovered = Um projeto que criaste antes, «{ $name }», acabou de ser recuperado. Verifica-o antes de criares outro.
 project-still-confirming = Um projeto que acabaste de criar ainda está a ser confirmado. Tenta novamente daqui a dois minutos.
 
-join-link-label = Ligação de partilha
-join-link-hint = A ligação contém a chave de desencriptação - copia-a por inteiro.
-join-invalid-link = Essa ligação não é válida. Cola a ligação de partilha completa, incluindo a parte depois do #.
-join-wrong-project = Essa ligação pertence a outro projeto.
+join-link-label = Link de partilha
+join-link-hint = O link contém a chave de decifração - copia-o por inteiro.
+join-invalid-link = Esse link não é válido. Cola o link de partilha completo, incluindo a parte depois do #.
+join-wrong-project = Esse link pertence a outro projeto.
 
-import-tricount-link-label = Ligação ou chave Tricount
-import-tricount-key-required = Introduz uma ligação ou chave Tricount.
+import-tricount-link-label = Link ou chave Tricount
+import-tricount-key-required = Introduz um link ou uma chave Tricount.
 import-tricount-unimportable = Nada foi importado: este Tricount tem membros com conta Tricount ou montantes que não batem certo (entradas afetadas: { $count }).
 projects-import = Importar um projeto
 import-from-tricount = Do Tricount
@@ -525,7 +550,7 @@ import-refused-not-text = Isto não é texto. Guarda-o novamente como ficheiro .
 import-refused-no-code = A área de transferência não contém nenhum código de importação. Copia a resposta completa do assistente e toca em «Colar novamente».
 import-refused-prompt = A área de transferência contém as instruções, não a resposta do assistente. Cola as instruções na conversa com o teu assistente, adiciona as tuas despesas, depois copia a resposta completa e toca em «Colar novamente».
 import-refused-problem-list = A área de transferência contém a lista de problemas. Cola-a na conversa do assistente e depois copia a resposta corrigida.
-import-refused-tricount = A área de transferência contém uma ligação do Tricount. Usa antes «Do Tricount».
+import-refused-tricount = A área de transferência contém um link do Tricount. Usa antes «Do Tricount».
 import-refused-cut-off = A resposta parece cortada. Pede ao assistente um ficheiro .json em vez de texto.
 import-refused-malformed = O texto está mal formado na linha { $line }, coluna { $column }. Muitas vezes falta uma vírgula ou umas aspas. Pede novamente o ficheiro ao assistente.
 import-refused-too-complex = O texto está demasiado aninhado ou é demasiado longo na linha { $line }, coluna { $column }.
@@ -549,15 +574,15 @@ import-finish-anyway-warning = Podem faltar entradas. O projeto vai mostrar os s
 save = Guardar
 saving = A guardar…
 adding = A adicionar…
-link-copied = Ligação copiada
-missing-encryption-key = Falta a chave de encriptação.
-missing-encryption-key-title = Falta a chave de encriptação
-missing-encryption-key-hint = A ligação que usaste não contém a chave necessária para desencriptar este projeto. Usa a ligação completa partilhada por quem o criou.
-project-locked-hint = Este dispositivo não tem a chave deste projeto. Abre a ligação de partilha para o desbloquear.
+link-copied = Link copiado
+missing-encryption-key = Falta a chave de cifra.
+missing-encryption-key-title = Falta a chave de cifra
+missing-encryption-key-hint = O link que usaste não contém a chave necessária para decifrar este projeto. Usa o link completo partilhado por quem o criou.
+project-locked-hint = Este dispositivo não tem a chave deste projeto. Abre o link de partilha para o desbloquear.
 expenses-unreadable = Algumas entradas não podem ser lidas neste dispositivo e não contam para os totais. Atualiza a app para as veres.
 project-unlock = Desbloquear
 project-no-local-data-hint = Inicia sessão para carregar os dados deste projeto pela primeira vez.
-project-gone-hint = Foi eliminado quando o último membro saiu. A ligação de partilha já não funciona, mesmo que a voltes a abrir.
+project-gone-hint = Foi eliminado quando o último membro saiu. O link de partilha já não funciona, mesmo que o voltes a abrir.
 
 expense-add = Adicionar uma despesa
 transfer-add = Adicionar uma transferência
@@ -577,6 +602,7 @@ expense-sent-by = enviada por
 
 expense-name-required = O nome é obrigatório.
 expense-amount-not-positive = O valor tem de ser maior do que 0.
+expense-amount-unclear = Valor pouco claro. Verifica o que está a vermelho.
 expense-no-payer = Seleciona pelo menos uma pessoa que pagou.
 expense-no-debtor = Seleciona pelo menos uma pessoa que deve.
 expense-invalid-date = Esta data não é válida.
@@ -646,13 +672,14 @@ history-description-changed = Descrição: «{ $from }» → «{ $to }»
 
 field-amount = Valor
 expense-name-placeholder = Restaurante, compras…
+name-suggestions = Sugestões
 expense-actions = Ações da despesa
 expense-your-share = A tua parte
 expense-your-share-value = A tua parte: { $amount } { $currency }
 expense-share-percent = { $percent }%
 expense-added-by = Adicionado por { $name } em { $date }
 expense-inconsistent-detail = Valores incoerentes: { $paid } pago, { $owed } em dívida, para uma despesa de { $total }. Edita a despesa para corrigir.
-missing-access-key = Falta a chave de acesso. Abre este projeto pela ligação de partilha.
+missing-access-key = Falta a chave de acesso. Abre este projeto pelo link de partilha.
 filter-all = Tudo
 filter-my-payments = Os meus pagamentos
 filter-my-debts = O que devo
@@ -679,7 +706,9 @@ export = Exportar
 export-json = Exportar JSON
 export-csv = Exportar CSV
 share-link = Partilhar
-copy-link-failed = Não foi possível copiar a ligação
+copy-link = Copiar link
+in-app-browser = Continua no teu navegador: esta aplicação pode perder o projeto.
+copy-link-failed = Não foi possível copiar o link
 open-in-app = Abrir na aplicação
 not-found-title = Página não encontrada
 not-found-back = Voltar aos projetos
@@ -812,7 +841,7 @@ help-create-project-a = No ecrã inicial, toca no botão + em baixo. Dá um nome
 help-add-participants-q = Como adiciono participantes?
 help-add-participants-a = Abre o projeto e adiciona participantes a partir da lista de membros. Cada participante pode pagar ou dever numa despesa.
 help-share-project-q = Como partilho um projeto?
-help-share-project-a = Partilha o URL do projeto (o da barra de endereços). Quem tiver a ligação pode ver e editar o projeto.
+help-share-project-a = Partilha o URL do projeto (o da barra de endereços). Quem tiver o link pode ver e editar o projeto.
 help-add-expense-q = Como adiciono uma despesa?
 help-add-expense-a = Dentro de um projeto, toca em +, introduz o valor e indica quem pagou e entre quem dividir. Também podes escolher uma data diferente de hoje.
 help-types-q = Qual a diferença entre despesa, transferência e receita?
@@ -829,7 +858,7 @@ help-minimal-transfers-q = Porque é mínimo o número de transferências sugeri
 help-minimal-transfers-a = O algoritmo emparelha primeiro os saldos que se anulam exatamente e depois trata os restantes do maior credor para o maior devedor. Resultado: menos transferências para acertar tudo.
 help-import-tricount-q = Como importo um projeto do Tricount?
 help-import-tricount-a = No ecrã inicial, toca no botão «+» em baixo e depois em
-help-import-tricount-b = Cola a ligação de partilha do Tricount que queres importar.
+help-import-tricount-b = Cola o link de partilha do Tricount que queres importar.
 help-import-json-q = Como importo despesas de outra app ou de uma folha de cálculo?
 help-import-json-a = O Counted lê um ficheiro JSON no seu formato de importação, e um assistente de IA consegue escrevê-lo a partir de quase tudo. Toca em «+», depois em «Importar um projeto» e «Copiar as instruções para um assistente de IA», ou escolhe um ficheiro que já tenhas.
 help-encryption-q = Os meus dados estão cifrados?
@@ -881,10 +910,11 @@ error-friend-request-not-found = Este pedido de amizade já não existe.
 error-invitation-not-found = Este convite já não existe.
 error-too-many-friend-requests = Demasiados pedidos de amizade por agora. Tenta novamente amanhã.
 error-too-many-invitations = Demasiados convites pendentes.
-error-invalid-kdf-salt = As definições de encriptação não são válidas. Atualiza a aplicação e tenta novamente.
+error-invalid-kdf-salt = As definições de cifra não são válidas. Atualiza a aplicação e tenta novamente.
 error-mixed-project-batch = Esses participantes não estão todos no mesmo projeto.
 error-invalid-payload = Esta versão da aplicação enviou dados que o servidor não aceita. Atualiza-a e tenta novamente.
-error-invalid-public-key = A tua chave de encriptação não é válida. Atualiza a aplicação e tenta novamente.
+error-invalid-public-key = A tua chave de cifra não é válida. Atualiza a aplicação e tenta novamente.
+error-display-name-stale = O teu nome foi alterado noutro dispositivo. Tenta novamente.
 error-payment-methods-stale = Os teus dados de pagamento foram alterados noutro dispositivo. Recarrega e tenta novamente.
 
 ### Payment methods (partilha)
@@ -1008,7 +1038,7 @@ notifications-reminder = Deves { $amount } em { $project }
 ### Friends
 
 friends-title = Amigos
-friends-anonymous-body = Os amigos estão associados à tua conta. Inicia sessão para adicionar pessoas e convidá-las para os teus projetos sem partilhar uma ligação.
+friends-signedout-title = Convida os teus amigos sem link
 friends-add-title = Adicionar um amigo
 friends-add-from-project = Adicionar como amigo
 friends-status-friend = Amigos
@@ -1183,6 +1213,35 @@ occurrence-auto-next = Adicionada automaticamente por uma despesa recorrente. Pr
 occurrence-auto-stopped = Adicionada automaticamente por uma despesa recorrente entretanto parada.
 occurrence-manage = Gerir
 estimate-badge = A confirmar
+planned-badge = Previsto
+catch-up-add = Adicionar { $day }
+evening-reminder-offer = Um lembrete às { $time }?
+evening-reminder-no = Não, obrigado
+evening-reminder-yes = Sim
+evening-reminder-title = Lembrete noturno
+evening-reminder-time = Hora do lembrete
+evening-reminder-text = Alguma despesa hoje?
+category-parts-title = Várias categorias
+category-parts-single = Só uma
+category-parts-add = Categoria
+category-parts-too-much = As categorias somam o valor total ou mais.
+category-parts-row = { $category } · { $count } categorias
+wallets-title = Cartões e contas
+wallets-unspecified = Não indicado
+wallets-groups = Grupos
+wallets-error-too-many = Oito no máximo: arquiva um primeiro.
+wallet-sheet-title = Cartão ou conta
+wallet-deferred = Débito diferido
+wallet-debit-day = Debitado no dia
+wallet-debit-on = A debitar a { $day } de { $month }
+wallet-paid-with = Pago com
+wallet-archive = Arquivar
+wallets-offline = Gerir cartões e contas exige ligação. Volta a ligar-te e tenta novamente.
+wallets-error-name = Dá-lhe um nome.
+wallets-error-missing = Isto mudou entretanto. Fecha e tenta novamente.
+history-wallet-added = Cartão ou conta adicionado: { $name }
+history-wallet-edited = Cartão ou conta editado: { $name }
+history-wallet-archived = Cartão ou conta arquivado: { $name }
 expense-pending = Pendente
 estimate-title = Valor a confirmar.
 estimate-body = Adicionada com o valor anterior. Introduz o valor real quando chegar.
@@ -1281,20 +1340,21 @@ undelivered-reset-undone = Conta restaurada
 undelivered-account-disabled = Conta desativada
 login-forgot = Esqueceste a palavra-passe?
 forgot-title = Esqueceste a palavra-passe
-forgot-body = Escreve o teu e-mail. Se tiver uma conta, enviamos uma ligação para escolheres uma nova palavra-passe.
-forgot-submit = Enviar a ligação
-forgot-sent = Se este endereço tiver uma conta, a ligação vai a caminho. Expira dentro de 24 horas.
+forgot-body = Escreve o teu e-mail. Se tiver uma conta, enviamos um link para escolheres uma nova palavra-passe.
+forgot-submit = Enviar o link
+forgot-sent = Se este endereço tiver uma conta, o link vai a caminho. Expira dentro de 24 horas.
 reset-title = Recupera a tua conta
 reset-with-key-body = Escreve a tua chave de recuperação e uma nova palavra-passe: tudo volta como estava.
 reset-submit-key = Recuperar a minha conta
 reset-no-key = Não tenho a minha chave de recuperação
 reset-without-key-title = Repor sem a chave de recuperação
-reset-without-key-body = A tua conta recomeça com uma nova palavra-passe dentro de 72 horas. Os projetos voltam dos teus dispositivos e das ligações de partilha; as preferências, os dados de pagamento e os códigos dos amigos não. Até lá, a palavra-passe atual continua a funcionar e pode cancelar o reinício.
+reset-without-key-body = A tua conta recomeça com uma nova palavra-passe dentro de 72 horas. Os projetos voltam dos teus dispositivos e dos links de partilha; as preferências, os dados de pagamento e os códigos dos amigos não. Até lá, a palavra-passe atual continua a funcionar e pode cancelar o reinício.
 reset-name = O teu nome
 reset-submit-request = Repor a minha conta
 reset-requested = Feito. A nova palavra-passe funciona a partir de { $when }. Até lá a atual continua a funcionar e pode cancelar.
 reset-pending-already = Já há uma reposição pendente até { $when }. Um novo pedido recomeça as 72 horas.
 recovered-done = A tua conta está de volta. A sessão terminou nos teus outros dispositivos.
+session-ended = A tua sessão terminou. Inicia sessão de novo: os teus projetos continuam aqui.
 login-reset-undoable = Esta palavra-passe foi substituída por uma reposição nos últimos 30 dias. Se não a pediste, anula-a: a tua conta volta como estava.
 login-undo-reset = Anular a reposição
 reset-undone = A reposição foi anulada. A tua conta voltou ao que era.
@@ -1304,7 +1364,7 @@ error-account-disabled = Esta conta foi eliminada pouco depois de uma reposiçã
 error-deletion-held = Há uma redefinição ou mudança de chave pendente. Para eliminar agora, insere a chave de recuperação que tinhas antes.
 error-recovery-key-invalid = Esta chave de recuperação não abre esta conta.
 error-recovery-key-held = Esta nova chave ainda não está ativa.
-error-project-key-required = Este projeto precisa da sua chave. Abre-o de novo a partir da ligação de partilha.
+error-project-key-required = Este projeto precisa da sua chave. Abre-o de novo a partir do link de partilha.
 names-or = { $first } ou { $last }
 participants-admin-badge = Admin
 edit-project-succession = Se o projeto ficar sem admin, passa a sê-lo o membro com conta que está no projeto há mais tempo.
@@ -1316,7 +1376,7 @@ member-made-admin = { $name } é agora admin.
 group-security = Segurança do projeto
 group-security-admin = Segurança do projeto · és admin
 group-rotate = Mudar a chave do projeto
-group-rotate-hint = Se a ligação do projeto foi comprometida: quem tiver a ligação antiga perde o acesso ao projeto.
+group-rotate-hint = Se o link do projeto foi comprometido: quem tiver o link antigo perde o acesso ao projeto.
 group-remove = Remover alguém do projeto
 group-remove-hint = Retira-lhe o acesso e muda a chave ao mesmo tempo.
 group-admins-only = Só para admins.
@@ -1330,7 +1390,7 @@ group-sign-in-hint = { $names }, que administra o projeto, poderá depois dar-te
 group-sign-in-hint-any = Quem administra o projeto poderá depois dar-te o papel.
 group-no-admin = Este projeto não tem admin, por isso a sua chave não pode mudar.
 group-hide = Ocultar alguém
-group-hide-hint = Oculta a pessoa das listas sem lhe retirar o acesso: a ligação e a chave continuam válidas.
+group-hide-hint = Oculta a pessoa das listas sem lhe retirar o acesso: o link e a chave continuam válidos.
 group-recreate-hint = Este projeto não tem admin. Para remover alguém, cria um projeto novo.
 group-recreate = Criar um projeto novo
 group-no-admin-yet = Este projeto ainda não tem admin.
@@ -1354,12 +1414,12 @@ participants-reloaded = Alguém alterou os participantes entretanto. Foram recar
 participants-reload-unreadable = Alguns participantes não podem ser lidos neste dispositivo, por isso as alterações aos participantes não foram guardadas. Volta a abrir o projeto.
 error-not-project-admin = Só quem administra o projeto pode fazer isto.
 error-user-not-claimed = Esta pessoa não tem conta, por isso não pode ser admin.
-error-project-key-rotated = A chave do projeto mudou. Pede a nova ligação a um membro.
+error-project-key-rotated = A chave do projeto mudou. Pede o novo link a um membro.
 error-project-rotating = A chave do projeto está a ser mudada. Tenta de novo daqui a pouco.
 error-rotation-expired = Esta mudança de chave demorou demasiado e foi cancelada. Começa de novo.
 error-rotation-rows-changed = O projeto mudou durante a mudança de chave. Começa de novo.
 project-rotated-title = Já não tens acesso a este projeto
-project-rotated-body = A chave deste projeto foi mudada. Pede a nova ligação a quem o administra.
+project-rotated-body = A chave deste projeto foi mudada. Pede o novo link a quem o administra.
 store-locked-title = Os teus dados guardados estão bloqueados
 store-locked-body = O Counted não conseguiu abrir os dados guardados neste telemóvel. Desbloqueia o telemóvel e tenta de novo.
 store-lost-title = Este telemóvel perdeu a chave dos seus dados
@@ -1368,19 +1428,24 @@ store-retry = Tentar de novo
 store-reset = Repor este telemóvel
 store-reset-warning = Os projetos que não estão guardados numa conta perdem-se para sempre.
 store-reset-confirm = Repor e perdê-los
-project-rotated-open-link = Abrir uma ligação
+store-memory-title = Este telemóvel não consegue proteger os teus dados
+store-memory-body = O Counted não guarda nada nele. Inicia sessão sempre que abrires a aplicação e tens lá os teus projetos.
+set-aside-title = Projetos em falta encontrados: { $count }
+set-aside-delete-title = Eliminar estes projetos?
+set-aside-delete-message = Este dispositivo vai perdê-los para sempre.
+project-rotated-open-link = Abrir um link
 rotation-remove-title = Remover { $name } do projeto?
 rotation-rotate-title = Mudar a chave do projeto?
-rotation-remove-body = Remover um membro implica gerar uma chave nova. Vais ter de partilhar a nova ligação com as pessoas sem conta.
-rotation-rotate-body = Com a ligação antiga, deixa de ser possível aceder ao projeto. Vais ter de partilhar a nova ligação com as pessoas sem conta.
+rotation-remove-body = Remover um membro implica gerar uma chave nova. Vais ter de partilhar o novo link com as pessoas sem conta.
+rotation-rotate-body = Com o link antigo, deixa de ser possível aceder ao projeto. Vais ter de partilhar o novo link com as pessoas sem conta.
 rotation-boxed =
     { $count ->
         [0] Nenhum outro membro vai receber a chave automaticamente
         [one] { $count } membro vai receber a chave automaticamente
        *[other] { $count } membros vão receber a chave automaticamente
     }
-rotation-by-link-title = Pessoas a quem vais ter de enviar a nova ligação
-rotation-by-link-hint = Estas pessoas não têm conta. Envias-lhes a ligação logo a seguir.
+rotation-by-link-title = Pessoas a quem vais ter de enviar o novo link
+rotation-by-link-hint = Estas pessoas não têm conta. Envias-lhes o link logo a seguir.
 rotation-names-and = { $first } e { $last }
 rotation-names-and-others = { $names } e mais { $count }
 rotation-confirm-remove = Remover e mudar a chave
@@ -1407,11 +1472,11 @@ rotation-done-boxed =
     }
 rotation-new-link =
     { $count ->
-        [0] Nova ligação do projeto
-        [one] Nova ligação para enviar · { $count } pessoa sem conta
-       *[other] Nova ligação para enviar · { $count } pessoas sem conta
+        [0] Novo link do projeto
+        [one] Novo link para enviar · { $count } pessoa sem conta
+       *[other] Novo link para enviar · { $count } pessoas sem conta
     }
-rotation-link-renewed = A ligação foi renovada com sucesso.
+rotation-link-renewed = O link foi renovado com sucesso.
 security-securing = A proteger…
 login-securing-finish = Termina no dispositivo que usaste.
 login-securing-recovery = Usar chave de recuperação
@@ -1419,24 +1484,21 @@ login-securing-reset = Repor palavra-passe
 security-recovery-check = Por verificar
 fault-title = Problema no servidor
 fault-waiting = À espera
-fault-ask-link = Pedir ligação
+fault-ask-link = Pedir link
 fault-replace-keys = Substituir chaves
-fault-ask-message = Podes reenviar-me a ligação de «{ $name }»?
+fault-ask-message = Podes reenviar-me o link de «{ $name }»?
 fault-to-redo = Por refazer
 fault-redo-remove = Remover { $name }
 manifest-key-change = A mudar a chave
 manifest-member-check = À espera de um membro
 history-key-changed = Chave do projeto mudada
 history-member-removed = { $name } já não faz parte do projeto
-project-rotated-row-hint = A chave mudou. Pede a nova ligação.
+history-claim-converted = Associação à conta atualizada: { $name }
+project-rotated-row-hint = A chave mudou. Pede o novo link.
 
 ## Settings and Friends redesign (docs/plans/friends-settings-redesign.md)
 settings-group-sharing = Partilha
 settings-group-help = Ajuda e informações
-settings-friends-changed = { $count ->
-    [one] 1 código alterado
-   *[other] { $count } códigos alterados
-}
 settings-recovery-key-created = Criada
 settings-recovery-key-missing = Por criar
 settings-recovery-key-replacing = Substituição pendente
@@ -1448,7 +1510,6 @@ account-delete-hint = Imediato e definitivo.
 settings-open-source = Código aberto, AGPL-3.0
 settings-upsell-short = Sem conta, os teus projetos ficam neste dispositivo. Com uma, seguem-te para todo o lado, cifrados.
 settings-locked-group = Com uma conta
-settings-locked-friends-short = Convida sem link
 settings-locked-payment-short = Visto por quem te deve dinheiro
 payment-methods-title = Métodos de pagamento
 payment-methods-row-hint = Partilhados com os teus amigos
@@ -1465,7 +1526,7 @@ payment-method-masked = { $kind } terminado em { $last }
 friends-to-check = Por verificar
 friends-code-changed-row = O código dele mudou
 friends-own-code = O teu código de segurança
-friends-own-code-hint = Os teus amigos veem este código ao lado do teu endereço. Se for igual ao deles, estão a convidar-te a ti e a mais ninguém.
+friends-own-code-hint = Os teus amigos veem este código quando abrem a tua página. Se for igual no deles, estão mesmo a convidar-te a ti.
 friends-received = Recebidos
 friends-received-on = Recebido a { $date }
 friends-pending = Pendente
@@ -1474,6 +1535,17 @@ friends-accept-label = Aceitar o pedido de { $email }
 friends-decline-label = Recusar o pedido de { $email }
 friends-send = Enviar
 friends-sent-hint = Ainda sem conta? Avisa-a: a mensagem convida-a a registar-se com este endereço.
+friends-add-shares = Esta pessoa vai ver o teu nome e endereço: { $name }, { $email }
+friends-shared-projects = Projetos em comum
+friends-shared-count = { $count ->
+    [one] { $count } projeto em comum
+   *[other] { $count } projetos em comum
+}
+friends-shared-all = Ver tudo
+friends-name-pending = Ainda sem nome
+settings-name-title = O teu nome
+name-shared-hint = Os teus amigos veem este nome
+name-not-shown = Não é possível mostrar este nome. Altera-o.
 friends-mail-checkbox = Enviar também um convite por e-mail
 friends-mail-helper = O e-mail não é cifrado de ponta a ponta e será tratado pelo nosso fornecedor. O teu endereço aparecerá no e-mail enviado.
 friends-mail-learn-more = Saber mais
@@ -1494,21 +1566,29 @@ friends-key-changed-hint-short = Verifiquem este código juntos, fora desta apli
 friends-kem-changed-title = A chave dele foi substituída
 friends-kem-changed-body = A parte pós-quântica da chave dele mudou, mas o código não. Proteger uma conta muda os dois, por isso alguém pode ter substituído esta chave. Os convites com ele continuam bloqueados.
 friends-kem-changed-hint = Podes removê-lo e depois enviar um novo pedido: a chave dele será fixada de novo.
+friends-key-unsigned-body = As chaves dele não correspondem ao código dele. Os convites com ele continuam bloqueados.
+friends-compare-again = Compara de novo
+friends-verified = Verificado
+friends-verified-hint = Qualquer mudança de chave pede-te para comparar de novo.
+friends-qr = Código QR
+friends-qr-scan = Ler o QR dele
+friends-qr-match = Os códigos coincidem
+friends-qr-mark = Marcar verificado
+friends-qr-mismatch = Os códigos diferem
+friends-qr-none = Nenhum código encontrado
 friends-pending-sheet = Pedido enviado, pendente.
 friends-withdraw-row = Cancelar o pedido
 friends-empty-title = Ainda sem amigos
-friends-empty-body = Adiciona alguém por e-mail e depois convida-o para um projeto sem partilhar uma ligação.
+friends-empty-body = Adiciona alguém por e-mail e depois convida-o para um projeto sem partilhar um link.
 friends-requests-empty-title = Nenhum pedido
 friends-requests-empty-body = Os pedidos que recebes e envias aparecem aqui.
 friends-code-hidden = O teu código está oculto.
 friends-code-hidden-body = Uma chave servida para a tua conta não corresponde a este dispositivo. Convites desativados aqui.
-notifications-manage-friends = Gerir os meus amigos
-notifications-friend-request-on = Pedido de amizade · { $date }
 
 ### Link preview
 
 share-preview-title = As nossas despesas no Counted
-share-preview-description = Abre o link para veres as despesas e quem deve o quê. Sem conta, encriptado no teu dispositivo.
+share-preview-description = Abre o link para veres as despesas e quem deve o quê. Sem conta, cifrado no teu dispositivo.
 
 ### Currency names
 
@@ -1735,7 +1815,9 @@ onboarding-track = Acompanhar as minhas despesas
 personal-signedout-title = As tuas despesas, só para ti
 personal-signedout-line = Numa conta gratuita e cifrada.
 personal-signedout-login = Já tenho uma conta
-projects-create-personal = Criar o meu projeto pessoal
+me-sign-in-title = Inicia sessão novamente
+me-sign-in-line = Para abrir as tuas despesas neste dispositivo.
+me-restart = Recomeçar
 add-project-currency-fixed = Fixada na criação.
 add-project-next = Seguinte
 add-project-people-title = Participantes
@@ -1842,7 +1924,7 @@ santa-tick-free = Grátis, sem conta, sem endereço de e-mail
 santa-tick-pairs = Pares a evitar: um casal nunca se tira um ao outro
 santa-tick-private = O sorteio é feito no teu navegador: não vemos nada
 santa-banner-title = Vão dividir a ceia de Natal?
-santa-banner-text = O Counted divide as contas entre amigos. Encriptado, grátis.
+santa-banner-text = O Counted divide as contas entre amigos. Cifrado, grátis.
 santa-banner-cta = Descobrir o Counted
 santa-nav-features = Funcionalidades
 santa-nav-guides = Guias
@@ -1850,3 +1932,73 @@ santa-nav-help = Ajuda
 santa-open-app = Abrir a app
 santa-copied-mark = Copiado
 santa-copy-short = Copiar
+widget-pick = Escolhe um projeto
+widget-pick-action = Escolher
+widget-gone = Projeto indisponível
+widget-new-month = Novo mês
+widget-open = Abrir
+widget-sheet-title = Widget
+widget-hide-amounts = Ocultar montantes
+widget-amounts-hidden = Montantes ocultos
+widget-you = Tu
+widget-pays-next = paga
+widget-more =
+    { $count ->
+        [one] +{ $count } outro
+       *[other] +{ $count } outros
+    }
+widget-owes-you = { $name } deve-te
+widget-you-owe = Deves a { $name }
+widget-list-empty = Sem projetos
+widget-label-balance = Saldo de um projeto
+widget-label-list = Os meus projetos
+app-fault-title = O Counted deixou de responder
+app-fault-reload = Recarregar
+boot-old-title = Este navegador é demasiado antigo para o Counted
+boot-old-continue = Continuar mesmo assim
+engine-old-title = Atualiza o Android System WebView para usar o Counted
+error-certificate = Não é possível ligar em segurança. Verifica a data e a hora do telemóvel ou tenta outra rede.
+undo = Anular
+category-group-with = Agrupar com…
+category-group-title = Agrupar «{ $name }»
+category-group-confirm = Agrupar
+category-group-joined = «{ $name }» contada com «{ $parent }»
+category-group-count =
+    { $count ->
+        [one] { $count } categoria
+       *[other] { $count } categorias
+    }
+category-group-head = principal
+category-group-about = Sobre o agrupamento
+category-group-about-body = As categorias são agrupadas apenas nas estatísticas. Os projetos mantêm os nomes.
+category-group-separate = Separar
+category-group-separate-name = Separar «{ $name }»
+category-group-separate-all = Separar tudo
+category-group-separated = «{ $name }» separada
+category-group-separated-all =
+    { $count ->
+        [one] { $count } categoria separada
+       *[other] { $count } categorias separadas
+    }
+category-group-counted = contada com «{ $name }»
+category-group-counted-title = Em Todos os projetos, contada com
+category-group-only-you = Só tu vês isto
+charts-own-projects =
+    { $count ->
+        [one] { $count } projeto
+       *[other] { $count } projetos
+    }
+bulk-select = Selecionar
+bulk-selected =
+    { $count ->
+        [one] { $count } selecionada
+       *[other] { $count } selecionadas
+    }
+bulk-all = Tudo
+bulk-none = Nenhuma
+bulk-category-title = Categoria · { $count }
+bulk-category-done =
+    { $count ->
+        [one] { $count } despesa · { $category }
+       *[other] { $count } despesas · { $category }
+    }

@@ -26,6 +26,21 @@ nav-main = Peanavigatsioon
 nav-projects = Projektid
 nav-charts = Statistika
 nav-settings = Seaded
+nav-personal = Isiklik
+nav-friends-requests = { $count ->
+    [one] { $count } kutse
+   *[other] { $count } kutset
+}
+nav-friends-codes = { $count ->
+    [one] { $count } kood kontrollida
+   *[other] { $count } koodi kontrollida
+}
+settings-waiting = vaja lõpetada
+dock-notice-title = Alumine riba muutub
+dock-notice-personal = Vahekaart Isiklik
+dock-notice-friends = Vahekaart Sõbrad
+dock-notice-charts = Lehe Projektid ja iga projekti ülaosas
+dock-notice-settings = Lehe Projektid paremas ülanurgas
 
 ### Connectivity
 
@@ -143,6 +158,7 @@ error-invalid-kdf-salt = Krüpteerimisseaded ei ole kehtivad. Uuenda rakendust j
 error-mixed-project-batch = Need osalejad ei ole kõik samas projektis.
 error-invalid-payload = See rakenduse versioon saatis andmeid, mida server ei aktsepteeri. Uuenda seda ja proovi uuesti.
 error-invalid-public-key = Sinu krüpteerimisvõti ei ole kehtiv. Uuenda rakendust ja proovi uuesti.
+error-display-name-stale = Sinu nime muudeti teises seadmes. Proovi uuesti.
 error-payment-methods-stale = Sinu makseandmeid muudeti teises seadmes. Laadi uuesti ja proovi uuesti.
 
 ### Auth
@@ -329,14 +345,10 @@ projects-add = Lisa projekt
 projects-create = Loo projekt
 projects-personal-expense = Isiklik kulu
 personal-expense-banner = Lisatud jaotisse Minu kulud
-personal-create-action = Loo
 personal-create-signup = Loo konto
-personal-sheet-title = Sinu isiklik projekt
-personal-sheet-intro = Selle kirja panemiseks, mida üksi kulutad. See kuvatakse koos gruppidega Statistikas.
-personal-sheet-point-alone = Üks liige: sina, oma konto nimega. Jagamislinki pole.
-personal-sheet-point-encrypted = Krüpteeritud sinu seadmetes, nagu teised projektid.
-personal-sheet-point-stats = Sinu osad gruppides liituvad Statistikas nende kuludega.
 personal-default-name = Minu kulud
+personal-start-line = Krüptitud sinu seadmetes.
+personal-start-action = Loo Minu kulud
 my-spending-prev-month = Eelmine kuu
 my-spending-next-month = Järgmine kuu
 my-spending-spent = Kulutasid
@@ -359,17 +371,29 @@ counted-groups-converted = { $from }, teisendatud valuutasse { $to }
 counted-groups-encrypted = See valik on krüpteeritud sinu kontoga ja järgib sind sinu seadmetes.
 counted-groups-empty = Selles seadmes pole veel ühtegi gruppi.
 counted-save-failed = Valikut ei õnnestunud salvestada. Proovi uuesti.
-tab-budget = Eelarve
-budget-title = Eelarved
-budget-manage = Halda
 budget-left = Jääk { $amount }
 budget-over = Ületatud { $amount } võrra
 budget-empty = Eelarvet pole
-budget-empty-hint = Määra igale kategooriale ülempiir. Sinu osad gruppides lähevad ka arvesse.
 budget-define = Määra eelarve
-budget-sheet-title = Kuueelarved
-budget-sheet-intro = Sinu osale: isiklikud ja grupid. Jäta tühjaks, et kategooriat mitte jälgida.
+budget-sheet-title = Eelarve
 budget-average = Kesk. viimased 3 kuud: { $amount }
+budget-month = Kuu eelarve
+budget-per-day = umbes { $amount } päevas
+budget-month-start = Kuu algab kuupäeval
+off-budget = Eelarveväline
+off-budget-undo = Tagasi eelarvesse
+budget-rollover = Kanna ülejääk järgmisse kuusse
+carry-spent = { $amount } arvestatud
+month-day = { $day }. { $month }
+budget-upcoming = Tulekul
+budget-by-category = Kategooriate kaupa
+budget-ceilings =
+    { $count ->
+        [0] Ülempiire pole
+        [one] { $count } ülempiir
+       *[other] { $count } ülempiiri
+    }
+my-spending-groups-read = Arvestatud gruppe: { $read }/{ $total }
 budget-for = Eelarve { $category }
 budget-alert = Hoiata mind 80 % juures
 budget-alert-hint = Arvutatakse selles seadmes
@@ -377,6 +401,8 @@ budget-invalid = Vigane summa: { $category }.
 budget-offline = Eelarveid saab salvestada ainult võrgus. Ühenda uuesti ja proovi uuesti.
 budget-alert-near = { $category }: { $percent } % kuu eelarvest
 budget-alert-over = { $category }: kuu eelarve ületatud
+budget-total-near = { $percent } % kuu eelarvest
+budget-total-over = Kuu eelarve ületatud
 my-spending-search-summary =
     { $count ->
         [one] { $count } tulemus
@@ -613,6 +639,7 @@ expense-sent-by = saatis
 
 expense-name-required = Nimi on kohustuslik.
 expense-amount-not-positive = Summa peab olema suurem kui 0.
+expense-amount-unclear = Ebaselge summa. Kontrolli punast.
 expense-no-payer = Vali vähemalt üks maksja.
 expense-no-debtor = Vali vähemalt üks võlgnik.
 expense-invalid-date = See kuupäev ei kehti.
@@ -700,6 +727,7 @@ history-description-changed = Kirjeldus: „{ $from }“ → „{ $to }“
 
 field-amount = Summa
 expense-name-placeholder = Restoran, toidupood…
+name-suggestions = Soovitused
 expense-actions = Kulu toimingud
 expense-your-share = Sinu osa
 expense-your-share-value = Sinu osa: { $amount } { $currency }
@@ -733,6 +761,8 @@ export = Ekspordi
 export-json = Ekspordi JSON
 export-csv = Ekspordi CSV
 share-link = Jaga
+copy-link = Kopeeri link
+in-app-browser = Jätka oma brauseris: see rakendus võib projekti kaotada.
 copy-link-failed = Linki ei õnnestunud kopeerida
 open-in-app = Ava rakenduses
 not-found-title = Lehte ei leitud
@@ -980,7 +1010,7 @@ notifications-empty = Midagi uut pole
 notifications-reminder = Sa võlgned { $amount } projektis { $project }
 
 friends-title = Sõbrad
-friends-anonymous-body = Sõbrad on seotud sinu kontoga. Logi sisse, et lisada inimesi ja kutsuda neid oma projektidesse ilma linki jagamata.
+friends-signedout-title = Kutsu sõpru ilma lingita
 friends-add-title = Lisa sõber
 friends-add-from-project = Lisa sõbraks
 friends-status-friend = Sõbrad
@@ -1155,6 +1185,35 @@ occurrence-auto-next = Lisatud automaatselt korduvast kulust. Järgmine { $date 
 occurrence-auto-stopped = Lisatud automaatselt korduvast kulust, mis on vahepeal lõpetatud.
 occurrence-manage = Halda
 estimate-badge = Kinnitada
+planned-badge = Plaanitud
+catch-up-add = Lisa { $day }
+evening-reminder-offer = Meeldetuletus kell { $time }?
+evening-reminder-no = Ei, aitäh
+evening-reminder-yes = Jah
+evening-reminder-title = Õhtune meeldetuletus
+evening-reminder-time = Meeldetuletuse aeg
+evening-reminder-text = Kas täna oli kulusid?
+category-parts-title = Mitu kategooriat
+category-parts-single = Ainult üks
+category-parts-add = Kategooria
+category-parts-too-much = Kategooriate summa on kogu summaga võrdne või suurem.
+category-parts-row = { $category } · { $count } kategooriat
+wallets-title = Kaardid ja kontod
+wallets-unspecified = Määramata
+wallets-groups = Grupid
+wallets-error-too-many = Kuni kaheksa: arhiveeri enne üks.
+wallet-sheet-title = Kaart või konto
+wallet-deferred = Kuine arveldus
+wallet-debit-day = Arvelduspäev
+wallet-debit-on = Maha võetakse { $day }. { $month }
+wallet-paid-with = Makseviis
+wallet-archive = Arhiveeri
+wallets-offline = Kaarte ja kontosid saab hallata ainult võrgus. Ühenda uuesti ja proovi uuesti.
+wallets-error-name = Anna sellele nimi.
+wallets-error-missing = Seda on vahepeal muudetud. Sulge ja proovi uuesti.
+history-wallet-added = Kaart või konto lisatud: { $name }
+history-wallet-edited = Kaart või konto muudetud: { $name }
+history-wallet-archived = Kaart või konto arhiveeritud: { $name }
 expense-pending = Ootel
 estimate-title = Summa vajab kinnitamist.
 estimate-body = Lisatud eelmise summaga. Sisesta õige, kui see selgub.
@@ -1267,6 +1326,7 @@ reset-submit-request = Lähtesta mu konto
 reset-requested = Valmis. Uus parool töötab alates { $when }. Seni töötab praegune parool ja saab selle tühistada.
 reset-pending-already = Lähtestamine juba ootab kuni { $when }. Uus taotlus alustab 72 tundi uuesti.
 recovered-done = Sinu konto on tagasi. Teised seadmed logiti välja.
+session-ended = Oled välja logitud. Logi uuesti sisse: su projektid on alles.
 login-reset-undoable = See parool asendati viimase 30 päeva jooksul lähtestamisega. Kui sa seda ei palunud, võta see tagasi: konto tuleb tagasi nii, nagu oli.
 login-undo-reset = Võta lähtestamine tagasi
 reset-undone = Lähtestamine on tagasi võetud. Sinu konto on nagu enne.
@@ -1340,6 +1400,11 @@ store-retry = Proovi uuesti
 store-reset = Lähtesta see telefon
 store-reset-warning = Projektid, mis pole kontole salvestatud, lähevad jäädavalt kaotsi.
 store-reset-confirm = Lähtesta ja kaota need
+store-memory-title = See telefon ei suuda su andmeid kaitsta
+store-memory-body = Counted ei salvesta sellesse midagi. Logi iga kord rakendust avades sisse ja su projektid on olemas.
+set-aside-title = Leitud puuduvaid projekte: { $count }
+set-aside-delete-title = Kas kustutada need projektid?
+set-aside-delete-message = See seade kaotab need jäädavalt.
 project-rotated-open-link = Ava link
 rotation-remove-title = Kas eemaldada { $name } projektist?
 rotation-rotate-title = Kas muuta projekti võtit?
@@ -1400,15 +1465,12 @@ manifest-key-change = Võti vahetub
 manifest-member-check = Ootab liiget
 history-key-changed = Projekti võti muudetud
 history-member-removed = { $name } ei ole enam projektis
+history-claim-converted = Kontoga sidumine uuendatud: { $name }
 project-rotated-row-hint = Võti muutus. Küsi uut linki.
 
 ## Settings and Friends redesign (docs/plans/friends-settings-redesign.md)
 settings-group-sharing = Jagamine
 settings-group-help = Abi ja teave
-settings-friends-changed = { $count ->
-    [one] 1 kood muutunud
-   *[other] { $count } koodi muutunud
-}
 settings-recovery-key-created = Loodud
 settings-recovery-key-missing = Loomata
 settings-recovery-key-replacing = Asendus ootel
@@ -1420,7 +1482,6 @@ account-delete-hint = Kohene ja jäädav.
 settings-open-source = Avatud lähtekood, AGPL-3.0
 settings-upsell-short = Ilma kontota jäävad su projektid sellesse seadmesse. Kontoga järgnevad nad sulle kõikjale, krüpteeritult.
 settings-locked-group = Kontoga
-settings-locked-friends-short = Kutsu ilma lingita
 settings-locked-payment-short = Näevad need, kes on sulle võlgu
 payment-methods-title = Makseviisid
 payment-methods-row-hint = Jagatud sõpradega
@@ -1437,7 +1498,7 @@ payment-method-masked = { $kind }, lõpeb { $last }
 friends-to-check = Kontrollida
 friends-code-changed-row = Tema kood muutus
 friends-own-code = Sinu turvakood
-friends-own-code-hint = Su sõbrad näevad seda koodi su aadressi kõrval. Kui see klapib nende omaga, kutsuvad nad sind ja mitte kedagi teist.
+friends-own-code-hint = Sinu sõbrad näevad seda koodi, kui avavad sinu lehe. Kui neil on sama kood, kutsuvad nad tõesti sind.
 friends-received = Saabunud
 friends-received-on = Saabus { $date }
 friends-pending = Ootel
@@ -1446,6 +1507,17 @@ friends-accept-label = Võta vastu kasutaja { $email } kutse
 friends-decline-label = Lükka tagasi kasutaja { $email } kutse
 friends-send = Saada
 friends-sent-hint = Kontot veel pole? Anna teada: sõnum kutsub teda selle aadressiga registreeruma.
+friends-add-shares = See inimene näeb sinu nime ja aadressi: { $name }, { $email }
+friends-shared-projects = Ühised projektid
+friends-shared-count = { $count ->
+    [one] { $count } ühine projekt
+   *[other] { $count } ühist projekti
+}
+friends-shared-all = Näita kõiki
+friends-name-pending = Nime veel pole
+settings-name-title = Sinu nimi
+name-shared-hint = Sõbrad näevad seda nime
+name-not-shown = Seda nime ei saa kuvada. Muuda seda.
 friends-mail-checkbox = Saada ka kutse e-postiga
 friends-mail-helper = E-kiri ei ole otsast otsani krüpteeritud ja seda töötleb meie teenusepakkuja. Sinu aadress on saadetud kirjas näha.
 friends-mail-learn-more = Loe lähemalt
@@ -1466,6 +1538,16 @@ friends-key-changed-hint-short = Kontrollige seda koodi koos, väljaspool seda r
 friends-kem-changed-title = Tema võti asendati
 friends-kem-changed-body = Tema võtme kvantkindel osa muutus, aga kood mitte. Konto turvamine muudab mõlemat, seega võis keegi selle võtme välja vahetada. Kutsed temaga jäävad blokeerituks.
 friends-kem-changed-hint = Võid ta eemaldada ja siis uue kutse saata: tema võti kinnitatakse uuesti.
+friends-key-unsigned-body = Tema võtmed ei vasta tema koodile. Kutsed temaga jäävad blokeerituks.
+friends-compare-again = Võrdle uuesti
+friends-verified = Kinnitatud
+friends-verified-hint = Iga võtme muutus palub sul uuesti võrrelda.
+friends-qr = QR-kood
+friends-qr-scan = Skanni tema QR
+friends-qr-match = Koodid klapivad
+friends-qr-mark = Märgi kinnitatuks
+friends-qr-mismatch = Koodid erinevad
+friends-qr-none = Koodi ei leitud
 friends-pending-sheet = Kutse saadetud, ootel.
 friends-withdraw-row = Tühista kutse
 friends-empty-title = Sõpru veel pole
@@ -1474,8 +1556,6 @@ friends-requests-empty-title = Kutseid pole
 friends-requests-empty-body = Siin kuvatakse kutsed, mille saad ja saadad.
 friends-code-hidden = Sinu kood on peidetud.
 friends-code-hidden-body = Sinu kontole edastatud võti ei klapi selle seadmega. Kutsed on siin välja lülitatud.
-notifications-manage-friends = Halda minu sõpru
-notifications-friend-request-on = Sõbrakutse · { $date }
 
 ### Link preview
 
@@ -1707,7 +1787,9 @@ onboarding-track = Jälgi oma kulusid
 personal-signedout-title = Sinu kulud, ainult sinule
 personal-signedout-line = Tasuta krüpteeritud kontol.
 personal-signedout-login = Mul on juba konto
-projects-create-personal = Loo oma isiklik projekt
+me-sign-in-title = Logi uuesti sisse
+me-sign-in-line = Et avada oma kulud selles seadmes.
+me-restart = Alusta uuesti
 add-project-currency-fixed = Määratakse loomisel.
 add-project-next = Edasi
 add-project-people-title = Osalejad
@@ -1822,3 +1904,69 @@ santa-nav-help = Abi
 santa-open-app = Ava rakendus
 santa-copied-mark = Kopeeritud
 santa-copy-short = Kopeeri
+widget-pick = Vali projekt
+widget-pick-action = Vali
+widget-gone = Projekt pole saadaval
+widget-new-month = Uus kuu
+widget-open = Ava
+widget-sheet-title = Vidin
+widget-hide-amounts = Peida summad
+widget-amounts-hidden = Summad peidetud
+widget-you = Sina
+widget-pays-next = maksab
+widget-more =
+    { $count ->
+        [one] +{ $count } veel
+       *[other] +{ $count } veel
+    }
+widget-owes-you = { $name } võlgneb sulle
+widget-you-owe = Võlgned: { $name }
+widget-list-empty = Projekte pole
+widget-label-balance = Projekti saldo
+widget-label-list = Minu projektid
+app-fault-title = Counted ei vasta enam
+app-fault-reload = Laadi uuesti
+boot-old-title = See brauser on Countedi jaoks liiga vana
+boot-old-continue = Jätka ikkagi
+engine-old-title = Countedi kasutamiseks uuenda Android System WebView’d
+error-certificate = Turvalist ühendust ei saa luua. Kontrolli telefoni kuupäeva ja kellaaega või proovi teist võrku.
+undo = Võta tagasi
+category-group-with = Rühmita…
+category-group-title = Rühmita „{ $name }“
+category-group-confirm = Rühmita
+category-group-joined = „{ $name }“ loetakse kategooria „{ $parent }“ alla
+category-group-count =
+    { $count ->
+        [one] { $count } kategooria
+       *[other] { $count } kategooriat
+    }
+category-group-head = põhi
+category-group-about = Rühmitamisest
+category-group-about-body = Kategooriaid rühmitatakse ainult statistikas. Projektides jäävad nimed samaks.
+category-group-separate = Eralda
+category-group-separate-name = Eralda „{ $name }“
+category-group-separate-all = Eralda kõik
+category-group-separated = „{ $name }“ eraldatud
+category-group-separated-all =
+    { $count ->
+        [one] { $count } kategooria eraldatud
+       *[other] { $count } kategooriat eraldatud
+    }
+category-group-counted = loetakse kategooria „{ $name }“ alla
+category-group-counted-title = Vaates „Kõik projektid“ loetakse kategooria alla
+category-group-only-you = Ainult sina näed seda
+charts-own-projects =
+    { $count ->
+        [one] { $count } projekt
+       *[other] { $count } projekti
+    }
+bulk-select = Vali
+bulk-selected = { $count } valitud
+bulk-all = Kõik
+bulk-none = Ei ühtki
+bulk-category-title = Kategooria · { $count }
+bulk-category-done =
+    { $count ->
+        [one] { $count } kulu · { $category }
+       *[other] { $count } kulu · { $category }
+    }

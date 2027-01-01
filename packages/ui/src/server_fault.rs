@@ -55,15 +55,16 @@ fn is_key_required(e: &ServerFnError) -> bool {
     matches!(e, ServerFnError::ServerError { message, code: 403, .. } if message == shared::errors::PROJECT_KEY_REQUIRED)
 }
 
-/// What a sync under `used` says of the server. A `key_epoch` below the pin is a rewind; so is the
-/// held key, which opened rows past epoch 0, refused as unknown rather than as replaced: the server
-/// no longer knows the key it served those rows under.
+/// What a sync under `used` says of the server. A `key_epoch` below the pin is a rewind, whether or
+/// not the held key opens the row (backlog 0.941); so is the held key, which opened rows past epoch
+/// 0, refused as unknown rather than as replaced: the server no longer knows the key it served those
+/// rows under.
 pub fn judge(entry: Option<&LocalStorageProject>, used: &[u8; 32], synced: &Result<ProjectSync, ServerFnError>) -> Verdict {
     let Some(entry) = entry.filter(|e| key_of(e) == Some(*used)) else { return Verdict::Unknown };
     match synced {
         Ok(sync) => match &sync.project {
-            Some(p) if decrypt(used, &p.payload).is_err() => Verdict::Unknown,
             Some(p) if p.key_epoch < pin(entry) => Verdict::Fault,
+            Some(p) if decrypt(used, &p.payload).is_err() => Verdict::Unknown,
             Some(p) => Verdict::Healthy(Some(p.key_epoch)),
             None => Verdict::Healthy(None),
         },
@@ -289,9 +290,21 @@ mod tests {
         for other in [refused(shared::errors::PROJECT_KEY_ROTATED, 403), refused("x", 500)] {
             assert_eq!(judge(held(&key, 1).projects.first(), &key, &other), Verdict::Unknown);
         }
-        assert_eq!(judge(held(&key, 1).projects.first(), &key, &served(&generate_key(), 0)), Verdict::Unknown, "a row the key does not open");
+        assert_eq!(judge(held(&key, 1).projects.first(), &key, &served(&generate_key(), 1)), Verdict::Unknown, "a row the key does not open");
+        assert_eq!(judge(held(&key, 1).projects.first(), &key, &served(&generate_key(), 2)), Verdict::Unknown, "a key change to follow");
         let unchanged = Ok(sync(None));
         assert_eq!(judge(held(&key, 1).projects.first(), &key, &unchanged), Verdict::Healthy(None));
+    }
+
+    /// Backlog 0.941: a restore below the key change this device followed serves rows under the
+    /// older key, which the held key does not open; their `key_epoch` is below the pin all the same.
+    #[test]
+    fn an_older_epochs_row_the_held_key_does_not_open_is_a_rewind() {
+        let (k_old, k_held) = (generate_key(), generate_key());
+        let mut replaced = held(&k_held, 0);
+        replaced.projects[0].previous_keys = vec![(1, key_to_fragment(&k_old))];
+        assert_eq!(judge(replaced.projects.first(), &k_held, &served(&k_old, 1)), Verdict::Fault);
+        assert_eq!(judge(held(&k_held, 2).projects.first(), &k_held, &served(&k_old, 1)), Verdict::Fault);
     }
 
     #[test]

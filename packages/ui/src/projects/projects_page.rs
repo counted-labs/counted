@@ -13,36 +13,43 @@ use uuid::Uuid;
 use std::collections::HashSet;
 
 use crate::common::{
-    apply_pull, clear_user_id, copy_missing, error_message, haptic, is_offline_error, is_rate_limited, key_of,
+    apply_pull, clear_user_id, copy_missing, error_message, haptic, is_offline_error, key_offer_shown, is_rate_limited, key_of,
     forget_left, leave_project_and_forget, left_elsewhere, mark_converted, mark_synced, pending,
-    read_from_ls, set_cached_projects_list, sleep, to_push, update_ls, use_reconnect,
-    update_project_fresh, use_device_cache, enqueue, Queue, QUICK_ADD,
+    read_from_ls, set_cached_projects_list, sleep, to_push, update_ls, use_reconnect, is_server_down,
+    update_project_fresh, use_device_cache, use_switch_tab, enqueue, Queue, QUICK_ADD,
     write_to_ls,
     MeAnswered, MeRetry, ConfirmModal, Mascot, MascotPose, PageTitle,
-    Flash, Haptic, LocalStorageState, OpKind, ProjectEdit, ProjectKey, ProjectTile, PullToRefresh,
+    Flash, DockTab, Haptic, SegmentThumb, LocalStorageState, OpKind, ProjectEdit, ProjectKey, ProjectTile, PullToRefresh,
     QueuedOp, SpeedDialAction, SpeedDialFab, LEAVE_CONFIRM_MESSAGE, LEAVE_CONFIRM_TITLE, LEAVE_UNSENT,
 };
+use crate::common::account_sync::nothing_to_reconcile;
+use crate::common::local_storage::{drop_spent_set_aside, remove_quarantined_ls, restore_set_aside, set_aside_projects};
 use crate::common::fx_cache::read_fx;
+use crate::common::recent;
 use crate::common::offline_queue::{dropped_with_project, forget_project};
 use crate::crypto::decrypt_json;
 use crate::conversion::{conversion_plan, rows_verdicts, Verdict};
 use crate::rotation_flow::{adopt_all, lost_projects, rotated_among, rotated_ids, use_adopt_retry, Holder};
 use crate::decrypted::{project_status, status_edit};
-use crate::expenses::helpers::my_spending::{cached_ledgers, sync_all, synced_ledgers};
+use crate::expenses::helpers::my_spending::{cached_ledgers, keep_rules, sync_all, synced_ledgers, synced_rules, park_rules};
 use crate::expenses::{EditProjectModal, OPEN_REIMBURSEMENTS};
-use crate::icons::{ChevronRightIcon, ImportIcon, KeyIcon, LinkIcon, LockIcon, PlusIcon, WalletIcon};
+use crate::icons::{ChartIcon, ChevronRightIcon, ImportIcon, KeyIcon, LinkIcon, LockIcon, PlusIcon, WalletIcon, ICON_HEADER};
 use crate::payment_methods::refill_project_copies;
 use crate::projects::home::{row_subtitle, BalanceCard, RowBalance};
 use crate::projects::home_balances::{debts, glance, home_currency, totals, Debt, ProjectGlance};
 use crate::projects::personal::{personal_project, PersonalExpenseSheet};
+use crate::common::{QuickAdd, ScanSource};
+use crate::expenses::helpers::scan_prefill::ScanPrefill;
+use crate::expenses::hooks::use_receipt_scan::use_receipt_scan;
 use crate::projects::project_row_sheet::ProjectRowSheet;
-use crate::projects::personal_cards::{is_personal_dto, PersonalCard, PersonalCreateCard, PersonalCreateSheet};
+use crate::projects::personal_cards::{PersonalCreateSheet};
 use crate::projects::import_flow::use_json_import;
 use crate::projects::reminders::{self, Reminded};
-use crate::projects::onboarding::{GroupCreateRow, OnboardingChoice};
+use crate::projects::dock_notice::DockNotice;
+use crate::projects::onboarding::OnboardingChoice;
 use crate::projects::{AddProjectModal, ImportTricountModal, JoinProjectModal, JsonImportSheets};
 use crate::friends::friends_service::my_private_key;
-use crate::friends::{use_friends, use_requests_after_verification, InvitationsCard, NotificationsBell, NotificationsSheet};
+use crate::friends::{use_friends, use_requests_after_verification, Friends, InvitationsCard, NotificationsBell, NotificationsSheet};
 use crate::route::Route;
 
 /// Whether anything has been archived. The filter is noise until something has been, so the page
@@ -80,20 +87,22 @@ fn with_deferred(mut fresh: Vec<ProjectDto>, state: &LocalStorageState, deferred
 
 const LIST_RESYNC_MS: i64 = 30_000;
 
-/// When the list last synced, for which projects and under which `resource_version`.
+/// When the list last synced, for which projects, under which `resource_version` and in which
+/// `recent` epoch.
 #[derive(Clone, PartialEq, Debug)]
 struct ListSync {
     at_ms: i64,
     ids: Vec<Uuid>,
     version: u64,
+    epoch: u64,
 }
 
 thread_local! {
     static LAST_LIST_SYNC: std::cell::RefCell<Option<ListSync>> = const { std::cell::RefCell::new(None) };
 }
 
-fn synced_within(last: Option<&ListSync>, ids: &[Uuid], version: u64, now_ms: i64) -> bool {
-    last.is_some_and(|l| l.ids == ids && l.version == version && (0..LIST_RESYNC_MS).contains(&(now_ms - l.at_ms)))
+fn synced_within(last: Option<&ListSync>, ids: &[Uuid], version: u64, now_ms: i64, epoch: u64) -> bool {
+    last.is_some_and(|l| l.ids == ids && l.version == version && l.epoch == epoch && (0..LIST_RESYNC_MS).contains(&(now_ms - l.at_ms)))
 }
 
 /// Client-side only: the server's thread serves every visitor, and a throttle there would answer
@@ -102,7 +111,7 @@ const THROTTLES: bool = cfg!(any(target_arch = "wasm32", target_os = "android", 
 
 fn list_synced_recently(ids: &[Uuid], version: u64) -> bool {
     THROTTLES
-        && LAST_LIST_SYNC.with(|last| synced_within(last.borrow().as_ref(), ids, version, DateTime::now_utc().unix_millis()))
+        && LAST_LIST_SYNC.with(|last| synced_within(last.borrow().as_ref(), ids, version, DateTime::now_utc().unix_millis(), recent::epoch()))
 }
 
 /// The projects the last list sync could serve: from `KEY_LIFECYCLE_FROM` one held without its key
@@ -111,11 +120,47 @@ fn keyed_ids(state: &LocalStorageState) -> Vec<Uuid> {
     state.projects.iter().filter(|p| key_of(p).is_some()).map(|p| p.project_id).collect()
 }
 
-fn note_list_sync(ids: Vec<Uuid>, version: u64) {
+thread_local! {
+    static ACCOUNT_PROJECTS: std::cell::RefCell<Option<recent::Recent<Vec<AccountProject>>>> = const { std::cell::RefCell::new(None) };
+}
+
+fn note_list_sync(ids: Vec<Uuid>, version: u64, since: recent::Since) {
     if THROTTLES {
         let at_ms = DateTime::now_utc().unix_millis();
-        LAST_LIST_SYNC.with(|last| *last.borrow_mut() = Some(ListSync { at_ms, ids, version }));
+        LAST_LIST_SYNC.with(|last| *last.borrow_mut() = Some(ListSync { at_ms, ids, version, epoch: since.epoch() }));
     }
+}
+
+/// A pull bumps `pulls`, which the reconciliation's effect reads, and empties the two answers the
+/// conversion waits for, so it waits for the fresh ones.
+#[derive(Clone, Copy)]
+struct Reconcile {
+    pulls: Signal<u64>,
+    account_answer: Signal<Option<Vec<AccountProject>>>,
+    verdicts: Signal<Option<Vec<Verdict>>>,
+}
+
+impl Reconcile {
+    fn superseded(&self, pull: u64) -> bool {
+        *self.pulls.peek() != pull
+    }
+}
+
+fn reconcile_for(auth: Signal<Option<Account>>, key: Signal<Option<[u8; 32]>>, reconcile: Reconcile) -> Option<(Account, Option<[u8; 32]>, u64)> {
+    let pull = (reconcile.pulls)();
+    Some((auth()?, key(), pull))
+}
+
+/// A pull reads again the list with its balances and reminders, the bell's friends, the invitations
+/// and the account's projects.
+fn read_again<T>(mut list: Resource<T>, friends: Friends, mut invitations: Signal<u64>, mut reconcile: Reconcile) {
+    recent::forget_all();
+    friends.reload();
+    invitations += 1;
+    reconcile.account_answer.set(None);
+    reconcile.verdicts.set(None);
+    reconcile.pulls += 1;
+    list.restart();
 }
 
 /// Shaped like the grouped list it stands in for: one card of rows, tile, two lines and a balance.
@@ -149,8 +194,8 @@ fn gain_rule_due_among(before: &LocalStorageState, syncs: &[shared::ProjectSync]
         .filter_map(|(p, stored)| {
             let entry = before.projects.iter().find(|e| e.project_id == p.id)?;
             let key = key_of(entry)?;
-            let pin = crate::common::local_storage::claim_secret_pin(entry, &key);
-            crate::expenses::helpers::gain_rule::due(&key, p, pin, stored).then_some((p.id, key))
+            let (manifested, pin, _) = crate::expenses::helpers::gain_rule::held(before, p.id, &key);
+            crate::expenses::helpers::gain_rule::due(&key, p, manifested, pin, stored).then_some((p.id, key))
         })
         .collect()
 }
@@ -179,28 +224,45 @@ pub fn ProjectsPage() -> Element {
     let json_import = use_json_import();
     let mut show_join_project = use_signal(|| false);
     let mut show_personal_expense = use_signal(|| false);
+    let mut receipt_scan = use_receipt_scan(show_personal_expense);
+    let mut link_prefill = use_signal(|| None::<ScanPrefill>);
     let mut show_personal_create = use_signal(|| false);
-    let friends = use_friends();
+    let switch = use_switch_tab();
+    let friends = use_friends(true);
     use_requests_after_verification(friends);
     let bell_open = use_signal(|| false);
+    let invitations = use_signal(|| 0u64);
 
     // What the account and the list's sync each answered, for the conversion further down. It needs
     // both, and must not start before reconciliation has dropped the projects left elsewhere.
     let account_answer: Signal<Option<Vec<AccountProject>>> = use_signal(|| None);
     let mut verdicts: Signal<Option<Vec<Verdict>>> = use_signal(|| None);
+    let reconcile = Reconcile { pulls: use_signal(|| 0), account_answer, verdicts };
     let mut gain_rule_due: Signal<Vec<(Uuid, [u8; 32])>> = use_signal(Vec::new);
 
     // Reconciliation, both directions. Reads `account_key_ctx` as well as `auth_ctx` so it re-runs
     // when either resolves - on a fresh login both are set before this page renders, but a session
     // restored from the cookie resolves `me()` after the key is already seeded, and a device that
-    // signs in later must still push what it was holding beforehand.
+    // signs in later must still push what it was holding beforehand. A pull runs it again.
+    let first_reconcile = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(true)));
     use_effect(move || {
-        let Some(account) = auth_ctx() else {
+        let Some((account, account_key, pull)) = reconcile_for(auth_ctx, account_key_ctx, reconcile) else {
             return;
         };
-        let account_key = account_key_ctx();
+        let reuse = first_reconcile.replace(false);
         spawn(async move {
+            if let Some(ak) = &account_key {
+                crate::auth::account_key::note_replaced(&read_from_ls(), account.id, ak);
+            }
+            let kept = reuse.then(|| recent::reuse(&ACCOUNT_PROJECTS, Some(account.id))).flatten();
+            if let Some(server) = kept.filter(|s| nothing_to_reconcile(&read_from_ls(), s, &account, account_key.as_ref())) {
+                let mut account_answer = account_answer;
+                account_answer.set(Some(server));
+                return;
+            }
+            let since = recent::since();
             let Ok(server) = get_account_projects().await else { return };
+            crate::common::claim_tags::settle_tags_sent(&server);
 
             // Forget first: a project this account was seen holding that it no longer holds was
             // left on another device, unless a rotation removed the account (D14). Dropped before
@@ -221,14 +283,18 @@ pub fn ProjectsPage() -> Element {
             // created while logged out never reaches `account_projects`, so no other device - and
             // no escrow - ever learns about it.
             let push = to_push(&read_from_ls(), &server, account_key.as_ref(), Some(&account));
+            if left.is_empty() && push.is_empty() {
+                recent::keep(&ACCOUNT_PROJECTS, account.id, since, server.clone());
+            }
             let mut rejected: Vec<Uuid> = vec![];
             let mut accepted: Vec<Uuid> = vec![];
             let mut pushed = true;
             if !push.is_empty() {
-                let written = batch_upsert_account_projects(Json(push)).await;
+                let written = batch_upsert_account_projects(Json(push.clone())).await;
                 crate::auth::account_key::note(&written);
                 pushed = written.is_ok();
                 if let Ok(result) = written {
+                    crate::common::claim_tags::note_tags_sent(&push, &server, &result);
                     rejected = result.identity_rejected;
                     accepted = result.accepted;
                 }
@@ -259,6 +325,10 @@ pub fn ProjectsPage() -> Element {
                 }
             }
 
+            // A pull since sent a newer read: this older answer could bring back a project it left.
+            if reconcile.superseded(pull) {
+                return;
+            }
             let own_private_key = account_key.and_then(|ak| my_private_key(&account, &ak, ls_ctx.peek().raw_wraps_ok(account.id)));
             update_ls(ls_ctx, |state| {
                 apply_pull(state, &server, account_key.as_ref(), account.id, own_private_key);
@@ -280,6 +350,9 @@ pub fn ProjectsPage() -> Element {
                 }
             });
             crate::common::creator_proof::claim_created_projects(ls_ctx).await;
+            if reconcile.superseded(pull) {
+                return;
+            }
 
             let mut account_answer = account_answer;
             account_answer.set(Some(server));
@@ -321,6 +394,7 @@ pub fn ProjectsPage() -> Element {
             }
             // One request for the list and every group's balances: one per project tripped the
             // proxy's burst limit on accounts with a few groups.
+            let since = recent::since();
             let mut result = sync_all(ids.clone()).await;
             // D17: a rotated project switches through a box or the escrow, then syncs under the new
             // key; one nothing reaches keeps a row (`lost_projects`) that opens artboard T10.
@@ -344,8 +418,21 @@ pub fn ProjectsPage() -> Element {
             }
             synced.set(true);
             let (before, syncs) = result?;
-            note_list_sync(keyed, version);
-            ledgers.set(synced_ledgers(&before, &syncs, Uuid::nil()));
+            if let (Some(account), Some(key)) = (auth_ctx.peek().clone(), *account_key_ctx.peek()) {
+                let raw_ok = read_from_ls().raw_wraps_ok(account.id);
+                spawn(crate::rotation_flow::ensure_member_keys(account, key, raw_ok, crate::rotation_flow::answered_epochs(&syncs)));
+            }
+            note_list_sync(keyed, version, since);
+            let groups = synced_ledgers(&before, &syncs, Uuid::nil());
+            let rules = synced_rules(since, &groups);
+            match auth_ctx.peek().as_ref() {
+                Some(account) => {
+                    keep_rules(account.id, rules);
+                }
+                None if !auth_answered.peek().0 => park_rules(rules),
+                None => {}
+            }
+            ledgers.set(groups);
             verdicts.set(Some(rows_verdicts(&before, &syncs)));
             gain_rule_due.set(gain_rule_due_among(&before, &syncs));
             let list = with_deferred(syncs.into_iter().filter_map(|s| s.project).collect(), &read_from_ls(), &deferred);
@@ -363,6 +450,7 @@ pub fn ProjectsPage() -> Element {
 
     let is_online = use_context::<Signal<bool>>();
     use_reconnect(is_online, move || projects.restart());
+    crate::common::returned::use_returned(crate::common::returned::LISTS_STALE_MS, move || projects.restart());
 
     use_effect(move || {
         if synced() && auth_answered().0 && auth_ctx.read().is_none() {
@@ -441,7 +529,7 @@ pub fn ProjectsPage() -> Element {
         if !matches!(&*projects.read(), Some(Ok(_))) || !read_from_ls().personal_after_sign_in {
             return;
         }
-        let has_one = crate::preferences::personal_project_id(&account, &key).is_some()
+        let has_one = crate::preferences::personal_named(&account, Some(&key)) != crate::preferences::PersonalNamed::Nothing
             || ls_ctx.peek().personal_project.is_some();
         update_ls(ls_ctx, |state| state.personal_after_sign_in = false);
         if !has_one {
@@ -449,12 +537,21 @@ pub fn ProjectsPage() -> Element {
         }
     });
 
-    // `counted://add`: the form once the list is known, or the page as is when there is no
-    // personal project to add to - its card offers to create one.
+    // `counted://add` and `counted://scan`: the form or the camera once the list is known, or the
+    // page as is when there is no personal project to add to - its card offers to create one.
     use_effect(move || {
-        if QUICK_ADD() && projects.read().is_some() {
-            *QUICK_ADD.write() = false;
-            if personal().is_some() {
+        if QUICK_ADD.read().is_none() || projects.read().is_none() {
+            return;
+        }
+        let Some(quick) = QUICK_ADD.write().take() else { return };
+        if personal().is_none() {
+            return;
+        }
+        match quick {
+            QuickAdd::Scan if receipt_scan.available() => receipt_scan.start.call(ScanSource::Camera),
+            QuickAdd::Scan => show_personal_expense.set(true),
+            QuickAdd::Form { name, amount } => {
+                link_prefill.set(Some(ScanPrefill { name, amount, ..Default::default() }));
                 show_personal_expense.set(true);
             }
         }
@@ -482,10 +579,11 @@ pub fn ProjectsPage() -> Element {
     };
 
     let reminders = use_signal(Vec::new);
+    let first_reminders = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(true)));
     use_effect(move || {
         let loaded = matches!(&*projects.read(), Some(Ok(_)));
-        if loaded && account_id().is_some() {
-            reminders::load(reminders);
+        if let Some(account) = account_id().filter(|_| loaded) {
+            reminders::load(reminders, account, first_reminders.replace(false));
         } else if loaded && auth_answered().0 {
             reminders::load_tagged(reminders);
         }
@@ -511,6 +609,9 @@ pub fn ProjectsPage() -> Element {
         // for a flag that only filters the rows already loaded. Safe as a disk-only write because
         // `show_archived` is read back with `read_from_ls`, never off the signal. Copied locally so
         // the closure stays Fn + Copy and both tabs can hold it.
+        if show_archived() != value {
+            haptic(Haptic::Selection);
+        }
         let mut show_archived = show_archived;
         show_archived.set(value);
         let mut state = read_from_ls();
@@ -522,18 +623,16 @@ pub fn ProjectsPage() -> Element {
     // rows, and nothing offers to create from it.
     let list_view = move |list: Vec<ProjectDto>, banner: Option<String>| -> Element {
         let shown = |p: &&ProjectDto| show_archived() || status_of(&ls_ctx.peek(), p) != ProjectStatus::Archived;
-        // One per account, pinned above the groups; while there is none, offered last.
-        let mine = list.iter().find(|p| is_personal_dto(p, &ls_ctx.peek())).cloned();
-        let pinned = mine.clone().filter(|p| shown(&p));
-        let filtered: Vec<ProjectDto> =
-            list.iter().filter(shown).filter(|p| Some(p.id) != mine.as_ref().map(|m| m.id)).cloned().collect();
-        let listed: Vec<Uuid> = list.iter().map(|p| p.id).collect();
+        // The personal project has its own tab: no list here shows it, locked or lost included.
+        let mine = ls_ctx.read().personal_project;
+        let filtered: Vec<ProjectDto> = list.iter().filter(shown).filter(|p| Some(p.id) != mine).cloned().collect();
+        let listed: Vec<Uuid> = list.iter().map(|p| p.id).chain(mine).collect();
         let lost = lost_projects(&ls_ctx.read(), &listed);
         let locked = locked_projects(&ls_ctx.read(), &listed);
         let live = banner.is_none();
         let empty = filtered.is_empty() && lost.is_empty() && locked.is_empty();
         // Archived groups mean someone who has been here before: no first-time question for them.
-        let first_time = list.iter().all(|p| Some(p.id) == mine.as_ref().map(|m| m.id));
+        let first_time = list.iter().all(|p| Some(p.id) == mine);
         rsx! {
             if let Some(text) = banner {
                 div { id: "projects-cached-banner", role: "alert",
@@ -541,23 +640,27 @@ pub fn ProjectsPage() -> Element {
                     "{text}"
                 }
             }
-            if let Some(project) = pinned {
-                PersonalCard { project, ledgers }
-            }
-            if empty && live && first_time && mine.is_none() {
+            if empty && live && first_time {
                 OnboardingChoice {
                     on_share: move |_| show_add_project.set(true),
-                    on_track: move |_| show_personal_create.set(true),
+                    on_track: move |_| if mine.is_some() { switch.call(DockTab::Personal) } else { show_personal_create.set(true) },
                 }
             } else if empty {
-                if mine.is_none() {
-                    div { class: "flex flex-col items-center gap-2 py-12 text-base-content/70",
-                        Mascot { pose: MascotPose::Empty }
-                        span { class: "font-semibold", {tid!("projects-empty")} }
+                div { id: "projects-none", class: "flex flex-col items-center gap-3 py-12 text-center",
+                    Mascot { pose: MascotPose::Empty }
+                    span { class: "font-display font-bold text-[1.375rem] text-balance", {tid!("projects-empty")} }
+                    if live {
+                        button {
+                            id: "projects-none-share",
+                            r#type: "button",
+                            class: "btn btn-primary mt-2 w-full max-w-80",
+                            onclick: move |_| {
+                                haptic(Haptic::Light);
+                                show_add_project.set(true);
+                            },
+                            {tid!("onboarding-share")}
+                        }
                     }
-                }
-                if live {
-                    GroupCreateRow { on_create: move |_| show_add_project.set(true) }
                 }
             } else {
                 div { id: "projects-list", class: "list-group shrink-0", style: "--separator-inset: 4.375rem",
@@ -568,9 +671,6 @@ pub fn ProjectsPage() -> Element {
             }
             LostProjects { lost }
             LockedProjects { locked }
-            if live && mine.is_none() && !(empty && first_time) {
-                PersonalCreateCard { on_create: move |_| show_personal_create.set(true) }
-            }
         }
     };
     let syncing_cached = projects.read().is_none() && cached_shown.read().is_some();
@@ -578,17 +678,31 @@ pub fn ProjectsPage() -> Element {
     rsx! {
         PageTitle { text: format!("{} · counted", tid!("nav-projects")) }
         div { class: "container app-container bg-base-100 overflow-auto p-4 pb-24 max-w-md w-full mx-auto flex flex-col gap-4",
-            PullToRefresh { on_refresh: move |_| projects.restart(), busy: pending(&projects) }
+            PullToRefresh { on_refresh: move |_| read_again(projects, friends, invitations, reconcile), busy: pending(&projects) }
             header { class: "nav-bar flex items-center justify-between min-h-14 pl-1",
-                div { class: "flex items-center gap-2",
-                    h1 { id: "projects-title", class: "font-display font-bold text-[1.625rem] tracking-tight", {tid!("nav-projects")} }
+                div { class: "flex items-center gap-2 min-w-0 overflow-hidden",
+                    h1 { id: "projects-title", class: "font-display font-bold text-[1.625rem] tracking-tight min-w-0 truncate", {tid!("nav-projects")} }
                     if syncing_cached {
                         span { id: "projects-syncing", class: "loading loading-spinner loading-sm text-base-content/50", role: "status", aria_label: tid!("loading") }
                     }
                 }
-                NotificationsBell { friends, reminders, open: bell_open }
+                div { class: "flex items-center shrink-0",
+                    button {
+                        id: "charts-open",
+                        r#type: "button",
+                        class: "btn btn-ghost btn-circle size-11 min-h-11",
+                        aria_label: tid!("nav-charts"),
+                        onclick: move |_| {
+                            haptic(Haptic::Light);
+                            navigator().push(Route::ChartsPage {});
+                        },
+                        ChartIcon { size: ICON_HEADER }
+                    }
+                    NotificationsBell { reminders, open: bell_open }
+                    crate::auth::settings_button::SettingsButton {}
+                }
             }
-            NotificationsSheet { friends, reminders, open: bell_open }
+            NotificationsSheet { reminders, open: bell_open }
 
             // The personal project owes nobody: alone it would draw a card of zeros.
             if ledgers.read().iter().any(|l| Some(l.project_id) != ls_ctx.read().personal_project) {
@@ -604,12 +718,14 @@ pub fn ProjectsPage() -> Element {
             crate::auth::recovery_ui::PendingResetBanner {}
             crate::auth::undelivered_notices::UndeliveredNoticeBanner {}
             crate::auth::keypair_banner::KeypairMismatchBanner {}
-            InvitationsCard { on_accepted: move |_| projects.restart() }
+            InvitationsCard { on_accepted: move |_| projects.restart(), version: invitations }
+            SetAsideProjects { on_restored: move |_| projects.restart() }
 
             // `show_archived` is an *include* flag, so the second tab is "All", not "Archived" -
             // labelling it the latter would promise a list that never renders.
             if archived_exist() {
-                div { role: "tablist", class: "tabs tabs-box bg-base-300 shadow-none grid grid-flow-col auto-cols-fr",
+                div { role: "tablist", class: "segmented tabs tabs-box bg-base-300 shadow-none grid grid-flow-col auto-cols-fr",
+                    SegmentThumb { index: show_archived() as usize, count: 2 }
                     button {
                         id: "filter-active",
                         r#type: "button",
@@ -639,16 +755,16 @@ pub fn ProjectsPage() -> Element {
                 },
                 // A refused refresh is no reason to drop a list already saved: nginx's 429 means this
                 // client asked too fast, and `sync_all` has already retried once.
-                Some(Err(e)) if is_offline_error(e) || is_rate_limited(e) => {
-                    let rate_limited = is_rate_limited(e);
+                Some(Err(e)) if is_offline_error(e) || is_rate_limited(e) || is_server_down(e) => {
+                    let refused = is_rate_limited(e) || is_server_down(e);
                     // Disk, not the signal: the resource saves the list to disk only, so after a first
                     // sync in this session the signal can still hold none.
                     match live_cached_list(&read_from_ls()) {
                         Some(list) => list_view(
                             list,
-                            Some(if rate_limited { tid!("error-rate-limited") } else { tid!("projects-offline-banner") }),
+                            Some(if refused { error_message(e) } else { tid!("projects-offline-banner") }),
                         ),
-                        None if rate_limited => rsx! {
+                        None if refused => rsx! {
                             div { role: "alert", class: "alert alert-error", "{error_message(e)}" }
                         },
                         None => rsx! {
@@ -689,33 +805,51 @@ pub fn ProjectsPage() -> Element {
                     primary: personal().is_none(),
                     onclick: move |_| show_add_project.set(true),
                 }
-                if auth_ctx().is_some() && ls_ctx.read().personal_project.is_none() && projects.read().as_ref().is_some_and(|r| r.is_ok()) {
-                    SpeedDialAction {
-                        id: "personal-create-action",
-                        label: tid!("projects-create-personal"),
-                        icon: rsx! { WalletIcon {} },
-                        onclick: move |_| show_personal_create.set(true),
-                    }
-                }
-                if personal().is_some() {
+                if personal().is_some() || projects.read().as_ref().is_some_and(|r| r.is_ok()) {
                     SpeedDialAction {
                         id: "personal-expense-action",
                         label: tid!("projects-personal-expense"),
                         icon: rsx! { WalletIcon {} },
-                        primary: true,
-                        onclick: move |_| show_personal_expense.set(true),
+                        primary: personal().is_some(),
+                        onclick: move |_| {
+                            if personal().is_some() {
+                                show_personal_expense.set(true);
+                            } else {
+                                show_personal_create.set(true);
+                            }
+                        },
                     }
                 }
             }
 
             if show_personal_create() {
-                PersonalCreateSheet { on_close: move |_| show_personal_create.set(false) }
+                PersonalCreateSheet {
+                    currency: currency(),
+                    on_close: move |_| show_personal_create.set(false),
+                    on_created: move |_| switch.call(DockTab::Personal),
+                }
             }
 
             if show_personal_expense() {
                 if let Some(project) = personal() {
-                    PersonalExpenseSheet { project, on_close: move |_| show_personal_expense.set(false) }
+                    PersonalExpenseSheet {
+                        project,
+                        prefill: receipt_scan.prefill.read().clone().or(link_prefill()),
+                        scanned: receipt_scan.prefill.read().is_some(),
+                        on_close: move |_| {
+                            show_personal_expense.set(false);
+                            receipt_scan.prefill.set(None);
+                            link_prefill.set(None);
+                        },
+                    }
                 }
+            }
+
+            crate::widgets::WidgetHost { ledgers, synced }
+            DockNotice {
+                hold: show_personal_create() || show_personal_expense() || show_add_project() || show_import_tricount()
+                    || show_join_project() || bell_open() || QUICK_ADD.read().is_some() || crate::widgets::WIDGET_PICK().is_some()
+                    || key_offer_shown().is_some(),
             }
 
             if show_add_project() {
@@ -757,6 +891,69 @@ fn LostProjects(lost: Vec<Uuid>) -> Element {
                     }
                     span { class: "list-chevron", ChevronRightIcon {} }
                 }
+            }
+        }
+    }
+}
+
+/// A store once taken for damaged was kept beside an empty one: what it holds and this device does
+/// not is offered, never put back unasked, since the file may have been planted.
+#[component]
+fn SetAsideProjects(on_restored: EventHandler<()>) -> Element {
+    let mut ls_ctx = use_context::<Signal<LocalStorageState>>();
+    let mut found = use_signal(|| 0usize);
+    let mut deleting = use_signal(|| false);
+    use_effect(move || {
+        let state = ls_ctx.read();
+        drop_spent_set_aside(&state);
+        found.set(set_aside_projects(&state).len());
+    });
+    if found() == 0 {
+        return rsx! {};
+    }
+    rsx! {
+        div { id: "projects-set-aside", class: "rounded-box border border-base-300 bg-base-100 p-4 flex flex-col gap-3",
+            div { class: "flex items-center gap-3",
+                span { class: "size-[2.625rem] shrink-0 rounded-[13px] bg-tile-amber text-tile-amber-content flex items-center justify-center", KeyIcon {} }
+                span { class: "flex-1 min-w-0 font-semibold text-[0.9375rem]", {tid!("set-aside-title", count: found() as i64)} }
+            }
+            div { class: "flex flex-wrap gap-2",
+                button {
+                    id: "set-aside-restore",
+                    r#type: "button",
+                    class: "btn btn-primary btn-sm",
+                    onclick: move |_| {
+                        let (state, landed) = restore_set_aside();
+                        ls_ctx.set(state);
+                        if landed {
+                            on_restored.call(());
+                        } else {
+                            crate::common::local_storage::report_unsaved();
+                        }
+                    },
+                    {tid!("participant-restore")}
+                }
+                button {
+                    id: "set-aside-delete",
+                    r#type: "button",
+                    class: "btn btn-ghost btn-sm",
+                    onclick: move |_| deleting.set(true),
+                    {tid!("delete")}
+                }
+            }
+        }
+        if deleting() {
+            ConfirmModal {
+                title: tid!("set-aside-delete-title"),
+                message: tid!("set-aside-delete-message"),
+                confirm_label: tid!("delete"),
+                action_sheet: true,
+                on_cancel: move |_| deleting.set(false),
+                on_confirm: move |_| {
+                    deleting.set(false);
+                    remove_quarantined_ls();
+                    found.set(0);
+                },
             }
         }
     }
@@ -951,7 +1148,7 @@ fn ProjectCard(props: ProjectCardProps) -> Element {
     rsx! {
         div {
             id: "project-card-{project_id}",
-            class: "relative flex items-center first:rounded-t-[20px] last:rounded-b-[20px] has-[>[role=button]:active]:bg-base-200",
+            class: "relative flex items-center first:rounded-t-[20px] last:rounded-b-[20px] press-row",
             "data-synced": props.synced,
             "data-long-press": "long-press-project-{project_id}",
             button {
@@ -1152,6 +1349,44 @@ mod tests {
         assert_eq!(gain_rule_due_among(&before, &syncs), vec![(id(6), key), (id(1), key)], "the list's last first");
     }
 
+    /// Backlog 0.395: a project this device keeps a manifest pin or floor for is due for no claim tag
+    /// secret; one whose answer alone carries a manifest is, as in v1.
+    #[test]
+    fn a_held_manifest_leaves_no_secret_due_and_a_served_one_alone_does() {
+        let key = test_fixtures::TEST_KEY;
+        let mut written = ProjectPayload::new_project("p".into(), "EUR".into(), None);
+        written.take_gain_rule();
+        written.extra.remove(shared::CLAIM_TAG_SECRET);
+        let row = |n| ProjectDto { payload: crate::crypto::encrypt_padded_json(&key, &written).unwrap(), ..project(n, ProjectStatus::Ongoing) };
+        let manifest = shared::ServedManifest { e: 1, s: 1, mepoch: 1, count: 0, root: "r".into(), ext: None, mac: "m".into() };
+        let sync = |n, manifest| shared::ProjectSync {
+            claim_secret_hash: None,
+            reminder_handle_kid: None,
+            manifest,
+            list: None,
+            delta: None,
+            claims: None,
+            data_version: 1,
+            project: Some(row(n)),
+            users: None,
+            expenses: None,
+            payments: None,
+            recurring: None,
+            server_date: None,
+            server_time: None,
+            rotated: None,
+        };
+        let mut before = state(&[1, 2, 3], None);
+        for entry in before.projects.iter_mut() {
+            entry.encryption_key = Some(crate::crypto::key_to_fragment(&key));
+        }
+        let pin = crate::v2_manifest::Pin { epoch: 1, mepoch: 1, mac: [7; 32], ext: Vec::new() };
+        before.projects[0].manifest_pin = Some(pin.clone());
+        before.projects[1].manifest_floor = Some(pin);
+        let syncs = vec![sync(1, None), sync(2, None), sync(3, Some(manifest))];
+        assert_eq!(gain_rule_due_among(&before, &syncs), vec![(id(3), key)]);
+    }
+
     #[test]
     fn a_held_project_without_its_key_keeps_a_row_the_list_no_longer_serves() {
         let mut s = state(&[1, 2, 3, 4], None);
@@ -1186,14 +1421,65 @@ mod tests {
     }
 
     #[test]
+    fn read_again_asks_the_friends_the_invitations_and_the_account_again() {
+        use dioxus::dioxus_core::{ScopeId, VirtualDom};
+        use crate::friends::FriendsStore;
+        type Held = (Resource<()>, Friends, FriendsStore, Signal<u64>, Reconcile);
+        thread_local! {
+            static HELD: std::cell::Cell<Option<Held>> = const { std::cell::Cell::new(None) };
+            static RECONCILED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+        }
+        #[allow(non_snake_case)]
+        fn Harness() -> Element {
+            use_context_provider(|| Signal::new(None::<Account>));
+            use_context_provider(|| Signal::new(None::<[u8; 32]>));
+            use_context_provider(|| Signal::new(None::<Flash>));
+            use_context_provider(|| Signal::new(LocalStorageState::default()));
+            let store = crate::friends::use_friends_store();
+            use_context_provider(|| store);
+            let friends = use_friends(true);
+            let list = use_resource(|| async {});
+            let invitations = use_signal(|| 0u64);
+            let (auth, key) = (use_signal(|| Some(Account::default())), use_signal(|| Some([7u8; 32])));
+            let reconcile = Reconcile { pulls: use_signal(|| 0), account_answer: use_signal(|| Some(vec![])), verdicts: use_signal(|| Some(vec![])) };
+            use_effect(move || {
+                if reconcile_for(auth, key, reconcile).is_some() {
+                    RECONCILED.set(RECONCILED.get() + 1);
+                }
+            });
+            use_hook(|| HELD.set(Some((list, friends, store, invitations, reconcile))));
+            rsx! {}
+        }
+        let mut dom = VirtualDom::new(Harness);
+        dom.rebuild_in_place();
+        dom.process_events();
+        dom.process_events();
+        assert_eq!(RECONCILED.get(), 1, "once on a render, without a pull");
+        let (list, friends, store, invitations, reconcile) = HELD.take().unwrap();
+        dom.in_scope(ScopeId::APP, || {
+            let asked = store.next_read();
+            assert!(!reconcile.superseded(0));
+            read_again(list, friends, invitations, reconcile);
+            assert!(reconcile.superseded(0), "a read sent before the pull lands no answer");
+            assert!(store.next_read() > asked, "the bell's friends list");
+            assert_eq!(*invitations.peek(), 1, "the invitations card");
+            assert!(reconcile.account_answer.peek().is_none() && reconcile.verdicts.peek().is_none(), "the conversion waits for both fresh answers");
+        });
+        dom.process_events();
+        dom.process_events();
+        assert_eq!(RECONCILED.get(), 2, "the account's projects, once per pull (0.1024)");
+    }
+
+    #[test]
     fn the_list_resyncs_after_the_window_or_on_any_change() {
-        let last = ListSync { at_ms: 1_000, ids: vec![id(1)], version: 2 };
-        assert!(synced_within(Some(&last), &[id(1)], 2, 1_000 + LIST_RESYNC_MS - 1));
-        assert!(!synced_within(Some(&last), &[id(1)], 2, 1_000 + LIST_RESYNC_MS), "the window is over");
-        assert!(!synced_within(Some(&last), &[id(1), id(2)], 2, 2_000), "a project joined");
-        assert!(!synced_within(Some(&last), &[id(1)], 3, 2_000), "a replayed edit bumped the version");
-        assert!(!synced_within(Some(&last), &[id(1)], 2, 500), "a clock that went back");
-        assert!(!synced_within(None, &[id(1)], 2, 2_000));
+        let last = ListSync { at_ms: 1_000, ids: vec![id(1)], version: 2, epoch: 4 };
+        assert!(synced_within(Some(&last), &[id(1)], 2, 1_000 + LIST_RESYNC_MS - 1, 4));
+        assert!(!synced_within(Some(&last), &[id(1)], 2, 1_000 + LIST_RESYNC_MS, 4), "the window is over");
+        assert!(!synced_within(Some(&last), &[id(1), id(2)], 2, 2_000, 4), "a project joined");
+        assert!(!synced_within(Some(&last), &[id(1)], 3, 2_000, 4), "a replayed edit bumped the version");
+        assert!(!synced_within(Some(&last), &[id(1)], 2, 500, 4), "a clock that went back");
+        assert!(!synced_within(Some(&last), &[id(1)], 2, 2_000, 5), "the app came back, or a forget since (0.880)");
+        assert!(!synced_within(None, &[id(1)], 2, 2_000, 4));
     }
 
     /// The filter is rendered only when this is true, so a false positive puts a dead control on

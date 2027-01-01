@@ -9,7 +9,7 @@ use shared::{EncryptedPair, Reminder, TagInboxItem, ReminderOutcome, RemindersSe
 use uuid::Uuid;
 
 use crate::common::local_storage::previous_keys_of;
-use crate::common::{copy_text, key_of, read_from_ls, share_link_for, share_message, Flash, LocalStorageState};
+use crate::common::{copy_text, key_of, read_from_ls, recent, share_link_for, share_message, Flash, LocalStorageState};
 use crate::crypto::{decrypt_json, encrypt_padded_json};
 use crate::projects::home_balances::Debt;
 use crate::tid;
@@ -169,10 +169,21 @@ pub async fn share(debt: &Debt, mut flash: Signal<Option<Flash>>) {
     }
 }
 
-pub fn load(mut list: Signal<Vec<OpenReminder>>) {
+thread_local! {
+    static FOUND: std::cell::RefCell<Option<recent::Recent<Vec<Reminder>>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// `reuse`: the reminders read for `account` within `recent::REUSE_MS`, none seen since.
+pub fn load(mut list: Signal<Vec<OpenReminder>>, account: Uuid, reuse: bool) {
+    if let Some(found) = reuse.then(|| recent::reuse(&FOUND, Some(account))).flatten() {
+        list.set(open_all(&found, &read_from_ls()));
+        return;
+    }
+    let since = recent::since();
     spawn(async move {
         if let Ok(found) = get_reminders().await {
             list.set(open_all(&found, &read_from_ls()));
+            recent::keep(&FOUND, account, since, found);
         }
     });
 }
@@ -209,6 +220,7 @@ pub fn mark_seen(list: Signal<Vec<OpenReminder>>, mut posted: Signal<Vec<Uuid>>)
         return;
     }
     posted.write().extend(ids.iter().copied());
+    recent::forget_all();
     let fresh: Vec<OpenReminder> = list.read().iter().filter(|r| ids.contains(&r.id)).cloned().collect();
     spawn(async move {
         let on_account: Vec<Uuid> = fresh.iter().filter(|r| r.origin == Origin::Account).map(|r| r.id).collect();
@@ -257,15 +269,32 @@ mod tests {
         Reminder { id: Uuid::new_v4(), project_id, payload }
     }
 
+    use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+
+    /// In the decoded bytes of every ciphertext: a string the sealing leaks is in each, where one
+    /// random ciphertext holds "EUR" by chance about once in 60 000 runs.
+    fn in_clear(cts: &[&str], clear: &str) -> bool {
+        cts.iter().all(|ct| B64.decode(ct).unwrap().windows(clear.len()).any(|w| w == clear.as_bytes()))
+    }
+
+    /// Backlog 0.1033: base64 is no plaintext. A ciphertext whose encoding happens to spell "EUR"
+    /// carries no "EUR", which failed the test about once in 700 runs.
+    #[test]
+    fn a_ciphertext_whose_base64_spells_a_clear_string_carries_none() {
+        assert!(!B64.decode("EURAAAAA").unwrap().windows(3).any(|w| w == b"EUR"));
+        assert!(!in_clear(&["EURAAAAA"], "EUR"));
+        let leaked = B64.encode(b"--EUR--");
+        assert!(in_clear(&[&leaked, &leaked], "EUR"));
+        assert!(!in_clear(&[&leaked, "EURAAAAA"], "EUR"));
+    }
+
     #[test]
     fn the_server_carries_bytes_that_name_nobody_and_no_amount() {
         let (key, project) = (generate_key(), Uuid::new_v4());
-        let sealed = seal(&key, &debt(project), 7).unwrap();
-        use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+        let (sealed, again) = (seal(&key, &debt(project), 7).unwrap(), seal(&key, &debt(project), 7).unwrap());
         let bytes = B64.decode(&sealed.ct).unwrap();
         for clear in ["Alex", "Trip to Lisbon", "12.5", "EUR", "reminder"] {
-            assert!(!bytes.windows(clear.len()).any(|w| w == clear.as_bytes()), "{clear} in clear");
-            assert!(!sealed.ct.contains(clear), "{clear} in the base64");
+            assert!(!in_clear(&[&sealed.ct, &again.ct], clear), "{clear} in clear");
         }
         assert_eq!(bytes.len(), 256 + 16, "padded: the length says nothing of the names");
         assert!(bytes.len() <= shared::MAX_REMINDER_LENGTH);
@@ -296,6 +325,7 @@ mod tests {
         assert_eq!(open(&reminder(project, encrypt_json(&key, &other_use).unwrap()), &[key], Some(7)), None);
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     struct Phone {
         dir: std::path::PathBuf,
         store_key: [u8; 32],
@@ -303,6 +333,7 @@ mod tests {
         project: Uuid,
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     impl Phone {
         fn new(name: &str) -> Self {
             let dir = std::env::temp_dir().join(format!("counted_lock_screen_{name}_{}", std::process::id()));
@@ -337,12 +368,14 @@ mod tests {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     impl Drop for Phone {
         fn drop(&mut self) {
             std::fs::remove_dir_all(&self.dir).ok();
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn the_lock_screen_opens_a_pushed_reminder_into_the_sentence_in_the_phone_language() {
         let phone = Phone::new("opens");
@@ -353,6 +386,7 @@ mod tests {
         assert_eq!(phone.sentence("xx", &record), phone.sentence("en", &record));
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn the_lock_screen_opens_a_reminder_sealed_under_a_key_the_project_replaced() {
         let phone = Phone::new("replaced");
@@ -373,6 +407,7 @@ mod tests {
         assert!(phone.sentence("en", &phone.pushed(seal(&old, &debt(phone.project), 7).unwrap())).is_some());
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn the_lock_screen_keeps_the_generic_line_for_anything_it_cannot_open() {
         let phone = Phone::new("refuses");

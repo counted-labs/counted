@@ -1,6 +1,8 @@
-//! Participant writes (SPEC 15.9.3, 15.9.4): each row names the `rev` and the clear id the server
-//! served with it, a batch lands whole or not at all, and one never mixes rows with and without
-//! `expected_rev`.
+//! Participant writes (SPEC 15.9.3, 15.9.4): the rows are read first, each changed row is written
+//! only if it is still as the form saw it, naming the `rev` and the clear id that read served with
+//! it, a batch lands whole or not at all, and one never mixes rows with and without `expected_rev`.
+//! A `rev` held by a form open across a restore can be reached again over other rows (backlog
+//! 0.901): the read compares payloads, which no other write reproduces.
 
 use api::users::users_controller::{edit_users, get_users_by_project_id};
 use dioxus::fullstack::{Json, ServerFnError};
@@ -47,7 +49,7 @@ impl Rows for Live {
     }
 }
 
-/// What a read of the rows, made because a changed row's `rev` was not known, allows.
+/// What a read of the rows before the write allows.
 #[derive(Debug, PartialEq)]
 enum Fresh {
     /// The server serves no `rev`: the batch goes without, as 3.4.0 sends it.
@@ -92,26 +94,36 @@ fn unnamed_batch(key: &[u8; 32], project_id: Uuid, rows: &[User], changes: &[Cha
         .collect()
 }
 
+/// A batch kept after an answer that never came goes again onto rows as the form saw them, or as
+/// it wrote them if that answer was lost after it landed.
+fn still_fits(served: &[User], fresh: &[User], batch: &[EditableUser], changes: &[Change]) -> bool {
+    changes.iter().all(|(id, _)| {
+        let now = fresh.iter().find(|u| u.id == *id);
+        let seen = served.iter().find(|u| u.id == *id);
+        let sent = batch.iter().find(|e| e.id == *id);
+        matches!((now, seen, sent), (Some(now), Some(seen), Some(sent)) if now.payload == seen.payload || now.payload == sent.payload)
+    })
+}
+
 async fn save<R: Rows>(rows: &R, key: &[u8; 32], project_id: Uuid, served: &[User], changes: &[Change]) -> Result<Saved, ServerFnError> {
     if changes.is_empty() {
         return Ok(Saved::Written);
     }
     let action = sent_as(project_id, served, changes);
+    let fresh = rows.read(project_id).await?;
     let (id, batch) = match request_once::kept::<Vec<EditableUser>>(&action) {
-        Some(kept) => kept,
+        Some((id, batch)) if still_fits(served, &fresh, &batch, changes) => (id, batch),
+        Some(_) => {
+            request_once::discard(&action);
+            return Ok(Saved::Reloaded(fresh));
+        }
         None => {
-            let batch = match named_batch(key, project_id, served, changes).map_err(ServerFnError::new)? {
-                Some(batch) => batch,
-                None => {
-                    let fresh = rows.read(project_id).await?;
-                    match compared(served, &fresh, changes) {
-                        Fresh::Unrevised => unnamed_batch(key, project_id, served, changes),
-                        Fresh::Same => named_batch(key, project_id, &fresh, changes).map(Option::unwrap_or_default),
-                        Fresh::Changed => return Ok(Saved::Reloaded(fresh)),
-                    }
-                    .map_err(ServerFnError::new)?
-                }
-            };
+            let batch = match compared(served, &fresh, changes) {
+                Fresh::Unrevised => unnamed_batch(key, project_id, served, changes),
+                Fresh::Same => named_batch(key, project_id, &fresh, changes).map(Option::unwrap_or_default),
+                Fresh::Changed => return Ok(Saved::Reloaded(fresh)),
+            }
+            .map_err(ServerFnError::new)?;
             (Uuid::new_v4(), batch)
         }
     };
@@ -128,10 +140,11 @@ async fn save<R: Rows>(rows: &R, key: &[u8; 32], project_id: Uuid, served: &[Use
 }
 
 /// The same changes over the same served rows are the same press: after an answer that never came
-/// the batch goes again as it was (backlog 33.36).
+/// the batch goes again as it was (backlog 33.36). A row is named by its payload's `iv` too: after a
+/// restore the same `rev` can serve another payload (backlog 0.901).
 fn sent_as(project_id: Uuid, served: &[User], changes: &[Change]) -> Action {
-    let rows: Vec<(i32, Option<i64>, Option<Uuid>)> =
-        changes.iter().filter_map(|(id, _)| served.iter().find(|u| u.id == *id)).map(|u| (u.id, u.rev, u.eid)).collect();
+    let rows: Vec<(i32, Option<i64>, Option<Uuid>, &str)> =
+        changes.iter().filter_map(|(id, _)| served.iter().find(|u| u.id == *id)).map(|u| (u.id, u.rev, u.eid, u.payload.iv.as_str())).collect();
     request_once::action(&[b"edit_users", project_id.as_bytes(), &serde_json::to_vec(&(changes, rows)).unwrap_or_default()])
 }
 
@@ -172,7 +185,7 @@ pub fn reloaded(
     Some((kept, removed))
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
     use crate::common::test_fixtures::{make_user, TEST_KEY};
@@ -208,11 +221,18 @@ mod tests {
         answers: RefCell<VecDeque<ServerFnError>>,
         reads: RefCell<usize>,
         sent: RefCell<Vec<Vec<EditableUser>>>,
+        after_write: RefCell<Option<Vec<User>>>,
     }
 
     impl Fake {
         fn new(rows: Vec<User>) -> Self {
-            Fake { rows: RefCell::new(rows), answers: RefCell::new(VecDeque::new()), reads: RefCell::new(0), sent: RefCell::new(Vec::new()) }
+            Fake { rows: RefCell::new(rows), answers: RefCell::new(VecDeque::new()), reads: RefCell::new(0), sent: RefCell::new(Vec::new()), after_write: RefCell::new(None) }
+        }
+
+        /// The rows another writer leaves between this write's read and its send.
+        fn then(self, rows: Vec<User>) -> Self {
+            self.after_write.replace(Some(rows));
+            self
         }
 
         fn refuse(self, message: &str) -> Self {
@@ -233,6 +253,9 @@ mod tests {
 
         async fn write(&self, batch: Vec<EditableUser>, _: (Action, Uuid)) -> Result<Vec<i32>, ServerFnError> {
             self.sent.borrow_mut().push(batch);
+            if let Some(rows) = self.after_write.take() {
+                self.rows.replace(rows);
+            }
             match self.answers.borrow_mut().pop_front() {
                 Some(e) => Err(e),
                 None => Ok(Vec::new()),
@@ -257,31 +280,103 @@ mod tests {
     }
 
     #[test]
-    fn rows_with_their_rev_are_sent_without_a_read() {
+    fn rows_are_read_first_and_named_with_the_rev_read() {
         let served = [row(1, "Ana", Some(2), Some(Uuid::from_u128(1))), row(2, "Ben", Some(5), None)];
         let w = Fake::new(served.to_vec());
         assert_eq!(saved(&w, &served, &[(1, true)]).unwrap(), Saved::Written);
-        assert_eq!(*w.reads.borrow(), 0);
+        assert_eq!(*w.reads.borrow(), 1);
         assert_eq!(w.named(), [vec![(1, Some(2), Some(Uuid::from_u128(1)))]]);
+    }
+
+    /// Backlog 0.901: a form open across a restore holds a `rev` the restored database can reach
+    /// again with other rows. Named as served, the write would land over a row its user never saw.
+    #[test]
+    fn a_row_at_the_served_rev_with_other_content_reloads_without_writing() {
+        let served = [row(1, "Ana", Some(3), None)];
+        let restored = vec![row(1, "Ana B", Some(3), None)];
+        let w = Fake::new(restored.clone());
+        assert_eq!(saved(&w, &served, &[(1, true)]).unwrap(), Saved::Reloaded(restored));
+        assert!(w.sent.borrow().is_empty(), "{:?}", w.named());
     }
 
     #[test]
     fn stale_rev_reads_the_rows_again_and_writes_nothing_more() {
         let served = [row(1, "Ana", Some(2), None)];
         let now_rows = vec![row(1, "Ana B", Some(3), None)];
-        let w = Fake::new(now_rows.clone()).refuse(shared::errors::STALE_REV);
+        let w = Fake::new(served.to_vec()).then(now_rows.clone()).refuse(shared::errors::STALE_REV);
         assert_eq!(saved(&w, &served, &[(1, true)]).unwrap(), Saved::Reloaded(now_rows));
-        assert_eq!((w.sent.borrow().len(), *w.reads.borrow()), (1, 1));
+        assert_eq!((w.sent.borrow().len(), *w.reads.borrow()), (1, 2));
+    }
+
+    #[test]
+    fn a_row_gone_before_the_save_reloads_without_writing() {
+        let served = [row(1, "Ana", Some(2), None), row(2, "Ben", Some(1), None)];
+        let now_rows = vec![served[1].clone()];
+        let w = Fake::new(now_rows.clone());
+        assert_eq!(saved(&w, &served, &[(1, true)]).unwrap(), Saved::Reloaded(now_rows));
+        assert_eq!((w.sent.borrow().len(), *w.reads.borrow()), (0, 1));
     }
 
     #[test]
     fn a_row_gone_since_reads_the_rows_again_and_reloads() {
         let served = [row(1, "Ana", Some(2), None), row(2, "Ben", Some(1), None)];
         let now_rows = vec![served[1].clone()];
-        let w = Fake::new(now_rows.clone());
+        let w = Fake::new(served.to_vec()).then(now_rows.clone());
         w.answers.borrow_mut().push_back(ServerFnError::ServerError { message: shared::errors::USER_NOT_FOUND.into(), code: 404, details: None });
         assert_eq!(saved(&w, &served, &[(1, true)]).unwrap(), Saved::Reloaded(now_rows));
-        assert_eq!((w.sent.borrow().len(), *w.reads.borrow()), (1, 1));
+        assert_eq!((w.sent.borrow().len(), *w.reads.borrow()), (1, 2));
+    }
+
+    fn kept_from_a_lost_answer(served: &[User], changes: &[Change], batch: Vec<EditableUser>) -> Uuid {
+        let id = Uuid::from_u128(0x33);
+        request_once::keep(sent_as(P, served, changes), id, batch);
+        id
+    }
+
+    /// Backlog 33.36 and 0.901: a batch kept after an answer that never came goes again as it was
+    /// onto the rows as the form saw them, or as it wrote them, never onto rows changed since.
+    #[test]
+    fn a_kept_batch_goes_again_only_onto_the_rows_it_was_built_on_or_wrote() {
+        let served = [row(1, "Ana", Some(2), None)];
+        let changes = [(1, true)];
+        let batch = named_batch(&TEST_KEY, P, &served, &changes).unwrap().unwrap();
+        let landed = vec![User { payload: batch[0].payload.clone(), rev: Some(3), ..served[0].clone() }];
+        let changed = vec![row(1, "Ana B", Some(2), None)];
+        for (rows, goes) in [(served.to_vec(), true), (landed, true), (changed, false)] {
+            let w = Fake::new(rows.clone());
+            let result = crate::common::test_fixtures::with_data_dir("participant_write", |_| {
+                kept_from_a_lost_answer(&served, &changes, batch.clone());
+                let result = now(save(&w, &TEST_KEY, P, &served, &changes));
+                request_once::forget_all();
+                result
+            });
+            match goes {
+                true => assert_eq!((result.unwrap(), w.sent.borrow().clone()), (Saved::Written, vec![batch.clone()])),
+                false => assert_eq!((result.unwrap(), w.sent.borrow().len()), (Saved::Reloaded(rows), 0)),
+            }
+        }
+    }
+
+    /// The form reloaded onto rows a restore brought back to the served `rev` with another payload:
+    /// the same press over them is a new action, never the batch kept from before.
+    #[test]
+    fn a_batch_kept_over_rows_since_reloaded_at_the_same_rev_is_never_sent() {
+        let before = [row(1, "Ana", Some(2), None)];
+        let changes = [(1, true)];
+        let batch = named_batch(&TEST_KEY, P, &before, &changes).unwrap().unwrap();
+        let restored = vec![row(1, "Ana B", Some(2), None)];
+        let w = Fake::new(restored.clone());
+        let result = crate::common::test_fixtures::with_data_dir("participant_write", |_| {
+            kept_from_a_lost_answer(&before, &changes, batch.clone());
+            let first = now(save(&w, &TEST_KEY, P, &before, &changes));
+            let again = now(save(&w, &TEST_KEY, P, &restored, &changes));
+            request_once::forget_all();
+            (first.unwrap(), again.unwrap())
+        });
+        assert_eq!(result, (Saved::Reloaded(restored), Saved::Written));
+        let sent = w.sent.borrow();
+        assert_eq!(sent.len(), 1);
+        assert_ne!(sent[0], batch, "the batch kept from before the restore is never sent");
     }
 
     /// A read-only project or a row of another project is answered with the same 404: with every
@@ -293,7 +388,7 @@ mod tests {
         w.answers.borrow_mut().push_back(ServerFnError::ServerError { message: shared::errors::USER_NOT_FOUND.into(), code: 404, details: None });
         let e = saved(&w, &served, &[(1, true)]).unwrap_err();
         assert_eq!(crate::common::error_key(&e), "error-user-not-found");
-        assert_eq!((w.sent.borrow().len(), *w.reads.borrow()), (1, 1));
+        assert_eq!((w.sent.borrow().len(), *w.reads.borrow()), (1, 2));
     }
 
     #[test]
@@ -309,7 +404,7 @@ mod tests {
         let w = Fake::new(served.to_vec()).refuse(shared::errors::REV_REQUIRED);
         let e = saved(&w, &served, &[(1, true)]).unwrap_err();
         assert!(crate::common::is_rev_required_error(&e));
-        assert_eq!((w.sent.borrow().len(), *w.reads.borrow()), (1, 0));
+        assert_eq!((w.sent.borrow().len(), *w.reads.borrow()), (1, 1));
     }
 
     /// A cache written by 3.4.0 holds no `rev`: the rows are read again, and a row that did not

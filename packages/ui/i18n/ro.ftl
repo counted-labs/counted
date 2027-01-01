@@ -26,6 +26,23 @@ nav-main = Navigare principală
 nav-projects = Proiecte
 nav-charts = Statistici
 nav-settings = Setări
+nav-personal = Personal
+nav-friends-requests = { $count ->
+    [one] { $count } cerere
+    [few] { $count } cereri
+   *[other] { $count } de cereri
+}
+nav-friends-codes = { $count ->
+    [one] { $count } cod de verificat
+    [few] { $count } coduri de verificat
+   *[other] { $count } de coduri de verificat
+}
+settings-waiting = de finalizat
+dock-notice-title = Bara de jos se schimbă
+dock-notice-personal = Fila Personal
+dock-notice-friends = Fila Prieteni
+dock-notice-charts = În partea de sus a paginii Proiecte și a fiecărui proiect
+dock-notice-settings = În dreapta sus pe pagina Proiecte
 
 ### Connectivity
 
@@ -144,6 +161,7 @@ error-invalid-kdf-salt = Setările de criptare nu sunt valide. Actualizează apl
 error-mixed-project-batch = Acești participanți nu sunt toți în același proiect.
 error-invalid-payload = Această versiune a aplicației a trimis date pe care serverul nu le acceptă. Actualizeaz-o și încearcă din nou.
 error-invalid-public-key = Cheia ta de criptare nu este validă. Actualizează aplicația și încearcă din nou.
+error-display-name-stale = Numele tău a fost modificat pe alt dispozitiv. Încearcă din nou.
 error-payment-methods-stale = Datele tale de plată au fost modificate pe alt dispozitiv. Reîncarcă și încearcă din nou.
 
 ### Auth
@@ -330,14 +348,10 @@ projects-add = Adaugă un proiect
 projects-create = Creează un proiect
 projects-personal-expense = Cheltuială personală
 personal-expense-banner = Adăugată la Cheltuielile mele
-personal-create-action = Creează
 personal-create-signup = Creează un cont
-personal-sheet-title = Proiectul tău personal
-personal-sheet-intro = Pentru a nota ce cheltuiești singur. Apare cu grupurile tale în Statistici.
-personal-sheet-point-alone = Un singur membru: tu, cu numele contului tău. Fără link de partajare.
-personal-sheet-point-encrypted = Criptat pe dispozitivele tale, ca celelalte proiecte.
-personal-sheet-point-stats = Părțile tale din grupuri se adaugă la aceste cheltuieli în Statistici.
 personal-default-name = Cheltuielile mele
+personal-start-line = Criptate pe dispozitivele tale.
+personal-start-action = Creează Cheltuielile mele
 my-spending-prev-month = Luna anterioară
 my-spending-next-month = Luna următoare
 my-spending-spent = Ai cheltuit
@@ -360,17 +374,30 @@ counted-groups-converted = { $from }, convertit în { $to }
 counted-groups-encrypted = Această alegere este criptată cu contul tău și te urmează pe dispozitive.
 counted-groups-empty = Încă niciun grup pe acest dispozitiv.
 counted-save-failed = Această alegere nu a putut fi salvată. Încearcă din nou.
-tab-budget = Buget
-budget-title = Bugete
-budget-manage = Gestionează
 budget-left = Rămân { $amount }
 budget-over = Depășit cu { $amount }
 budget-empty = Niciun buget
-budget-empty-hint = Stabilește un plafon pe categorie. Părțile tale din grupuri contează și ele.
 budget-define = Stabilește un buget
-budget-sheet-title = Bugete lunare
-budget-sheet-intro = Pe partea ta: personale și grupuri. Lasă gol pentru a nu urmări o categorie.
+budget-sheet-title = Buget
 budget-average = Medie ultimele 3 luni: { $amount }
+budget-month = Buget lunar
+budget-per-day = circa { $amount } pe zi
+budget-month-start = Luna începe în ziua
+off-budget = În afara bugetului
+off-budget-undo = Înapoi în buget
+budget-rollover = Reportează restul în luna următoare
+carry-spent = { $amount } contabilizați
+month-day = { $day } { $month }
+budget-upcoming = Urmează
+budget-by-category = Pe categorii
+budget-ceilings =
+    { $count ->
+        [0] Niciun plafon
+        [one] { $count } plafon
+        [few] { $count } plafoane
+       *[other] { $count } de plafoane
+    }
+my-spending-groups-read = Grupuri incluse: { $read } din { $total }
 budget-for = Buget { $category }
 budget-alert = Avertizează-mă la 80 %
 budget-alert-hint = Calculat pe acest dispozitiv
@@ -378,6 +405,8 @@ budget-invalid = Sumă nevalidă pentru { $category }.
 budget-offline = Bugetele se salvează doar online. Reconectează-te și încearcă din nou.
 budget-alert-near = { $category }: { $percent } % din bugetul lunii
 budget-alert-over = { $category }: bugetul lunii depășit
+budget-total-near = { $percent } % din bugetul lunii
+budget-total-over = Bugetul lunii depășit
 my-spending-search-summary =
     { $count ->
         [one] { $count } rezultat
@@ -624,6 +653,7 @@ expense-sent-by = trimis de
 
 expense-name-required = Numele este obligatoriu.
 expense-amount-not-positive = Suma trebuie să fie mai mare decât 0.
+expense-amount-unclear = Sumă neclară. Verific-o pe cea cu roșu.
 expense-no-payer = Selectează cel puțin un plătitor.
 expense-no-debtor = Selectează cel puțin o persoană care datorează.
 expense-invalid-date = Această dată nu este validă.
@@ -712,6 +742,7 @@ history-description-changed = Descriere: „{ $from }” → „{ $to }”
 
 field-amount = Sumă
 expense-name-placeholder = Restaurant, cumpărături…
+name-suggestions = Sugestii
 expense-actions = Acțiuni cheltuială
 expense-your-share = Partea ta
 expense-your-share-value = Partea ta: { $amount } { $currency }
@@ -746,6 +777,8 @@ export = Exportă
 export-json = Exportă JSON
 export-csv = Exportă CSV
 share-link = Partajează
+copy-link = Copiază linkul
+in-app-browser = Continuă în browserul tău: această aplicație poate pierde proiectul.
 copy-link-failed = Linkul nu a putut fi copiat
 open-in-app = Deschide în aplicație
 not-found-title = Pagină negăsită
@@ -997,7 +1030,7 @@ notifications-empty = Nimic nou
 notifications-reminder = Datorezi { $amount } în { $project }
 
 friends-title = Prieteni
-friends-anonymous-body = Prietenii sunt păstrați cu contul tău. Conectează-te pentru a adăuga persoane și a le invita în proiectele tale fără a partaja un link.
+friends-signedout-title = Invită-ți prietenii fără link
 friends-add-title = Adaugă un prieten
 friends-add-from-project = Adaugă ca prieten
 friends-status-friend = Prieteni
@@ -1173,6 +1206,35 @@ occurrence-auto-next = Adăugată automat de o cheltuială recurentă. Următoar
 occurrence-auto-stopped = Adăugată automat de o cheltuială recurentă oprită între timp.
 occurrence-manage = Gestionează
 estimate-badge = De confirmat
+planned-badge = Planificat
+catch-up-add = Adaugă { $day }
+evening-reminder-offer = Un memento la { $time }?
+evening-reminder-no = Nu, mersi
+evening-reminder-yes = Da
+evening-reminder-title = Memento de seară
+evening-reminder-time = Ora mementoului
+evening-reminder-text = Vreo cheltuială azi?
+category-parts-title = Mai multe categorii
+category-parts-single = Doar una
+category-parts-add = Categorie
+category-parts-too-much = Categoriile însumează întreaga sumă sau mai mult.
+category-parts-row = { $category } · { $count } categorii
+wallets-title = Carduri și conturi
+wallets-unspecified = Nespecificat
+wallets-groups = Grupuri
+wallets-error-too-many = Cel mult opt: arhivează mai întâi unul.
+wallet-sheet-title = Card sau cont
+wallet-deferred = Debitare amânată
+wallet-debit-day = Debitat pe
+wallet-debit-on = Se debitează pe { $day } { $month }
+wallet-paid-with = Plătit cu
+wallet-archive = Arhivează
+wallets-offline = Cardurile și conturile se gestionează doar online. Reconectează-te și încearcă din nou.
+wallets-error-name = Dă-i un nume.
+wallets-error-missing = S-a schimbat între timp. Închide și încearcă din nou.
+history-wallet-added = Card sau cont adăugat: { $name }
+history-wallet-edited = Card sau cont modificat: { $name }
+history-wallet-archived = Card sau cont arhivat: { $name }
 expense-pending = În așteptare
 estimate-title = Sumă de confirmat.
 estimate-body = Adăugată cu suma anterioară. Introdu suma reală când o afli.
@@ -1286,6 +1348,7 @@ reset-submit-request = Resetează-mi contul
 reset-requested = Gata. Parola nouă funcționează de la { $when }. Până atunci parola actuală funcționează și poate anula.
 reset-pending-already = O resetare așteaptă deja până la { $when }. O nouă cerere reîncepe cele 72 de ore.
 recovered-done = Contul tău a revenit. Celelalte dispozitive au fost deconectate.
+session-ended = Sesiunea s-a încheiat. Conectează-te din nou: proiectele tale sunt tot aici.
 login-reset-undoable = Această parolă a fost înlocuită printr-o resetare în ultimele 30 de zile. Dacă nu ai cerut-o, anuleaz-o: contul revine cum era.
 login-undo-reset = Anulează resetarea
 reset-undone = Resetarea a fost anulată. Contul e ca înainte.
@@ -1359,6 +1422,11 @@ store-retry = Încearcă din nou
 store-reset = Resetează acest telefon
 store-reset-warning = Proiectele care nu sunt salvate într-un cont se vor pierde definitiv.
 store-reset-confirm = Resetează și pierde-le
+store-memory-title = Acest telefon nu îți poate proteja datele
+store-memory-body = Counted nu salvează nimic pe el. Conectează-te de fiecare dată când deschizi aplicația și îți găsești proiectele.
+set-aside-title = Proiecte lipsă găsite: { $count }
+set-aside-delete-title = Ștergi aceste proiecte?
+set-aside-delete-message = Acest dispozitiv le va pierde definitiv.
 project-rotated-open-link = Deschide un link
 rotation-remove-title = Elimini { $name } din proiect?
 rotation-rotate-title = Schimbi cheia proiectului?
@@ -1423,16 +1491,12 @@ manifest-key-change = Cheia se schimbă
 manifest-member-check = Se așteaptă un membru
 history-key-changed = Cheia proiectului schimbată
 history-member-removed = { $name } nu mai face parte din proiect
+history-claim-converted = Asociere cu contul actualizată: { $name }
 project-rotated-row-hint = Cheia s-a schimbat. Cere linkul nou.
 
 ## Settings and Friends redesign (docs/plans/friends-settings-redesign.md)
 settings-group-sharing = Partajare
 settings-group-help = Ajutor și informații
-settings-friends-changed = { $count ->
-    [one] 1 cod schimbat
-    [few] { $count } coduri schimbate
-   *[other] { $count } de coduri schimbate
-}
 settings-recovery-key-created = Creată
 settings-recovery-key-missing = De creat
 settings-recovery-key-replacing = Înlocuire în așteptare
@@ -1444,7 +1508,6 @@ account-delete-hint = Imediat și definitiv.
 settings-open-source = Sursă deschisă, AGPL-3.0
 settings-upsell-short = Fără cont, proiectele tale rămân pe acest dispozitiv. Cu un cont, te urmează peste tot, criptate.
 settings-locked-group = Cu un cont
-settings-locked-friends-short = Invită fără link
 settings-locked-payment-short = O văd cei care îți datorează
 payment-methods-title = Metode de plată
 payment-methods-row-hint = Partajate cu prietenii tăi
@@ -1461,7 +1524,7 @@ payment-method-masked = { $kind } care se termină în { $last }
 friends-to-check = De verificat
 friends-code-changed-row = Codul lui s-a schimbat
 friends-own-code = Codul tău de siguranță
-friends-own-code-hint = Prietenii tăi văd acest cod lângă adresa ta. Dacă se potrivește cu al lor, te invită pe tine și pe nimeni altcineva.
+friends-own-code-hint = Prietenii tăi văd acest cod când îți deschid fișa. Dacă e același și la ei, chiar pe tine te invită.
 friends-received = Primite
 friends-received-on = Primită pe { $date }
 friends-pending = În așteptare
@@ -1470,6 +1533,18 @@ friends-accept-label = Acceptă cererea de la { $email }
 friends-decline-label = Refuză cererea de la { $email }
 friends-send = Trimite
 friends-sent-hint = Nu are încă un cont? Anunț-o: mesajul o invită să se înscrie cu această adresă.
+friends-add-shares = Această persoană îți va vedea numele și adresa: { $name }, { $email }
+friends-shared-projects = Proiecte comune
+friends-shared-count = { $count ->
+    [one] { $count } proiect comun
+    [few] { $count } proiecte comune
+   *[other] { $count } de proiecte comune
+}
+friends-shared-all = Vezi tot
+friends-name-pending = Încă fără nume
+settings-name-title = Numele tău
+name-shared-hint = Prietenii văd acest nume
+name-not-shown = Acest nume nu poate fi afișat. Schimbă-l.
 friends-mail-checkbox = Trimite și o invitație pe e-mail
 friends-mail-helper = E-mailul nu este criptat end-to-end și va fi procesat de furnizorul nostru. Adresa ta va apărea în e-mailul trimis.
 friends-mail-learn-more = Află mai multe
@@ -1490,6 +1565,16 @@ friends-key-changed-hint-short = Verificați acest cod împreună, în afara ace
 friends-kem-changed-title = Cheia lui a fost înlocuită
 friends-kem-changed-body = Partea post-cuantică a cheii lui s-a schimbat, dar codul nu. Securizarea unui cont le schimbă pe amândouă, deci cineva poate a înlocuit această cheie. Invitațiile cu el rămân blocate.
 friends-kem-changed-hint = Îl poți elimina, apoi poți trimite o nouă cerere: cheia lui va fi fixată din nou.
+friends-key-unsigned-body = Cheile lui nu se potrivesc cu codul lui. Invitațiile cu el rămân blocate.
+friends-compare-again = Compară din nou
+friends-verified = Verificat
+friends-verified-hint = Orice schimbare de cheie îți cere să compari din nou.
+friends-qr = Cod QR
+friends-qr-scan = Scanează QR-ul
+friends-qr-match = Codurile se potrivesc
+friends-qr-mark = Marchează verificat
+friends-qr-mismatch = Codurile diferă
+friends-qr-none = Niciun cod găsit
 friends-pending-sheet = Cerere trimisă, în așteptare.
 friends-withdraw-row = Anulează cererea
 friends-empty-title = Niciun prieten încă
@@ -1498,8 +1583,6 @@ friends-requests-empty-title = Nicio cerere
 friends-requests-empty-body = Cererile pe care le primești și le trimiți apar aici.
 friends-code-hidden = Codul tău e ascuns.
 friends-code-hidden-body = O cheie trimisă pentru contul tău nu se potrivește cu acest dispozitiv. Invitațiile sunt dezactivate aici.
-notifications-manage-friends = Gestionează-mi prietenii
-notifications-friend-request-on = Cerere de prietenie · { $date }
 
 ### Link preview
 
@@ -1732,7 +1815,9 @@ onboarding-track = Urmărește-ți cheltuielile
 personal-signedout-title = Cheltuielile tale, doar pentru tine
 personal-signedout-line = Într-un cont gratuit și criptat.
 personal-signedout-login = Am deja un cont
-projects-create-personal = Creează proiectul meu personal
+me-sign-in-title = Conectează-te din nou
+me-sign-in-line = Pentru a-ți deschide cheltuielile pe acest dispozitiv.
+me-restart = Ia-o de la capăt
 add-project-currency-fixed = Stabilită la creare.
 add-project-next = Înainte
 add-project-people-title = Participanți
@@ -1847,3 +1932,79 @@ santa-nav-help = Ajutor
 santa-open-app = Deschide aplicația
 santa-copied-mark = Copiat
 santa-copy-short = Copiază
+widget-pick = Alege un proiect
+widget-pick-action = Alege
+widget-gone = Proiect indisponibil
+widget-new-month = Lună nouă
+widget-open = Deschide
+widget-sheet-title = Widget
+widget-hide-amounts = Ascunde sumele
+widget-amounts-hidden = Sume ascunse
+widget-you = Tu
+widget-pays-next = plătește
+widget-more =
+    { $count ->
+        [one] +{ $count } membru
+        [few] +{ $count } membri
+       *[other] +{ $count } de membri
+    }
+widget-owes-you = { $name } îți datorează
+widget-you-owe = Datorezi: { $name }
+widget-list-empty = Niciun proiect
+widget-label-balance = Soldul unui proiect
+widget-label-list = Proiectele mele
+app-fault-title = Counted nu mai răspunde
+app-fault-reload = Reîncarcă
+boot-old-title = Acest browser este prea vechi pentru Counted
+boot-old-continue = Continuă oricum
+engine-old-title = Actualizează Android System WebView ca să folosești Counted
+error-certificate = Conexiunea securizată nu este posibilă. Verifică data și ora telefonului sau încearcă altă rețea.
+undo = Anulează acțiunea
+category-group-with = Grupează cu…
+category-group-title = Grupează „{ $name }”
+category-group-confirm = Grupează
+category-group-joined = „{ $name }” numărată cu „{ $parent }”
+category-group-count =
+    { $count ->
+        [one] { $count } categorie
+        [few] { $count } categorii
+       *[other] { $count } de categorii
+    }
+category-group-head = principală
+category-group-about = Despre grupare
+category-group-about-body = Categoriile sunt grupate doar în statistici. Proiectele își păstrează numele.
+category-group-separate = Separă
+category-group-separate-name = Separă „{ $name }”
+category-group-separate-all = Separă tot
+category-group-separated = „{ $name }” separată
+category-group-separated-all =
+    { $count ->
+        [one] { $count } categorie separată
+        [few] { $count } categorii separate
+       *[other] { $count } de categorii separate
+    }
+category-group-counted = numărată cu „{ $name }”
+category-group-counted-title = În Toate proiectele, numărată cu
+category-group-only-you = Vizibil doar pentru tine
+charts-own-projects =
+    { $count ->
+        [one] { $count } proiect
+        [few] { $count } proiecte
+       *[other] { $count } de proiecte
+    }
+bulk-select = Selectează
+bulk-selected =
+    { $count ->
+        [one] { $count } selectată
+        [few] { $count } selectate
+       *[other] { $count } selectate
+    }
+bulk-all = Toate
+bulk-none = Niciuna
+bulk-category-title = Categorie · { $count }
+bulk-category-done =
+    { $count ->
+        [one] { $count } cheltuială · { $category }
+        [few] { $count } cheltuieli · { $category }
+       *[other] { $count } de cheltuieli · { $category }
+    }

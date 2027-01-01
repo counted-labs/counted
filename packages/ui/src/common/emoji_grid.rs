@@ -63,7 +63,7 @@ pub fn EmojiGrid(
                 button {
                     key: "{emoji}",
                     r#type: "button",
-                    class: if selected.as_deref() == Some(emoji) { "aspect-square rounded-xl text-xl leading-none bg-primary/15 ring-2 ring-primary" } else { "aspect-square rounded-xl text-xl leading-none hover:bg-base-200" },
+                    class: if selected.as_deref() == Some(emoji) { "press-cell aspect-square rounded-xl text-xl leading-none bg-primary/15 ring-2 ring-primary" } else { "press-cell aspect-square rounded-xl text-xl leading-none hover:bg-base-200" },
                     aria_pressed: selected.as_deref() == Some(emoji),
                     onclick: move |_| {
                         haptic(Haptic::Selection);
@@ -80,10 +80,10 @@ const COLUMNS: usize = 8;
 
 fn none_class(preview_is_emoji: bool, selected: bool) -> &'static str {
     match (preview_is_emoji, selected) {
-        (true, true) => "aspect-square rounded-xl text-xl leading-none bg-primary/15 ring-2 ring-primary",
-        (true, false) => "aspect-square rounded-xl text-xl leading-none bg-base-300",
-        (false, true) => "aspect-square rounded-xl text-xs font-semibold bg-primary/15 ring-2 ring-primary",
-        (false, false) => "aspect-square rounded-xl text-xs font-semibold bg-base-300 text-base-content/70",
+        (true, true) => "press-cell aspect-square rounded-xl text-xl leading-none bg-primary/15 ring-2 ring-primary",
+        (true, false) => "press-cell aspect-square rounded-xl text-xl leading-none bg-base-300",
+        (false, true) => "press-cell aspect-square rounded-xl text-xs font-semibold bg-primary/15 ring-2 ring-primary",
+        (false, false) => "press-cell aspect-square rounded-xl text-xs font-semibold bg-base-300 text-base-content/70",
     }
 }
 

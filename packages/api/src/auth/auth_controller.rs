@@ -85,6 +85,13 @@ pub async fn update_preferences(Json(preferences): Json<UpdatePreferences>) -> R
     crate::server::auth::update_preferences(preferences).await
 }
 
+/// Stores the caller's own name, opaque ciphertext like the rest of the account. 409
+/// `DISPLAY_NAME_STALE` when `expected_iv` is no longer the stored name's nonce.
+#[put("/api/v1/auth/display-name")]
+pub async fn update_display_name(Json(payload): Json<shared::UpdateDisplayName>) -> Result<(), ServerFnError> {
+    crate::server::auth::update_display_name(payload).await
+}
+
 /// Stores the caller's payment details. Same contract as `update_preferences`: the body is opaque
 /// ciphertext produced with the account key, and nothing here can read the bank details inside it.
 ///
@@ -111,6 +118,14 @@ pub async fn set_keypair(Json(keypair): Json<Keypair>) -> Result<(), ServerFnErr
 #[put("/api/v1/auth/kem-key")]
 pub async fn set_kem_key(Json(keypair): Json<shared::KemKeypair>) -> Result<(), ServerFnError> {
     crate::server::auth::set_kem_key(keypair).await
+}
+
+/// The first write of the account identity key, its wrap and `keys_sig` (SPEC 15.8.1). Write-once:
+/// 409 `IDENTITY_KEY_STORED` while one is stored, 400 `SIGNATURE_INVALID` for a `keys_sig` that does
+/// not verify over the stored encryption keys.
+#[put("/api/v1/auth/identity-key")]
+pub async fn set_identity_key(Json(write): Json<shared::SetIdentityKey>) -> Result<(), ServerFnError> {
+    crate::server::auth::set_identity_key(write).await
 }
 
 /// The same private key, re-wrapped typed. Refused (409) unless `public_key` is the stored one.

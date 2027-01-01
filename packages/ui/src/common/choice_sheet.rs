@@ -717,7 +717,7 @@ mod tests {
                 pending.set(after.clone());
             }
         });
-        let shown = flash.read().clone().map(|f| format!("{}|{}", f.neutral, f.msg)).unwrap_or_default();
+        let shown = flash.read().clone().map(|f| format!("{}|{}", f.kind == crate::common::FlashKind::Neutral, f.msg)).unwrap_or_default();
         rsx! { "{shown}" }
     }
 
@@ -979,6 +979,7 @@ mod tests {
         assert!(texts(&dom.rebuild_to_vec()).is_empty());
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn read_as_3_4_1_the_sheet_opens_on_the_parked_entry() {
         let shown = crate::common::test_fixtures::with_data_dir("choice_sheet", |_| {

@@ -63,7 +63,7 @@ fn sign(e: &DecryptedExpense, rule: &GainRule) -> Option<f64> {
     }
 }
 
-fn counted(e: &DecryptedExpense, rule: &GainRule) -> bool {
+pub fn counted(e: &DecryptedExpense, rule: &GainRule) -> bool {
     sign(e, rule).is_some()
 }
 
@@ -137,6 +137,21 @@ pub fn with_my_share(expenses: &[DecryptedExpense], share: &HashMap<ExpenseId, f
         .filter_map(|e| match share.get(&e.id) {
             Some(amount) if *amount > 0.0 => Some(DecryptedExpense { amount: *amount, ..e.clone() }),
             _ => None,
+        })
+        .collect()
+}
+
+/// One entry per category a receipt counts for (F1), so every chart sums parts like whole expenses.
+/// Parts exist only in the personal project, where my share is the whole amount.
+pub fn by_part(expenses: &[DecryptedExpense]) -> Vec<DecryptedExpense> {
+    expenses
+        .iter()
+        .flat_map(|e| {
+            let parts = if e.parts.iter().map(|p| p.amount).sum::<f64>() < e.amount { e.parts.as_slice() } else { &[] };
+            crate::expenses::helpers::category_parts::split(e.category.as_deref(), e.amount, parts)
+                .into_iter()
+                .map(|(category, amount)| DecryptedExpense { category: category.map(str::to_string), amount, parts: Vec::new(), wallet: None, off_budget: false, ..e.clone() })
+                .collect::<Vec<_>>()
         })
         .collect()
 }
@@ -260,8 +275,12 @@ pub fn expenses_in_category(
 ) -> Vec<DecryptedExpense> {
     let mut out: Vec<DecryptedExpense> =
         expenses.iter().filter(|e| counted(e, rule) && folded_category(e, shown, lens) == *category).cloned().collect();
-    out.sort_by(|a, b| b.date.cmp(&a.date).then(b.id.legacy_row().cmp(&a.id.legacy_row())));
+    newest_first(&mut out);
     out
+}
+
+pub fn newest_first(expenses: &mut [DecryptedExpense]) {
+    expenses.sort_by(|a, b| b.date.cmp(&a.date).then(b.id.legacy_row().cmp(&a.id.legacy_row())));
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -306,11 +325,12 @@ pub fn auto_bucket(from: Date, to: Date) -> Bucket {
     }
 }
 
-pub fn bucket_start(date: Date, bucket: Bucket) -> Date {
+/// A month bucket is the month `date` belongs to (a first of month) when months start on day `start`.
+pub fn bucket_start(date: Date, bucket: Bucket, start: u32) -> Date {
     match bucket {
         Bucket::Day => date,
         Bucket::Week => date.checked_sub_days(date.weekday().to_monday_zero_offset() as i64).unwrap_or(Date::MIN),
-        Bucket::Month => date.with_day(1).unwrap_or(date),
+        Bucket::Month => crate::expenses::helpers::my_spending::month_of(date, start),
     }
 }
 
@@ -323,14 +343,15 @@ fn previous_bucket(start: Date, bucket: Bucket) -> Option<Date> {
 }
 
 /// Arithmetic, not by walking: a tampered date in year 1 must not spin a loop.
-pub fn bucket_count(from: Date, to: Date, bucket: Bucket) -> usize {
+pub fn bucket_count(from: Date, to: Date, bucket: Bucket, start: u32) -> usize {
     if from > to {
         return 0;
     }
     let n = match bucket {
         Bucket::Day => to.days_since(from) + 1,
-        Bucket::Week => bucket_start(to, bucket).days_since(bucket_start(from, bucket)) / 7 + 1,
+        Bucket::Week => bucket_start(to, bucket, start).days_since(bucket_start(from, bucket, start)) / 7 + 1,
         Bucket::Month => {
+            let (from, to) = (bucket_start(from, bucket, start), bucket_start(to, bucket, start));
             (to.year() - from.year()) as i64 * 12 + to.month() as i64 - from.month() as i64 + 1
         }
     };
@@ -338,12 +359,12 @@ pub fn bucket_count(from: Date, to: Date, bucket: Bucket) -> usize {
 }
 
 /// Every bucket start covering `from..=to`, the latest `MAX_BUCKETS` of them.
-pub fn bucket_starts(from: Date, to: Date, bucket: Bucket) -> Vec<Date> {
+pub fn bucket_starts(from: Date, to: Date, bucket: Bucket, start: u32) -> Vec<Date> {
     if from > to {
         return vec![];
     }
-    let first = bucket_start(from, bucket);
-    let mut current = Some(bucket_start(to, bucket));
+    let first = bucket_start(from, bucket, start);
+    let mut current = Some(bucket_start(to, bucket, start));
     let mut out = vec![];
     while let Some(d) = current {
         if d < first || out.len() == MAX_BUCKETS {
@@ -356,11 +377,11 @@ pub fn bucket_starts(from: Date, to: Date, bucket: Bucket) -> Vec<Date> {
     out
 }
 
-pub fn sum_by_bucket(expenses: &[DecryptedExpense], starts: &[Date], bucket: Bucket, rule: &GainRule) -> Vec<f64> {
+pub fn sum_by_bucket(expenses: &[DecryptedExpense], starts: &[Date], bucket: Bucket, start: u32, rule: &GainRule) -> Vec<f64> {
     let index: HashMap<Date, usize> = starts.iter().enumerate().map(|(i, d)| (*d, i)).collect();
     let mut out = vec![0.0; starts.len()];
     for e in expenses.iter().filter(|e| counted(e, rule)) {
-        if let Some(i) = parse_date(&e.date).and_then(|d| index.get(&bucket_start(d, bucket))) {
+        if let Some(i) = parse_date(&e.date).and_then(|d| index.get(&bucket_start(d, bucket, start))) {
             out[*i] += spent(e, rule);
         }
     }
@@ -393,13 +414,14 @@ pub fn balance_by_bucket(
     user_id: ParticipantId,
     starts: &[Date],
     bucket: Bucket,
+    start: u32,
     rule: &GainRule,
 ) -> Vec<f64> {
     let dates: HashMap<ExpenseId, (Date, bool)> = expenses
         .iter()
         .filter_map(|e| {
             let reversed = e.expense_type == ExpenseType::Gain && rule.contains(&e.project_id);
-            parse_date(&e.date).map(|d| (e.id, (bucket_start(d, bucket), reversed)))
+            parse_date(&e.date).map(|d| (e.id, (bucket_start(d, bucket, start), reversed)))
         })
         .collect();
     let deltas: Vec<(Date, f64)> = payments
@@ -407,7 +429,7 @@ pub fn balance_by_bucket(
         .filter(|p| p.user_id == user_id)
         .filter_map(|p| dates.get(&p.expense_id).map(|(d, reversed)| (*d, crate::expenses::helpers::gain_rule::balance_delta(p, *reversed))))
         .collect();
-    starts.iter().map(|start| deltas.iter().filter(|(d, _)| d <= start).map(|(_, v)| v).sum()).collect()
+    starts.iter().map(|at| deltas.iter().filter(|(d, _)| d <= at).map(|(_, v)| v).sum()).collect()
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -489,6 +511,14 @@ mod tests {
     use shared::time::DateTime;
     use super::*;
 
+    #[test]
+    fn a_receipt_in_several_categories_is_charted_once_per_part() {
+        let charted = by_part(&[crate::expenses::helpers::category_parts::tests::receipt()]);
+        let got: Vec<_> = charted.iter().map(|e| (e.category.as_deref(), (e.amount * 100.0).round())).collect();
+        assert_eq!(got, [(Some("Nourriture"), 6210.0), (Some("Shopping"), 2250.0)]);
+        assert!(charted.iter().all(|e| e.parts.is_empty()));
+    }
+
     fn expense(id: i32, amount: f64, date: &str, category: &str) -> DecryptedExpense {
         DecryptedExpense {
             id: crate::ids::ExpenseId::from_row(id),
@@ -507,6 +537,7 @@ mod tests {
             recurring_id: None,
             estimate: false,
             copyable: true,
+            parts: Vec::new(), wallet: None, off_budget: false,
         }
     }
 
@@ -562,8 +593,8 @@ mod tests {
         let (from, to) = (day("2026-09-12"), day("2026-09-21"));
         let bucket = auto_bucket(from, to);
         assert_eq!(bucket, Bucket::Day);
-        let starts = bucket_starts(from, to, bucket);
-        assert_eq!(sum_by_bucket(&trip, &starts, bucket, &GainRule::new()), vec![10.0; 10]);
+        let starts = bucket_starts(from, to, bucket, 1);
+        assert_eq!(sum_by_bucket(&trip, &starts, bucket, 1, &GainRule::new()), vec![10.0; 10]);
     }
 
     #[test]
@@ -577,25 +608,35 @@ mod tests {
 
     #[test]
     fn weeks_start_on_monday() {
-        assert_eq!(bucket_start(day("2026-09-27"), Bucket::Week), day("2026-09-21"));
-        assert_eq!(bucket_start(day("2026-09-21"), Bucket::Week), day("2026-09-21"));
+        assert_eq!(bucket_start(day("2026-09-27"), Bucket::Week, 1), day("2026-09-21"));
+        assert_eq!(bucket_start(day("2026-09-21"), Bucket::Week, 1), day("2026-09-21"));
+    }
+
+    /// B5: "Moi" charts the months "Mes dépenses" shows, a payday month named as the tab names it.
+    #[test]
+    fn a_month_bucket_follows_the_month_start_day() {
+        let starts = bucket_starts(day("2026-12-01"), day("2027-01-31"), Bucket::Month, 25);
+        assert_eq!(starts, vec![day("2026-12-01"), day("2027-01-01"), day("2027-02-01")]);
+        assert_eq!(bucket_count(day("2026-12-01"), day("2027-01-31"), Bucket::Month, 25), 3);
+        let rows = [expense(1, 5.0, "2026-12-24", "Nourriture"), expense(2, 7.0, "2026-12-26", "Nourriture")];
+        assert_eq!(sum_by_bucket(&rows, &starts, Bucket::Month, 25, &GainRule::new()), vec![5.0, 7.0, 0.0]);
     }
 
     #[test]
     fn empty_buckets_are_kept_as_zero() {
-        let starts = bucket_starts(day("2026-01-01"), day("2026-03-31"), Bucket::Month);
-        let spend = sum_by_bucket(&[expense(1, 5.0, "2026-03-02", "Nourriture")], &starts, Bucket::Month, &GainRule::new());
+        let starts = bucket_starts(day("2026-01-01"), day("2026-03-31"), Bucket::Month, 1);
+        let spend = sum_by_bucket(&[expense(1, 5.0, "2026-03-02", "Nourriture")], &starts, Bucket::Month, 1, &GainRule::new());
         assert_eq!(spend, vec![0.0, 0.0, 5.0]);
     }
 
     #[test]
     fn bucket_count_is_arithmetic_and_starts_are_capped() {
         let (from, to) = (day("0001-01-01"), day("2026-09-27"));
-        assert!(bucket_count(from, to, Bucket::Day) > 700_000);
-        assert_eq!(bucket_starts(from, to, Bucket::Day).len(), MAX_BUCKETS);
-        assert_eq!(bucket_starts(from, to, Bucket::Day).last(), Some(&to));
-        assert_eq!(bucket_count(day("2025-11-15"), day("2026-02-01"), Bucket::Month), 4);
-        assert_eq!(bucket_count(to, from, Bucket::Day), 0);
+        assert!(bucket_count(from, to, Bucket::Day, 1) > 700_000);
+        assert_eq!(bucket_starts(from, to, Bucket::Day, 1).len(), MAX_BUCKETS);
+        assert_eq!(bucket_starts(from, to, Bucket::Day, 1).last(), Some(&to));
+        assert_eq!(bucket_count(day("2025-11-15"), day("2026-02-01"), Bucket::Month, 1), 4);
+        assert_eq!(bucket_count(to, from, Bucket::Day, 1), 0);
     }
 
     #[test]
@@ -611,8 +652,8 @@ mod tests {
             payment(3, 2, false, 50.0),
             payment(3, 1, true, 50.0),
         ];
-        let starts = bucket_starts(day("2026-09-12"), day("2026-09-21"), Bucket::Day);
-        let balance = balance_by_bucket(&expenses, &payments, ParticipantId::from_row(1), &starts, Bucket::Day, &GainRule::new());
+        let starts = bucket_starts(day("2026-09-12"), day("2026-09-21"), Bucket::Day, 1);
+        let balance = balance_by_bucket(&expenses, &payments, ParticipantId::from_row(1), &starts, Bucket::Day, 1, &GainRule::new());
         assert_eq!(balance.first(), Some(&30.0));
         assert_eq!(balance.last(), Some(&-20.0));
     }
@@ -630,12 +671,12 @@ mod tests {
         let entries = [expense(1, 100.0, "2026-11-02", "Nourriture"), gain(2, 30.0, "2026-11-03", "Nourriture")];
         let payments = [payment(1, 1, false, 100.0), payment(1, 1, true, 50.0), payment(1, 2, true, 50.0), payment(2, 2, false, 30.0), payment(2, 1, true, 15.0), payment(2, 2, true, 15.0)];
         let mine = HashMap::from([(ExpenseId::from_row(1), 50.0), (ExpenseId::from_row(2), 15.0)]);
-        let starts = bucket_starts(day("2026-11-01"), day("2026-11-30"), Bucket::Month);
+        let starts = bucket_starts(day("2026-11-01"), day("2026-11-30"), Bucket::Month, 1);
         let project = [ProjectInfo { id: Uuid::nil(), name: "Trip".into(), currency: "EUR".into(), my_user_id: Some(1) }];
         for (rule, total) in [(GainRule::new(), 100.0), (under_rule(), 70.0)] {
             assert_eq!(total_spend(&entries, &rule), total);
             assert_eq!(aggregate_by_category(&entries, &ChartCategories::default(), &rule)[0].1, total);
-            assert_eq!(sum_by_bucket(&entries, &starts, Bucket::Month, &rule), vec![total]);
+            assert_eq!(sum_by_bucket(&entries, &starts, Bucket::Month, 1, &rule), vec![total]);
             assert_eq!(totals_by_project(&entries, &project, &rule)[0].rows[0].1, total);
         }
         assert_eq!(total_spend(&with_my_share(&entries, &mine, &under_rule()), &under_rule()), 35.0);
@@ -667,14 +708,14 @@ mod tests {
     fn under_the_rule_the_balance_chart_ends_where_the_balance_tab_does() {
         let entries = [expense(1, 60.0, "2026-11-02", "Nourriture"), gain(2, 10.0, "2026-11-03", "Autres")];
         let payments = [payment(1, 2, false, 60.0), payment(1, 1, true, 30.0), payment(1, 2, true, 30.0), payment(2, 1, false, 10.0), payment(2, 1, true, 5.0), payment(2, 2, true, 5.0)];
-        let starts = bucket_starts(day("2026-11-01"), day("2026-11-05"), Bucket::Day);
+        let starts = bucket_starts(day("2026-11-01"), day("2026-11-05"), Bucket::Day, 1);
         for (rule, reversed) in [(GainRule::new(), HashSet::new()), (under_rule(), HashSet::from([crate::ids::ExpenseId::from_row(2)]))] {
             let tab = crate::expenses::helpers::project_data::summary_from_payments(&payments, &reversed);
             for user in [1, 2] {
-                assert_eq!(balance_by_bucket(&entries, &payments, ParticipantId::from_row(user), &starts, Bucket::Day, &rule).last(), Some(&tab.summary[&ParticipantId::from_row(user)]));
+                assert_eq!(balance_by_bucket(&entries, &payments, ParticipantId::from_row(user), &starts, Bucket::Day, 1, &rule).last(), Some(&tab.summary[&ParticipantId::from_row(user)]));
             }
         }
-        assert_eq!(balance_by_bucket(&entries, &payments, ParticipantId::from_row(1), &starts, Bucket::Day, &under_rule()).last(), Some(&-35.0));
+        assert_eq!(balance_by_bucket(&entries, &payments, ParticipantId::from_row(1), &starts, Bucket::Day, 1, &under_rule()).last(), Some(&-35.0));
     }
 
     #[test]
@@ -830,9 +871,9 @@ mod tests {
                 write!(
                     out,
                     "\t{}|{}|{}",
-                    date_text(bucket_start(from, bucket)),
-                    bucket_count(from, to, bucket),
-                    dates_text(bucket_starts(from, to, bucket)),
+                    date_text(bucket_start(from, bucket, 1)),
+                    bucket_count(from, to, bucket, 1),
+                    dates_text(bucket_starts(from, to, bucket, 1)),
                 )
                 .unwrap();
             }

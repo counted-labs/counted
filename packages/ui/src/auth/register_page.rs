@@ -3,7 +3,7 @@ use crate::tid;
 
 use crate::auth::credentials::{account_key, nfc, password_error_key, sign_up};
 use crate::common::{
-    error_message, next_paint, read_from_ls, take_invited_email, AppHeader, AuthResolved, Mascot, MascotPose,
+    error_message, next_paint, read_from_ls, take_invited_email, use_switch_tab, AppHeader, AuthResolved, DockTab, Mascot, MascotPose,
 };
 use crate::crypto::{encrypt_padded_json, generate_kdf_salt};
 use crate::i18n::current_lang;
@@ -29,14 +29,14 @@ fn use_invitation(mut email: Signal<String>) -> Signal<bool> {
     let mut invited = use_signal(|| false);
     let auth_ctx = use_context::<Signal<Option<Account>>>();
     let auth_resolved = use_context::<Signal<AuthResolved>>();
-    let nav = use_navigator();
+    let switch = use_switch_tab();
     use_effect(move || {
         if !auth_resolved().0 {
             return;
         }
         let Some(address) = take_invited_email() else { return };
         if auth_ctx.peek().is_some() {
-            nav.replace(Route::FriendsPage {});
+            switch.call(DockTab::Friends);
             return;
         }
         email.set(address);
@@ -180,9 +180,11 @@ fn RegisterForm() -> Element {
                         autocapitalize: "words",
                         autocorrect: "off",
                         spellcheck: "false",
+                        aria_describedby: "register-name-hint",
                         value: "{display_name}",
                         oninput: move |e| display_name.set(e.value()),
                     }
+                    p { id: "register-name-hint", class: "text-xs text-base-content/70", {tid!("name-shared-hint")} }
 
                     label { class: "fieldset-legend", r#for: "register-email", {tid!("field-email")} }
                     input {

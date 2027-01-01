@@ -8,6 +8,7 @@ members = [
 	"packages/mobile",
 	"packages/api",
 	"packages/ocr",
+	"packages/qr-decode",
 ]
 
 [profile.release]
@@ -139,13 +140,16 @@ ui = { path = "packages/ui" }
 api = { path = "packages/api" }
 shared = { path = "packages/shared" }
 ocr = { path = "packages/ocr" }
+qr-decode = { path = "packages/qr-decode" }
 
 # tao 0.34.8 + tauri-apps/tao#1211 backported: every 0.34.x aborts at launch on Android < 11, and
 # dioxus-desktop 0.7 pins 0.34. jni-macros 0.22.4 with its generated checks sorted: HashMap order
 # made libmain.so differ from build to build. dioxus-server and dioxus-web 0.7.10 with the hydration
-# payload in a data block, so the CSP drops 'unsafe-inline'. See docs/dioxus-overrides.md.
+# payload in a data block, so the CSP drops 'unsafe-inline'. dioxus-fullstack 0.7.10 whose client
+# returns an error for a cut or silent answer instead of panicking or waiting. See docs/dioxus-overrides.md.
 [patch.crates-io]
 tao = { path = "vendor/tao" }
 jni-macros = { path = "vendor/jni-macros" }
 dioxus-server = { path = "vendor/dioxus-server" }
 dioxus-web = { path = "vendor/dioxus-web" }
+dioxus-fullstack = { path = "vendor/dioxus-fullstack" }

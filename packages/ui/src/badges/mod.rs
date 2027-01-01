@@ -11,7 +11,7 @@ use shared::time::Date;
 use serde::{Deserialize, Serialize};
 use shared::{Account, Preferences};
 use std::cell::Cell;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use uuid::Uuid;
 
 use crate::common::{local_today, today_iso};
@@ -19,7 +19,7 @@ use crate::common::fx_cache::CachedFx;
 use crate::common::{key_of, persist, Flash, LocalStorageState};
 use crate::crypto::decrypt_json;
 use crate::expenses::helpers::budgets::{budget_lines, spent_by_category};
-use crate::expenses::helpers::my_spending::{cached_ledgers, first_of_month, share_rows, shift_month};
+use crate::expenses::helpers::my_spending::{cached_ledgers, month_of, month_totals, share_rows, shift_month};
 use crate::expenses::helpers::project_data::{self, LiveData};
 use crate::tid;
 
@@ -165,7 +165,7 @@ fn toast(id: &str) -> bool {
     let msg = tid!("badges-earned-toast", name: tid!(badge.name));
     let mut current = flash.write();
     match current.as_mut() {
-        Some(existing) if existing.success => existing.msg = format!("{} {msg}", existing.msg),
+        Some(existing) if existing.kind == crate::common::FlashKind::Success => existing.msg = format!("{} {msg}", existing.msg),
         Some(_) => return false,
         None => *current = Some(Flash::ok(msg)),
     }
@@ -284,7 +284,7 @@ pub fn someone_joined(ls: &LocalStorageState) -> bool {
 fn budget_status(
     ls: &LocalStorageState,
     personal: Uuid,
-    uncounted: &HashSet<Uuid>,
+    uncounted: &crate::preferences::Uncounted,
     fx: Option<&CachedFx>,
     today: Date,
 ) -> (bool, bool) {
@@ -302,22 +302,64 @@ fn budget_status(
         }),
         Some(personal),
     );
-    let has_budget = data.budgets.monthly.values().any(|v| *v > 0.0) || data.budgets_custom.values().any(|v| *v > 0.0);
+    let has_budget = data.budgets.monthly.values().any(|v| *v > 0.0)
+        || data.budgets_custom.values().any(|v| *v > 0.0)
+        || data.budget_totals.iter().any(|b| b.amount > 0.0);
     if !has_budget {
         return (false, false);
     }
     let mut shares = share_rows(&cached_ledgers(ls, personal), uncounted, &data.currency, fx);
     shares.retain(|s| s.project_id != personal);
-    let last_month = shift_month(first_of_month(today), -1);
-    let spent = spent_by_category(&data.expenses, &shares, last_month);
+    let last_month = shift_month(month_of(today, data.month_start), -1);
+    let spent = spent_by_category(&data.expenses, &shares, last_month, data.month_start);
     let lines = budget_lines(&data.budgets, &data.budgets_custom, &data.categories, &spent);
-    let held = !lines.is_empty() && spent.values().any(|v| *v > 0.0) && lines.iter().all(|l| l.spent <= l.limit);
+    let total = shared::budget_total_in(&data.budget_totals, last_month);
+    let within_total = total.is_none_or(|t| month_totals(&data.expenses, &shares, last_month, data.month_start).in_budget() <= t);
+    let held = (total.is_some() || !lines.is_empty())
+        && spent.values().any(|v| *v > 0.0)
+        && within_total
+        && lines.iter().all(|l| l.spent <= l.limit);
     (true, held)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Plan personal-tracker-next.md B3: a budget for the month alone counts, and last month is
+    /// read against the one it had.
+    #[test]
+    fn a_budget_for_the_month_alone_is_a_budget_and_last_month_is_read_against_its_own() {
+        use crate::common::test_fixtures::{make_expense, make_project, test_key};
+        use crate::common::LocalStorageProject;
+        use crate::crypto::{encrypt_json, key_to_fragment};
+        use shared::{ExpenseType, ProjectPayload};
+        let k = test_key();
+        let personal = Uuid::new_v4();
+        let project = make_project(&k, personal, "Mes dépenses", "EUR");
+        let month = |m| Date::from_ymd_opt(2026, m, 1).unwrap();
+        let status = |totals: &[(u32, Option<f64>)]| {
+            let mut payload: ProjectPayload = decrypt_json(&k, &project.payload).unwrap();
+            for (m, amount) in totals {
+                payload.set_budget_total(month(*m), *amount);
+            }
+            let held = LocalStorageProject {
+                project_id: personal,
+                encryption_key: Some(key_to_fragment(&k)),
+                cached_project: Some(shared::ProjectDto { payload: encrypt_json(&k, &payload).unwrap(), ..project.clone() }),
+                cached_expenses: Some(vec![make_expense(&k, 1, "Courses", 46.30, ExpenseType::Expense, "2026-10-11")]),
+                ..Default::default()
+            };
+            let ls = LocalStorageState { projects: vec![held], ..Default::default() };
+            budget_status(&ls, personal, &crate::preferences::Uncounted::default(), None, Date::from_ymd_opt(2026, 11, 12).unwrap())
+        };
+
+        assert_eq!(status(&[]), (false, false));
+        assert_eq!(status(&[(10, Some(100.0))]), (true, true));
+        assert_eq!(status(&[(10, Some(40.0))]), (true, false));
+        assert_eq!(status(&[(10, Some(40.0)), (11, Some(100.0))]), (true, false), "October against October's");
+        assert_eq!(status(&[(11, Some(100.0))]), (true, false), "October had none: nothing held");
+    }
 
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
@@ -334,7 +376,7 @@ mod tests {
 
     #[test]
     fn ids_are_unique() {
-        let ids: HashSet<&str> = CATALOGUE.iter().map(|b| b.id).collect();
+        let ids: std::collections::HashSet<&str> = CATALOGUE.iter().map(|b| b.id).collect();
         assert_eq!(ids.len(), CATALOGUE.len());
     }
 

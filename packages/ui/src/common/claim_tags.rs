@@ -3,10 +3,10 @@
 //! device's own claim.
 
 use shared::claim_tag::{Bytes32, ClaimTagBy};
-use shared::{ConvertLegacyClaims, LegacyClaimTag, ProjectClaim, ProjectDto, ProjectPayload, ProjectSync, User};
+use shared::{AccountProject, BatchUpsertResult, ConvertLegacyClaims, LegacyClaimTag, ProjectClaim, ProjectDto, ProjectPayload, ProjectSync, UpsertAccountProject, User};
 use uuid::Uuid;
 
-use super::local_storage::{claim_secret_pin, key_of, LocalStorageProject, LocalStorageState};
+use super::local_storage::{claim_secret_pin, key_of, manifested, LocalStorageProject, LocalStorageState};
 
 /// The secret a device computes tags under, and whether it may also repair its own claim with it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -17,8 +17,8 @@ pub struct Secret {
 
 /// §2.5: the payload's secret only if its hash is the stored one; a pinned device keeps its pin and
 /// repairs nothing until the payload carries the pin again under the stored hash; a device with no
-/// pin trusts the stored hash, or the payload while none is stored. `manifested`: the device holds a
-/// manifest it accepted for the project, whose first one retired the secret (SPEC 15.2.1 claims step
+/// pin trusts the stored hash, or the payload while none is stored. `manifested`: the device keeps a
+/// manifest pin or floor for the project ([`manifested`]), whose first manifest retired the secret (SPEC 15.2.1 claims step
 /// 5): none then, the tags being under `k_claim`.
 pub fn usable_secret(manifested: bool, payload: Option<[u8; 32]>, pin: Option<[u8; 32]>, stored: Option<[u8; 32]>) -> Option<Secret> {
     if manifested {
@@ -119,7 +119,7 @@ fn secret_under(entry: &LocalStorageProject, project: &ProjectDto) -> Option<Sec
     let key = key_of(entry)?;
     let project = Some(project).filter(|p| p.id == entry.project_id)?;
     let payload: ProjectPayload = crate::crypto::decrypt_json(&key, &project.payload).ok()?;
-    usable_secret(false, payload.claim_tag_secret(), claim_secret_pin(entry, &key), entry.claim_secret_hash.map(|h| h.0))
+    usable_secret(manifested(entry), payload.claim_tag_secret(), claim_secret_pin(entry, &key), entry.claim_secret_hash.map(|h| h.0))
 }
 
 fn mapping_allowed(entry: &LocalStorageProject) -> bool {
@@ -190,7 +190,7 @@ pub fn absorb(state: &mut LocalStorageState, sync: &mut ProjectSync) {
     let (Some(key), Some(users)) = (key_of(entry), sync.users.as_mut()) else { return };
     let Ok(payload) = crate::crypto::decrypt_json::<ProjectPayload>(&key, &project.payload) else { return };
     let stored = entry.claim_secret_hash.map(|h| h.0);
-    let Some(secret) = usable_secret(false, payload.claim_tag_secret(), claim_secret_pin(entry, &key), stored) else { return };
+    let Some(secret) = usable_secret(manifested(entry), payload.claim_tag_secret(), claim_secret_pin(entry, &key), stored) else { return };
     join(users, sync.claims.as_deref().unwrap_or_default(), &secret.secret, project.id);
     if entry.user_id.is_none() && mapping_allowed(entry) {
         let rows: Vec<i32> = users.iter().map(|u| u.id).collect();
@@ -202,32 +202,83 @@ pub fn absorb(state: &mut LocalStorageState, sync: &mut ProjectSync) {
 
 /// S4 (D6 (b), §3): the claims a sync answer shows held by `user_id` alone, as tags under a secret
 /// this device repairs with, for every participant but its own, which its own write converts.
-/// Nothing in the server-fault state, without the current key, or from a server with no claims list.
-pub fn conversion(state: &LocalStorageState, sync: &ProjectSync) -> Option<ConvertLegacyClaims> {
+/// Nothing in the server-fault state, without the current key, from a server with no claims list,
+/// or from a device with no participant of its own, which its history entry could not name (25.35).
+pub fn conversion(state: &LocalStorageState, sync: &ProjectSync, summary: &dyn Fn(String) -> String) -> Option<ConvertLegacyClaims> {
     let project = sync.project.as_ref()?;
     let entry = state.projects.iter().find(|p| p.project_id == project.id).filter(|e| mapping_allowed(e))?;
     let (key, users, claims) = (key_of(entry)?, sync.users.as_ref()?, sync.claims.as_ref()?);
     let payload: ProjectPayload = crate::crypto::decrypt_json(&key, &project.payload).ok()?;
     let stored = sync.claim_secret_hash.map(|h| h.0);
-    let secret = usable_secret(false, payload.claim_tag_secret(), claim_secret_pin(entry, &key), stored).filter(|s| s.repairs)?;
+    let secret = usable_secret(manifested(entry), payload.claim_tag_secret(), claim_secret_pin(entry, &key), stored).filter(|s| s.repairs)?;
+    let converter = entry.user_id?;
     let tags: Vec<LegacyClaimTag> = users
         .iter()
-        .filter(|u| u.claimed && Some(u.id) != entry.user_id)
-        .filter_map(|u| Some(LegacyClaimTag { user_id: u.id, claim_tag: tag(&secret.secret, project.id, u.id)? }))
-        .filter(|c| !claims.iter().any(|held| held.claim_tag == c.claim_tag))
+        .filter(|u| u.claimed && u.id != converter)
+        .filter_map(|u| Some((u, tag(&secret.secret, project.id, u.id)?)))
+        .filter(|(_, claim_tag)| !claims.iter().any(|held| held.claim_tag == *claim_tag))
+        .map(|(u, claim_tag)| LegacyClaimTag { user_id: u.id, claim_tag, history: conversion_history(&key, converter, summary(crate::decrypted::user_name(&key, u))) })
         .collect();
     (!tags.is_empty()).then(|| ConvertLegacyClaims { project_id: project.id, claim_token: crate::crypto::claim_token(&key).to_vec(), claims: tags })
 }
 
+/// 25.35: the entry the server stores with a row this claim converts, under the existing
+/// updated-project kind so that every build lists it, the converter as its sealed actor.
+fn conversion_history(key: &[u8; 32], converter: i32, summary: String) -> Option<shared::HistoryContext> {
+    let payload = shared::HistoryPayload {
+        summary,
+        actor_user_id: Some(converter),
+        action: Some(shared::HistoryAction::Updated),
+        entity: Some(shared::HistoryEntity::Project),
+        entity_id: None,
+        extra: Default::default(),
+    };
+    crate::entity_ids::sealed_history(key, payload).ok()
+}
+
 thread_local! {
     static CONVERSIONS_SENT: std::cell::RefCell<std::collections::HashSet<(Uuid, i32, [u8; 32])>> = Default::default();
+    static TAGS_SENT: std::cell::RefCell<Vec<SentTag>> = Default::default();
 }
+
+type SentTag = (Uuid, i32, Bytes32, (Option<Bytes32>, Option<ClaimTagBy>));
 
 /// A tag sent once per run: one the server could not write (a stale secret's claim, a tag held
 /// elsewhere) would otherwise go up at every open.
 pub fn unsent(mut convert: ConvertLegacyClaims) -> Option<ConvertLegacyClaims> {
     CONVERSIONS_SENT.with_borrow_mut(|sent| convert.claims.retain(|c| sent.insert((convert.project_id, c.user_id, c.claim_tag.0))));
     (!convert.claims.is_empty()).then_some(convert)
+}
+
+/// Backlog 25.54: the own tags a login batch carried that the server took the entry of, with the
+/// row it served when they went up. One another account holds as `own` is dropped alone, the entry
+/// accepted, so the same row comes back.
+pub fn note_tags_sent(push: &[UpsertAccountProject], server: &[AccountProject], answer: &BatchUpsertResult) {
+    let refused_otherwise = |id: &Uuid| answer.identity_rejected.contains(id) || answer.proof_rejected.contains(id) || answer.identity_restaged.contains(id);
+    TAGS_SENT.with_borrow_mut(|sent| {
+        for entry in push.iter().filter(|e| answer.accepted.contains(&e.project_id) && !refused_otherwise(&e.project_id)) {
+            let (Some(row), Some(own)) = (entry.user_id, entry.claim_tag) else { continue };
+            let served = server.iter().find(|r| r.project_id == entry.project_id).map_or((None, None), |r| (r.claim_tag, r.claim_tag_by));
+            sent.push((entry.project_id, row, own, served));
+        }
+    });
+}
+
+/// A fresh read of the account's rows keeps only the tags whose row is served as when they went up:
+/// one that landed is forgotten, so the row reset to that state later in the session is repaired.
+pub fn settle_tags_sent(server: &[AccountProject]) {
+    let served = |id: Uuid| server.iter().find(|r| r.project_id == id).map_or((None, None), |r| (r.claim_tag, r.claim_tag_by));
+    TAGS_SENT.with_borrow_mut(|sent| sent.retain(|(id, _, _, before)| served(*id) == *before));
+}
+
+/// Whether `own` went up this session for participant `row` over the row the server serves now.
+pub fn tag_refused(project_id: Uuid, row: i32, own: Bytes32, served: (Option<Bytes32>, Option<ClaimTagBy>)) -> bool {
+    TAGS_SENT.with_borrow(|sent| sent.contains(&(project_id, row, own, served)))
+}
+
+/// At sign-out: the next account's batches start from nothing.
+pub fn forget_tags_sent() {
+    TAGS_SENT.with_borrow_mut(Vec::clear);
 }
 
 /// A conversion the server did not take (no membership yet on a first open, a network error) goes
@@ -275,6 +326,10 @@ mod tests {
         entry.claim_secret_hash = stored.map(Bytes32);
         entry.user_id = Some(4);
         entry
+    }
+
+    fn named(name: String) -> String {
+        format!("converted {name}")
     }
 
     fn claim(tag: Bytes32, by: ClaimTagBy, admin: bool) -> ProjectClaim {
@@ -363,6 +418,59 @@ mod tests {
         }
         assert_eq!(usable_secret(false, None, Some(P), None), Some(Secret { secret: P, repairs: false }), "refused in any other version");
         assert_eq!(secret_write(false, None, Some(P), None), SecretWrite::Write(P));
+    }
+
+    fn held_manifest() -> crate::v2_manifest::Pin {
+        crate::v2_manifest::Pin { epoch: 1, mepoch: 1, mac: [7; 32], ext: Vec::new() }
+    }
+
+    fn with_converter(state: &LocalStorageState) -> LocalStorageState {
+        let mut state = state.clone();
+        state.projects[0].user_id = Some(4);
+        state
+    }
+
+    fn claimed_on_two(held: LocalStorageProject, manifest: Option<shared::ServedManifest>) -> (LocalStorageState, ProjectSync) {
+        let state = LocalStorageState { projects: vec![LocalStorageProject { user_id: None, own_claim: Some((t(&P, 2), ClaimTagBy::Own)), ..held }], ..Default::default() };
+        let sync = ProjectSync { manifest, ..served(row_with(Some(P)), roster(&[1, 2]), vec![claim(t(&P, 2), ClaimTagBy::Own, true)], h(P)) };
+        (state, sync)
+    }
+
+    /// SPEC 15.2.1 claims step 5 (backlog 0.395): a device that keeps a manifest pin or floor for
+    /// the project, both from a manifest whose MAC held, takes no secret from the payload or its pin,
+    /// so it computes, joins, maps and converts no tag under the retired secret.
+    #[test]
+    fn a_held_manifest_pin_or_floor_retires_the_secret_for_every_reader() {
+        let pinned = LocalStorageProject { manifest_pin: Some(held_manifest()), ..entry(Some(P), Some(P), h(P)) };
+        let floored = LocalStorageProject { manifest_floor: Some(held_manifest()), ..entry(Some(P), Some(P), h(P)) };
+        for held in [pinned, floored] {
+            assert_eq!(secret_of(&held), None);
+            assert_eq!(own_claim_tag(&held, 4), None);
+            assert_eq!(own_claim_tag_under(&held, 4, &row_with(Some(P))), None);
+            assert_eq!(tag_for(&held, 3), None);
+            let (mut state, mut sync) = claimed_on_two(held, None);
+            assert!(conversion(&with_converter(&state), &sync, &named).is_none());
+            absorb(&mut state, &mut sync);
+            assert_eq!(state.projects[0].user_id, None, "no own tag mapped");
+            assert_eq!(shown(sync.users.as_deref().unwrap()), shown(&roster(&[1, 2])), "no claim joined");
+        }
+    }
+
+    /// Backlog 0.395: a served manifest the device keeps no pin or floor from moves nothing; with
+    /// neither, the secret reads as v1.
+    #[test]
+    fn a_served_manifest_alone_leaves_the_secret_as_v1() {
+        let served_manifest = shared::ServedManifest { e: 1, s: 1, mepoch: 1, count: 0, root: "r".into(), ext: None, mac: "m".into() };
+        for manifest in [Some(served_manifest), None] {
+            let neither = entry(Some(P), Some(P), h(P));
+            assert_eq!(secret_of(&neither), Some(Secret { secret: P, repairs: true }));
+            assert_eq!(own_claim_tag(&neither, 4), Some(t(&P, 4)));
+            let (mut state, mut sync) = claimed_on_two(neither, manifest);
+            assert!(conversion(&with_converter(&state), &sync, &named).is_some());
+            absorb(&mut state, &mut sync);
+            assert_eq!(state.projects[0].user_id, Some(2));
+            assert_eq!(shown(sync.users.as_deref().unwrap()), vec![(1, true, false), (2, true, true), (3, false, false), (4, false, false)]);
+        }
     }
 
     fn served(project: shared::ProjectDto, users: Vec<User>, claims: Vec<ProjectClaim>, stored: Option<[u8; 32]>) -> ProjectSync {
@@ -575,22 +683,49 @@ mod tests {
     fn the_claims_still_held_by_user_id_go_up_as_tags_but_the_own_one() {
         let state = LocalStorageState { projects: vec![entry(Some(P), Some(P), h(P))], ..Default::default() };
         let sync = served(row_with(Some(P)), roster(&[1, 2, 4]), vec![claim(t(&P, 2), ClaimTagBy::Own, false)], h(P));
-        let sent = conversion(&state, &sync).expect("participant 1 is held by user_id alone");
-        assert_eq!((sent.project_id, sent.claims), (PROJECT, vec![LegacyClaimTag { user_id: 1, claim_tag: t(&P, 1) }]));
+        let sent = conversion(&state, &sync, &named).expect("participant 1 is held by user_id alone");
+        let pairs: Vec<(i32, Bytes32)> = sent.claims.iter().map(|c| (c.user_id, c.claim_tag)).collect();
+        assert_eq!((sent.project_id, pairs), (PROJECT, vec![(1, t(&P, 1))]));
         assert_eq!(sent.claim_token, crate::crypto::claim_token(&test_key()).to_vec());
 
         let converted = served(row_with(Some(P)), roster(&[1, 2, 4]), vec![claim(t(&P, 1), ClaimTagBy::Converted, false), claim(t(&P, 2), ClaimTagBy::Own, false)], h(P));
-        assert!(conversion(&state, &converted).is_none(), "nothing left in user_id form");
+        assert!(conversion(&state, &converted, &named).is_none(), "nothing left in user_id form");
 
         let replaced = LocalStorageState { projects: vec![entry(Some(X), Some(P), h(P))], ..Default::default() };
-        assert!(conversion(&replaced, &served(row_with(Some(X)), roster(&[1, 4]), vec![], h(P))).is_none(), "a replaced secret converts nothing");
+        assert!(conversion(&replaced, &served(row_with(Some(X)), roster(&[1, 4]), vec![], h(P)), &named).is_none(), "a replaced secret converts nothing");
         let unpinned = LocalStorageState { projects: vec![entry(Some(X), None, h(P))], ..Default::default() };
-        assert!(conversion(&unpinned, &served(row_with(Some(X)), roster(&[1, 4]), vec![], h(P))).is_none(), "a payload that fails the stored hash");
+        assert!(conversion(&unpinned, &served(row_with(Some(X)), roster(&[1, 4]), vec![], h(P)), &named).is_none(), "a payload that fails the stored hash");
         let faulted = LocalStorageState { projects: vec![LocalStorageProject { fault_since: Some(1), ..entry(Some(P), Some(P), h(P)) }], ..Default::default() };
-        assert!(conversion(&faulted, &served(row_with(Some(P)), roster(&[1, 4]), vec![], h(P))).is_none(), "never in the server-fault state");
+        assert!(conversion(&faulted, &served(row_with(Some(P)), roster(&[1, 4]), vec![], h(P)), &named).is_none(), "never in the server-fault state");
         let mut older = served(row_with(Some(P)), roster(&[1, 4]), vec![], h(P));
         older.claims = None;
-        assert!(conversion(&state, &older).is_none(), "a server with no claims list");
+        assert!(conversion(&state, &older, &named).is_none(), "a server with no claims list");
+    }
+
+    /// 25.35: each converted claim carries a history entry under the key, naming the participant and,
+    /// as its actor, the converter's own participant, the existing updated-project kind every build reads.
+    #[test]
+    fn a_conversion_of_another_members_claim_seals_a_history_entry_naming_the_converter() {
+        let state = LocalStorageState { projects: vec![entry(Some(P), Some(P), h(P))], ..Default::default() };
+        let mut users = roster(&[1, 3]);
+        users[0] = User { claimed: true, ..make_user(&test_key(), 1, "Bob") };
+        let sent = conversion(&state, &served(row_with(Some(P)), users, vec![], h(P)), &named).expect("participants 1 and 3");
+        let entries: Vec<shared::HistoryEntry> = sent
+            .claims
+            .iter()
+            .map(|c| {
+                let history = c.history.clone().expect("a history entry per converted claim");
+                assert_eq!(history.actor_user_id, None, "the actor is sealed, never in clear");
+                shared::HistoryEntry { chain: None, id: c.user_id.into(), project_id: PROJECT, actor_user_id: None, actor_account_id: None, action: shared::HistoryAction::Deleted, entity: shared::HistoryEntity::Expense, entity_id: None, payload: history.payload, created_at: Default::default(), eid: history.eid }
+            })
+            .collect();
+        let shown = crate::project_history::project_history_page::shown_by(&test_key(), &entries, &[(4, "Ana".into())]);
+        assert_eq!(shown.len(), 2);
+        assert!(shown.iter().all(|(action, actor, _)| *action == shared::HistoryAction::Updated && actor == "Ana"), "{shown:?}");
+        assert!(shown[0].2.contains("Bob"), "{shown:?}");
+
+        let unpicked = LocalStorageState { projects: vec![LocalStorageProject { user_id: None, ..entry(Some(P), Some(P), h(P)) }], ..Default::default() };
+        assert!(conversion(&unpicked, &served(row_with(Some(P)), roster(&[1, 3]), vec![], h(P)), &named).is_none(), "no participant to name as the converter");
     }
 
     /// S4: a tag goes up once per run, so a claim the server cannot convert is not sent at every open.
@@ -599,13 +734,13 @@ mod tests {
         let convert = |rows: &[i32]| ConvertLegacyClaims {
             project_id: PROJECT,
             claim_token: vec![5; 32],
-            claims: rows.iter().map(|&r| LegacyClaimTag { user_id: r, claim_tag: t(&P, r) }).collect(),
+            claims: rows.iter().map(|&r| LegacyClaimTag { user_id: r, claim_tag: t(&P, r), history: None }).collect(),
         };
         assert_eq!(unsent(convert(&[1, 3])).map(|c| c.claims.len()), Some(2));
         assert!(unsent(convert(&[1, 3])).is_none());
-        assert_eq!(unsent(convert(&[1, 2])).map(|c| c.claims), Some(vec![LegacyClaimTag { user_id: 2, claim_tag: t(&P, 2) }]));
+        assert_eq!(unsent(convert(&[1, 2])).map(|c| c.claims), Some(vec![LegacyClaimTag { user_id: 2, claim_tag: t(&P, 2), history: None }]));
         unsend(&convert(&[1]));
-        assert_eq!(unsent(convert(&[1, 2])).map(|c| c.claims), Some(vec![LegacyClaimTag { user_id: 1, claim_tag: t(&P, 1) }]), "a refused one goes up again");
+        assert_eq!(unsent(convert(&[1, 2])).map(|c| c.claims), Some(vec![LegacyClaimTag { user_id: 1, claim_tag: t(&P, 1), history: None }]), "a refused one goes up again");
     }
 
     /// The sync answer's hash and claims are kept on the entry for the writer and the requests.

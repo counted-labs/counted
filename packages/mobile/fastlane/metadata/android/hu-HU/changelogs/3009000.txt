@@ -1,0 +1,7 @@
+• Változik az alsó sáv: Projektek, Saját és Barátok. A statisztika a Projektek és minden projekt tetején van, a beállítások jobbra fent
+• A havi költségkeret megmutatja, mennyit költhetsz naponta, mi jön még, és hogy állsz kategóriánként
+• Egyszerre több kiadásnak is megváltoztathatod a kategóriáját
+• Csoportosíthatod a kategóriákat a statisztikában
+• Egy esti emlékeztető segít felírni a kiadásaidat
+• A barátaid azt a nevet látják, amit te választasz
+• Kisebb javítások és fejlesztések

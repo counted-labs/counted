@@ -123,7 +123,7 @@ fn section_months(out: &mut String, rng: &mut Rng) {
             date_text(other),
             date_text(first_of_month(d)),
             date_text(shift_month(d, by)),
-            in_month(d, other) || in_month(d, first_of_month(d)),
+            in_month(d, other, 1) || in_month(d, first_of_month(d), 1),
         )
         .unwrap();
     }

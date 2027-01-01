@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Counted",
   "short_name": "Counted",
-  "start_url": "/",
+  "start_url": "/projects",
   "scope": "/",
   "display": "standalone",
   "background_color": "#F4F8F6",

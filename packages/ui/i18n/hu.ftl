@@ -26,6 +26,21 @@ nav-main = Főnavigáció
 nav-projects = Projektek
 nav-charts = Statisztika
 nav-settings = Beállítások
+nav-personal = Saját
+nav-friends-requests = { $count ->
+    [one] { $count } kérelem
+   *[other] { $count } kérelem
+}
+nav-friends-codes = { $count ->
+    [one] { $count } ellenőrizendő kód
+   *[other] { $count } ellenőrizendő kód
+}
+settings-waiting = befejezésre vár
+dock-notice-title = Változik az alsó sáv
+dock-notice-personal = Saját lap
+dock-notice-friends = Barátok lap
+dock-notice-charts = A Projektek oldal és minden projekt tetején
+dock-notice-settings = A Projektek oldal jobb felső sarkában
 
 ### Connectivity
 
@@ -143,6 +158,7 @@ error-invalid-kdf-salt = A titkosítási beállítások érvénytelenek. Frissí
 error-mixed-project-batch = Ezek a résztvevők nem mind ugyanahhoz a projekthez tartoznak.
 error-invalid-payload = Az alkalmazás ezen verziója olyan adatokat küldött, amelyeket a kiszolgáló nem fogad el. Frissítsd, és próbáld újra.
 error-invalid-public-key = A titkosítási kulcsod érvénytelen. Frissítsd az alkalmazást, és próbáld újra.
+error-display-name-stale = A nevedet egy másik eszközön módosították. Próbáld újra.
 error-payment-methods-stale = A fizetési adataidat egy másik eszközön módosították. Töltsd újra, és próbáld újra.
 
 ### Auth
@@ -329,14 +345,10 @@ projects-add = Projekt hozzáadása
 projects-create = Projekt létrehozása
 projects-personal-expense = Saját kiadás
 personal-expense-banner = Hozzáadva a Saját kiadásokhoz
-personal-create-action = Létrehozás
 personal-create-signup = Fiók létrehozása
-personal-sheet-title = A saját projekted
-personal-sheet-intro = Arra, amit egyedül költesz. A csoportjaiddal együtt jelenik meg a Statisztikában.
-personal-sheet-point-alone = Egy tag: te, a fiókod nevével. Nincs megosztási link.
-personal-sheet-point-encrypted = Az eszközeiden titkosítva, mint a többi projekted.
-personal-sheet-point-stats = A csoportokban rád eső részek a Statisztikában hozzáadódnak ezekhez a kiadásokhoz.
 personal-default-name = Saját kiadások
+personal-start-line = Titkosítva az eszközeiden.
+personal-start-action = Saját kiadások létrehozása
 my-spending-prev-month = Előző hónap
 my-spending-next-month = Következő hónap
 my-spending-spent = Elköltött összeg
@@ -359,17 +371,29 @@ counted-groups-converted = { $from }, átváltva { $to } pénznemre
 counted-groups-encrypted = Ez a választás a fiókoddal titkosított, és követ az eszközeiden.
 counted-groups-empty = Ezen az eszközön még nincs csoport.
 counted-save-failed = Ezt a választást nem sikerült menteni. Próbáld újra.
-tab-budget = Költségkeret
-budget-title = Költségkeretek
-budget-manage = Kezelés
 budget-left = Maradt { $amount }
 budget-over = Túllépve { $amount } összeggel
 budget-empty = Nincs költségkeret
-budget-empty-hint = Állíts be felső határt kategóriánként. A csoportokban lévő részeid is beleszámítanak.
 budget-define = Költségkeret beállítása
-budget-sheet-title = Havi költségkeretek
-budget-sheet-intro = A részedre: saját és csoportok. Hagyd üresen, ha nem követnél egy kategóriát.
+budget-sheet-title = Költségkeret
 budget-average = Átl. az előző 3 hónapban: { $amount }
+budget-month = Havi költségkeret
+budget-per-day = kb. napi { $amount }
+budget-month-start = A hónap kezdőnapja
+off-budget = Költségvetésen kívül
+off-budget-undo = Vissza a költségvetésbe
+budget-rollover = Maradék átvitele a következő hónapra
+carry-spent = { $amount } elszámolva
+month-day = { $month } { $day }.
+budget-upcoming = Közelgő
+budget-by-category = Kategóriánként
+budget-ceilings =
+    { $count ->
+        [0] Nincs felső határ
+        [one] { $count } felső határ
+       *[other] { $count } felső határ
+    }
+my-spending-groups-read = { $total } csoportból { $read } beleszámítva
 budget-for = Költségkeret: { $category }
 budget-alert = Figyelmeztess 80 %-nál
 budget-alert-hint = Ezen az eszközön számolva
@@ -377,6 +401,8 @@ budget-invalid = Érvénytelen összeg: { $category }.
 budget-offline = A költségkeretek csak online menthetők. Csatlakozz újra, és próbáld meg ismét.
 budget-alert-near = { $category }: a havi keret { $percent } %-a
 budget-alert-over = { $category }: a havi keret túllépve
+budget-total-near = A havi keret { $percent } %-a
+budget-total-over = A havi keret túllépve
 my-spending-search-summary =
     { $count ->
         [one] { $count } találat
@@ -613,6 +639,7 @@ expense-sent-by = küldte:
 
 expense-name-required = A név kötelező.
 expense-amount-not-positive = Az összegnek 0-nál nagyobbnak kell lennie.
+expense-amount-unclear = Nem egyértelmű összeg. Ellenőrizd a pirosat.
 expense-no-payer = Válassz legalább egy fizetőt.
 expense-no-debtor = Válassz legalább egy személyt, aki tartozik.
 expense-invalid-date = Ez a dátum érvénytelen.
@@ -700,6 +727,7 @@ history-description-changed = Leírás: „{ $from }” → „{ $to }”
 
 field-amount = Összeg
 expense-name-placeholder = Étterem, bevásárlás…
+name-suggestions = Javaslatok
 expense-actions = Kiadásműveletek
 expense-your-share = A te részed
 expense-your-share-value = A te részed: { $amount } { $currency }
@@ -733,6 +761,8 @@ export = Exportálás
 export-json = Exportálás JSON-ba
 export-csv = Exportálás CSV-be
 share-link = Megosztás
+copy-link = Link másolása
+in-app-browser = Folytasd a böngésződben: ez az alkalmazás elveszítheti a projektet.
 copy-link-failed = A linket nem sikerült másolni
 open-in-app = Megnyitás az alkalmazásban
 not-found-title = Az oldal nem található
@@ -980,7 +1010,7 @@ notifications-empty = Semmi új
 notifications-reminder = Tartozol { $amount } összeggel itt: { $project }
 
 friends-title = Barátok
-friends-anonymous-body = A barátok a fiókodhoz tartoznak. Jelentkezz be, hogy személyeket adj hozzá és meghívd őket a projektjeidbe link megosztása nélkül.
+friends-signedout-title = Hívd meg a barátaidat link nélkül
 friends-add-title = Barát hozzáadása
 friends-add-from-project = Hozzáadás barátként
 friends-status-friend = Barátok
@@ -1155,6 +1185,35 @@ occurrence-auto-next = Automatikusan hozzáadva egy ismétlődő kiadásból. K�
 occurrence-auto-stopped = Automatikusan hozzáadva egy azóta leállított ismétlődő kiadásból.
 occurrence-manage = Kezelés
 estimate-badge = Megerősítendő
+planned-badge = Tervezett
+catch-up-add = Hozzáadás: { $day }
+evening-reminder-offer = Emlékeztető ekkor: { $time }?
+evening-reminder-no = Köszönöm, nem
+evening-reminder-yes = Igen
+evening-reminder-title = Esti emlékeztető
+evening-reminder-time = Emlékeztető időpontja
+evening-reminder-text = Volt ma kiadásod?
+category-parts-title = Több kategória
+category-parts-single = Csak egy
+category-parts-add = Kategória
+category-parts-too-much = A kategóriák összege eléri vagy meghaladja a teljes összeget.
+category-parts-row = { $category } · { $count } kategória
+wallets-title = Kártyák és számlák
+wallets-unspecified = Nincs megadva
+wallets-groups = Csoportok
+wallets-error-too-many = Legfeljebb nyolc: előbb archiválj egyet.
+wallet-sheet-title = Kártya vagy számla
+wallet-deferred = Halasztott terhelés
+wallet-debit-day = Terhelés napja
+wallet-debit-on = Terhelés: { $month } { $day }.
+wallet-paid-with = Fizetve ezzel
+wallet-archive = Archiválás
+wallets-offline = A kártyák és számlák csak online kezelhetők. Csatlakozz újra, és próbáld meg ismét.
+wallets-error-name = Adj neki nevet.
+wallets-error-missing = Ez közben megváltozott. Zárd be, és próbáld újra.
+history-wallet-added = Kártya vagy számla hozzáadva: { $name }
+history-wallet-edited = Kártya vagy számla szerkesztve: { $name }
+history-wallet-archived = Kártya vagy számla archiválva: { $name }
 expense-pending = Függőben
 estimate-title = Az összeget meg kell erősíteni.
 estimate-body = Az előző összeggel került be. Add meg a valódit, amikor megtudod.
@@ -1267,6 +1326,7 @@ reset-submit-request = Fiókom visszaállítása
 reset-requested = Kész. Az új jelszavad { $when } időponttól működik. Addig a jelenlegi működik, és visszavonhatja.
 reset-pending-already = Már vár egy visszaállítás { $when } időpontig. Egy új kérés újraindítja a 72 órát.
 recovered-done = Visszakaptad a fiókod. A többi eszközödön kijelentkeztél.
+session-ended = Kijelentkeztél. Jelentkezz be újra: a projektjeid továbbra is itt vannak.
 login-reset-undoable = Ezt a jelszót az elmúlt 30 napban egy visszaállítás váltotta le. Ha nem te kérted, vond vissza: a fiókod úgy tér vissza, ahogy volt.
 login-undo-reset = Visszaállítás visszavonása
 reset-undone = A visszaállítás visszavonva. A fiókod olyan, mint előtte.
@@ -1340,6 +1400,11 @@ store-retry = Próbáld újra
 store-reset = A telefon visszaállítása
 store-reset-warning = A fiókba nem mentett projektek végleg elvesznek.
 store-reset-confirm = Visszaállítás, és elvesznek
+store-memory-title = Ez a telefon nem tudja megvédeni az adataidat
+store-memory-body = A Counted semmit sem ment rá. Jelentkezz be az app minden megnyitásakor, és ott lesznek a projektjeid.
+set-aside-title = Megtalált hiányzó projektek: { $count }
+set-aside-delete-title = Törlöd ezeket a projekteket?
+set-aside-delete-message = Ez az eszköz végleg elveszíti őket.
 project-rotated-open-link = Link megnyitása
 rotation-remove-title = { $name } eltávolítása a projektből?
 rotation-rotate-title = Lecseréled a projektkulcsot?
@@ -1397,15 +1462,12 @@ manifest-key-change = Kulcsváltás folyamatban
 manifest-member-check = Várakozás egy tagra
 history-key-changed = Projektkulcs lecserélve
 history-member-removed = { $name } már nem tagja a projektnek
+history-claim-converted = Fiókkapcsolat frissítve: { $name }
 project-rotated-row-hint = A kulcs megváltozott. Kérd el az új linket.
 
 ## Settings and Friends redesign (docs/plans/friends-settings-redesign.md)
 settings-group-sharing = Megosztás
 settings-group-help = Súgó és információk
-settings-friends-changed = { $count ->
-    [one] 1 kód megváltozott
-   *[other] { $count } kód megváltozott
-}
 settings-recovery-key-created = Létrehozva
 settings-recovery-key-missing = Létrehozandó
 settings-recovery-key-replacing = Csere folyamatban
@@ -1417,7 +1479,6 @@ account-delete-hint = Azonnali és végleges.
 settings-open-source = Nyílt forráskód, AGPL-3.0
 settings-upsell-short = Fiók nélkül a projektjeid ezen az eszközön maradnak. Fiókkal mindenhová követnek, titkosítva.
 settings-locked-group = Fiókkal
-settings-locked-friends-short = Meghívás link nélkül
 settings-locked-payment-short = Azok látják, akik tartoznak neked
 payment-methods-title = Fizetési módok
 payment-methods-row-hint = Megosztva a barátaiddal
@@ -1434,7 +1495,7 @@ payment-method-masked = { $kind }, vége: { $last }
 friends-to-check = Ellenőrizendő
 friends-code-changed-row = Megváltozott a kódja
 friends-own-code = A biztonsági kódod
-friends-own-code-hint = A barátaid ezt a kódot látják a címed mellett. Ha egyezik az övékkel, téged hívnak meg, és senki mást.
+friends-own-code-hint = A barátaid látják ezt a kódot, amikor megnyitják az adatlapodat. Ha náluk is ugyanez, valóban téged hívnak meg.
 friends-received = Beérkezett
 friends-received-on = Beérkezett: { $date }
 friends-pending = Függőben
@@ -1443,6 +1504,17 @@ friends-accept-label = { $email } kérelmének elfogadása
 friends-decline-label = { $email } kérelmének elutasítása
 friends-send = Küldés
 friends-sent-hint = Még nincs fiókja? Szólj neki: az üzenet arra hívja, hogy ezzel a címmel regisztráljon.
+friends-add-shares = Ez a személy látni fogja a nevedet és a címedet: { $name }, { $email }
+friends-shared-projects = Közös projektek
+friends-shared-count = { $count ->
+    [one] { $count } közös projekt
+   *[other] { $count } közös projekt
+}
+friends-shared-all = Összes
+friends-name-pending = Még nincs neve
+settings-name-title = A neved
+name-shared-hint = Ezt a nevet látják a barátaid
+name-not-shown = Ez a név nem jeleníthető meg. Módosítsd.
 friends-mail-checkbox = Meghívó küldése e-mailben is
 friends-mail-helper = Az e-mail nincs végpontok közötti titkosítással védve, és a szolgáltatónk kezeli. A címed megjelenik az elküldött e-mailben.
 friends-mail-learn-more = Tudj meg többet
@@ -1463,6 +1535,16 @@ friends-key-changed-hint-short = Ellenőrizzétek ezt a kódot együtt, ezen az 
 friends-kem-changed-title = A kulcsát lecserélték
 friends-kem-changed-body = A kulcsa poszt-kvantum része megváltozott, a kódja viszont nem. A fiók védelme mindkettőt megváltoztatja, így lehet, hogy valaki kicserélte ezt a kulcsot. A meghívók vele továbbra is le vannak tiltva.
 friends-kem-changed-hint = Eltávolíthatod, majd új kérelmet küldhetsz: a kulcsa újra rögzítve lesz.
+friends-key-unsigned-body = A kulcsai nem egyeznek a kódjával. A meghívók vele továbbra is le vannak tiltva.
+friends-compare-again = Hasonlítsd össze újra
+friends-verified = Ellenőrizve
+friends-verified-hint = Minden kulcsváltozásnál újra össze kell hasonlítanod.
+friends-qr = QR-kód
+friends-qr-scan = Olvasd be a QR-t
+friends-qr-match = A kódok egyeznek
+friends-qr-mark = Jelöld ellenőrzöttnek
+friends-qr-mismatch = A kódok eltérnek
+friends-qr-none = Nem található kód
 friends-pending-sheet = Kérelem elküldve, függőben.
 friends-withdraw-row = Kérelem visszavonása
 friends-empty-title = Még nincsenek barátaid
@@ -1471,8 +1553,6 @@ friends-requests-empty-title = Nincsenek kérelmek
 friends-requests-empty-body = A kapott és küldött kérelmek itt jelennek meg.
 friends-code-hidden = A kódod rejtve van.
 friends-code-hidden-body = A fiókodhoz küldött egyik kulcs nem egyezik ezzel az eszközzel. A meghívók itt ki vannak kapcsolva.
-notifications-manage-friends = Barátaim kezelése
-notifications-friend-request-on = Barátkérelem · { $date }
 
 ### Link preview
 
@@ -1704,7 +1784,9 @@ onboarding-track = Kiadásaim követése
 personal-signedout-title = A kiadásaid, csak neked
 personal-signedout-line = Ingyenes, titkosított fiókban.
 personal-signedout-login = Már van fiókom
-projects-create-personal = Saját projektem létrehozása
+me-sign-in-title = Jelentkezz be újra
+me-sign-in-line = Hogy megnyithasd a kiadásaidat ezen az eszközön.
+me-restart = Újrakezdés
 add-project-currency-fixed = A létrehozáskor rögzül.
 add-project-next = Tovább
 add-project-people-title = Résztvevők
@@ -1819,3 +1901,69 @@ santa-nav-help = Súgó
 santa-open-app = App megnyitása
 santa-copied-mark = Másolva
 santa-copy-short = Másolás
+widget-pick = Válassz projektet
+widget-pick-action = Választás
+widget-gone = A projekt nem érhető el
+widget-new-month = Új hónap
+widget-open = Megnyitás
+widget-sheet-title = Widget
+widget-hide-amounts = Összegek elrejtése
+widget-amounts-hidden = Összegek elrejtve
+widget-you = Te
+widget-pays-next = fizet
+widget-more =
+    { $count ->
+        [one] +{ $count } további
+       *[other] +{ $count } további
+    }
+widget-owes-you = { $name } tartozik neked
+widget-you-owe = Tartozol: { $name }
+widget-list-empty = Nincs projekt
+widget-label-balance = Projekt egyenlege
+widget-label-list = Projektjeim
+app-fault-title = A Counted már nem válaszol
+app-fault-reload = Újratöltés
+boot-old-title = Ez a böngésző túl régi a Countedhez
+boot-old-continue = Folytatás mégis
+engine-old-title = A Counted használatához frissítsd az Android System WebView-t
+error-certificate = Nem jött létre biztonságos kapcsolat. Ellenőrizd a telefon dátumát és idejét, vagy próbálj másik hálózatot.
+undo = Visszavonás
+category-group-with = Csoportosítás ezzel…
+category-group-title = „{ $name }” csoportosítása
+category-group-confirm = Csoportosítás
+category-group-joined = „{ $name }” mostantól ide számít: „{ $parent }”
+category-group-count =
+    { $count ->
+        [one] { $count } kategória
+       *[other] { $count } kategória
+    }
+category-group-head = fő
+category-group-about = A csoportosításról
+category-group-about-body = A kategóriák csak a statisztikákban vannak csoportosítva. A projektekben megmaradnak a nevek.
+category-group-separate = Leválasztás
+category-group-separate-name = „{ $name }” leválasztása
+category-group-separate-all = Összes leválasztása
+category-group-separated = „{ $name }” leválasztva
+category-group-separated-all =
+    { $count ->
+        [one] { $count } kategória leválasztva
+       *[other] { $count } kategória leválasztva
+    }
+category-group-counted = ide számít: „{ $name }”
+category-group-counted-title = Az Összes projekt nézetben ide számít
+category-group-only-you = Ezt csak te látod
+charts-own-projects =
+    { $count ->
+        [one] { $count } projekt
+       *[other] { $count } projekt
+    }
+bulk-select = Kijelölés
+bulk-selected = { $count } kijelölve
+bulk-all = Mind
+bulk-none = Egyik sem
+bulk-category-title = Kategória · { $count }
+bulk-category-done =
+    { $count ->
+        [one] { $count } kiadás · { $category }
+       *[other] { $count } kiadás · { $category }
+    }
